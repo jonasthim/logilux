@@ -103,7 +103,7 @@ pub(crate) fn text_chars(text: &str) -> impl Iterator<Item = char> {
 fn validate_text(text: &str, map: &Keymap) -> Result<()> {
     if let Some(missing) = text_chars(text).find(|character| !map.contains_key(character)) {
         return Err(Error::Unavailable(format!(
-            "The active keyboard layout cannot type U+{:04X}",
+            "Cannot verify a keystroke for U+{:04X} on the active layout and Logilux output keyboard",
             u32::from(missing),
         )));
     }

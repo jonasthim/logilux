@@ -281,6 +281,9 @@ service checks the saved revision before opening an input device.
 
 Use **+ Text** in the steps card to add a multiline text field. On X11
 the same countdown applies to a saved macro with **Text** steps.
+The service checks the active X11 layout against the virtual macro keyboard
+and reports the first character with a differing or unavailable keystroke.
+
 On KDE Wayland, **Allow text playback** asks the desktop for keyboard access
 before the countdown. The Run control becomes available after approval. During
 the prompt, **Cancel permission request** closes it. After approval, **Remove

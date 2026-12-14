@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import select
 import socket
 import struct
@@ -152,6 +153,33 @@ def verify_xorg(node_path, repeated, held, text, unsupported):
                     diagnostics = request('Snapshot')['Ok']['Snapshot']['diagnostics']
                     assert any('U+1F980' in message for message in diagnostics), diagnostics
                     assert not select.select([client.stdout], [], [], 0.1)[0], 'Partial text reached Xorg'
+                    xorg_log = Path('/xorg-full.log').read_text()
+                    output_id = re.search(r'Adding extended input device "MacroKeyboard".*id (\d+)', xorg_log)
+                    assert output_id is not None, xorg_log
+                    device = output_id.group(1)
+
+                    def keyboard(device_id, layout):
+                        subprocess.run(['/usr/bin/setxkbmap', '-display', ':0', '-device', device_id, '-layout', layout],
+                                       **AS_USER, check=True, timeout=4)
+
+                    def names(device_id):
+                        return subprocess.check_output(['/usr/bin/xkbcomp', '-xkb', '-i', device_id, ':0', '-'],
+                                                       **AS_USER, text=True, timeout=4)
+
+                    keyboard('5', 'de')
+                    subprocess.run(['/usr/bin/logilux-xorg-capture', 'activate-xtest'],
+                                   **AS_USER, check=True, timeout=4)
+                    keyboard(device, 'us')
+                    master_names = [row for row in names('3').splitlines() if 'name[group' in row]
+                    output_names = [row for row in names(device).splitlines() if 'name[group' in row]
+                    assert any('German' in row for row in master_names) and any('English' in row for row in output_names), (device, master_names, output_names)
+                    cli('macros', 'run', text)
+                    completed('Macro failed')
+                    diagnostics = request('Snapshot')['Ok']['Snapshot']['diagnostics']
+                    assert any('Logilux output keyboard' in message and 'U+0059' in message for message in diagnostics), diagnostics
+                    assert not select.select([client.stdout], [], [], 0.1)[0], 'Mismatched layout emitted a partial macro'
+                    assert event_node() == node_path, 'Validation removed the virtual keyboard'
+                    keyboard(device, 'de')
                     cli('macros', 'run', text)
                     typed = []
                     for _ in range(10):
@@ -182,7 +210,8 @@ def verify_xorg(node_path, repeated, held, text, unsupported):
                 server.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 server.kill()
-    return {'events': 16, 'input_properties': classification, 'text_layout': 'de'}
+    return {'events': 16, 'input_properties': classification, 'text_layout': 'de',
+            'different_output_map_refused_before_input': True}
 
 
 def prepare_user():
@@ -218,7 +247,7 @@ def main():
             unsupported = save(4, 'Once', [{'Text': 'Y🦀'}])
             if not has_xorg:
                 rejected = request('RunMacro', {'id': text})
-                assert 'X11 keyboard layout' in rejected['Err']['message'] and event_node() is None, rejected
+                assert 'active desktop keyboard layout' in rejected['Err']['message'] and event_node() is None, rejected
 
             # A session without permission must fail before creating an input device.
             Path('/dev/uinput').chmod(0o400)

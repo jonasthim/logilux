@@ -879,20 +879,6 @@ impl Service {
                 };
                 return crate::macros::execute(&definition, &mut playback, &flag);
             }
-            let mut read_keymap = || crate::input::keyboard::session_layout(&flag);
-            let keymap = if portal.is_none() && crate::macros::has_text(&definition) {
-                let layout = read_keymap();
-                if flag.load(Ordering::Relaxed) {
-                    return Ok(crate::macros::ExecutionReport {
-                        cancelled: true,
-                        ..Default::default()
-                    });
-                }
-                crate::macros::validate_text_steps(&definition, &layout?)?;
-                Some(&mut read_keymap as &mut dyn FnMut() -> Result<_>)
-            } else {
-                None
-            };
             // The worker owns the device while executing; errors/panics destroy it
             // as a final release fallback. Only a successful cleanup returns it.
             let existing = output
@@ -917,17 +903,44 @@ impl Service {
                     ..Default::default()
                 });
             }
-            let result = if let Some(session) = portal.as_ref() {
-                let mut playback = crate::input::keyboard_portal::Playback {
-                    session,
-                    keys: Some(&mut sink),
-                    cancel: &flag,
+            let mut playback_started = false;
+            let result = (|| {
+                if let Some(session) = portal.as_ref() {
+                    let mut playback = crate::input::keyboard_portal::Playback {
+                        session,
+                        keys: Some(&mut sink),
+                        cancel: &flag,
+                    };
+                    playback_started = true;
+                    return crate::macros::execute(&definition, &mut playback, &flag);
+                }
+                let output_node = crate::macros::has_text(&definition)
+                    .then(|| sink.event_node())
+                    .transpose()?;
+                let mut read_keymap = || {
+                    let node = output_node
+                        .as_deref()
+                        .ok_or_else(|| Error::Protocol("Missing X11 output identity".into()))?;
+                    crate::input::keyboard::session_layout(node, &flag)
                 };
-                crate::macros::execute(&definition, &mut playback, &flag)
-            } else {
+                let keymap = if output_node.is_some() {
+                    let layout = read_keymap();
+                    if flag.load(Ordering::Relaxed) {
+                        return Ok(crate::macros::ExecutionReport {
+                            cancelled: true,
+                            ..Default::default()
+                        });
+                    }
+                    crate::macros::validate_text_steps(&definition, &layout?)?;
+                    Some(&mut read_keymap as &mut dyn FnMut() -> Result<_>)
+                } else {
+                    None
+                };
+                playback_started = true;
                 crate::macros::execute_with_keymap(&definition, &mut sink, &flag, keymap)
-            };
-            if result.is_ok() {
+            })();
+            // A preflight refusal has sent no keys and can safely keep the virtual keyboard.
+            if !playback_started || result.is_ok() {
                 *output
                     .lock()
                     .map_err(|_| Error::Protocol("Macro output lock failed".into()))? = Some(sink);

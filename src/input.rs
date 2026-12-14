@@ -3,9 +3,10 @@ use crate::{
     macros::EventSink,
 };
 use std::{
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::Write,
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    path::{Path, PathBuf},
 };
 pub(crate) mod keyboard;
 pub(crate) mod keyboard_portal;
@@ -17,6 +18,8 @@ const UI_SET_KEYBIT: libc::c_ulong = 0x40045565;
 const UI_DEV_SETUP: libc::c_ulong = 0x405c5503;
 const UI_DEV_CREATE: libc::c_ulong = 0x5501;
 const UI_DEV_DESTROY: libc::c_ulong = 0x5502;
+const SYSNAME_SIZE: usize = 64;
+const UI_GET_SYSNAME: libc::c_ulong = 0x8000552c | ((SYSNAME_SIZE as libc::c_ulong) << 16);
 #[repr(C)]
 struct InputId {
     bus: u16,
@@ -87,6 +90,36 @@ impl LinuxInputSink {
         sink.created = true;
         Ok(sink)
     }
+    pub(crate) fn event_node(&self) -> Result<PathBuf> {
+        let mut bytes = [0u8; SYSNAME_SIZE];
+        // UI_GET_SYSNAME writes at most the length encoded in the ioctl number.
+        if unsafe { libc::ioctl(self.file.as_raw_fd(), UI_GET_SYSNAME, bytes.as_mut_ptr()) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let valid_number = |name: &str, prefix: &str| {
+            name.strip_prefix(prefix).is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        };
+        let input = std::ffi::CStr::from_bytes_until_nul(&bytes)
+            .ok()
+            .and_then(|name| name.to_str().ok())
+            .filter(|name| valid_number(name, "input"))
+            .ok_or_else(|| Error::Protocol("Invalid macro input device name".into()))?;
+        let folder = Path::new("/sys/devices/virtual/input").join(input);
+        let mut nodes = fs::read_dir(folder)?.filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            valid_number(&name, "event").then_some(name)
+        });
+        let event = nodes
+            .next()
+            .filter(|_| nodes.next().is_none())
+            .ok_or_else(|| {
+                Error::Unavailable("Could not identify the Logilux input event node".into())
+            })?;
+        Ok(Path::new("/dev/input").join(event))
+    }
+
     fn event(&mut self, event_type: u16, code: u16, value: i32) -> Result<()> {
         // SAFETY: zero initialization gives a valid timeval/input_event, including any padding.
         let mut event: InputEvent = unsafe { std::mem::zeroed() };

@@ -102,7 +102,7 @@ def stage_xorg(root, module_dir):
     shutil.copy2(FIXTURES / 'macro_uinput_xorg.conf', root / 'etc/X11/xorg.conf')
     client = root / 'usr/bin/logilux-xorg-capture'
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2',
-                    FIXTURES / 'macro_uinput_xorg_client.c', '-o', client, '-lX11'], check=True)
+                    FIXTURES / 'macro_uinput_xorg_client.c', '-o', client, '-lX11', '-lXtst'], check=True)
     return [*programs, *keyboard_libraries, client]
 
 
