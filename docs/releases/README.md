@@ -33,6 +33,10 @@ A manual run without Publish is a build preview.
 Preflight lets manual runs and pull-request previews proceed without looking
 up a release. Publication requires a successful build, and the AUR job also
 requires successful GitHub publication.
+The release workflow pins Node.js 24 versions of the cache and artifact
+actions. The package build uploads its files as an archived workflow
+artifact. The publication jobs download that artifact before publishing
+to GitHub or AUR. [GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
 Pull requests affecting packaging build and install packages and exercise the
 GUI with synthetic devices and private IPC, without publication or AUR secrets.
 Each new preview replaces any earlier run for the same pull request. Tag builds
