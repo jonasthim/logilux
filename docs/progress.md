@@ -1,3 +1,13 @@
+## Keep large service replies from delaying other clients
+
+The service sends replies in short, nonblocking passes and resumes each reply
+at the last byte sent. Pending reads, replies and the outstanding firmware
+check share a bounded connection limit. The service expires replies that
+stay blocked for two seconds and sends the shutdown acknowledgement before teardown.
+The private-socket regression pauses a large profile snapshot, reads the
+service status from a second connection and resumes the original snapshot.
+Both replies retain their original request IDs and complete content.
+
 ## Keep the local service responsive while clients send requests
 
 The service reads incomplete socket requests in short passes and dispatches

@@ -164,9 +164,9 @@ reopen the installed app. Stopping ends live processing and macro playback; save
 profiles remain in the state directory. See
 [upgrades and diagnostics](#profiles-upgrades-and-diagnostics).
 
-The development service can answer complete requests while another client is
-still sending its request. Incomplete requests expire. Device commands still
-run one at a time.
+The development service can answer complete requests while other clients are
+still sending requests or reading large responses. It expires incomplete calls
+and replies that take too long to send. Device commands run one at a time.
 
 From a release archive, run `bin/logilux` or install as your normal user:
 
