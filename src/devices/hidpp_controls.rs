@@ -888,147 +888,152 @@ impl<T: Transport> Hidpp<T> {
             return Err(unavailable(RECONNECT_LIGHTING_DEVICE));
         }
         let mut last_attempted = None;
-        let mut verified = true;
-        for (index, change) in changes.iter().copied().enumerate() {
-            let mut before_setter = None;
-            let result = (|| {
-                match change {
-                    ModeChange::Onboard { feature, after, .. } => {
-                        verify_connection(&mut self)?;
-                        before_setter = Some(self.sent_commands());
-                        self.write_onboard_mode(feature, after)
-                    }
-                    ModeChange::Rgb { feature, before } => {
-                        // Onboard changes can refresh the lighting controls.
-                        let current = if index == 0 {
-                            before
-                        } else {
-                            self.read_rgb_control(feature)?
-                        };
-                        verify_connection(&mut self)?;
-                        let clusters = u8::from(enabled);
-                        if current[0] & SOFTWARE_CLUSTERS != clusters {
+        let forward = (|| {
+            let mut verified = true;
+            for (index, change) in changes.iter().copied().enumerate() {
+                let mut before_setter = None;
+                let result = (|| {
+                    match change {
+                        ModeChange::Onboard { feature, after, .. } => {
+                            verify_connection(&mut self)?;
                             before_setter = Some(self.sent_commands());
-                            self.write_rgb_clusters(feature, current, clusters)?;
+                            self.write_onboard_mode(feature, after)
                         }
-                        Ok(())
-                    }
-                    ModeChange::Legacy { feature, before } => {
-                        let expected = before.map(|state| [u8::from(enabled), state[1]]);
-                        let current = if index > 0 && before.is_some() {
-                            Some(self.read_legacy_lighting_control(feature)?)
-                        } else {
-                            before
-                        };
-                        verify_connection(&mut self)?;
-                        before_setter = Some(self.sent_commands());
-                        match expected {
-                            Some(expected) if Some(expected) != current => {
-                                self.write_legacy_lighting_control(feature, expected)
+                        ModeChange::Rgb { feature, before } => {
+                            // Onboard changes can refresh the lighting controls.
+                            let current = if index == 0 {
+                                before
+                            } else {
+                                self.read_rgb_control(feature)?
+                            };
+                            verify_connection(&mut self)?;
+                            let clusters = u8::from(enabled);
+                            if current[0] & SOFTWARE_CLUSTERS != clusters {
+                                before_setter = Some(self.sent_commands());
+                                self.write_rgb_clusters(feature, current, clusters)?;
                             }
-                            Some(_) => Ok(()),
-                            None => {
-                                self.request(feature.index, 8, &[u8::from(enabled)])?;
-                                verified = false;
-                                Ok(())
+                            Ok(())
+                        }
+                        ModeChange::Legacy { feature, before } => {
+                            let expected = before.map(|state| [u8::from(enabled), state[1]]);
+                            let current = if index > 0 && before.is_some() {
+                                Some(self.read_legacy_lighting_control(feature)?)
+                            } else {
+                                before
+                            };
+                            verify_connection(&mut self)?;
+                            before_setter = Some(self.sent_commands());
+                            match expected {
+                                Some(expected) if Some(expected) != current => {
+                                    self.write_legacy_lighting_control(feature, expected)
+                                }
+                                Some(_) => Ok(()),
+                                None => {
+                                    self.request(feature.index, 8, &[u8::from(enabled)])?;
+                                    verified = false;
+                                    Ok(())
+                                }
                             }
                         }
                     }
+                })();
+                if before_setter.is_some_and(|count| self.sent_commands() != count) {
+                    last_attempted = Some(index);
                 }
-            })();
-            if before_setter.is_some_and(|count| self.sent_commands() != count) {
-                last_attempted = Some(index);
+                result?;
             }
-            if let Err(error) = result {
-                if !self.is_healthy() {
-                    software_ids.retire(forward_id);
+            if let Err(error) = verify_connection(&mut self) {
+                if self.is_healthy() && !matches!(&error, Error::Timeout) {
+                    last_attempted = None;
                 }
-                let Some(last_attempted) = last_attempted else {
-                    return Err(error);
+                return Err(unavailable(&format!(
+                    "Could not confirm the control mode on the original device: {error}"
+                )));
+            }
+            Ok(verified)
+        })();
+        let error = match forward {
+            Ok(verified) => return Ok(verified),
+            Err(error) => error,
+        };
+        if !self.is_healthy() {
+            software_ids.retire(forward_id);
+        }
+        let Some(last_attempted) = last_attempted else {
+            return Err(error);
+        };
+        self.set_operation_deadline(rollback_deadline);
+        let mut recovery = Some(self);
+        // Keep the command lock when the reply was complete. A failed
+        // transport needs a new handle with a different software ID.
+        let mut problems = Vec::new();
+        // Changing onboard mode can reset the lighting controls even
+        // before the forward lighting setter is reached.
+        for (step, attempted) in changes.iter().copied().enumerate() {
+            if step > last_attempted {
+                match attempted {
+                    ModeChange::Legacy { before: None, .. } => {
+                        problems.push("Legacy lighting control could not be verified after restoring onboard mode".into());
+                        break;
+                    }
+                    ModeChange::Onboard { .. } => break,
+                    _ => {}
+                }
+            }
+            if recovery
+                .as_ref()
+                .is_none_or(|client: &Self| !client.is_healthy())
+            {
+                if let Some(failed) = recovery.take() {
+                    software_ids.retire(failed.software_id());
+                }
+                let Some(software_id) = software_ids.available(Some(forward_id)) else {
+                    problems.push(RECONNECT_LIGHTING_DEVICE.into());
+                    break;
                 };
-                self.set_operation_deadline(rollback_deadline);
-                let mut recovery = Some(self);
-                // Keep the command lock when the reply was complete. A failed
-                // transport needs a new handle with a different software ID.
-                let mut problems = Vec::new();
-                // Changing onboard mode can reset the lighting controls even
-                // before the forward lighting setter is reached.
-                for (step, attempted) in changes.iter().copied().enumerate() {
-                    if step > last_attempted {
-                        match attempted {
-                            ModeChange::Legacy { before: None, .. } => {
-                                problems.push("Legacy lighting control could not be verified after restoring onboard mode".into());
-                                break;
-                            }
-                            ModeChange::Onboard { .. } => break,
-                            _ => {}
-                        }
-                    }
-                    if recovery
-                        .as_ref()
-                        .is_none_or(|client: &Self| !client.is_healthy())
-                    {
-                        if let Some(failed) = recovery.take() {
-                            software_ids.retire(failed.software_id());
-                        }
-                        let Some(software_id) = software_ids.available(Some(forward_id)) else {
-                            problems.push(RECONNECT_LIGHTING_DEVICE.into());
-                            break;
-                        };
-                        match reopen(software_id, software_ids) {
-                            Ok(client) => recovery = Some(client),
-                            Err(error) => {
-                                problems.push(error.to_string());
-                                break;
-                            }
-                        }
-                    }
-                    let mut connection_failed = false;
-                    let mut verify = |client: &mut Self| {
-                        let result = verify_connection(client);
-                        connection_failed = result.is_err();
-                        result
-                    };
-                    if let Err(error) = recovery
-                        .as_mut()
-                        .unwrap()
-                        .restore_host_mode(attempted, &mut verify)
-                    {
+                match reopen(software_id, software_ids) {
+                    Ok(client) => recovery = Some(client),
+                    Err(error) => {
                         problems.push(error.to_string());
-                    }
-                    if connection_failed {
                         break;
                     }
                 }
-                if problems.is_empty()
-                    && let Err(error) = verify_connection(recovery.as_mut().unwrap())
-                {
-                    problems.push(error.to_string());
-                }
-                if let Some(client) = recovery.as_ref()
-                    && !client.is_healthy()
-                {
-                    software_ids.retire(client.software_id());
-                }
-                return Err(unavailable(&if problems.is_empty() {
-                    format!("Control change failed: {error}. Previous control restored.")
-                } else {
-                    format!(
-                        "Control change failed: {error}. Could not confirm restoration: {}",
-                        problems.join(". ")
-                    )
-                }));
+            }
+            let mut connection_failed = false;
+            let mut verify = |client: &mut Self| {
+                let result = verify_connection(client);
+                connection_failed = result.is_err();
+                result
+            };
+            if let Err(error) = recovery
+                .as_mut()
+                .unwrap()
+                .restore_host_mode(attempted, &mut verify)
+            {
+                problems.push(error.to_string());
+            }
+            if connection_failed {
+                break;
             }
         }
-        if let Err(error) = verify_connection(&mut self) {
-            if !self.is_healthy() {
-                software_ids.retire(forward_id);
-            }
-            return Err(unavailable(&format!(
-                "Could not confirm the control mode on the original device: {error}"
-            )));
+        if problems.is_empty()
+            && let Err(error) = verify_connection(recovery.as_mut().unwrap())
+        {
+            problems.push(error.to_string());
         }
-        Ok(verified)
+        if let Some(client) = recovery.as_ref()
+            && !client.is_healthy()
+        {
+            software_ids.retire(client.software_id());
+        }
+        Err(unavailable(&if problems.is_empty() {
+            format!("Control change failed: {error}. Previous control restored.")
+        } else {
+            format!(
+                "Control change failed: {error}. Could not confirm restoration: {}",
+                problems.join(". ")
+            )
+        }))
     }
     /// A failed transaction gets a new handle before another independent feature is queried.
     pub fn state_with_reconnect(self, reopen: impl FnMut() -> Result<Self>) -> HidppState {

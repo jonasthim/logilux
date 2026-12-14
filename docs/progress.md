@@ -487,6 +487,13 @@ The journal lives in the Linux account's home directory at
 `.local/state/logilux/hidpp-lighting/<boot-id>`. Daemons with different
 `HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
 reservations. Hosts sharing the account home use separate boot directories.
+An empty account-owned claim in `/run/logilux-hidpp` binds tracked HID++
+commands to the first Linux account on that boot and physical connection. The
+installed udev policy creates the directory on device add or refresh. The
+claim contains no device or profile data and survives account logout. Logind
+can remove per-user files in `/dev/shm` during IPC cleanup. A second account
+can use the tracked commands after reconnecting the receiver or device.
+[Logind IPC cleanup](https://github.com/systemd/systemd/blob/main/src/shared/clean-ipc.c).
 Under the interface lock, the service rechecks the connection before accessing
 the journal. Releasing the journal unlocks it even if a fork briefly holds an
 inherited descriptor. A test keeps a duplicate descriptor open while it
@@ -500,9 +507,12 @@ device type. A unit with no recognized type can still be identified as a
 mouse through verified DPI data. A cold profile lookup has a separate bounded
 read window before it starts the short mapping or macro-write deadline. If
 background command IDs run out, the desktop keeps its last successful manual
-read and suspends the automatic queue for that connection until reconnect.
-Lighting confirms the original device again after the last readback, and
-both forms of the desktop reply require exactly the requested endpoint.
+read, clears its loading indicator and suspends the automatic queue for that
+connection until reconnect. Lighting confirms the original device again after
+the last readback. A timed-out confirmation uses the recovery window to restore
+the old mode after rechecking the unit on the receiver. A confirmed replacement
+receives no restore command. Both forms of the desktop reply require the
+requested endpoint.
 Generated HID++ replies and desktop events verify these boundaries. A CachyOS
 guest tested macro and native mapping activation with an empty registry and
 40 ms per background discovery reply. Both recovered on the saved units.

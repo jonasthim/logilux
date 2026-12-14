@@ -233,19 +233,17 @@ fn native_activation_respects_effective_module_mask_before_any_tools() {
 
 #[test]
 fn native_upgrade_advances_only_an_exact_known_portable_revision() {
-    let root = root();
-    put(
-        root.path(),
-        "etc/udev/rules.d/60-logilux.rules",
-        PREVIOUS_RULES,
-    );
-    put(root.path(), "usr/lib/udev/rules.d/60-logilux.rules", RULES);
-    put(root.path(), "usr/lib/modules-load.d/logilux.conf", MODULES);
-    assert!(!status_at(root.path(), uid()).policy_installed);
-    let report = activate_at(root.path(), uid(), Vec::new).unwrap();
-    assert!(report.status.installed());
-    assert_eq!(
-        fs::read_to_string(root.path().join("etc/udev/rules.d/60-logilux.rules")).unwrap(),
-        RULES
-    );
+    for revision in [PREVIOUS_RULES, V2_RULES] {
+        let root = root();
+        put(root.path(), "etc/udev/rules.d/60-logilux.rules", revision);
+        put(root.path(), "usr/lib/udev/rules.d/60-logilux.rules", RULES);
+        put(root.path(), "usr/lib/modules-load.d/logilux.conf", MODULES);
+        assert!(!status_at(root.path(), uid()).policy_installed);
+        let report = activate_at(root.path(), uid(), Vec::new).unwrap();
+        assert!(report.status.installed());
+        assert_eq!(
+            fs::read_to_string(root.path().join("etc/udev/rules.d/60-logilux.rules")).unwrap(),
+            RULES
+        );
+    }
 }

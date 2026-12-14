@@ -290,7 +290,10 @@ through an authenticated one-shot helper. These share the native basenames;
 normal Linux precedence applies. Unknown administrator files and masks block
 replacement; only exact known installer revisions advance. Test normal
 installer invocation, policy presence/ownership, native install hooks, deferred
-activation in containers, removal, and the GUI retry path. Never activate test
+activation in containers, removal, and the GUI retry path. The current udev
+policy creates `/run/logilux-hidpp` on supported HID interface events. The
+boot-scoped directory has a root owner and the sticky bit. Logilux creates
+account-owned claim files there while running as the desktop user. Never activate test
 rules on the development host or run the GUI/session daemon as root.
 
 The successful AppImage administrator test uses the compiled inert authenticator

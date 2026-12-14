@@ -780,6 +780,7 @@ impl App {
                     if let Some(ticket) = &automatic {
                         if matches!(response, Response::AutomaticHidppReadPaused { .. }) {
                             self.automatic.pause(ticket);
+                            self.readings.clear_loading(&ticket.id);
                         } else {
                             self.automatic
                                 .complete(ticket, true, std::time::Instant::now());

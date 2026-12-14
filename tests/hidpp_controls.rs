@@ -1348,6 +1348,63 @@ fn changed_receiver_slot_after_successful_readback_is_unconfirmed() {
 }
 
 #[test]
+fn timed_out_final_identity_check_restores_the_original_unit() {
+    let forward = mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 0]),
+            (6, 5, vec![1, 1, 0], vec![1, 1, 0]),
+            (6, 5, vec![0], vec![0, 1, 0]),
+            (0, 0, vec![0, 3], vec![]),
+        ],
+        14,
+        Some((0, 0)),
+        true,
+        None,
+    );
+    let mut verified = 0;
+    let mut ids = LightingSoftwareIds::default();
+    let error = forward
+        .set_host_mode(
+            true,
+            None,
+            &mut ids,
+            |id, _| {
+                assert_ne!(id, 14);
+                let identity = [
+                    (0, 0, vec![0, 3], vec![9, 0, 0]),
+                    (9, 0, vec![], vec![0, 1, 2, 3, 4, 0, 0, 6, 5, 4, 3, 2, 1]),
+                ];
+                let mut steps = vec![
+                    (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+                    (6, 5, vec![0], vec![0, 1, 0]),
+                ];
+                steps.extend(identity.clone());
+                steps.extend([
+                    (6, 5, vec![1, 0, 0], vec![1, 0, 0]),
+                    (6, 5, vec![0], vec![0, 0, 0]),
+                ]);
+                steps.extend(identity);
+                Ok(mock_device(steps, id, None, true, None))
+            },
+            |client| {
+                verified += 1;
+                if verified > 1 {
+                    assert_eq!(client.identity()?.as_deref(), Some("01020304060504030201"));
+                }
+                Ok(())
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Operation timed out"));
+    assert!(error.contains("Previous control restored"));
+    assert_eq!(verified, 4);
+    assert_ne!(ids.available(None), Some(14));
+}
+
+#[test]
 fn changed_receiver_slot_after_restore_prevents_claiming_success() {
     let mut verified = 0;
     let error = timed_out_rgb_takeover()

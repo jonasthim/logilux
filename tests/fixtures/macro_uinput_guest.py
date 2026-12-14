@@ -33,7 +33,7 @@ def until(check, description, timeout=4):
     raise AssertionError(f'Timed out waiting for {description}')
 
 
-def request(op, body=None, *, timeout=4, state=STATE):
+def request(op, body=None, *, timeout=4, state=STATE, uid=USER):
     bootstrap = op in ('ServiceInfo', 'Shutdown')
     version = 1 if bootstrap else PROTOCOL
     request_id = next(REQUEST_IDS)
@@ -47,7 +47,7 @@ def request(op, body=None, *, timeout=4, state=STATE):
         msg['deadline_monotonic_ns'] = time.monotonic_ns() + int(timeout * 1_000_000_000)
     with socket.socket(socket.AF_UNIX) as stream:
         stream.settimeout(timeout)
-        os.seteuid(USER)
+        os.seteuid(uid)
         try:
             stream.connect(str(state/'service.sock'))
         finally:
