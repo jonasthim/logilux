@@ -241,9 +241,11 @@ limits. Document new releases in a new versioned note; published notes remain a
 record of that release. A docs-only follow-up is not the normal completion path.
 
 Release packaging and publishing are described in [the release guide](docs/releases/README.md).
-Rust CI pins Node.js 24 versions of the cache and artifact actions. The
-desktop jobs verify the source revision and both executable checksums after
-downloading the build artifact.
+Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
+job installs the compiler, CMake, NASM and development headers. The desktop,
+device, audio and camera workflow jobs install the runtime libraries and
+fixture tools, then verify the source revision and both executable checksums
+after downloading the build artifact.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
