@@ -235,8 +235,8 @@ lighting after focus settles, and restores the fallback values when leaving the
 linked app. Automatic HID++ controls and steering range restore only on the
 connection they changed. If that connection was replaced, an active linked
 profile can apply its saved values once the new connection is verified.
-If another tool changes the steering range during a linked session, Logilux
-keeps that range when the link releases it.
+Logilux preserves DPI, polling rate and steering range changes made by another
+tool while the linked profile is active.
 Imported and duplicated profiles start with automatic application off.
 Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the

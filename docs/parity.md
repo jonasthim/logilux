@@ -126,6 +126,11 @@ On the same wheel connection, a restore also checks the live range against
 the values the profile could have written. The service fixture covers focus
 loss and shutdown after an outside range change.
 [Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+Automatic mouse profiles also check live X and Y DPI and the polling rate
+before restore. The same locked HID++ operation preserves outside changes.
+Paired identity is checked again after the control read and between lighting
+zone writes.
+[Mouse profile verification](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
 
 The fwupd lookup runs off the daemon loop. A private D-Bus service and
 generated USB camera verify that macro cancellation completes while a

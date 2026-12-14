@@ -347,21 +347,43 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.dpi_info()?.map(|(_, state)| state))
     }
     pub fn set_dpi(&mut self, value: u16) -> Result<u16> {
+        self.set_dpi_if(value, |_, _| Ok(true)).map(|_| value)
+    }
+    pub(crate) fn set_dpi_if(
+        &mut self,
+        value: u16,
+        permit: impl FnOnce(&mut Self, &DpiState) -> Result<bool>,
+    ) -> Result<bool> {
+        self.set_dpi_for_owned_value(value, |_| true, permit)
+    }
+
+    pub(crate) fn set_dpi_for_owned_value(
+        &mut self,
+        value: u16,
+        still_owned: impl FnOnce(&DpiState) -> bool,
+        permit: impl FnOnce(&mut Self, &DpiState) -> Result<bool>,
+    ) -> Result<bool> {
         let (f, info) = self
             .dpi_info()?
             .ok_or_else(|| unavailable("Adjustable DPI 2201 is not advertised"))?;
+        if !still_owned(&info) {
+            return Ok(false);
+        }
         if !info.values.contains(&value) {
             return Err(unavailable(
                 "Selected DPI is outside the device's advertised values",
             ));
         }
+        if !info.supports_y_value(value) {
+            return Err(unavailable(
+                "Selected DPI is outside the Y sensor's advertised values",
+            ));
+        }
+        if !permit(self, &info)? {
+            return Ok(false);
+        }
         let [hi, lo] = value.to_be_bytes();
         if info.extended {
-            if !info.supports_y_value(value) {
-                return Err(unavailable(
-                    "Selected DPI is outside the Y sensor's advertised values",
-                ));
-            }
             let y = if info.y_current.is_some() {
                 [hi, lo]
             } else {
@@ -382,7 +404,7 @@ impl<T: Transport> Hidpp<T> {
             {
                 return Err(malformed("Extended DPI readback did not match"));
             }
-            return Ok(value);
+            return Ok(true);
         }
         self.request(f.index, 3, &[0, hi, lo])?;
         let data = self.request(f.index, 2, &[0])?;
@@ -392,7 +414,7 @@ impl<T: Transport> Hidpp<T> {
         if data[0] != 0 || readback != value {
             return Err(malformed("DPI readback did not match"));
         }
-        Ok(value)
+        Ok(true)
     }
     fn rate_info(&mut self) -> Result<Option<(Feature, RateState)>> {
         let extended = self.feature(0x8061)?;
@@ -448,13 +470,35 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.rate_info()?.map(|(_, state)| state))
     }
     pub fn set_report_rate(&mut self, hz: u16) -> Result<u16> {
+        self.set_report_rate_if(hz, |_, _| Ok(true)).map(|_| hz)
+    }
+    pub(crate) fn set_report_rate_if(
+        &mut self,
+        hz: u16,
+        permit: impl FnOnce(&mut Self, &RateState) -> Result<bool>,
+    ) -> Result<bool> {
+        self.set_report_rate_for_owned_value(hz, |_| true, permit)
+    }
+
+    pub(crate) fn set_report_rate_for_owned_value(
+        &mut self,
+        hz: u16,
+        still_owned: impl FnOnce(&RateState) -> bool,
+        permit: impl FnOnce(&mut Self, &RateState) -> Result<bool>,
+    ) -> Result<bool> {
         let (f, info) = self
             .rate_info()?
             .ok_or_else(|| unavailable("Adjustable report rate is not advertised"))?;
+        if !still_owned(&info) {
+            return Ok(false);
+        }
         if !info.values.contains(&hz) {
             return Err(unavailable(
                 "Selected report rate is not advertised by this device",
             ));
+        }
+        if !permit(self, &info)? {
+            return Ok(false);
         }
         let selector = if info.extended {
             (hz / 125).ilog2() as u8
@@ -465,7 +509,7 @@ impl<T: Transport> Hidpp<T> {
         if self.request(f.index, if info.extended { 2 } else { 1 }, &[])?[0] != selector {
             return Err(malformed("Report rate readback did not match"));
         }
-        Ok(hz)
+        Ok(true)
     }
     fn lighting_info(&mut self) -> Result<Option<(Feature, LightingState)>> {
         let (id, f) = if let Some(f) = self.feature(0x8071)? {
@@ -535,6 +579,14 @@ impl<T: Transport> Hidpp<T> {
         Ok(self.lighting_info()?.map(|(_, state)| state))
     }
     pub fn set_lighting(&mut self, lighting: &Lighting) -> Result<bool> {
+        self.set_lighting_guarded(lighting, |_| Ok(()))
+    }
+
+    pub(crate) fn set_lighting_guarded(
+        &mut self,
+        lighting: &Lighting,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<bool> {
         let (f, info) = self
             .lighting_info()?
             .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
@@ -586,6 +638,7 @@ impl<T: Transport> Hidpp<T> {
             commands.push(params);
         }
         for params in commands {
+            verify_connection(self)?;
             self.request(
                 f.index,
                 if info.feature_id == 0x8071 { 1 } else { 3 },
