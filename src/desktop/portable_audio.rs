@@ -33,6 +33,10 @@ impl Default for Setup {
 }
 
 impl Setup {
+    pub(super) fn available(&self) -> bool {
+        self.installer.is_some()
+    }
+
     fn start(&mut self, ctx: &egui::Context, install: Option<bool>) {
         let Some(installer) = self.installer.clone() else {
             return;
@@ -55,7 +59,7 @@ impl Setup {
 
 impl App {
     pub(super) fn portable_audio_card(&mut self, ui: &mut egui::Ui) {
-        if self.portable_audio.installer.is_none() {
+        if !self.portable_audio.available() {
             return;
         }
         ui.add_space(12.);

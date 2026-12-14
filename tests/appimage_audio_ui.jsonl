@@ -14,4 +14,12 @@
 {"action":"click_text","text":"Remove setup"}
 {"action":"assert_text","contains":["Set up direct audio"],"absent":["Remove setup"]}
 {"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0,"SaveProfile":0,"StartPlaybackEq":0,"StartMicrophone":0,"Shutdown":0}}
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_text","contains":["Select Logilux Microphone","Direct audio was unavailable","Open direct audio setup"]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"appimage-microphone-direct-setup.png"}
+{"action":"click_text","text":"Open direct audio setup"}
+{"action":"assert_text","contains":["Settings","Direct audio setup","Set up direct audio"],"absent":["Remove setup"]}
+{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1,"StopMicrophone":0,"RestartMicrophone":0,"ApplyDevice":0,"SaveProfile":0,"Shutdown":0}}
 {"action":"quit"}

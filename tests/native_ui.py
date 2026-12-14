@@ -429,7 +429,7 @@ def serve():
       snapshot['voice'].update(phase=phase,input=source,output=source if in_place else 'Logilux Microphone',
                                effects_bypassed=voice_baseline['bypass'],
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
-                               started_without_direct_policy=mode=='missing_microphone_policy',
+                               started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],update_pending=False))
      result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' and protocol_version>=25 else {'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
