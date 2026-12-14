@@ -149,4 +149,16 @@ Wayland fixtures covered opening and backing out of confirmation, installing,
 checking again after a staged result and showing a verified result. Physical
 device and desktop authorization behavior remains open.
 
+The real-daemon fixture also runs the actual Logilux service, fwupd 2.1.10,
+PolicyKit, and an HTTPS mirror together. It generates an isolated signing root,
+a signed synthetic camera cabinet, and a private remote. fwupd identifies the
+cabinet’s remote in the extra container-checksum record. The previous installer
+rejected that record as a second firmware release. The revised installer
+accepts the record when its SHA-256 matches the selected download. It still
+rejects a second versioned release or a different cabinet checksum. The
+Logilux service twice rejected shutdown during the test update, verified
+1.2.4 afterward, and reported 1.2.4 with no pending upgrade on the next check.
+The script creates no trust roots or update history on the host. Physical
+install and recovery remain open.
+[fwupd cabinet detail construction](https://github.com/fwupd/fwupd/blob/2.1.10/src/fu-engine.c#L4978-L5018) ·
 [Synthetic confirmation](../images/firmware-inventory/camera-firmware-confirm.png).

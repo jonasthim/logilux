@@ -159,7 +159,7 @@ fn install_with(
         .map_err(|_| {
             Error::Unavailable("fwupd could not inspect the downloaded firmware".into())
         })?;
-    verify_details(&details, &target, selected)?;
+    verify_details(&details, &target, selected, &offer.checksum)?;
     cabinet.rewind()?;
     let current = install_target(fwupd, guid, installed)?;
     if current != target
@@ -367,9 +367,14 @@ fn https_uri(input: &str) -> Option<Uri> {
     .then_some(uri)
 }
 
-fn verify_details(rows: &[Row], target: &FirmwareTarget, selected: &str) -> Result<()> {
-    // fwupd can queue every matching component in a cabinet. The only other
-    // allowed release record is the cabinet checksum with no version field.
+fn verify_details(
+    rows: &[Row],
+    target: &FirmwareTarget,
+    selected: &str,
+    cabinet_checksum: &str,
+) -> Result<()> {
+    // fwupd can queue every matching component in a cabinet. It describes the
+    // container separately and can identify the remote that supplied it.
     const TRUSTED_PAYLOAD_AND_METADATA: u64 = 3;
     if let [row] = rows
         && super::guids(row).any(|guid| target.guids.contains(&guid))
@@ -379,7 +384,7 @@ fn verify_details(rows: &[Row], target: &FirmwareTarget, selected: &str) -> Resu
     {
         let mut firmware = releases
             .iter()
-            .filter(|row| row.len() != 1 || !row.contains_key("Checksum"));
+            .filter(|row| !cabinet_details(row, cabinet_checksum));
         if let Some(release) = firmware.next()
             && firmware.next().is_none()
             && version(release).as_deref() == Some(selected)
@@ -396,6 +401,16 @@ fn verify_details(rows: &[Row], target: &FirmwareTarget, selected: &str) -> Resu
     Err(Error::Unavailable(
         "fwupd did not report one trusted release for the selected device and version".into(),
     ))
+}
+
+fn cabinet_details(row: &Row, checksum: &str) -> bool {
+    row.keys()
+        .all(|key| matches!(key.as_str(), "Checksum" | "RemoteId"))
+        && string(row, "Checksum").is_some_and(|digests| {
+            digests
+                .split(',')
+                .any(|digest| digest.eq_ignore_ascii_case(checksum))
+        })
 }
 
 fn download(offer: &Offer) -> Result<File> {
@@ -593,6 +608,7 @@ mod tests {
         Verified,
         Unsigned,
         ReplacedOffer,
+        MismatchedCabinetDigest,
         Staged,
         Composite,
     }
@@ -657,7 +673,18 @@ mod tests {
                         "Release".into(),
                         field(vec![
                             details,
-                            [("Checksum".into(), field(checksum()))].into(),
+                            [
+                                (
+                                    "Checksum".into(),
+                                    field(if self.scenario == Scenario::MismatchedCabinetDigest {
+                                        "0".repeat(64)
+                                    } else {
+                                        format!("{},{}", checksum(), "1".repeat(40))
+                                    }),
+                                ),
+                                ("RemoteId".into(), field("local-fixture".to_owned())),
+                            ]
+                            .into(),
                         ]),
                     ),
                 ]
@@ -730,6 +757,11 @@ mod tests {
             (
                 Scenario::ReplacedOffer,
                 Err("selected upgrade changed"),
+                ["inspect"].as_slice(),
+            ),
+            (
+                Scenario::MismatchedCabinetDigest,
+                Err("one trusted release"),
                 ["inspect"].as_slice(),
             ),
             (

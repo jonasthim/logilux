@@ -229,7 +229,10 @@ binds approval to the checked USB connection, fwupd device ID and upgrade
 checksum, then exposes progress without keeping the UI waiting for the update
 reply. Private system-bus tests cover changed offers, re-enumeration, duplicate
 requests, restart protection and verified readback. The desktop uses IPC 28
-for firmware approval and progress.
+for firmware approval and progress. A separate end-to-end fixture uses real
+fwupd and a private HTTPS remote. It reproduced a rejected cabinet whose
+checksum record included the remote ID, then verified the update after the
+parser accepted that matching record.
 [Firmware installation evidence](research/2026-12-11-firmware-inventory.md#install-one-fwupd-upgrade).
 
 ## Keep explicit service restart approval with the queued action
