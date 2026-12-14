@@ -83,6 +83,7 @@ pub(super) struct Readings {
     issues: BTreeMap<String, &'static str>,
     errors: BTreeMap<String, String>,
     pub(super) proof: BTreeMap<String, BTreeSet<Feature>>,
+    pub stale_hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
     pub hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
     pub headsets: BTreeMap<String, crate::devices::centurion::HeadsetState>,
     pub cameras: BTreeMap<String, Vec<crate::camera::CameraControl>>,
@@ -137,7 +138,9 @@ impl Readings {
             .flatten()
     }
     pub fn loading(&mut self, id: &str) {
-        self.issues.insert(id.into(), "Reading device…");
+        if !self.stale_hidpp.contains_key(id) {
+            self.issues.insert(id.into(), "Reading device…");
+        }
     }
     pub fn clear_loading(&mut self, id: &str) {
         if self.issues.get(id) == Some(&"Reading device…") {
@@ -160,6 +163,7 @@ impl Readings {
         self.cameras.remove(id);
         self.headsets.remove(id);
         self.hidpp.remove(id);
+        self.stale_hidpp.remove(id);
         self.issues.insert(id.into(), reason);
     }
     pub fn invalidate_read(&mut self, id: &str) {
@@ -172,6 +176,20 @@ impl Readings {
     }
     pub fn failed(&mut self, id: &str, error: &str) {
         self.invalidate_read(id);
+        self.errors
+            .insert(id.into(), error.chars().take(512).collect());
+    }
+    pub fn failed_paired_read(&mut self, id: &str, error: &str) {
+        if let Some(state) = self.hidpp.remove(id) {
+            self.stale_hidpp.insert(id.into(), state);
+        }
+        self.proof.remove(id);
+        let reason = if self.stale_hidpp.contains_key(id) {
+            "Last reading · settings may have changed"
+        } else {
+            "Read failed · read again"
+        };
+        self.issues.insert(id.into(), reason);
         self.errors
             .insert(id.into(), error.chars().take(512).collect());
     }
@@ -252,6 +270,7 @@ impl Readings {
                     let id = &entry.device.id;
                     self.issues.remove(id);
                     self.errors.remove(id);
+                    self.stale_hidpp.remove(id);
                     let mut connection = Connection::from(&entry.device);
                     if let Some(previous) = self.connections.get(id) {
                         connection.retain_known_identity(previous);

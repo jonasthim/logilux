@@ -2131,6 +2131,100 @@ mod tests {
     }
 
     #[test]
+    fn failed_paired_reads_keep_stale_values_without_granting_write_proof() {
+        use crate::devices::{
+            hidpp_controls::{HidppState, RateState},
+            registry::{ProbedDevice, endpoint_device},
+        };
+        let source = review_hidpp_source("receiver");
+        let state = HidppState {
+            identity: Some("unit".into()),
+            report_rate: Some(RateState {
+                current: 1000,
+                values: vec![125, 1000],
+                extended: false,
+            }),
+            ..Default::default()
+        };
+        let device = endpoint_device(&source, 1, &state);
+        let id = device.id.clone();
+        let (mut app, _, events, _t) = app();
+        app.editor.snapshot.devices = vec![device.clone()];
+        let manual_read = Response::HidppStates(vec![ProbedDevice { device, state }]);
+        let at = std::time::SystemTime::now();
+        app.readings.observe(&manual_read, at);
+        let epoch = app.readings.connection_epoch(&id).unwrap();
+        let now = std::time::Instant::now();
+        app.automatic.reconcile(
+            &[automatic::ReadState {
+                id: id.clone(),
+                epoch,
+                stamp: Some(at),
+            }],
+            now,
+        );
+        let after_retry = now + std::time::Duration::from_secs(60);
+        for _ in 0..4 {
+            let ticket = app.automatic.next(Some(&id), after_retry).unwrap();
+            app.readings.loading(&id);
+            let request = Request::AutomaticReadDevice {
+                device_id: id.clone(),
+                connection_epoch: ticket.epoch,
+            };
+            events
+                .send(worker::Event::Reply {
+                    request: Some(request),
+                    result: Err("Operation timed out".into()),
+                })
+                .unwrap();
+            app.receive();
+            assert_eq!(app.readings.last_read(&id), Some(at));
+            assert!(app.readings.current_stamp(&id).is_none());
+            assert!(!app.readings.proof.contains_key(&id));
+        }
+        let ticket = app
+            .automatic
+            .next(Some(&id), after_retry)
+            .expect("pool exhaustion can be reported");
+        let request = Request::AutomaticReadDevice {
+            device_id: id.clone(),
+            connection_epoch: ticket.epoch,
+        };
+        events
+            .send(worker::Event::Reply {
+                request: Some(request),
+                result: Ok(Response::AutomaticHidppReadPaused {
+                    device_id: id.clone(),
+                }),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.automatic.paused(&id));
+        assert!(!app.readings.hidpp.contains_key(&id));
+        assert_eq!(
+            app.readings.stale_hidpp[&id]
+                .report_rate
+                .as_ref()
+                .unwrap()
+                .current,
+            1000
+        );
+        assert_eq!(app.readings.last_read(&id), Some(at));
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::ProbeDevice {
+                    device_id: id.clone(),
+                }),
+                result: Ok(manual_read),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.readings.stale_hidpp.is_empty());
+        assert!(app.readings.current_stamp(&id).is_some());
+        assert!(app.readings.proof.contains_key(&id));
+    }
+
+    #[test]
     fn review_receiver_endpoint_ids_and_slots_must_be_canonical() {
         use crate::devices::{
             hidpp_controls::HidppState,

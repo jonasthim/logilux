@@ -71,6 +71,7 @@ enum HidppRead {
     Manual,
     Automatic,
     Profile,
+    Refresh,
 }
 
 struct ServiceLock(File);
@@ -2018,7 +2019,7 @@ impl Service {
                             &connections,
                             &device,
                             deadline,
-                            HidppRead::Manual,
+                            HidppRead::Refresh,
                         )
                         && connections.owns_hid(&self.sysfs, &device)
                     {
@@ -2294,7 +2295,7 @@ impl Service {
                 let device = self.device_registry.resolve(&physical, &device_id)?;
                 let check_connection = || {
                     connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
-                    Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
+                    Error::HidDeviceChanged("The lighting device reconnected. Read its settings to confirm the control mode.")
                 )
                 };
                 let address = device
@@ -2329,7 +2330,7 @@ impl Service {
                 let mut switch_and_read = || -> Result<_> {
                     let now = Instant::now();
                     check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
-                    let deadline = now + HOST_CONTROL_BUDGET;
+                    let deadline = now + HOST_CONTROL_RECOVERY_CUTOFF;
                     let forward = crate::devices::registry::open_lighting_verified(
                         &self.sysfs,
                         &connections,
@@ -2337,6 +2338,7 @@ impl Service {
                         now + HOST_CONTROL_FORWARD_BUDGET,
                         forward_id,
                         &mut software_ids,
+                        true,
                     )?;
                     let verified = forward.set_host_mode(
                         enabled,
@@ -2350,6 +2352,7 @@ impl Service {
                                 deadline,
                                 software_id,
                                 ids,
+                                true,
                             )
                         },
                         |client| {
@@ -2369,6 +2372,7 @@ impl Service {
                             deadline,
                             software_id,
                             &mut software_ids,
+                            true,
                         )?;
                         let entries = crate::devices::registry::read_tracked_device(
                             client, &device, true, &mut software_ids
@@ -2396,11 +2400,8 @@ impl Service {
                         Ok(_) => connection_error,
                     });
                 }
-                journal.write(software_ids).map_err(|error| Error::Unavailable(format!(
-                    "The lighting recovery record could not be updated: {error}. Read live settings to refresh available controls. {RECONNECT_LIGHTING_DEVICE}"
-                )))?;
+                let (entries, verified) = journal.finish_control(software_ids, result)?;
                 drop(journal);
-                let (entries, verified) = result?;
                 for entry in &entries {
                     self.device_registry.observe_endpoint(entry.clone());
                 }
@@ -2748,7 +2749,7 @@ impl Service {
                     "Reconnect the USB receiver, then read the paired device again.".into(),
                 )
             }),
-            HidppRead::Automatic | HidppRead::Profile => ids
+            HidppRead::Automatic | HidppRead::Profile | HidppRead::Refresh => ids
                 .available_background()
                 .ok_or(Error::BackgroundHidppPaused),
         }?;
@@ -2762,6 +2763,7 @@ impl Service {
             deadline,
             id,
             &mut ids,
+            matches!(read, HidppRead::Automatic | HidppRead::Manual),
         )
         .and_then(|client| {
             registry::read_tracked_device(

@@ -104,6 +104,20 @@ impl AutomaticReads {
         self.entries.get(id).is_some_and(|entry| entry.paused)
     }
     pub fn complete(&mut self, ticket: &Ticket, success: bool, now: Instant) -> bool {
+        self.complete_read(ticket, success, now, false)
+    }
+
+    pub fn fail_paired_read(&mut self, ticket: &Ticket, now: Instant) {
+        self.complete_read(ticket, false, now, true);
+    }
+
+    fn complete_read(
+        &mut self,
+        ticket: &Ticket,
+        success: bool,
+        now: Instant,
+        paired: bool,
+    ) -> bool {
         let Some(entry) = self.finish(ticket) else {
             return false;
         };
@@ -115,6 +129,7 @@ impl AutomaticReads {
             entry.due = match entry.failures {
                 1 => Some(now + Duration::from_secs(2)),
                 2 => Some(now + Duration::from_secs(5)),
+                3 | 4 if paired => Some(now + Duration::from_secs(10)),
                 _ => None,
             };
         }

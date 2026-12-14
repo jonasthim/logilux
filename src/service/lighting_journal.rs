@@ -63,6 +63,23 @@ fn claim_connection(directory: &Path, boot_id: &str, connection: &HidConnection)
     Ok(())
 }
 
+fn check_device_access(endpoint: &Path) -> Result<()> {
+    use std::os::unix::fs::FileTypeExt;
+    // Ask the kernel for the same read/write access that the command needs.
+    // An inactive desktop with a stale inventory cannot reserve the interface.
+    let device = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(endpoint)?;
+    if !device.metadata()?.file_type().is_char_device() {
+        return Err(Error::Unavailable(
+            "The HID interface is no longer available.".into(),
+        ));
+    }
+    Ok(())
+}
+
 // The effective UID, rather than a launcher's HOME or XDG environment, owns
 // any unanswered HID++ transaction.
 fn account_home() -> Result<PathBuf> {
@@ -137,6 +154,7 @@ impl<'a> Journal<'a> {
     ) -> Result<Self> {
         let state_directory = account_home()?.join(".local/state/logilux/hidpp-lighting");
         let journal = Self::acquire_in(&state_directory, endpoint, slot, boot_id, connection)?;
+        check_device_access(endpoint)?;
         claim_connection(Path::new(CLAIM_DIRECTORY), boot_id, connection)?;
         Ok(journal)
     }
@@ -232,6 +250,28 @@ impl<'a> Journal<'a> {
         Ok(LightingSoftwareIds::default())
     }
 
+    pub(super) fn finish_control<T>(
+        &self,
+        software_ids: LightingSoftwareIds,
+        result: Result<(T, bool)>,
+    ) -> Result<(T, bool)> {
+        if let Err(error) = self.write(software_ids) {
+            use crate::devices::hidpp_controls::RECONNECT_LIGHTING_DEVICE;
+            let outcome = match &result {
+                Ok((_, true)) => "The control mode was verified.".into(),
+                Ok((_, false)) => {
+                    "The device acknowledged the change. Lighting ownership remains unverified."
+                        .into()
+                }
+                Err(error) => error.to_string(),
+            };
+            return Err(Error::Unavailable(format!(
+                "{outcome}\nThe lighting recovery record could not be updated: {error}. Read live settings to refresh available controls. {RECONNECT_LIGHTING_DEVICE}"
+            )));
+        }
+        result
+    }
+
     pub(super) fn write(&self, software_ids: LightingSoftwareIds) -> Result<()> {
         if software_ids == LightingSoftwareIds::default() {
             return match fs::remove_file(&self.record) {
@@ -263,6 +303,45 @@ impl<'a> Journal<'a> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn journal_write_failure_keeps_the_hardware_outcome_in_the_error() {
+        let fixture = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let observation = fixture.path().join("hid");
+        fs::create_dir(&observation).unwrap();
+        fs::write(observation.join("uevent"), "HID_NAME=Lighting fixture\n").unwrap();
+        let connection = HidConnection::read(fixture.path(), &observation).unwrap();
+        let journal = Journal::acquire_in(
+            fixture.path(),
+            Path::new("/dev/hidraw7"),
+            2,
+            "boot",
+            &connection,
+        )
+        .unwrap();
+        fs::create_dir(&journal.record).unwrap();
+        for (result, expected) in [
+            (Ok(((), true)), "The control mode was verified."),
+            (Ok(((), false)), "Lighting ownership remains unverified."),
+            (
+                Err(Error::Unavailable("Previous control restored.".into())),
+                "Previous control restored.",
+            ),
+        ] {
+            let error = journal
+                .finish_control(LightingSoftwareIds::default(), result)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(
+                error.contains("The lighting recovery record could not be updated"),
+                "{error}"
+            );
+        }
+    }
 
     #[test]
     fn competing_daemons_share_a_lock_and_keep_reservations_until_reconnection() {

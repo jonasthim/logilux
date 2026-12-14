@@ -473,6 +473,27 @@ checks that the launcher returned a timeout. It gives the fake AppImage time
 to start on a loaded runner before checking that the helper exited. The earlier
 fixture could hit the deadline after opening an empty PID file.
 
+## Keep paired HID++ reads and rollback usable under contention
+
+A complete Busy reply during final lighting verification now starts recovery.
+The service rechecks the original unit before restoring its settings. A confirmed
+identity or connection change still stops the write. If the recovery journal
+update fails, the notice retains the hardware result alongside the journal error.
+
+The lighting deadline allows an in-progress USB output report to complete before
+the recovery window begins. Later writes cannot start past their phase cutoff.
+The synchronous Linux USB HID calls allow five seconds for each output report.
+A generated slow-send case checks that a handle with an overdue send cannot
+consume its response or issue another command.
+[Linux USB HID output](https://github.com/torvalds/linux/blob/master/drivers/hid/usbhid/hid-core.c#L853-L920).
+
+Cold profile discovery and optional paired readback after Apply return promptly
+if another command holds the HID interface. Optional readback uses background
+command IDs, leaving the manual pool available. An automatic paired read that
+fails leaves the previous values visible as stale and clears their write proof.
+Retries can reach the background pool's paused response, and a fresh manual read
+restores proof. Reconnect clears stale values for the previous connection.
+
 ## Restore hardware control after rejected lighting takeover
 
 The control action reads the original onboard mode and RGB ownership before
@@ -496,8 +517,10 @@ The journal lives in the Linux account's home directory at
 reservations. Hosts sharing the account home use separate boot directories.
 An empty account-owned claim in `/run/logilux-hidpp` binds tracked HID++
 commands to the first Linux account on that boot and physical connection. The
-installed udev policy creates the directory on device add or refresh. The
-claim contains no device or profile data and survives account logout. Logind
+installed udev policy creates the directory on device add or refresh. Before
+claiming the connection, the daemon checks that the kernel grants its current
+account read/write access to the actual hidraw node. The claim contains no
+device or profile data and survives account logout. Logind
 can remove per-user files in `/dev/shm` during IPC cleanup. A second account
 can use the tracked commands after reconnecting the receiver or device.
 [Logind IPC cleanup](https://github.com/systemd/systemd/blob/main/src/shared/clean-ipc.c).

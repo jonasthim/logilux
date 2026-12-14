@@ -1048,6 +1048,12 @@ def test_lighting_claim_after_account_change():
 
     with ExitStack() as cleanup:
         emulator, path = start_emulator(cleanup)
+        second = start(cleanup, [APP, 'daemon', '--state-dir', str(other_state)], **as_other)
+        until(lambda: (other_state / 'service.sock').exists(), 'second lighting owner')
+        device = attached(path, other_state, other)
+        inactive = set_control(device, True, other_state, other)
+        assert 'Permission denied' in inactive['Err']['message'], inactive
+
         first = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
         until(lambda: (STATE / 'service.sock').exists(), 'first lighting owner')
         device = attached(path)
@@ -1056,8 +1062,6 @@ def test_lighting_claim_after_account_change():
         assert first.wait(timeout=4) == 0
 
         os.chown(path, other, other)
-        second = start(cleanup, [APP, 'daemon', '--state-dir', str(other_state)], **as_other)
-        until(lambda: (other_state / 'service.sock').exists(), 'second lighting owner')
         device = attached(path, other_state, other)
         original = mode(device, other_state, other)
         refused = set_control(device, False, other_state, other)
