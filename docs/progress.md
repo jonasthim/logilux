@@ -104,6 +104,18 @@ confirmed the private runtime directory was left empty. All seven CLI tests
 passed. The package checks exercise the flag and compare the AppImage output
 with the intended release version.
 
+## Verify microphone upgrades across service protocol versions
+
+The shared upgrade fixture discovers each running service's build and protocol
+from its bootstrap response. The public 0.35.0 and 0.36.0 AppImage pair passed
+on protocol 24. The public 0.41.0 AppImage and the local 0.42.0 preview passed
+across protocols 25 and 26. The [preview source](https://github.com/jonasthim/logilux/commit/4fa20231b510f124f38a9f86ec1b78eef26f28e4)
+kept the same generated source, capture stream and defaults. Robot stayed
+active when automatic replacement was refused. Explicit Stop returned the
+recorder to dry audio, and the new service reopened the saved profile and
+restored the effect. The preview also passed the separate retired-endpoint
+check with two PipeWire servers. These tests used generated audio.
+
 ## Report direct microphone activity on the selected input
 
 A background-running PipeWire source can have no recorder. The direct audio
