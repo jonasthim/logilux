@@ -56,6 +56,7 @@ impl App {
             pairing_inventory: Default::default(),
             pairing_read_visit: None,
             firmware_updates: Default::default(),
+            firmware_check_pending: None,
             pairing_confirmation: None,
             pairing_poll_at: None,
             pairing_cancel_pending: None,
@@ -1575,7 +1576,7 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
     #[test]
-    fn microphone_restart_requires_an_active_snapshot_for_the_requested_input() {
+    fn microphone_restart_requires_an_active_status_for_the_requested_input() {
         for failure in [
             "rejected",
             "wrong reply",
@@ -1595,16 +1596,16 @@ mod tests {
                 "wrong reply" => Ok(Response::Message("unexpected reply".into())),
                 "wrong source" => {
                     snapshot.voice.input = "another source".into();
-                    Ok(Response::Snapshot(Box::new(snapshot)))
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
                 }
                 "worker failed" => {
                     snapshot.voice.phase = "Failed".into();
                     snapshot.voice.error = Some("Capture ended".into());
-                    Ok(Response::Snapshot(Box::new(snapshot)))
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
                 }
                 "stopped" => {
                     snapshot.voice.phase = "Stopped".into();
-                    Ok(Response::Snapshot(Box::new(snapshot)))
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
                 }
                 _ => unreachable!(),
             };
@@ -1638,7 +1639,7 @@ mod tests {
             events
                 .send(worker::Event::Reply {
                     request: Some(retry),
-                    result: Ok(Response::Snapshot(Box::new(ready))),
+                    result: Ok(Response::MicrophoneRestarted(ready.voice)),
                 })
                 .unwrap();
             a.receive();
@@ -1653,15 +1654,12 @@ mod tests {
         set_microphone_update_pending(&mut app.editor.snapshot.voice, true);
         app.restart_voice();
         let restart = requests.recv().unwrap();
-        let mut wrong = app.editor.snapshot.clone();
-        let mut other = wrong.audio_sources[0].clone();
-        other.name = "other".into();
-        wrong.audio_sources.push(other);
-        wrong.voice.input = "other".into();
+        let mut status = app.editor.snapshot.voice.clone();
+        status.input = "other".into();
         events
             .send(worker::Event::Reply {
                 request: Some(restart),
-                result: Ok(Response::Snapshot(Box::new(wrong))),
+                result: Ok(Response::MicrophoneRestarted(status)),
             })
             .unwrap();
         app.receive();
@@ -1682,7 +1680,9 @@ mod tests {
         events
             .send(worker::Event::Reply {
                 request: Some(restart),
-                result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+                result: Ok(Response::MicrophoneRestarted(
+                    a.editor.snapshot.voice.clone(),
+                )),
             })
             .unwrap();
         let mut stopped = a.editor.snapshot.clone();

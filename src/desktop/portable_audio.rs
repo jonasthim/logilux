@@ -86,7 +86,7 @@ impl App {
             }
             if files.different_native_policy {
                 ui.label(RichText::new(
-                    "The native Logilux package has a different audio policy and takes precedence in the standard audio setup.",
+                    "The system-installed Logilux audio policy takes precedence in the standard setup. Install a native package that matches this AppImage, then sign out and back in.",
                 ).color(MUTED).small());
             }
             let installed = files.status.installed();
@@ -119,6 +119,15 @@ impl App {
                 setup.job = None;
                 if let Some(result) = change {
                     self.notice = Some(match result {
+                        Ok(()) if files.status == SetupStatus::Current
+                            && files.different_native_policy =>
+                        {
+                            (
+                                "AppImage audio files updated. The native Logilux audio policy still takes precedence in the standard setup."
+                                    .into(),
+                                false,
+                            )
+                        }
                         Ok(()) if files.status == SetupStatus::Current => (
                             "Audio files match this AppImage. Sign out and back in to enable them."
                                 .into(),

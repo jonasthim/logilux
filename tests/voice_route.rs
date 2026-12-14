@@ -301,11 +301,10 @@ fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
             })
             .unwrap();
     }
-    let status = |response| {
-        let Response::Snapshot(snapshot) = response else {
-            panic!("expected service snapshot")
-        };
-        snapshot.voice
+    let status = |response| match response {
+        Response::Snapshot(snapshot) => snapshot.voice,
+        Response::MicrophoneRestarted(status) => status,
+        _ => panic!("expected microphone status"),
     };
     // WirePlumber 0.4 can prefer the monitor over the low-priority source.
     let default_before = (!direct).then(|| pactl(&["get-default-source"]));
@@ -1082,7 +1081,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     };
     let output = started.voice.output;
     let old_capture = capture_child(daemon.child.id());
-    let Response::Snapshot(restarted) = client
+    let Response::MicrophoneRestarted(restarted) = client
         .request(Request::RestartMicrophone {
             source: source.clone().into(),
             profile_id: b.id,
@@ -1092,9 +1091,9 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     else {
         panic!("restart")
     };
-    assert_eq!(restarted.voice.output, output);
-    assert_eq!(restarted.voice.input, source);
-    assert!(restarted.voice.error.is_none());
+    assert_eq!(restarted.output, output);
+    assert_eq!(restarted.input, source);
+    assert!(restarted.error.is_none());
     let deadline = Instant::now() + Duration::from_secs(2);
     while std::path::Path::new(&format!("/proc/{old_capture}")).exists() {
         assert!(Instant::now() < deadline, "old capture not reaped");
@@ -1117,7 +1116,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     };
     assert_eq!(kept_live.voice.output, output);
     assert!(kept_live.voice.error.is_none());
-    assert!(kept_live.voice.frames > restarted.voice.frames);
+    assert!(kept_live.voice.frames > restarted.frames);
     std::fs::remove_file(&fault).unwrap();
     for (input, profile_id, device_id) in [
         ("missing-logilux-test-input".into(), b.id, "synthetic"),

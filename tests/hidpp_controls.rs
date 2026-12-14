@@ -12,6 +12,7 @@ use std::{collections::VecDeque, time::Duration};
 struct Wire {
     steps: VecDeque<(u8, u8, Vec<u8>, Vec<u8>)>,
     reply: Option<Vec<u8>>,
+    timeout_at: Option<(u8, u8)>,
 }
 impl Transport for Wire {
     fn send(&mut self, data: &[u8]) -> Result<()> {
@@ -24,6 +25,10 @@ impl Transport for Wire {
         assert_eq!(&data[1..4], &[255, feature, (function << 4) | 12]);
         assert_eq!(&data[4..4 + args.len()], args);
         assert!(data[4 + args.len()..].iter().all(|n| *n == 0));
+        if self.timeout_at == Some((feature, function)) {
+            self.timeout_at = None;
+            return Ok(());
+        }
         let mut reply = vec![0; 20];
         reply[..4].copy_from_slice(&[17, 255, feature, (function << 4) | 12]);
         reply[4..4 + response.len()].copy_from_slice(&response);
@@ -36,10 +41,14 @@ impl Transport for Wire {
 }
 type Step = (u8, u8, Vec<u8>, Vec<u8>);
 fn device(steps: Vec<Step>) -> Hidpp<Wire> {
+    device_with_timeout(steps, None)
+}
+fn device_with_timeout(steps: Vec<Step>, timeout_at: Option<(u8, u8)>) -> Hidpp<Wire> {
     Hidpp::connect(
         Wire {
             steps: steps.into(),
             reply: None,
+            timeout_at,
         },
         255,
         ReportSupport {
@@ -558,7 +567,7 @@ fn version_zero_led_control_is_rejected_before_any_mode_setter() {
 }
 #[test]
 fn keyboard_report_rate_can_be_applied_without_a_mouse_dpi_write() {
-    let mut d = device(vec![
+    let d = device(vec![
         (0, 0, vec![0x81, 0], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
         (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
@@ -570,10 +579,105 @@ fn keyboard_report_rate_can_be_applied_without_a_mouse_dpi_write() {
         (0, 0, vec![0x80, 0x70], vec![0, 0, 0]),
     ]);
     let report = d
-        .apply_settings("keyboard", &Default::default(), false)
+        .apply_settings("keyboard", &Default::default(), false, || {
+            panic!("a healthy session can apply every supported setting")
+        })
         .unwrap();
     assert!(report.applied.iter().any(|a| a.contains("1000 Hz")));
 }
+fn mouse_with_timed_out_dpi() -> Hidpp<Wire> {
+    let mut steps = vec![(0, 0, vec![0x81, 0], vec![0, 0, 0])];
+    let mut dpi = dpi_steps(1600);
+    dpi.pop(); // The setter receives no reply and this session cannot read back.
+    steps.extend(dpi);
+    device_with_timeout(steps, Some((9, 3)))
+}
+
+#[test]
+fn apply_reconnects_without_repeating_a_timed_out_dpi_write() {
+    let settings = logilux::model::DeviceSettings {
+        dpi: vec![1600],
+        active_dpi: 0,
+        ..Default::default()
+    };
+    let mut reopened = false;
+    let report = mouse_with_timed_out_dpi()
+        .apply_settings("mouse", &settings, true, || {
+            assert!(!reopened, "expected one new connection");
+            reopened = true;
+            Ok(device(vec![
+                (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+                (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
+                (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
+                (5, 0, vec![], vec![0x8b]),
+                (5, 1, vec![], vec![1]),
+                (5, 2, vec![1], vec![]),
+                (5, 1, vec![], vec![1]),
+                (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+                (0, 0, vec![0x80, 0x70], vec![0, 0, 0]),
+            ]))
+        })
+        .unwrap();
+    assert!(reopened);
+    assert_eq!(report.applied, ["Report rate 1000 Hz (readback verified)"]);
+    assert_eq!(report.errors.len(), 2);
+    assert!(report.errors[0].starts_with("DPI:"));
+    assert!(report.errors[0].contains("timed out"));
+    assert!(report.errors[1].starts_with("Lighting:"));
+}
+
+#[test]
+fn apply_stops_if_the_reconnected_device_switched_to_onboard_mode() {
+    let settings = logilux::model::DeviceSettings {
+        dpi: vec![1600],
+        active_dpi: 0,
+        ..Default::default()
+    };
+    let report = mouse_with_timed_out_dpi()
+        .apply_settings("mouse", &settings, true, || {
+            Ok(device(vec![
+                (0, 0, vec![0x81, 0], vec![7, 0, 0]),
+                (7, 2, vec![], vec![1]),
+            ]))
+        })
+        .unwrap();
+    assert!(report.applied.is_empty());
+    assert_eq!(report.errors.len(), 1);
+    assert!(
+        report
+            .unavailable
+            .iter()
+            .any(|message| message.contains("onboard mode"))
+    );
+}
+
+#[test]
+fn apply_preserves_verified_changes_when_the_connection_changed() {
+    let settings = logilux::model::DeviceSettings {
+        dpi: vec![1600],
+        active_dpi: 0,
+        ..Default::default()
+    };
+    let mut steps = vec![(0, 0, vec![0x81, 0], vec![0, 0, 0])];
+    steps.extend(dpi_steps(1600));
+    steps.extend([
+        (0, 0, vec![0x80, 0x61], vec![0, 0, 0]),
+        (0, 0, vec![0x80, 0x60], vec![5, 0, 0]),
+        (5, 0, vec![], vec![0x8b]),
+        (5, 1, vec![], vec![1]),
+        (5, 2, vec![1], vec![]),
+    ]);
+    let report = device_with_timeout(steps, Some((5, 2)))
+        .apply_settings("mouse", &settings, true, || {
+            Err(Error::Unavailable("HID interface changed".into()))
+        })
+        .unwrap();
+    assert_eq!(report.applied, ["Active DPI 1600 (readback verified)"]);
+    assert_eq!(report.errors.len(), 2);
+    assert!(report.errors[0].starts_with("Report rate:"));
+    assert!(report.errors[1].contains("HID interface changed"));
+}
+
 #[test]
 fn battery_unknown_and_complete_states_are_not_fabricated() {
     for (feature, level, status, percent, charging) in [

@@ -1,3 +1,37 @@
+## Verify the published 0.40.0 packages and Dilla microphone
+
+All nine public downloads matched the release digests. The AppImage
+recognized an older staged policy, updated the three audio files and then
+removed the portable setup in a private home. The published build switched
+among the character voices and Off in Dilla at 48 and 96 kHz on the regular
+audio input and output.
+[Release verification](research/2026-12-13-0.40.0-release-acceptance.md).
+
+## Verify cleanup when direct microphone startup fails
+
+A direct microphone helper can attach effects before sending readiness.
+Start and automatic recovery now verify an unfinished graph has detached.
+The service keeps unresolved cleanup available under Stop microphone.
+The service verifies a retained graph on its original PipeWire socket after
+restarting, including when PipeWire reaches it through an ordered list of
+sockets. When the original PipeWire daemon has exited, the recorded process
+identity can confirm retirement. WirePlumber cancels pending attachment before
+it acknowledges retirement. Legacy export recovery tracks its own cleanup
+failures independently of microphone processing errors.
+[Microphone startup and recovery checks](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
+
+## Keep a ready direct microphone during input handoff
+
+Restart timed out after starting the new input when the previous helper
+stalled while closing. The worker now keeps the verified new input after it
+reaps the old helper and checks that the replacement is still live. A private
+PipeWire session confirmed Robot moved to the new input while both recording
+clients and the default audio routes stayed in place.
+Development IPC 25 returns the verified microphone status before the next
+audio inventory refresh. The service upgrade check catches a client or
+daemon using the earlier reply format.
+[Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
+
 ## Calibrate the AM factory preset
 
 The native AM capture was identical with Release at 130 and 270 ms. The
@@ -6,6 +40,16 @@ The generated full-chain RMS error fell from 0.004089 to 0.0000523.
 A three-window regression covers the normal microphone pipeline with
 small reads. The other factory outputs matched the earlier measurements.
 [AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
+
+## Keep the AppImage audio warning after updating the files
+
+On a host with Logilux 0.27.0 installed, the 0.41.0 AppImage reported a
+mismatched native WirePlumber policy. Settings now tells users to match the
+native package to the AppImage before signing out. After the staged files
+match, the update notification still reports native policy precedence.
+Isolated X11 and Wayland flows verified the warning with a synthetic older
+policy. The ordinary update and removal flow passed with a matching policy.
+[Settings screenshot](images/appimage-audio-setup/settings-direct-audio.png).
 
 ## Detect stale AppImage audio setup
 
@@ -41,6 +85,16 @@ WirePlumber restart. It kept the original output and restored the applied
 original input and output while measuring each character voice and Off.
 All nine public downloads matched the published digests.
 [Release verification](research/2026-12-13-0.39.0-release-acceptance.md).
+
+## Keep the service responsive during firmware lookup
+
+The firmware lookup now runs on a separate worker. A private service
+test held fwupd's inventory response and confirmed that macro cancellation
+still completed. A generated USB replacement invalidated the pending check.
+The desktop command queue stays available too. X11 and Wayland verified the
+pending label and results. The connected StreamCam and PRO X 2 returned the
+same fwupd result in 0.40.0 and in the candidate.
+[Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
 
 ## Report the executable build during upgrades
 
@@ -132,6 +186,14 @@ Leaving a linked game or stopping the service preserves a steering range
 changed by another tool. The restoration checks both the connection and the
 range the profile could have written before applying the fallback.
 [Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+
+## Keep independent HID++ settings available after a timeout
+
+Manual Apply keeps the outcome of each setting and can continue after a
+transport error on the verified original device. It checks onboard mode
+again and never repeats the uncertain command. Wire fixtures verify partial
+success and refusal when the connection or control mode changes.
+[Apply verification](research/device-families.md#user-flow).
 
 ## Wait for current devices before hardware actions
 

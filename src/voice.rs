@@ -1,5 +1,8 @@
 //! Explicitly started, independent Rust microphone processing over PipeWire.
+#[doc(hidden)]
+pub mod direct_journal;
 mod in_place;
+pub(crate) use in_place::DirectCleanup;
 #[path = "voice/legacy.rs"]
 mod legacy;
 #[path = "voice/processing.rs"]
@@ -71,6 +74,8 @@ impl VoiceStatus {
 pub const MIC_POLICY: &str = concat!("MIC_POLICY ", env!("CARGO_PKG_VERSION"), " 2");
 pub(crate) const MICROPHONE_ACTIVITY_UNKNOWN: &str = "Activity unknown";
 pub const MICROPHONE_ACTIVITY_QUERY: u8 = b'?';
+#[doc(hidden)]
+pub const MICROPHONE_VERIFY_QUERY: u8 = b'!';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MicrophoneActivity {
@@ -109,6 +114,7 @@ impl SessionJob {
         config: &VoiceConfig,
         helper: &Path,
         verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
+        pending_cleanup: &mut Vec<DirectCleanup>,
     ) -> Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(4);
         let (input, compatible) = input_for_service(source, deadline, verify)?;
@@ -119,7 +125,12 @@ impl SessionJob {
         };
         if availability == in_place::Availability::Ready {
             return Ok(Self(SessionRoute::InPlace(Box::new(in_place::Job::start(
-                helper, input, config, deadline,
+                helper,
+                input,
+                config,
+                deadline,
+                pending_cleanup,
+                Some(state),
             )?))));
         }
         Ok(Self(SessionRoute::Virtual(Box::new(
@@ -188,9 +199,9 @@ impl SessionJob {
         }
     }
 
-    pub(crate) fn stop(self) -> VoiceStatus {
+    pub(crate) fn stop(self) -> (VoiceStatus, Vec<DirectCleanup>) {
         match self.0 {
-            SessionRoute::Virtual(job) => job.stop(),
+            SessionRoute::Virtual(job) => (job.stop(), Vec::new()),
             SessionRoute::InPlace(job) => job.stop(),
         }
     }

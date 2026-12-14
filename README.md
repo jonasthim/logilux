@@ -181,9 +181,10 @@ audio setup → Set up direct audio** to install the same component for
 your account. Settings identifies staged audio files that need an update
 to match this AppImage. **Update direct audio setup** replaces those files
 and **Remove setup** removes them. Sign out and back in to load the
-change. If Settings reports a different native Logilux audio policy,
-update your native package too, since the system audio session can use it
-first.
+change. If Settings reports a different system-installed audio policy,
+install a native Logilux package that matches the AppImage before signing
+out. The native policy takes precedence in the standard setup, even after
+the AppImage audio files have been updated.
 
 ## Editing profiles
 
@@ -224,7 +225,9 @@ detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
-settings passed readback. To switch settings automatically on a supported HID++
+settings passed readback. If a hardware request times out, Logilux can try the
+remaining settings after rechecking the same connection. The timed-out setting
+requires a new Apply. To switch settings automatically on a supported HID++
 mouse or keyboard, save settings for that device in both profiles, set the
 fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
 on the linked profile and save. This applies differences in DPI, polling rate and
@@ -356,8 +359,15 @@ If the service reports a different input, **Restart microphone** retries
 the originally requested input. You can also choose another input.
 **Stop microphone** removes the effects or virtual source and keeps
 your default input. Reopening the window uses the active input. To switch
-to another compatible microphone, select it and choose Restart. Stop first
-when moving from direct processing to an input that needs the virtual route.
+to another compatible microphone, select it and choose Restart. Logilux can
+finish switching direct inputs after it stops a helper that stalls while
+releasing the previous input. If Restart fails after releasing that input,
+the app reports the failure while the service finishes cleanup. If the warning
+persists, choose **Stop microphone** to verify cleanup before starting again.
+This also applies when startup times out and effects may still be attached.
+Pending cleanup survives a service restart. The service checks the original PipeWire socket.
+Stop first when moving from direct processing to an input that needs the
+virtual route.
 
 If the page says direct audio was unavailable at startup after a new install,
 reload the audio session, then stop and start the microphone to check again.
@@ -530,6 +540,8 @@ protect the service from automatic idle replacement. Native desktop acceptance
 uses generated moving video, separate from physical camera/driver acceptance.
 See the [preview acceptance](docs/research/2026-12-10-camera-preview-ui-acceptance.md)
 and [service acceptance](docs/research/2026-12-09-camera-preview-service-acceptance.md).
+A physical StreamCam restored its 15 fps baseline after Stop or a client
+close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
 Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
 write. Discard waits while operations are pending, so it cannot restore an old
@@ -658,7 +670,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.40.0 uses database and profile schema 11 and IPC 24. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.41.0 uses database and profile schema 11 and IPC 25. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -723,8 +735,9 @@ opens the selected device read-only and runs without the background service.
 
 For a direct Logitech USB device, **Device → Check for updates** shows the
 versions offered by the system’s `fwupd` service. The development build also
-checks cameras and audio devices discovered without HID. The optional service
-uses its current metadata. The CLI equivalent is
+checks cameras and audio devices discovered without HID. The button shows
+**Checking…** while fwupd responds. The rest of the app stays available,
+including Stop for running macros. The CLI equivalent is
 `logilux firmware-updates DEVICE_ID`. Firmware installation from Logilux
 remains open.
 [Identification and acceptance](docs/research/2026-12-11-firmware-inventory.md#linux-update-discovery)

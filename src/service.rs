@@ -21,6 +21,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     time::{Duration, Instant},
 };
@@ -45,6 +46,18 @@ struct HeadsetBattery {
     charging: bool,
 }
 
+type FirmwareLookup = Result<(
+    crate::devices::Device,
+    crate::devices::Connections,
+    crate::devices::firmware::updates::UpdateCheck,
+)>;
+
+struct PendingFirmwareCheck {
+    reply: Option<(UnixStream, u64, u32)>,
+    result: mpsc::Receiver<FirmwareLookup>,
+    expires: Instant,
+}
+
 #[derive(PartialEq, Eq)]
 enum ProfileConnection {
     Hid(crate::devices::HidConnection),
@@ -64,6 +77,7 @@ pub struct Service {
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
+    firmware_check: Option<PendingFirmwareCheck>,
     pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
     button_macros: BTreeMap<String, crate::button_macro::ButtonMacro>,
@@ -75,6 +89,9 @@ pub struct Service {
     macro_error: Option<String>,
     macro_output: Arc<Mutex<Option<crate::input::LinuxInputSink>>>,
     voice_job: Option<crate::voice::SessionJob>,
+    voice_cleanup: Vec<crate::voice::DirectCleanup>,
+    voice_recovery_unreadable: bool,
+    legacy_voice_cleanup_error: Option<String>,
     voice_binding: Option<VoiceBinding>,
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
@@ -206,7 +223,7 @@ impl Service {
             camera_helper.as_ref(),
             &sysfs,
         )?;
-        Ok(Self {
+        let mut service = Self {
             listener,
             audio_helper: audio_helper.into(),
             sysfs,
@@ -230,6 +247,7 @@ impl Service {
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
+            firmware_check: None,
             pairing: Default::default(),
             assignment_observation: None,
             button_macros: BTreeMap::new(),
@@ -241,9 +259,18 @@ impl Service {
             macro_error: None,
             macro_output: Arc::new(Mutex::new(None)),
             voice_job: None,
+            voice_cleanup: Vec::new(),
+            voice_recovery_unreadable: false,
+            legacy_voice_cleanup_error: cleanup_error.clone(),
             voice_binding: None,
             voice_follow_notice: None,
             last_voice_status: crate::voice::VoiceStatus {
+                phase: if cleanup_error.is_some() {
+                    "Failed"
+                } else {
+                    "Stopped"
+                }
+                .into(),
                 error: cleanup_error,
                 ..Default::default()
             },
@@ -259,7 +286,10 @@ impl Service {
                 error: playback_cleanup_error,
                 ..Default::default()
             },
-        })
+        };
+        service.read_voice_recovery();
+        service.verify_voice_recovery();
+        Ok(service)
     }
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
         if let Err(error) = self.restore_button_diversions(|_| true) {
@@ -286,6 +316,9 @@ impl Service {
                 }
             }
             self.poll_button_macro();
+            if let Err(error) = self.poll_firmware_check() {
+                eprintln!("Firmware check reply: {error}");
+            }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Err(error) = self.handle_connection(stream) {
@@ -298,6 +331,7 @@ impl Service {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.firmware_check.take();
         self.pairing.stop();
         self.restore_profile_cameras();
         self.restore_profile_devices();
@@ -747,25 +781,101 @@ impl Service {
             let _ = self.finish_macro(job);
         }
     }
-    fn stop_voice(&mut self) {
+    fn collect_voice_job(&mut self) {
         self.voice_binding = None;
         self.voice_follow_notice = None;
         if let Some(job) = self.voice_job.take() {
-            self.last_voice_status = job.stop();
-        } else if self.last_voice_status.error.is_some() {
-            match crate::voice::recover_orphans(&self.state_dir) {
-                Ok(()) => {
-                    self.last_voice_status.error = None;
-                    self.last_voice_status.phase = "Stopped".into();
-                }
-                Err(error) => self.last_voice_status.error = Some(error.to_string()),
+            (self.last_voice_status, self.voice_cleanup) = job.stop();
+        }
+    }
+    fn voice_cleanup_pending(&self) -> bool {
+        self.direct_voice_cleanup_pending() || self.legacy_voice_cleanup_error.is_some()
+    }
+    fn direct_voice_cleanup_pending(&self) -> bool {
+        !self.voice_cleanup.is_empty() || self.voice_recovery_unreadable
+    }
+    fn read_voice_recovery(&mut self) {
+        let (records, errors) =
+            crate::voice::direct_journal::load(&self.state_dir, &self.audio_helper)
+                .unwrap_or_else(|error| (Vec::new(), vec![error.to_string()]));
+        let was_unreadable = self.voice_recovery_unreadable;
+        self.voice_recovery_unreadable = !errors.is_empty();
+        for record in records {
+            if !self
+                .voice_cleanup
+                .iter()
+                .any(|entry| entry.graph == record.graph)
+            {
+                self.voice_cleanup.push(record);
             }
+        }
+        if self.direct_voice_cleanup_pending() {
+            if self.voice_recovery_unreadable {
+                self.last_voice_status.error = Some(format!(
+                    "Could not read microphone cleanup records: {}",
+                    errors.join("; ")
+                ));
+            } else if was_unreadable
+                || self.last_voice_status.error.is_none()
+                || (!self.last_voice_status.in_place && self.legacy_voice_cleanup_error.is_some())
+            {
+                self.last_voice_status.error =
+                    Some("Microphone cleanup is still unverified.".into());
+            }
+            self.last_voice_status.in_place = true;
+            self.last_voice_status.phase = "Failed".into();
+        }
+    }
+    fn verify_voice_recovery(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        self.voice_cleanup.retain(|graph| {
+            let check = (Instant::now() + Duration::from_millis(900)).min(deadline);
+            graph.verify(check).is_err()
+        });
+        if !self.direct_voice_cleanup_pending() && self.last_voice_status.in_place {
+            self.update_legacy_voice_status();
+        }
+    }
+    fn update_legacy_voice_status(&mut self) {
+        self.last_voice_status
+            .error
+            .clone_from(&self.legacy_voice_cleanup_error);
+        self.last_voice_status.phase = if self.legacy_voice_cleanup_error.is_some() {
+            self.last_voice_status.in_place = false;
+            "Failed"
+        } else {
+            "Stopped"
+        }
+        .into();
+    }
+    fn stop_voice(&mut self) {
+        self.collect_voice_job();
+        let had_pending_cleanup = self.direct_voice_cleanup_pending();
+        self.read_voice_recovery();
+        if had_pending_cleanup || self.direct_voice_cleanup_pending() {
+            self.verify_voice_recovery();
+        }
+        let check_legacy_cleanup = self.legacy_voice_cleanup_error.is_some()
+            || (!self.last_voice_status.in_place && self.last_voice_status.error.is_some());
+        if check_legacy_cleanup {
+            self.legacy_voice_cleanup_error = crate::voice::recover_orphans(&self.state_dir)
+                .err()
+                .map(|error| error.to_string());
+        }
+        if !self.direct_voice_cleanup_pending()
+            && (check_legacy_cleanup || self.last_voice_status.in_place)
+        {
+            self.update_legacy_voice_status();
+        }
+    }
+    fn collect_finished_voice(&mut self) {
+        if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
+            self.collect_voice_job();
+            self.read_voice_recovery();
         }
     }
     fn voice_status(&mut self) -> crate::voice::VoiceStatus {
-        if self.voice_job.as_ref().is_some_and(|job| job.is_finished()) {
-            self.stop_voice();
-        }
+        self.collect_finished_voice();
         self.voice_job
             .as_ref()
             .map(|job| job.status())
@@ -1514,7 +1624,8 @@ impl Service {
             }),
         })
     }
-    fn info(&self) -> ServiceInfo {
+    fn info(&mut self) -> ServiceInfo {
+        self.collect_finished_voice();
         ServiceInfo {
             build_version: BUILD_VERSION.into(),
             protocol_version: VERSION,
@@ -1524,10 +1635,7 @@ impl Service {
             wheel_range_active: self.wheel_adjustment.active(),
             button_mapping_active: self.profile_mappings.has_recoveries(),
             pairing_active: self.pairing.active(),
-            voice_active: self
-                .voice_job
-                .as_ref()
-                .is_some_and(|job| !job.is_finished()),
+            voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
             playback_active: self
                 .playback_job
                 .as_ref()
@@ -1595,6 +1703,12 @@ impl Service {
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.stop_voice();
+                if self.voice_cleanup_pending() {
+                    return Err(Error::Unavailable(
+                        "Microphone cleanup is still unverified. Keep the service open and retry Stop microphone.".into(),
+                    ));
+                }
                 self.pairing.stop();
                 self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
@@ -1821,14 +1935,21 @@ impl Service {
                 } else if device.hidpp.is_some() {
                     // Leave room in the eight-second IPC window for request handling.
                     let deadline = Instant::now() + Duration::from_secs(6);
-                    let mut client = crate::devices::registry::open_current_verified(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                        deadline,
+                    let open = || {
+                        crate::devices::registry::open_current_verified(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                            deadline,
+                        )
+                    };
+                    let client = open()?;
+                    report = client.apply_settings(
+                        &device_id,
+                        settings,
+                        device.kind == "MOUSE",
+                        open,
                     )?;
-                    report = client.apply_settings(&device_id, settings, device.kind == "MOUSE")?;
-                    drop(client);
                     if connections.owns_hid(&self.sysfs, &device)
                         && let Ok(entries) =
                             crate::devices::registry::probe_until(&device, deadline)
@@ -1924,13 +2045,8 @@ impl Service {
                     versions,
                 });
             }
-            Request::FirmwareUpdates { device_id, .. } => {
-                let (physical, connections) =
-                    crate::devices::discover_with_connections(&self.sysfs);
-                let device = self.device_registry.resolve(&physical, &device_id)?;
-                let updates =
-                    crate::devices::firmware::updates::check(&self.sysfs, &connections, &device)?;
-                return Ok(Response::FirmwareUpdates { device_id, updates });
+            Request::FirmwareUpdates { .. } => {
+                unreachable!("firmware checks are deferred at the socket")
             }
             Request::PairingInventory { device_id, .. } => {
                 let (physical, connections) =
@@ -2175,6 +2291,12 @@ impl Service {
                         "Stop the running microphone processor first".into(),
                     ));
                 }
+                self.read_voice_recovery();
+                if self.voice_cleanup_pending() {
+                    return Err(Error::Unavailable(
+                        "Choose Stop microphone to finish verifying the previous cleanup before starting again.".into(),
+                    ));
+                }
                 let profile = self.store.profile(profile_id)?;
                 let config = &profile
                     .devices
@@ -2183,13 +2305,32 @@ impl Service {
                         Error::Unavailable("Save microphone settings in this profile first".into())
                     })?
                     .voice;
-                let job = crate::voice::SessionJob::start_verified(
+                let job = match crate::voice::SessionJob::start_verified(
                     &self.state_dir,
                     source.name(),
                     config,
                     &self.audio_helper,
                     |rows| source.verify(&self.sysfs, &device_id, rows),
-                )?;
+                    &mut self.voice_cleanup,
+                ) {
+                    Ok(job) => job,
+                    Err(error) => {
+                        self.read_voice_recovery();
+                        if !self.voice_cleanup_pending() {
+                            return Err(error);
+                        }
+                        let message = format!("{error}. Microphone cleanup could not be verified.");
+                        self.last_voice_status = crate::voice::VoiceStatus {
+                            input: source.name().into(),
+                            output: source.name().into(),
+                            phase: "Failed".into(),
+                            in_place: true,
+                            error: Some(message.clone()),
+                            ..Default::default()
+                        };
+                        return Err(Error::Unavailable(message));
+                    }
+                };
                 self.last_voice_status = job.status();
                 self.voice_job = Some(job);
                 self.voice_binding = Some(VoiceBinding {
@@ -2223,6 +2364,14 @@ impl Service {
                     source.verify(&self.sysfs, &device_id, rows)
                 })?;
                 self.last_voice_status = job.status();
+                let mut status = self.last_voice_status.clone();
+                if status.running() {
+                    status.settings = Some(crate::voice::VoiceSettingsStatus {
+                        profile_id,
+                        device_id: device_id.clone(),
+                        update_pending: false,
+                    });
+                }
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
@@ -2230,6 +2379,7 @@ impl Service {
                     },
                     device_id,
                 });
+                return Ok(Response::MicrophoneRestarted(status));
             }
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
@@ -2357,7 +2507,82 @@ impl Service {
         }
         Ok(Response::Snapshot(Box::new(self.snapshot()?)))
     }
-    fn handle_connection(&mut self, mut stream: UnixStream) -> Result<()> {
+    fn start_firmware_check(
+        &mut self,
+        stream: UnixStream,
+        id: u64,
+        version: u32,
+        device_id: &str,
+    ) -> Result<()> {
+        let mut start = || {
+            if self.firmware_check.is_some() {
+                return Err(Error::Unavailable(
+                    "A firmware update check is already running.".into(),
+                ));
+            }
+            let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
+            let device = self.device_registry.resolve(&physical, device_id)?;
+            let sysfs = self.sysfs.clone();
+            let (send, receive) = mpsc::sync_channel(1);
+            std::thread::Builder::new()
+                .name("firmware-lookup".into())
+                .spawn(move || {
+                    let result =
+                        crate::devices::firmware::updates::check(&sysfs, &connections, &device);
+                    let _ = send.send(result.map(|updates| (device, connections, updates)));
+                })?;
+            Ok(receive)
+        };
+        match start() {
+            Ok(result) => {
+                self.firmware_check = Some(PendingFirmwareCheck {
+                    reply: Some((stream, id, version)),
+                    result,
+                    expires: Instant::now() + Duration::from_secs(7),
+                });
+                Ok(())
+            }
+            Err(error) => Self::write_reply(stream, id, version, Err(error)),
+        }
+    }
+
+    fn poll_firmware_check(&mut self) -> Result<()> {
+        let Some(pending) = &mut self.firmware_check else {
+            return Ok(());
+        };
+        // The bus may stall before method timeouts start. Release the caller
+        // within its deadline and retain one worker until it returns.
+        if Instant::now() >= pending.expires
+            && let Some((stream, id, version)) = pending.reply.take()
+        {
+            Self::write_reply(stream, id, version, Err(Error::Timeout))?;
+        }
+        let result = match pending.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
+                "The firmware update check ended early.".into(),
+            )),
+            Err(mpsc::TryRecvError::Empty) => return Ok(()),
+        };
+        if let Some((stream, id, version)) = self.firmware_check.take().unwrap().reply {
+            let outcome = result.and_then(|(device, connections, updates)| {
+                let updates = crate::devices::firmware::updates::verify_result(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    updates,
+                )?;
+                Ok(Response::FirmwareUpdates {
+                    device_id: device.id,
+                    updates,
+                })
+            });
+            Self::write_reply(stream, id, version, outcome)?;
+        }
+        Ok(())
+    }
+
+    fn handle_connection(&mut self, stream: UnixStream) -> Result<()> {
         stream.set_read_timeout(Some(Duration::from_millis(500)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
@@ -2380,7 +2605,7 @@ impl Service {
         }
         let mut id = 0;
         let mut response_version = VERSION;
-        let result = (|| {
+        let request = (|| {
             let bytes = read_message(BufReader::new(&stream))?;
             let wire: WireRequest = serde_json::from_slice(&bytes)?;
             id = wire.id;
@@ -2395,8 +2620,23 @@ impl Service {
                     build_version: Some(BUILD_VERSION.into()),
                 });
             }
-            self.dispatch(wire.request)
+            Ok(wire.request)
         })();
+        match request {
+            Ok(Request::FirmwareUpdates { device_id, .. }) => {
+                self.start_firmware_check(stream, id, response_version, &device_id)
+            }
+            Ok(request) => Self::write_reply(stream, id, response_version, self.dispatch(request)),
+            Err(error) => Self::write_reply(stream, id, response_version, Err(error)),
+        }
+    }
+
+    fn write_reply(
+        mut stream: UnixStream,
+        id: u64,
+        response_version: u32,
+        result: Result<Response>,
+    ) -> Result<()> {
         let mut response = WireResponse {
             service_version: Some(BUILD_VERSION.into()),
             version: response_version,
@@ -2448,7 +2688,243 @@ impl Drop for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::{Child, Command, Stdio};
+    use std::{
+        io::BufRead,
+        process::{Child, Command, Stdio},
+    };
+
+    #[test]
+    fn expired_firmware_check_closes_its_reply_but_owns_the_slot_until_completion() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let error = |client, expected_id| {
+            let mut reader = BufReader::new(client);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let reply: WireResponse = serde_json::from_str(&line).unwrap();
+            assert_eq!((reply.id, reply.version), (expected_id, VERSION));
+            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+            reply.result.unwrap_err().message
+        };
+
+        for result_already_queued in [false, true] {
+            let (send, result) = mpsc::sync_channel(1);
+            let (client, stream) = UnixStream::pair().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            service.firmware_check = Some(PendingFirmwareCheck {
+                reply: Some((stream, 1, VERSION)),
+                result,
+                expires: Instant::now(),
+            });
+            let queue_result = || {
+                send.send(Err(Error::Unavailable("Late firmware reply".into())))
+                    .unwrap();
+            };
+            if result_already_queued {
+                queue_result();
+            }
+            service.poll_firmware_check().unwrap();
+            assert_eq!(error(client, 1), Error::Timeout.to_string());
+
+            if !result_already_queued {
+                let (client, stream) = UnixStream::pair().unwrap();
+                service
+                    .start_firmware_check(stream, 2, VERSION, "camera")
+                    .unwrap();
+                assert!(error(client, 2).contains("already running"));
+                queue_result();
+                service.poll_firmware_check().unwrap();
+            }
+            assert!(service.firmware_check.is_none());
+            let (client, stream) = UnixStream::pair().unwrap();
+            service
+                .start_firmware_check(stream, 3, VERSION, "camera")
+                .unwrap();
+            assert!(error(client, 3).contains("Device is disconnected"));
+        }
+    }
+
+    #[test]
+    fn stopping_again_verifies_each_unresolved_direct_microphone_graph() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let helper = fixture.path().join("helper");
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+[ "$1" = verify-mic-detached ] || exit 2
+case "$2" in
+  *first-input*) marker=first;;
+  *second-input*) marker=second;;
+  *) exit 2;;
+esac
+touch "${0%/*}/$marker-checked"
+if [ "$marker" = first ] && [ ! -e "${0%/*}/first" ]; then sleep 10; fi
+[ -e "${0%/*}/$marker" ] || exit 3
+printf 'Detached\n'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        for (index, input) in [(1, "first-input"), (2, "second-input")] {
+            service.voice_cleanup.push(crate::voice::DirectCleanup {
+                helper: helper.clone(),
+                source: crate::capture::SourceTarget {
+                    source: input.into(),
+                    node: input.into(),
+                    serial: index,
+                    monitor: false,
+                    layout: crate::capture::SourceLayout::Mono,
+                },
+                graph: uuid::Uuid::new_v4(),
+                server_cookie: Some(0xabc12345),
+                config: crate::dsp::VoiceConfig::default(),
+                journal: None,
+            });
+        }
+        service.last_voice_status.phase = "Failed".into();
+        let warning = "Direct microphone cleanup is still pending";
+        service.last_voice_status.error = Some(warning.into());
+        assert!(service.info().voice_active);
+        assert!(service.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(service.dispatch(Request::Shutdown).is_err());
+        assert!(!service.shutdown_requested);
+        assert!(fixture.path().join("second-checked").is_file());
+        assert!(
+            service
+                .dispatch(Request::StartMicrophone {
+                    source: "second-input".into(),
+                    device_id: "fixture".into(),
+                    profile_id: uuid::Uuid::nil(),
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("previous cleanup")
+        );
+
+        fs::write(fixture.path().join("first"), "").unwrap();
+        service.stop_voice();
+        assert_eq!(service.voice_cleanup.len(), 1);
+        assert_eq!(service.voice_cleanup[0].source.source, "second-input");
+        assert_eq!(service.voice_status().error.as_deref(), Some(warning));
+        fs::write(fixture.path().join("second"), "").unwrap();
+        service.stop_voice();
+        assert!(service.voice_cleanup.is_empty());
+        assert_eq!(service.voice_status().phase, "Stopped");
+        assert!(service.voice_status().error.is_none());
+        assert!(service.info().idle());
+    }
+
+    #[test]
+    fn direct_microphone_recovery_survives_replacing_the_service() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let state = fixture.path().join("state");
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let helper = fixture.path().join("helper");
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+[ "$1" = verify-mic-detached ] || exit 2
+printf '%s\n' "$2" > "${0%/*}/verified"
+[ -e "${0%/*}/allow-detach" ] || exit 3
+printf 'Detached\n'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        let first = Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        let graph = uuid::Uuid::new_v4();
+        crate::voice::direct_journal::Record {
+            source: crate::capture::SourceTarget {
+                source: "fixture-input".into(),
+                node: "fixture-input".into(),
+                serial: 42,
+                monitor: false,
+                layout: crate::capture::SourceLayout::Mono,
+            },
+            graph,
+            server_cookie: 0xabc12345,
+            socket: fixture.path().join("pipewire.sock"),
+            peer: None,
+            config: crate::dsp::VoiceConfig::default(),
+        }
+        .write(&state)
+        .unwrap();
+        drop(first);
+        let mut replacement =
+            Service::bind_with_platform(&state, helper.clone(), &exe, &sysfs).unwrap();
+        assert_eq!(replacement.last_voice_status.phase, "Failed");
+        assert!(replacement.info().voice_active);
+        assert!(replacement.dispatch(Request::ShutdownIfIdle).is_err());
+        assert!(
+            replacement
+                .dispatch(Request::StartMicrophone {
+                    source: "fixture-input".into(),
+                    device_id: "device".into(),
+                    profile_id: uuid::Uuid::nil(),
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("previous cleanup")
+        );
+        let verified: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture.path().join("verified")).unwrap()).unwrap();
+        assert_eq!(verified["graph"], graph.to_string());
+        assert_eq!(verified["server_cookie"], 0xabc12345u32);
+        let invalid = state.join("direct-mic-invalid.json");
+        fs::write(&invalid, "bad data").unwrap();
+        fs::write(fixture.path().join("allow-detach"), "").unwrap();
+        replacement.stop_voice();
+        assert!(replacement.voice_recovery_unreadable);
+        assert!(
+            replacement
+                .last_voice_status
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("direct-mic-invalid.json")
+        );
+        assert!(
+            replacement.voice_cleanup.is_empty(),
+            "the intact record should be verified"
+        );
+        fs::remove_file(invalid).unwrap();
+        replacement.legacy_voice_cleanup_error = Some("Legacy FIFO cleanup is pending".into());
+        replacement.read_voice_recovery();
+        replacement.verify_voice_recovery();
+        assert_eq!(
+            replacement.last_voice_status.error.as_deref(),
+            Some("Legacy FIFO cleanup is pending")
+        );
+        assert!(replacement.info().voice_active);
+        replacement.stop_voice();
+        assert!(!replacement.info().voice_active);
+        assert_eq!(replacement.last_voice_status.phase, "Stopped");
+        assert!(
+            crate::voice::direct_journal::load(&state, &helper)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+    }
 
     #[derive(Clone, Copy)]
     struct MouseSettings {
@@ -3291,7 +3767,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             assert!(observed.update_pending);
         }
 
-        let Response::Snapshot(snapshot) = service
+        let Response::MicrophoneRestarted(status) = service
             .dispatch(Request::RestartMicrophone {
                 source: source.clone().into(),
                 profile_id: changed.id,
@@ -3299,11 +3775,11 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             })
             .unwrap()
         else {
-            panic!("expected microphone restart snapshot");
+            panic!("expected microphone restart status");
         };
-        assert!(!snapshot.voice.settings.unwrap().update_pending);
-        assert_eq!(snapshot.voice.input, source);
-        assert_eq!(snapshot.voice.output, output);
+        assert!(!status.settings.unwrap().update_pending);
+        assert_eq!(status.input, source);
+        assert_eq!(status.output, output);
         assert_eq!(known_source(), exported);
 
         service.stop_voice();

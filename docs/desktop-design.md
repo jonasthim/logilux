@@ -291,7 +291,9 @@ Confirmed Stop replaces older restart/error feedback with its own status; cleanu
 failures remain errors. If PipeWire 1.6.2 still hosts a legacy microphone, the
 service reports that it retained the export and advises signing out and back in.
 Current native microphone sessions use the existing Start, Restart and Stop
-controls.
+controls. Switching direct inputs during Restart completes after the previous
+graph is detached and the replacement graph responds. The pending Restart
+clears when the service confirms the requested input.
 
 ## Event-driven attachment refresh (0.8.4)
 
@@ -489,11 +491,14 @@ receiver and headset responses independently, including loss of headset
 contact. A connection change invalidates the displayed result.
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
-inventory and upgrade metadata. Cameras and audio devices can use this check
-without a HID interface. It shows available versions, an empty result, or why
-the device could not be matched. Firmware installation remains open.
+inventory and upgrade metadata. The button for that device shows
+**Checking…** while the lookup runs. Other desktop controls and daemon
+commands stay available. Cameras and audio devices can use this check without
+a HID interface. It shows available versions, an empty result, or why the
+device could not be matched. Firmware installation remains open.
 
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
+[Synthetic lookup in progress](images/firmware-inventory/checking.png) ·
 [Synthetic headset lookup](images/firmware-inventory/updates.png) ·
 [Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png).
 
@@ -692,11 +697,12 @@ the bundled PipeWire and WirePlumber component for the current user
 in a local job. The same card reports whether the staged audio files
 match this AppImage. It checks in the background when Settings opens or
 the window regains focus. If a staged file is missing or different, it asks
-the user to update the setup. It also names a different policy installed
-by a native package, since the standard search paths can load that policy
-first. Users can remove the setup from the same card. Signing out and back
-in loads staged changes. Headphones and Microphone report the route
-actually used by the running effect.
+the user to update the setup. When a different system-installed policy
+takes precedence, the card asks for a matching native package before
+signing out. The update confirmation keeps the native-policy warning visible
+after the staged files match. Users can remove the setup from the same card.
+Signing out and back in loads staged changes. Headphones and Microphone
+report the route actually used by the running effect.
 
 ![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
 
@@ -914,8 +920,10 @@ page shows the linked profile. The transition keeps the current input
 and virtual output while warming and crossfading the new processing.
 
 On HID++ devices, **Apply to device** checks the current connection and
-returns individual readback results. A connection change can require a
-device refresh before sending the saved settings.
+returns individual readback results. If a command times out, Apply only tries
+the remaining settings after it confirms the same connection and checks control
+mode again. A connection change stops the remaining writes. Refresh the device
+before trying Apply again.
 
 **Apply saved camera settings when active** uses the linked profile's saved
 image settings. When you focus the Image page, the service releases the
