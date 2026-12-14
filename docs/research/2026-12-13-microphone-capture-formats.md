@@ -111,3 +111,51 @@ remain open.
 | Individual stage omitted, 48 kHz | `9fb82a83a0762069c6818421ed933d467ae795fae9ae496240764e0cb859479b` |
 | Stereo impulse, 48 kHz | `e8e338de152c7c11a7124c4f6212aa391857d120eb2c498548777c089c49586c` |
 | Stereo impulse, 44.1 kHz | `c3cba2a6e3f93c2ebb23d0c3ff11e34e958de6624312d129f110df60816017a4` |
+
+## Conversion delay and EQ order
+
+The retained 44.1 kHz conversion-only capture places the first impulse peak
+at frame 274 after the input. The earlier Logilux conversion-only capture
+places it at frame 61. The averaged response over 147 rational-clock phases
+adds about 0.019 and 0.441 frames to those peaks, respectively, in the
+200 Hz to 6 kHz passband. The conversion-only Linux capture predates the
+all-effects-off dry path. This comparison characterizes processing when the
+rate converters are active.
+
+We ran the 0.46.0 package preview's LADSPA module on the retained stereo dry
+inputs in 157-frame calls. For the rich stimulus, the table aligns reference
+frames 2,048 through 48,127 with the documented whole-frame shifts and a
+fractional correction predicted from the impulse comparison. For stages
+with additional latency, the correction also uses the fractional part of
+the delay measured at 48 kHz converted by 147/160. Each correction is
+relative to the whole-frame alignment. The offline comparison applies it
+to the replay with a Fourier phase shift.
+
+| Enabled stages at 44.1 kHz | Extra shift, frames | Whole-frame RMS L / R | Fractional RMS L / R |
+| --- | ---: | ---: | ---: |
+| High-pass | +0.4216 | 0.020573 / 0.016649 | 0.000384 / 0.000264 |
+| Noise reduction | −0.3784 | 0.017284 / 0.014242 | 0.000230 / 0.000269 |
+| Gate and compressor | −0.1784 | 0.006189 / 0.007654 | 0.000475 / 0.000376 |
+| EQ | +0.4216 | 0.045309 / 0.016951 | 0.000484 / 0.000278 |
+| Band cleanup | −0.1784 | 0.008653 / 0.006951 | 0.000298 / 0.000233 |
+| Limiter | −0.1784 | 0.013296 / 0.014145 | 0.002089 / 0.001320 |
+| Broadcaster 1 | −0.1784 | 0.021099 / 0.011982 | 0.004569 / 0.002582 |
+
+The same predicted full-chain correction on the earlier stereo input
+measured 0.005701/0.004232 RMS. The measured 48 kHz rich-stimulus result was
+0.004110/0.001408 RMS with whole-frame alignment. The remaining full-chain
+differences include behavior beyond the fractional delay.
+
+An experimental Rust build moved EQ before high-pass, before noise
+reduction, before the gate/compressor, after band cleanup and after
+limiting. Its baseline produced the same samples as the preview. The
+current placement after the gate/compressor and before band cleanup
+had the lowest or tied RMS error on both stereo stimuli at both rates.
+On the rich 48 kHz input, EQ after band cleanup measured
+0.008797/0.009320 RMS, and EQ before the gate/compressor measured
+0.020180/0.018167 RMS. Complete waveform equivalence and physical speech
+acceptance remain open.
+
+The replay used the [downloaded package preview](https://github.com/jonasthim/logilux/actions/runs/49389654612)
+at commit `eb887e0eec07ba98323de462891011db8f068c0d`. Its module SHA-256
+was `e847c3d60af826f07383f1936acdf60155c81cb0b3f8d0050427e8a8e05ad87b`.
