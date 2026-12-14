@@ -3435,6 +3435,15 @@ behind superseded commits. Rust CI now runs for pull requests, pushes to
 cancels the older run for that same PR. Tag builds and dispatched package
 runs retain their publication behavior.
 
+## Confirm manual reads in the desktop fixture
+
+A hosted Wayland button-macro run rendered the recovery controls, but the
+trigger read click never reached the private service. The fixture now
+confirms each manual assignment read at the service before moving on, using
+the existing bounded camera-read click handling. The scenario still requires
+exactly three reporting reads and two restore attempts in their expected
+order. Application behavior is unchanged.
+
 ## Focused capture for saved assignment fields
 
 The Assignments editor can capture physical input and output keys and

@@ -243,6 +243,9 @@ record of that release. A docs-only follow-up is not the normal completion path.
 Release packaging and publishing are described in [the release guide](docs/releases/README.md).
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
+For a manual camera or assignment read, set `expect_read` on the fixture click.
+The harness waits for the matching request and can retry a missed click. Keep
+the scenario's exact request counts so duplicate reads still fail the test.
 
 For Headphones, build the desktop binary and run the checked-in
 scenario after installing those QA tools:
