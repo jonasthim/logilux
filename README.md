@@ -118,7 +118,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.43.0 download verification](docs/research/2026-12-14-0.43.0-release-acceptance.md)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.42.0 download verification](docs/research/2026-12-14-0.42.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -266,10 +266,12 @@ For a linked app that needs a camera preset, save its image settings, enable
 captures the connected camera's current values, applies the preset after
 focus settles and restores those values when you leave the app. Opening
 **Image** to edit the camera releases the profile's settings first. The editor keeps control while focused or while live edits are unsaved. Camera profiles leave
-capture running and require a readable baseline on the current connection. A USB camera that connects or
-reconnects while its linked app is already active picks up the saved settings
-after the service sees the new connection. Logilux skips a dependent camera
-setting if its mode changes or becomes unreadable before the write.
+capture running and require a readable baseline on the current connection,
+including any manual value that a saved automatic mode may overwrite.
+A USB camera that connects or reconnects while its linked app is active picks
+up the saved settings after the service sees the new connection. Logilux skips
+a dependent camera setting if its mode changes or becomes unreadable before
+the write.
 If a restore is interrupted, Logilux rereads the camera before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement
@@ -309,11 +311,10 @@ Report preview with synthetic fixture data.
 
 In **Settings → Audio output**, choose an output, adjust the level and select
 **Apply volume**. The app shows the current server level alongside your
-edit. If the selected output disconnects or is replaced, Logilux clears the
-edit even while another page is open. If an output returns under the same name,
-the slider shows its current level. Logilux checks that the output you edited
-is still present before applying the volume and verifies the result on each
-channel.
+edit. If the selected output disappears, Logilux clears the edit even while
+another page is open. If the output returns, the slider follows its current
+level. You can also choose another available output. Logilux verifies the
+result on each channel.
 
 Create a profile and open a device. **Save profile** persists settings;
 **Apply to device** separately writes saved hardware settings. Camera controls
@@ -716,7 +717,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.44.0 uses database and profile schema 11 and IPC 27. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+Logilux 0.43.0 uses database and profile schema 11 and IPC 26. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

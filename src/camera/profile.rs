@@ -1,7 +1,7 @@
 //! Foreground camera settings use the existing bounded control worker.
 use super::{
     CameraControl,
-    control::{VOLATILE, camera_dependency},
+    control::{VOLATILE, camera_dependency, writable_mode_dependents},
     control_helper::{
         ApplyCommand, ApplyGuard, ApplyOutcome, ApplyReply, ControlHelpers, ControlOperation,
         ControlResult, ReadCommand, ReadOutcome, ReadReply,
@@ -362,6 +362,7 @@ impl Controller {
                 held.restore.clone(),
                 held.connection.clone(),
                 expected,
+                false,
             );
             self.begin(helper, Task::Restore, ControlOperation::Apply(command), now);
             return;
@@ -378,6 +379,7 @@ impl Controller {
                 plan.desired.clone(),
                 plan.connection.clone(),
                 expected,
+                true,
             );
             self.begin(
                 helper,
@@ -695,6 +697,7 @@ fn apply_command(
     values: Values,
     connection: String,
     expected: Values,
+    require_mode_baseline: bool,
 ) -> ApplyCommand {
     ApplyCommand {
         device_id,
@@ -703,6 +706,7 @@ fn apply_command(
         guard: Some(ApplyGuard {
             connection,
             expected: expected.into_iter().collect(),
+            require_mode_baseline,
         }),
     }
 }
@@ -724,6 +728,11 @@ impl Plan {
             };
             if control.current == Some(*value) {
                 continue;
+            }
+            if let Some(dependent) = writable_mode_dependents(&self.before, *id)
+                .find(|dependent| dependent.current.is_none() || dependent.flags & VOLATILE != 0)
+            {
+                return Err(format!("{} has no reversible baseline", dependent.name));
             }
             if stable(control) && control.current.is_some() {
                 continue;
@@ -882,6 +891,24 @@ mod tests {
             .unwrap();
         assert_eq!(held.restore, [(MODE, 3)].into());
         assert_eq!(held.expected, [(MODE, 1)].into());
+    }
+
+    #[test]
+    fn foreground_modes_require_the_original_manual_value_when_it_can_change() {
+        let mut exposure = control(EXPOSURE, 45, 0);
+        exposure.current = None;
+        let mut plan = Plan {
+            connection: "camera-1".into(),
+            desired: Values::from([(MODE, 3)]),
+            before: vec![control(MODE, 1, 0), exposure],
+        };
+        assert!(plan.check().unwrap_err().contains("reversible baseline"));
+        plan.before[1].current = Some(45);
+        plan.before[1].flags = VOLATILE;
+        assert!(plan.check().unwrap_err().contains("reversible baseline"));
+        plan.before[1].flags = 0;
+        plan.check().unwrap();
+        assert_eq!(plan.expected(), [(MODE, 1), (EXPOSURE, 45)].into());
     }
 
     #[test]
