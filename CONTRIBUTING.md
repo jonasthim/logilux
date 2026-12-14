@@ -84,6 +84,12 @@ to resume receiving the reply. It keeps the first byte for response
 validation and checks that another client can read its reply while the large
 response is pending.
 
+The desktop CI jobs share one executable artifact from the Rust build. Each
+job retries a failed download once after clearing the partial files.
+Verification checks the commit and both executable checksums before running
+the fixtures. A second download failure or a verification failure fails the
+job.
+
 Camera packet and generated-image decoder checks run without opening hardware:
 
 ```sh
