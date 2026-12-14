@@ -439,7 +439,9 @@ The journal lives in the Linux account's home directory at
 `HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
 reservations. Hosts sharing the account home use separate boot directories.
 Under the interface lock, the service rechecks the connection before accessing
-the journal. Automatic paired reads and profile activation use their own
+the journal. Releasing the journal unlocks it even if a fork briefly holds an
+inherited descriptor. A test keeps a duplicate descriptor open while it
+reacquires the lock. Automatic paired reads and profile activation use their own
 tracked IDs, leaving the manual read and lighting pool available even if a
 sleeping device leaves the background IDs unanswered. The background IDs
 avoid the documented assignments in [Solaar's registry](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/base.py#L900-L915)
