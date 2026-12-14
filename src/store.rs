@@ -2,23 +2,8 @@ use crate::{
     devices::assignment_controls::{DiversionRecovery, MappingRecovery},
     model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use uuid::Uuid;
-
-pub fn default_state_directory() -> crate::error::Result<PathBuf> {
-    if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
-        let path = PathBuf::from(path);
-        if path.is_absolute() {
-            return Ok(path.join("logilux"));
-        }
-    }
-    let home = std::env::var_os("HOME").ok_or_else(|| {
-        crate::error::Error::Unavailable(
-            "Set HOME or XDG_STATE_HOME to a private state location".into(),
-        )
-    })?;
-    Ok(PathBuf::from(home).join(".local/state/logilux"))
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

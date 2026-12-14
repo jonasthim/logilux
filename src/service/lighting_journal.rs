@@ -5,13 +5,61 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::{CStr, OsStr},
     fs::{self, DirBuilder, File, OpenOptions, TryLockError},
     io::{self, Read},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
 };
 
 const MAX_RECORD_BYTES: u64 = 32 * 1024;
+
+// The effective UID, rather than a launcher's HOME or XDG environment, owns
+// any unanswered HID++ transaction.
+fn account_home() -> Result<PathBuf> {
+    let uid = unsafe { libc::geteuid() };
+    let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
+    let mut found = std::ptr::null_mut();
+    let mut buffer = vec![0u8; 16 * 1024];
+    loop {
+        // The account record's string pointers are valid inside the live
+        // buffer after a successful lookup.
+        let status = unsafe {
+            libc::getpwuid_r(
+                uid,
+                entry.as_mut_ptr(),
+                buffer.as_mut_ptr().cast(),
+                buffer.len(),
+                &mut found,
+            )
+        };
+        match status {
+            libc::ERANGE if buffer.len() < 1024 * 1024 => {
+                buffer.resize(buffer.len() * 2, 0);
+            }
+            0 if !found.is_null() => {
+                let home = unsafe { entry.assume_init() }.pw_dir;
+                if !home.is_null() {
+                    let path = PathBuf::from(OsStr::from_bytes(
+                        unsafe { CStr::from_ptr(home) }.to_bytes(),
+                    ));
+                    if path.is_absolute() && path.parent().is_some() {
+                        return Ok(path);
+                    }
+                }
+                break;
+            }
+            0 => break,
+            status => return Err(io::Error::from_raw_os_error(status).into()),
+        }
+    }
+    Err(Error::Unavailable(
+        "The Linux user account has no private state location for HID++ commands".into(),
+    ))
+}
 
 #[derive(Serialize, Deserialize)]
 struct Record {
@@ -34,7 +82,7 @@ impl<'a> Journal<'a> {
         boot_id: &'a str,
         connection: &'a HidConnection,
     ) -> Result<Self> {
-        let directory = crate::store::default_state_directory()?.join("hidpp-lighting");
+        let directory = account_home()?.join(".local/state/logilux/hidpp-lighting");
         match DirBuilder::new()
             .recursive(true)
             .mode(0o700)

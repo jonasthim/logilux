@@ -470,6 +470,7 @@ else:
                 self.assertGreater((stage / 'usr/share/doc/logilux' / name).stat().st_size, 0)
             unit = (stage / 'usr/lib/systemd/user/logilux.service').read_text()
             self.assertIn('ExecStart=/usr/bin/logilux daemon', unit)
+            self.assertIn('TimeoutStopSec=30', unit)
             appdir = tmp / 'Logilux.AppDir'
             release.stage_appimage(ROOT, stage, appdir)
             meta = appdir / 'usr/share/metainfo' / release.APPSTREAM_FILE

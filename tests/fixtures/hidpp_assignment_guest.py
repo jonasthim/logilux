@@ -964,9 +964,6 @@ def test_receiver_native_mappings():
 
 def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, endpoint, device_id):
     record = UID_DIR / '.local/state/logilux/hidpp-lighting' / f'{endpoint.name}-255.json'
-    if not record.parent.exists():
-        # Earlier IPC 26 builds stored reservations in a private temporary directory.
-        record = Path('/tmp') / f'logilux-hidpp-{USER}' / f'{endpoint.name}-255.json'
     assert not record.exists(), 'A verified lighting change retained its software IDs'
     emulator.send_signal(signal.SIGSTOP)
     try:
@@ -994,7 +991,10 @@ def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, end
             return None
 
     alternate_state = STATE / 'other-service'
-    alternate = start(cleanup, [APP, 'daemon', '--state-dir', str(alternate_state)], **AS_USER)
+    other_environment = AS_USER | {'env': {**AS_USER['env'],
+                                           'HOME': str(STATE / 'other-home'),
+                                           'XDG_STATE_HOME': str(STATE / 'other-xdg-state')}}
+    alternate = start(cleanup, [APP, 'daemon', '--state-dir', str(alternate_state)], **other_environment)
     until(lambda: ready(alternate_state), 'service with a different state directory')
     daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
     until(lambda: ready(STATE), 'replacement service socket')

@@ -1989,7 +1989,7 @@ impl Service {
                     )?;
                     if connections.owns_hid(&self.sysfs, &device)
                         && let Ok(entries) =
-                            crate::devices::registry::probe_until(&device, deadline)
+                            self.read_hidpp_current(&connections, &device, deadline)
                         && connections.owns_hid(&self.sysfs, &device)
                     {
                         self.device_registry.replace(&device, entries);
@@ -2044,7 +2044,11 @@ impl Service {
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
                 if !device.has_pro_x2_hid() {
-                    let entries = crate::devices::registry::probe(&device)?;
+                    let entries = self.read_hidpp_current(
+                        &connections,
+                        &device,
+                        Instant::now() + Duration::from_secs(5),
+                    )?;
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
@@ -2332,8 +2336,9 @@ impl Service {
                             software_id,
                             &mut software_ids,
                         )?;
-                        let entries = crate::devices::registry::read_lighting_device(client, &device)
-                            .inspect_err(|_| software_ids.retire(software_id))?;
+                        let entries = crate::devices::registry::read_tracked_device(
+                            client, &device, &mut software_ids
+                        )?;
                         check_connection()?;
                         Ok(entries)
                     })().map_err(|error: Error| {
@@ -2628,6 +2633,61 @@ impl Service {
         }
         Ok(Response::Snapshot(Box::new(self.snapshot()?)))
     }
+    fn read_hidpp_current(
+        &self,
+        connections: &crate::devices::Connections,
+        device: &crate::devices::Device,
+        deadline: Instant,
+    ) -> Result<Vec<crate::devices::registry::ProbedDevice>> {
+        use crate::devices::registry;
+        let Some(address) = device
+            .hidpp
+            .as_ref()
+            .filter(|address| address.parent_id.is_some() && address.identity.is_some())
+        else {
+            return registry::probe_until(device, deadline);
+        };
+        let check_connection = || {
+            connections
+                .owns_hid(&self.sysfs, device)
+                .then_some(())
+                .ok_or_else(|| {
+                    Error::Unavailable("HID interface changed. Read the device again.".into())
+                })
+        };
+        let endpoint = device
+            .hid_path
+            .as_deref()
+            .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+        let observed = connections.observed_hid(device).ok_or_else(|| {
+            Error::Unavailable("HID interface changed. Read the device again.".into())
+        })?;
+        let boot = boot_id()?;
+        let journal = lighting_journal::Journal::acquire(endpoint, address.index, &boot, observed)?;
+        check_connection()?;
+        let mut ids = journal.read()?;
+        let id = ids.available(None).ok_or_else(|| {
+            Error::Unavailable(
+                "Reconnect the USB receiver, then read the paired device again.".into(),
+            )
+        })?;
+        let mut in_flight = ids;
+        in_flight.retire(id);
+        journal.write(in_flight)?;
+        let result = registry::open_lighting_verified(
+            &self.sysfs,
+            connections,
+            device,
+            deadline,
+            id,
+            &mut ids,
+        )
+        .and_then(|client| registry::read_tracked_device(client, device, &mut ids));
+        check_connection()?;
+        journal.write(ids)?;
+        result
+    }
+
     fn start_firmware_check(
         &mut self,
         stream: UnixStream,
