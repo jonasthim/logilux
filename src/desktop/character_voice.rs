@@ -125,6 +125,7 @@ mod tests {
         snapshot.voice.settings = Some(crate::voice::VoiceSettingsStatus {
             profile_id: submitted.id,
             device_id: "headset".into(),
+            revision: profile.revision,
             update_pending: true,
         });
         events

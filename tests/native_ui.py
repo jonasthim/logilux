@@ -415,6 +415,8 @@ def serve():
      mode=os.environ.get('QA_MODE')
      in_place=mode=='in_place_microphone'
      saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
+     if protocol_version>=27:
+      assert saved['revision']==data['expected_revision'],('Unsaved/stale microphone revision',data,saved['revision'])
      if op=='RestartMicrophone' and restart_reply_input is not None:
       snapshot['voice']['input']=restart_reply_input
       restart_reply_input=None
@@ -430,7 +432,8 @@ def serve():
                                effects_bypassed=voice_baseline['bypass'],
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
-                               settings=dict(profile_id=saved['id'],device_id=data['device_id'],update_pending=False))
+                               settings=dict(profile_id=saved['id'],device_id=data['device_id'],
+                                             revision=saved['revision'],update_pending=False))
      result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' and protocol_version>=25 else {'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])

@@ -748,16 +748,37 @@ impl App {
                     self.upgrade = None;
                     if let Some(
                         Request::StartMicrophone {
-                            source, device_id, ..
+                            source,
+                            profile_id,
+                            device_id,
+                            expected_revision,
                         }
                         | Request::RestartMicrophone {
-                            source, device_id, ..
+                            source,
+                            profile_id,
+                            device_id,
+                            expected_revision,
                         },
                     ) = &request
                         && let Some(voice) = microphone_reply
                     {
                         self.mic_start_pending = false;
                         let wrong_input = voice.running() && voice.input != source.name();
+                        if voice.running()
+                            && !wrong_input
+                            && voice.settings.as_ref().is_none_or(|settings| {
+                                settings.profile_id != *profile_id
+                                    || settings.device_id != *device_id
+                                    || settings.revision != *expected_revision
+                            })
+                        {
+                            self.notice = Some((
+                                "The service did not confirm the requested microphone profile revision. Check its status and try again."
+                                    .into(),
+                                true,
+                            ));
+                            continue;
+                        }
                         if wrong_input {
                             self.microphone_retry_input = Some((device_id.clone(), source.clone()));
                         }

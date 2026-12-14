@@ -108,7 +108,11 @@ def verify(old, new):
         profile = snapshot(old_identity, 'SaveProfile', dict(
             profile=profile, expected_revision=profile['revision'],
         ))['profiles'][0]
-        start = dict(source=source, profile_id=profile['id'], device_id=device)
+        def start_for(identity):
+            start = dict(source=source, profile_id=profile['id'], device_id=device)
+            if identity[1] >= 27:
+                start['expected_revision'] = profile['revision']
+            return start
         recorder = [*capture_command(source), '--channel-map=aux0', f'--property=node.name={stream}']
         try:
             with tempfile.TemporaryFile(dir=runtime) as recording, running_client(recorder, stdout=recording):
@@ -123,7 +127,7 @@ def verify(old, new):
 
                 levels = {'dry_before': spectrum(recording, (375, 305, 445))}
                 assert levels['dry_before']['375.00'] > 3200, levels
-                first = snapshot(old_identity, 'StartMicrophone', start)['voice']
+                first = snapshot(old_identity, 'StartMicrophone', start_for(old_identity))['voice']
                 assert first['in_place'] and first['output'] == source, first
                 levels['old_robot'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['old_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
@@ -145,9 +149,9 @@ def verify(old, new):
                 assert json.loads(cli(new, 'profiles', 'list')) == [profile]
                 new_identity = identify()
                 new_version = new_identity[0]
-                assert old_version != new_version, 'The fixture requires two different Logilux builds'
+                assert old_identity != new_identity, 'The fixture requires a different build version or service protocol'
                 assert service.stat().st_ino != first_inode
-                after = snapshot(new_identity, 'StartMicrophone', start)['voice']
+                after = snapshot(new_identity, 'StartMicrophone', start_for(new_identity))['voice']
                 assert after['in_place'] and after['output'] == source, after
                 wait_for(lambda: snapshot(new_identity, 'Snapshot')['voice']['phase'] == 'Processing',
                          'New service did not detect the retained recording')

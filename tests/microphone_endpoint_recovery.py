@@ -154,8 +154,10 @@ def run(binary, helper):
                                              microphone_gain=100, microphone_muted=False),
                                 eq=[0] * 10, voice=dict(voice_config(0.), character='robot'),
                             )
-                            request('SaveProfile', dict(profile=profile, expected_revision=profile['revision']))
-                            start = dict(source=source, profile_id=profile['id'], device_id=device)
+                            saved = request('SaveProfile', dict(profile=profile, expected_revision=profile['revision']))
+                            revision = next(p['revision'] for p in saved['profiles'] if p['id'] == profile['id'])
+                            start = dict(source=source, profile_id=profile['id'], device_id=device,
+                                         expected_revision=revision)
                             with ThreadPoolExecutor() as worker:
                                 capture_start = os.fstat(recording.fileno()).st_size
                                 startup = worker.submit(request, 'StartMicrophone', start, 'Operation timed out')

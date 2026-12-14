@@ -184,6 +184,7 @@ def verify(binary):
                 voice["character"] = character
                 saved = request("SaveProfile", dict(profile=profile, expected_revision=profile["revision"]))
                 profile["revision"] = saved["profiles"][0]["revision"]
+                target["expected_revision"] = profile["revision"]
 
             def start(op):
                 status = request(op, target)["voice"]
