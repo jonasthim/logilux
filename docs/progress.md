@@ -175,8 +175,10 @@ after a temporary read failure on the same connection.
 When a linked application profile releases a mouse, Logilux compares the
 live DPI axes and polling rate with the values the profile could have
 written before restoring the fallback. The verification fixture exercises
-both a clean restore and an external Y-axis and polling rate change.
-Paired-unit readback also verifies that a replacement receives no DPI,
+a clean restore and outside changes even when the saved fallback is
+unsupported. Lost replies and failed readback preserve only the attempted
+value and any previously owned value. The fixtures cover a Y-only change
+and outside polling-rate changes. Paired-unit readback also verifies that a replacement receives no DPI,
 polling-rate or lighting zone writes from the previous profile.
 [Mouse profile verification](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
 

@@ -58,10 +58,22 @@ A simulated HID++ mouse switched from 800 DPI and 1000 Hz to 1600 DPI and
 restored both axes and the polling rate during shutdown. In another run,
 outside changes to Y and the polling rate remained after loss of focus.
 The test records each setter and verifies that the two outside values
-receive no restore packets.
+receive no restore packets even when the saved fallback is unsupported.
+When a value is still owned, the fallback must be supported before the
+service verifies the connection and sends the write.
 
 ```sh
 cargo test --locked --lib foreground_mouse_restores_only_still_owned_axes_and_polling_rate
+```
+
+A generated transport loses DPI and polling-rate setter replies and returns
+incorrect readback in separate runs. Releasing the profile restores the
+attempted values and any still-owned preceding values. An unrelated prior
+value, an outside polling-rate change, and a change to only the DPI Y axis
+are preserved.
+
+```sh
+cargo test --locked --lib uncertain_mouse_writes_restore_only_values_the_profile_may_own
 ```
 
 A second simulated receiver changes its unit after the DPI or polling-rate

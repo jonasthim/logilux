@@ -354,9 +354,21 @@ impl<T: Transport> Hidpp<T> {
         value: u16,
         permit: impl FnOnce(&mut Self, &DpiState) -> Result<bool>,
     ) -> Result<bool> {
+        self.set_dpi_for_owned_value(value, |_| true, permit)
+    }
+
+    pub(crate) fn set_dpi_for_owned_value(
+        &mut self,
+        value: u16,
+        still_owned: impl FnOnce(&DpiState) -> bool,
+        permit: impl FnOnce(&mut Self, &DpiState) -> Result<bool>,
+    ) -> Result<bool> {
         let (f, info) = self
             .dpi_info()?
             .ok_or_else(|| unavailable("Adjustable DPI 2201 is not advertised"))?;
+        if !still_owned(&info) {
+            return Ok(false);
+        }
         if !info.values.contains(&value) {
             return Err(unavailable(
                 "Selected DPI is outside the device's advertised values",
@@ -465,9 +477,21 @@ impl<T: Transport> Hidpp<T> {
         hz: u16,
         permit: impl FnOnce(&mut Self, &RateState) -> Result<bool>,
     ) -> Result<bool> {
+        self.set_report_rate_for_owned_value(hz, |_| true, permit)
+    }
+
+    pub(crate) fn set_report_rate_for_owned_value(
+        &mut self,
+        hz: u16,
+        still_owned: impl FnOnce(&RateState) -> bool,
+        permit: impl FnOnce(&mut Self, &RateState) -> Result<bool>,
+    ) -> Result<bool> {
         let (f, info) = self
             .rate_info()?
             .ok_or_else(|| unavailable("Adjustable report rate is not advertised"))?;
+        if !still_owned(&info) {
+            return Ok(false);
+        }
         if !info.values.contains(&hz) {
             return Err(unavailable(
                 "Selected report rate is not advertised by this device",
