@@ -877,7 +877,10 @@ The public 0.42.0 AppImage sent 65% after the fixture's external level moved
 to 82%. The development Settings card follows the latest reading until
 the user edits the slider and asks for another selection when the output
 disappears. Both desktop fixtures applied 82% to the first output and 44%
-after explicitly choosing the replacement. A private audio service changed
+after explicitly choosing the replacement. Review found that reopening Settings
+could reuse an earlier edit if the output disappeared and returned on another
+page. A desktop regression verifies that the reconnect keeps the current
+server level and clears the pre-disconnect edit. A private audio service changed
 asymmetric stereo levels to 73% on each channel and verified that another
 output and the session default stayed the same.
 

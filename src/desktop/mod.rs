@@ -843,11 +843,19 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;
-                            if let Some(Request::SetAudioVolume { sink, percent }) = &request
-                                && self.audio_selection == *sink
-                                && self.audio_volume == Some(*percent)
-                            {
-                                self.audio_volume = None;
+                            if let Some(edited) = self.audio_volume {
+                                let applied = matches!(
+                                    &request,
+                                    Some(Request::SetAudioVolume { sink, percent })
+                                        if *sink == self.audio_selection && *percent == edited
+                                );
+                                let selected_output_missing = !snapshot
+                                    .audio
+                                    .iter()
+                                    .any(|sink| sink.name == self.audio_selection);
+                                if applied || selected_output_missing {
+                                    self.audio_volume = None;
+                                }
                             }
                             if self.editor.snapshot.button_macros != snapshot.button_macros
                                 || self.editor.snapshot.button_restore_pending

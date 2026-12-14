@@ -120,7 +120,6 @@ impl App {
         ui.label(title("Audio output", 14.));
         let outputs = self.editor.snapshot.audio.clone();
         if outputs.is_empty() {
-            self.audio_volume = None;
             ui.label("No audio outputs could be read from the session audio server.");
             return;
         }
@@ -155,7 +154,6 @@ impl App {
             .iter()
             .find(|sink| sink.name == self.audio_selection)
         else {
-            self.audio_volume = None;
             ui.label("Choose an available output to change its volume.");
             return;
         };

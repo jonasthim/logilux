@@ -359,8 +359,10 @@ integration. The current camera controller is described below.
 
 The Audio output card shows the level reported by the audio server and
 holds a user edit until Apply. The slider follows the reported level when
-there is no edit. When the selected output disappears, the card asks for
-another output and clears the previous edit.
+there is no edit. A snapshot that omits the selected output clears the
+previous edit from any page. Settings asks for an available output while
+the selection is missing. If the same output reconnects, the slider shows
+its latest reading.
 
 ![Settings audio output with a synthetic speaker and verified current level](images/settings-audio-volume.png)
 
