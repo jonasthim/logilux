@@ -110,6 +110,8 @@ pub struct ReadReply {
 pub struct ApplyGuard {
     pub connection: String,
     pub expected: Vec<(u32, i32)>,
+    #[serde(default)]
+    pub require_mode_baseline: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

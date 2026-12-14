@@ -50,3 +50,13 @@ The service fixture interrupts a restore, checks that the editor is still
 waiting, and verifies that the original values return when the helper recovers.
 Controller tests cover partial restoration and a mode write that exposes a
 previously unreadable manual control.
+
+A foreground mode change includes a baseline for the currently writable
+manual control, even if the linked profile only saves the automatic mode.
+Missing or volatile readings prevent the profile from applying that mode.
+The worker compares the manual value again immediately before the write.
+The restore can still return a control to its original automatic mode where
+there was no manual baseline. A service fixture presents unreadable manual
+focus and verifies that the profile leaves autofocus unchanged. Driver
+fixtures cover changed, unreadable and newly available values at the write
+boundary, plus restoration to the previous automatic mode.

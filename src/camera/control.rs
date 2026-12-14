@@ -271,19 +271,49 @@ pub(super) fn camera_dependency(id: u32) -> Option<u32> {
     }
 }
 
+pub(super) fn writable_mode_dependents(
+    controls: &[CameraControl],
+    mode: u32,
+) -> impl Iterator<Item = &CameraControl> {
+    controls
+        .iter()
+        .filter(move |control| control.writable() && camera_dependency(control.id) == Some(mode))
+}
+
 pub(crate) fn unreadable_mode_dependency(
     controls: &[CameraControl],
     mode: u32,
 ) -> Option<&CameraControl> {
-    controls.iter().find(|control| {
-        control.current.is_none()
-            && control.writable()
-            && camera_dependency(control.id) == Some(mode)
-    })
+    writable_mode_dependents(controls, mode).find(|control| control.current.is_none())
 }
 
 pub(super) const VOLATILE: u32 = 0x0080;
 const MODE_CONTROLS: [u32; 4] = [0x0098090c, 0x009a0901, 0x009a090c, FIELD_OF_VIEW];
+
+fn has_current_mode_baseline(
+    controls: &[CameraControl],
+    mode: u32,
+    expected: &[(u32, i32)],
+) -> bool {
+    let mut dependents = writable_mode_dependents(controls, mode);
+    // Refuse a newly writable manual setting without a recorded baseline.
+    if !dependents.all(|control| {
+        control.flags & VOLATILE == 0
+            && control
+                .current
+                .is_some_and(|value| expected.contains(&(control.id, value)))
+    }) {
+        return false;
+    }
+    // Also protect a previously writable setting that stopped reporting.
+    expected
+        .iter()
+        .filter(|(id, _)| camera_dependency(*id) == Some(mode))
+        .all(|&(id, value)| {
+            writable_mode_dependents(controls, mode)
+                .any(|control| control.id == id && control.current == Some(value))
+        })
+}
 
 #[derive(Debug)]
 struct BatchResult {
@@ -348,6 +378,16 @@ fn apply_controls(
         }
         let matching = control.current == Some(value);
         if !matching {
+            if let Some(guard) = guard.filter(|guard| guard.require_mode_baseline)
+                && MODE_CONTROLS.contains(&id)
+                && !has_current_mode_baseline(&live, id, &guard.expected)
+            {
+                report.errors.push(format!(
+                    "{} could not be changed because the manual camera value changed or became unavailable",
+                    control.name
+                ));
+                continue;
+            }
             if guard.is_some() && control.flags & VOLATILE != 0 {
                 report
                     .errors
@@ -588,6 +628,64 @@ mod tests {
     }
 
     #[test]
+    fn foreground_modes_recheck_manual_values_immediately_before_the_write() {
+        for (manual, unreadable, recorded, can_apply) in [
+            (21, None, Some(20), false),
+            (20, Some(EXPOSURE), Some(20), false),
+            (20, None, None, false),
+            (20, None, Some(20), true),
+        ] {
+            let mut driver = BatchCamera::new();
+            driver.values.insert(AUTO_EXPOSURE, 1);
+            driver.values.insert(EXPOSURE, manual);
+            driver.unreadable = unreadable;
+            let mut expected = vec![(AUTO_EXPOSURE, 1), (BRIGHTNESS, 10)];
+            expected.extend(recorded.map(|value| (EXPOSURE, value)));
+            let guard = ApplyGuard {
+                connection: "connection-1".into(),
+                expected,
+                require_mode_baseline: true,
+            };
+            let batch = apply_controls(
+                &mut driver,
+                "synthetic-camera",
+                &[(AUTO_EXPOSURE, 3), (BRIGHTNESS, 75)].into(),
+                Some(&guard),
+            )
+            .unwrap();
+            if can_apply {
+                assert_eq!(batch.written, [AUTO_EXPOSURE, BRIGHTNESS]);
+                assert_eq!(driver.values[&AUTO_EXPOSURE], 3);
+                assert!(batch.report.errors.is_empty());
+            } else {
+                assert_eq!(batch.written, [BRIGHTNESS]);
+                assert_eq!(driver.values[&AUTO_EXPOSURE], 1);
+                assert!(batch.report.errors[0].contains("manual camera value"));
+            }
+        }
+    }
+
+    #[test]
+    fn restoring_the_original_automatic_mode_needs_no_former_manual_baseline() {
+        let mut driver = BatchCamera::new();
+        driver.values.insert(AUTO_EXPOSURE, 1);
+        let guard = ApplyGuard {
+            connection: "connection-1".into(),
+            expected: vec![(AUTO_EXPOSURE, 1)],
+            require_mode_baseline: false,
+        };
+        let batch = apply_controls(
+            &mut driver,
+            "synthetic-camera",
+            &[(AUTO_EXPOSURE, 3)].into(),
+            Some(&guard),
+        )
+        .unwrap();
+        assert_eq!(batch.written, [AUTO_EXPOSURE]);
+        assert!(batch.report.errors.is_empty());
+    }
+
+    #[test]
     fn saved_modes_enable_controls_before_values_are_applied() {
         let mut driver = BatchCamera::new();
         let report = apply_controls(&mut driver, "synthetic-camera", &saved(), None)
@@ -628,6 +726,7 @@ mod tests {
         let guard = ApplyGuard {
             connection: "connection-1".into(),
             expected: vec![(BRIGHTNESS, 10)],
+            require_mode_baseline: true,
         };
         let batch = apply_controls(
             &mut driver,

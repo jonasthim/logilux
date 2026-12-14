@@ -4036,7 +4036,13 @@ def control():
     return dict(id=123, name='Brightness', kind=1, minimum=0, maximum=100,
                 step=1, default=10, current=camera['value'], flags=0, menu={})
 if 'saved_controls' not in request:
-    outcome = dict(status='verified', connection=camera['connection'], controls=[control()])
+    controls = [control()]
+    if p.with_name('unreadable-manual-focus').exists():
+        controls.extend([
+            dict(control(), id=0x009a090a, name='Manual focus', current=None),
+            dict(control(), id=0x009a090c, name='Autofocus', kind=2, maximum=1, default=1, current=0),
+        ])
+    outcome = dict(status='verified', connection=camera['connection'], controls=controls)
 else:
     guard = request['guard']
     if guard['connection'] != camera['connection'] or guard['expected'] != [[123, camera['value']]]:
@@ -4237,6 +4243,30 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             63,
             false,
         );
+
+        fs::write(root.path().join("unreadable-manual-focus"), []).unwrap();
+        service.application_profiles[0]
+            .devices
+            .get_mut("fixture-camera")
+            .unwrap()
+            .camera = [(0x009a090c, 1)].into();
+        let now = time + Duration::from_secs(11);
+        service.reconcile_profile_cameras(Some(id), now);
+        let started = Instant::now();
+        while !service
+            .profile_cameras
+            .diagnostics()
+            .any(|message| message.contains("Manual focus has no reversible baseline"))
+        {
+            assert!(started.elapsed() < Duration::from_secs(3));
+            service.reconcile_profile_cameras(
+                Some(id),
+                now + Duration::from_millis(500) + started.elapsed(),
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(current(), 63);
+        assert!(!service.profile_cameras.busy("fixture-camera"));
     }
 
     struct OwnedAudio(Vec<Child>);
