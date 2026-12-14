@@ -41,6 +41,17 @@ impl Default for VoiceConfig {
         }
     }
 }
+impl VoiceConfig {
+    /// A legacy profile without Blue VO!CE settings still uses legacy DSP.
+    pub fn effects_bypassed(&self) -> bool {
+        self.bypass
+            || (self.character.is_off()
+                && self
+                    .blue_voice
+                    .as_ref()
+                    .is_some_and(|settings| !settings.has_enabled_stages()))
+    }
+}
 pub struct VoiceStream {
     characters: Vec<character::CharacterProcessor>,
     blue_voice: Option<bluevoice::BlueVoiceStream>,
@@ -83,7 +94,7 @@ impl VoiceStream {
                     )
                 })
                 .collect::<Result<_>>()?,
-            bypass: config.bypass,
+            bypass: config.effects_bypassed(),
         })
     }
 

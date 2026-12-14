@@ -86,6 +86,11 @@ the same graph. The service reserves unresolved graphs across a restart for
 a Stop retry.
 [Startup cleanup verification](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
 
+With every Blue VO!CE stage disabled and Character set to Off, the
+development direct microphone passes through the original samples at all
+supported graph rates. The active 44.1 kHz waveform still differs from the
+reference. [Stereo capture comparison](research/2026-12-13-microphone-capture-formats.md#stereo-waveform-and-dry-path-follow-up).
+
 Noise reduction caches the fixed FFT permutation and phase tables at
 stream creation. Separate optimized baseline and candidate binaries
 produced identical PCM in the measured mono and stereo cases.

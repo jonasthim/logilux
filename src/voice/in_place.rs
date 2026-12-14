@@ -521,7 +521,7 @@ impl Job {
             output: source.source.clone(),
             phase: "Waiting for audio".into(),
             in_place: true,
-            effects_bypassed: config.bypass,
+            effects_bypassed: config.effects_bypassed(),
             ..Default::default()
         }));
         let (cancel, shared) = (stop.clone(), status.clone());
@@ -646,7 +646,7 @@ impl Job {
                                     }
                                     status.input.clone_from(&current_route.source.source);
                                     status.output.clone_from(&current_route.source.source);
-                                    status.effects_bypassed = change.config.bypass;
+                                    status.effects_bypassed = change.config.effects_bypassed();
                                     status.followed_profile = change.followed_profile;
                                     current_route.config = change.config;
                                     current_route.unconfirmed = false;

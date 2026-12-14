@@ -356,7 +356,9 @@ brief graph changes. Stop cancels recovery. If the graph remains unavailable,
 Logilux reports the error and offers Start again. After reconnecting a disconnected microphone, choose **Start
 microphone** to apply effects to the new connection. Use **System default**
 if your headset is already the default input. **Bypassed** means apps receive
-the dry signal. After picking a different character voice, use
+the dry signal. In the development build, turning off every Blue VO!CE stage
+and setting Character to **Off** also passes the original samples through on
+the direct microphone at any supported graph rate. After picking a different character voice, use
 **Save profile**, then **Restart microphone**. The calling app’s output can
 stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal

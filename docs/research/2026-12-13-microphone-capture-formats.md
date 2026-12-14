@@ -64,3 +64,50 @@ SHA-256 digests identify the captures used in this comparison.
 | 48 kHz stereo | `09466d2b5f1034993375c39694a7fe001440e7a16468643d6a2bad8cb5fa76bd` |
 | 44.1 kHz mono | `2231b0d901fec84366138ef570fd1580360856f21215f82bac0ede88a1919bce` |
 | 44.1 kHz stereo | `5f3d2dac2379f83c44ac3f9d99d67e2b5a82c5ea71c3ae531003c2e1dc388b17` |
+
+## Stereo waveform and dry path follow-up
+
+We replayed the retained dry stereo capture through the Logilux LADSPA
+microphone using Broadcaster 1 and irregular 157-frame calls. The comparison
+scored both channels over reference frames 2,048 through 48,127. For each rate,
+we searched for one whole-frame shift that minimized the combined RMS error.
+This accounts for the different processing delays and provides a comparison
+of the overlapping waveforms.
+
+| Graph rate | Logilux shift | Left RMS error | Right RMS error | Left peak error | Right peak error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 48 kHz | 352 frames later | 0.000520 | 0.001164 | 0.002688 | 0.008822 |
+| 44.1 kHz | 111 frames later | 0.005971 | 0.012994 | 0.115469 | 0.068724 |
+
+A second guarded capture added 120 and 6,000 Hz to the left channel and
+170 and 4,200 Hz to the right channel. With the full Broadcaster 1 settings,
+the aligned left/right RMS errors were 0.004259/0.001451 at 48 kHz and
+0.021407/0.012090 at 44.1 kHz. Testing the individual high-pass, noise
+reduction, linked gate/compressor, EQ, band cleanup and limiter at 48 kHz
+put their RMS error below 0.000007 per channel on this input. Removing EQ
+from the full 48 kHz comparison lowered the RMS errors to 0.000044/0.000377.
+Reversing the EQ and band cleanup order increased both full-chain errors, so
+the established stage order stays in place. These experiments show which
+combinations need further measurements.
+
+With all stages off, the 48 kHz reference passed the test impulses through
+unchanged. At 44.1 kHz the active reference wrapper still displaced and shaped
+the impulses. The published Logilux plugin also resampled the signal in this
+configuration. The development plugin preserves the sample words when every
+Blue VO!CE stage is disabled and Character is Off. This matches the dry signal
+Logilux reports for the configuration. Tests cover mono and stereo at 32,
+44.1, 48 and 96 kHz, and verify that an enabled character effect still runs.
+
+The richer stereo capture completed 1,536 guarded native calls at each rate.
+The impulse capture completed 576 per rate. The native reference, harnesses
+and untrimmed captures remain outside the source tree. No physical microphone
+was used. Processed waveform differences at 44.1 kHz and physical speech
+remain open.
+
+| Follow-up capture | SHA-256 |
+| --- | --- |
+| Rich stereo, 48 kHz | `40d97a57e61a177236615ce3709c9d96d91cc27bc24b0543efb0ed880a557170` |
+| Rich stereo, 44.1 kHz | `43c8c3d81095fea994eb6c2995c25a163a9a8ae64b590a698edcf72e0f9a9004` |
+| Individual stage omitted, 48 kHz | `9fb82a83a0762069c6818421ed933d467ae795fae9ae496240764e0cb859479b` |
+| Stereo impulse, 48 kHz | `e8e338de152c7c11a7124c4f6212aa391857d120eb2c498548777c089c49586c` |
+| Stereo impulse, 44.1 kHz | `c3cba2a6e3f93c2ebb23d0c3ff11e34e958de6624312d129f110df60816017a4` |
