@@ -487,6 +487,8 @@ The journal lives in the Linux account's home directory at
 `.local/state/logilux/hidpp-lighting/<boot-id>`. Daemons with different
 `HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
 reservations. Hosts sharing the account home use separate boot directories.
+Reservations across a change of active Linux user on the same connected
+receiver remain under review.
 Under the interface lock, the service rechecks the connection before accessing
 the journal. Releasing the journal unlocks it even if a fork briefly holds an
 inherited descriptor. A test keeps a duplicate descriptor open while it
@@ -500,9 +502,12 @@ device type. A unit with no recognized type can still be identified as a
 mouse through verified DPI data. A cold profile lookup has a separate bounded
 read window before it starts the short mapping or macro-write deadline. If
 background command IDs run out, the desktop keeps its last successful manual
-read and suspends the automatic queue for that connection until reconnect.
-Lighting confirms the original device again after the last readback, and
-both forms of the desktop reply require exactly the requested endpoint.
+read, clears its loading indicator and suspends the automatic queue for that
+connection until reconnect. Lighting confirms the original device again after
+the last readback. A timed-out confirmation uses the recovery window to restore
+the old mode after rechecking the unit on the receiver. A confirmed replacement
+receives no restore command. Both forms of the desktop reply require the
+requested endpoint.
 Generated HID++ replies and desktop events verify these boundaries. A CachyOS
 guest tested macro and native mapping activation with an empty registry and
 40 ms per background discovery reply. Both recovered on the saved units.
