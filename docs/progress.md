@@ -25,6 +25,14 @@ existing input and output. A read-only candidate check read mixer gain and
 mute on the physical PRO X 2 receiver while the headset was disconnected.
 [Release verification](research/2026-12-14-0.41.0-release-acceptance.md).
 
+## Verify the published 0.42.0 downloads and audio handoff
+
+The nine downloads matched their public digests, including the AppImage,
+native packages and AUR recipe. The public AppImage passed Dilla tests at
+48 and 96 kHz. A private upgrade from the public 0.41.0 AppImage retained
+the same recorder and regular microphone through the service handoff.
+[Release verification](research/2026-12-14-0.42.0-release-acceptance.md).
+
 ## Release the service instance lock after shutdown
 
 Hosted headless CI reported that a replacement service could not open the same
