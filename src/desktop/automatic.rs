@@ -19,6 +19,7 @@ struct Entry {
     last_stamp: Option<SystemTime>,
     due: Option<Instant>,
     failures: u8,
+    paused: bool,
 }
 #[derive(Default)]
 pub(super) struct AutomaticReads {
@@ -34,7 +35,7 @@ impl AutomaticReads {
                 Some(entry) if entry.epoch == state.epoch => {
                     if state.stamp != entry.last_stamp {
                         entry.last_stamp = state.stamp;
-                        if state.stamp.is_some() {
+                        if state.stamp.is_some() && !entry.paused {
                             entry.due = Some(now + Duration::from_secs(30));
                             entry.failures = 0;
                         }
@@ -54,6 +55,7 @@ impl AutomaticReads {
                                 },
                             ),
                             failures: 0,
+                            paused: false,
                         },
                     );
                 }
@@ -83,16 +85,26 @@ impl AutomaticReads {
         self.flight = Some(ticket.clone());
         Some(ticket)
     }
-    pub fn complete(&mut self, ticket: &Ticket, success: bool, now: Instant) -> bool {
+    fn finish(&mut self, ticket: &Ticket) -> Option<&mut Entry> {
         if self.flight.as_ref() != Some(ticket) {
-            return false;
+            return None;
         }
         self.flight = None;
-        let Some(entry) = self
-            .entries
+        self.entries
             .get_mut(&ticket.id)
             .filter(|entry| entry.epoch == ticket.epoch)
-        else {
+    }
+    pub fn pause(&mut self, ticket: &Ticket) {
+        if let Some(entry) = self.finish(ticket) {
+            entry.paused = true;
+            entry.due = None;
+        }
+    }
+    pub fn paused(&self, id: &str) -> bool {
+        self.entries.get(id).is_some_and(|entry| entry.paused)
+    }
+    pub fn complete(&mut self, ticket: &Ticket, success: bool, now: Instant) -> bool {
+        let Some(entry) = self.finish(ticket) else {
             return false;
         };
         if success {

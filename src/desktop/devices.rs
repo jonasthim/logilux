@@ -358,6 +358,15 @@ self.page=Page::Catalogue;
             }
             return;
         };
+        if self.automatic.paused(&device.id) {
+            ui.label(
+                RichText::new(
+                    "Automatic reads paused. Read live settings or reconnect the receiver.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        }
         if let Some(status) = self.readings.status(&device.id) {
             ui.label(
                 RichText::new(status).color(if status.starts_with("Reading") {

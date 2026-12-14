@@ -65,10 +65,11 @@ refresh available controls. Lighting ownership remains unverified on devices
 that lack readback. A disconnect during recovery keeps the recovery result in
 the notice. If the service cannot safely reuse a command ID, the error asks you to reconnect
 the receiver or the directly connected device. Restarting the service keeps
-the affected IDs reserved on the same connection. A lighting change refreshes
-the selected endpoint and keeps other paired devices visible. Automatic reads
-use separate command IDs. If automatic reads pause after repeated timeouts,
-use **Read device** to check the selected unit.
+the affected IDs reserved on the same connection. Logilux checks the original
+unit after lighting readback and refreshes only the requested endpoint. Other
+paired devices stay visible. If automatic reads use up their separate command
+IDs, the last verified settings stay visible. Use **Read live settings** for a
+manual refresh or reconnect the receiver to resume automatic reads.
 
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays

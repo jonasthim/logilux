@@ -778,8 +778,12 @@ impl App {
                         });
                     }
                     if let Some(ticket) = &automatic {
-                        self.automatic
-                            .complete(ticket, true, std::time::Instant::now());
+                        if matches!(response, Response::AutomaticHidppReadPaused { .. }) {
+                            self.automatic.pause(ticket);
+                        } else {
+                            self.automatic
+                                .complete(ticket, true, std::time::Instant::now());
+                        }
                     }
                     self.readings.observe_for(
                         request.as_ref(),
@@ -794,6 +798,7 @@ impl App {
                     }
                     match response {
                         Response::ServiceInfo(_)
+                        | Response::AutomaticHidppReadPaused { .. }
                         | Response::FirmwareVersions { .. }
                         | Response::FirmwareUpdates { .. }
                         | Response::PairingInventory { .. }

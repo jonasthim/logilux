@@ -410,9 +410,13 @@ def test_receiver_macro_service():
         until(lambda: armed_slots() == expected, 'both saved receiver bindings')
         daemon.kill()
         daemon.wait(timeout=4)
+        if PROTOCOL >= 26:
+            send(10)  # Slow each background discovery command by 40 ms.
         daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
         until(lambda: ready_after_restart(pending=False), 'receiver service after restart')
         until(lambda: armed_slots() == expected, 'rearm both saved slot identities without a probe')
+        if PROTOCOL >= 26:
+            send(11)
         send(3)
         until(lambda: armed_slots() == {right['id']}, 'sibling remains armed after a slot replacement')
         assert flags(slots()[1]) == 0x101, 'replacement was changed'
@@ -932,10 +936,14 @@ def test_receiver_native_mappings():
         # Start with the saved profile and an empty endpoint registry.
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
+        if PROTOCOL >= 26:
+            assert os.write(handle, bytes((0x11, 0xff, 0x7e, 0x0c, 10)).ljust(20, b'\0')) == 20
         daemon = start_daemon()
         until(lambda: all(target_is(device, 0x56) for device in (first, sibling)),
               'saved native targets on both receiver slots', timeout=6)
         assert holds_mapping()
+        if PROTOCOL >= 26:
+            assert os.write(handle, bytes((0x11, 0xff, 0x7e, 0x0c, 11)).ljust(20, b'\0')) == 20
 
         replace_slot(True)
         replacement = slots()[1]
