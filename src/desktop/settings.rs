@@ -163,11 +163,18 @@ impl App {
                 .small()
                 .color(MUTED),
         );
+        let Some(target) = sink.volume_target else {
+            ui.label("Volume control unavailable for this output.");
+            return;
+        };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().slider_width = 130.;
-            let mut volume = self.audio_volume.unwrap_or(sink.volume.min(100) as u8);
+            let mut volume = self
+                .audio_volume
+                .filter(|(output, _)| *output == target)
+                .map_or(sink.volume.min(100) as u8, |(_, volume)| volume);
             if widgets::value_slider(ui, &mut volume, 0..=100, " %", false) {
-                self.audio_volume = Some(volume);
+                self.audio_volume = Some((target, volume));
             }
             if ui
                 .add_enabled(self.pending == 0, egui::Button::new("Apply volume"))
@@ -175,6 +182,7 @@ impl App {
             {
                 self.send(Request::SetAudioVolume {
                     sink: self.audio_selection.clone(),
+                    target,
                     percent: volume,
                 });
             }

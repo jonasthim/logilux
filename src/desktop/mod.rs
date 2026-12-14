@@ -102,7 +102,7 @@ struct App {
     dialog_focus: Option<uuid::Uuid>,
     state_dir: PathBuf,
     audio_selection: String,
-    audio_volume: Option<u8>,
+    audio_volume: Option<(crate::audio::VolumeTarget, u8)>,
     playback_ui: playback::State,
     preview: camera_preview::State,
     camera_live: camera_live::State,
@@ -864,17 +864,17 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;
-                            if let Some(edited) = self.audio_volume {
+                            if let Some((target, edited)) = self.audio_volume {
                                 let applied = matches!(
                                     &request,
-                                    Some(Request::SetAudioVolume { sink, percent })
-                                        if *sink == self.audio_selection && *percent == edited
+                                    Some(Request::SetAudioVolume { sink, target: applied_to, percent })
+                                        if *sink == self.audio_selection && *applied_to == target && *percent == edited
                                 );
-                                let selected_output_missing = !snapshot
-                                    .audio
-                                    .iter()
-                                    .any(|sink| sink.name == self.audio_selection);
-                                if applied || selected_output_missing {
+                                let same_output = snapshot.audio.iter().any(|sink| {
+                                    sink.name == self.audio_selection
+                                        && sink.volume_target == Some(target)
+                                });
+                                if applied || !same_output {
                                     self.audio_volume = None;
                                 }
                             }
