@@ -23,6 +23,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. Extended DPI reads include all verified range pages and a DPI change preserves the current lift-off distance. An unavailable saved stage stays in the profile and offers the closest supported replacement.
 - If a paired mouse or keyboard is replaced during **Apply**, Logilux stops writing and reports the settings it already confirmed. Refresh the device before applying to the replacement.
 - The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
+- A failed HID++ software control change tries to restore the previous onboard mode and lighting ownership on the same connection. If Logilux asks for a reconnect, reconnect the USB receiver for paired gear or reconnect the directly connected device. If automatic reads pause, the device page keeps the last successful read. Use **Read live settings** to read the device manually. After switching Linux accounts, reconnect the receiver or directly connected device before changing software lighting control.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
 - On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
@@ -171,6 +172,14 @@ sh scripts/install-user.sh
 ```
 
 The installer adds the binary, desktop entry, original icon, AppStream metadata, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
+
+In the 0.42 development build, native installation also sets up the systemd
+socket that protects HID++ command ownership. AppImage users can install it
+through **Settings → Set up device access**. The first Linux account with
+access to a connection keeps its reservation for tracked commands, including
+lighting takeover. After switching accounts, reconnect the receiver or device
+before using these controls. If the socket is unavailable, **Repair device
+access** retries its activation on a systemd desktop.
 
 The portable archive installer also registers the bundled audio component
 for your systemd user session. With compatible PipeWire and WirePlumber,
@@ -553,7 +562,9 @@ Logilux ships its own active-desktop-session access policy for Logitech HID and
 camera controls and uinput macro playback. Solaar is not required. AppImage users
 choose **Set up device access** in Gear or Settings and authenticate once;
 portable user installation requests this automatically. Setup loads uinput and
-refreshes device permissions where udev is running. An offline install applies
+refreshes device permissions where udev is running. If an AppImage upgrade asks
+for device access again, use the same setup action to update the policy. Native
+package upgrades do this automatically. An offline install applies
 on the next desktop boot. If controls remain unavailable, reconnect the device
 or sign in again; inactive/SSH sessions and application sandboxes may have
 additional restrictions. Setup respects administrator policy masks and keeps

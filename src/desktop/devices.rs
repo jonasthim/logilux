@@ -213,6 +213,10 @@ self.page=Page::Catalogue;
     }
     fn hidpp_device_status(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         let live = self.readings.hidpp.get(&device.id).cloned();
+        let display = live
+            .as_ref()
+            .or_else(|| self.readings.stale_hidpp.get(&device.id))
+            .cloned();
         ui.horizontal_wrapped(|ui| {
             if let Some(parent_id) = device.hidpp.as_ref().and_then(|a| a.parent_id.as_ref())
                 && ui
@@ -231,7 +235,7 @@ self.page=Page::Catalogue;
                     device_id: device.id.clone(),
                 });
             }
-            if let Some(state) = &live {
+            if let Some(state) = &display {
                 if let Some(b) = &state.battery {
                     if let Some(percent) = b.percent {
                         ui.label(format!(
@@ -268,7 +272,7 @@ self.page=Page::Catalogue;
                     ] {
                         if ui
                             .add_enabled(
-                                self.device_action_ready(&device.id),
+                                live.is_some() && self.device_action_ready(&device.id),
                                 egui::Button::new(label),
                             )
                             .clicked()
@@ -358,6 +362,15 @@ self.page=Page::Catalogue;
             }
             return;
         };
+        if self.automatic.paused(&device.id) {
+            ui.label(
+                RichText::new(
+                    "Automatic reads paused. Read live settings or reconnect the receiver.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        }
         if let Some(status) = self.readings.status(&device.id) {
             ui.label(
                 RichText::new(status).color(if status.starts_with("Reading") {

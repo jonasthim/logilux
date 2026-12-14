@@ -55,6 +55,27 @@ changes during Apply, the report keeps the settings already confirmed and
 asks you to refresh the device.
 [Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png) · [Two-axis mouse fixture](images/advertised-dpi/dpi-dual-axis.png)
 
+A failed **Enable software control** or **Return control to device** reports
+whether the previous control mode was restored. When a legacy device
+acknowledges the change and lacks readback, the desktop reports its
+acknowledgement and marks lighting ownership as unverified. If the command
+completed and the refresh failed, the notice says whether the device
+acknowledged the change or Logilux verified it. **Read live settings** can
+refresh available controls. Lighting ownership remains unverified on devices
+that lack readback. A disconnect during recovery keeps the recovery result in
+the notice. If the service cannot safely reuse a command ID, the error asks you to reconnect
+the receiver or the directly connected device. Restarting the service keeps
+the affected IDs reserved on the same connection. Logilux checks the original
+unit after lighting readback and refreshes only the requested endpoint. Other
+paired devices stay visible. If automatic reads use up their separate command
+IDs, the last reading stays visible. When an automatic read fails, Logilux marks
+that reading as stale and requires a fresh read before using it as hardware
+proof. Use **Read live settings** for a manual refresh or reconnect the
+receiver to resume automatic reads. The same
+physical connection has one Linux account owner for tracked HID++ commands.
+After an account switch, reconnect the receiver or directly connected device
+when Logilux reports that the first account owns the connection.
+
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
@@ -692,7 +713,10 @@ Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
 [Settings at 940×640](images/v0.8.4/device-access-settings-940.png).
 
 Settings also offers **Repair device access** to reapply an installed policy
-after deferred activation, with explicit administrator authentication.
+after deferred activation, with explicit administrator authentication. A missing HID++ ownership socket
+produces a setup or repair message when a tracked command is requested. If
+another account owns that connection, the message asks the user to reconnect
+the device or receiver. Both reuse the existing setup and error surfaces.
 
 The AppImage offers **Set up direct audio** in Settings. It installs
 the bundled PipeWire and WirePlumber component for the current user

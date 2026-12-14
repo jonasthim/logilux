@@ -466,6 +466,122 @@ Automatic input selected, and a successful Start clears an earlier Start
 error. The fixture used no physical microphone.
 [Restart screenshot](images/microphone-restart/restart-input-mismatch.png)
 
+## Verify AppImage startup timeout with an active helper
+
+The launcher fixture publishes its process IDs after it starts the helper and
+checks that the launcher returned a timeout. It gives the fake AppImage time
+to start on a loaded runner before checking that the helper exited. The earlier
+fixture could hit the deadline after opening an empty PID file.
+
+## Keep paired HID++ reads and rollback usable under contention
+
+A complete Busy reply during final lighting verification now starts recovery.
+The service rechecks the original unit before restoring its settings. A confirmed
+identity or connection change still stops the write. If the recovery journal
+update fails, the notice retains the hardware result alongside the journal error.
+
+The lighting deadline allows an in-progress USB output report to complete before
+the recovery window begins. Later writes cannot start past their phase cutoff.
+The synchronous Linux USB HID calls allow five seconds for each output report.
+A generated slow-send case checks that a handle with an overdue send cannot
+consume its response or issue another command.
+[Linux USB HID output](https://github.com/torvalds/linux/blob/master/drivers/hid/usbhid/hid-core.c#L853-L920).
+
+Cold profile discovery and optional paired readback after Apply return promptly
+if another command holds the HID interface. Optional readback uses background
+command IDs, leaving the manual pool available. An automatic paired read that
+fails leaves the previous values visible as stale and clears their write proof.
+Retries can reach the background pool's paused response, and a fresh manual read
+restores proof. Reconnect clears stale values for the previous connection.
+
+## Restore hardware control after rejected lighting takeover
+
+The control action reads the original onboard mode and RGB ownership before
+writing. A failed change restores those controls with readback on the same
+verified device. Generated replies cover rollback while holding the command
+lock, a late RGB reply after reconnect, and a timed-out onboard setter that
+resets RGB ownership. Device identity is checked before writes and after the
+last rollback readback. Generated replies also cover a matched device rejection
+while the command lock stays held and a later action skipping an ambiguous
+recovery ID. A timed-out forward read can deliver a delayed read reply with
+different ownership flags during the next action. The fixture verifies that
+only the current reply sets those flags. Socket checks cover an expired save
+waiting for dispatch and an Apply with too little time left to finish. A slow paired fixture uses
+the longer forward budget, and a command that needs no setter succeeds
+while the last usable software ID is reserved for its reads. When IDs run out,
+the error directs users of paired gear to reconnect the receiver. The
+reserve is written to the user's shared HID++ journal before a command sends.
+The journal lives in the Linux account's home directory at
+`.local/state/logilux/hidpp-lighting/<boot-id>`. Daemons with different
+`HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
+reservations. Hosts sharing the account home use separate boot directories.
+An installed systemd socket at `/run/logilux-hidpp.sock` accepts ownership
+requests for tracked HID++ commands. The unprivileged listener obtains the
+Linux UID from the kernel and verifies a writable hidraw descriptor for
+the observed live connection. It stores the UID for that boot and connection
+in its private runtime directory. The session service sends HID++ commands
+after ownership is confirmed. The reservation survives service restarts and logout. Another account can
+use tracked commands after reconnecting the receiver or device. This keeps
+an inactive account from reserving an endpoint through the Logilux service
+or by creating an ownership file directly. The CachyOS UHID guest checks both
+accounts with the real ownership listener running under a separate UID. The
+first account applies lighting, another account is refused on the existing
+connection, and the second account can apply after reconnecting. Native
+package staging verifies the installed units and executable link. Portable
+setup verifies offline registration, policy ownership and administrator masks.
+
+Under the interface lock, the service rechecks the connection before accessing
+the journal. Releasing the journal unlocks it even if a fork briefly holds an
+inherited descriptor. A test keeps a duplicate descriptor open while it
+reacquires the lock. Automatic paired reads and profile activation use their own
+tracked IDs, leaving the manual read and lighting pool available even if a
+sleeping device leaves the background IDs unanswered. The background IDs
+avoid the documented assignments in [Solaar's registry](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/base.py#L900-L915)
+and [libratbag's HID++ sender](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c#L118-L128).
+Before activating a profile, the service checks the paired identity and
+device type. A unit with no recognized type can still be identified as a
+mouse through verified DPI data. A cold profile lookup has a separate bounded
+read window before it starts the short mapping or macro-write deadline. If
+background command IDs run out, the desktop keeps its last successful manual
+read, clears its loading indicator and suspends the automatic queue for that
+connection until reconnect. Lighting confirms the original device again after
+the last readback. A timed-out confirmation uses the recovery window to restore
+the old mode after rechecking the unit on the receiver. A confirmed replacement
+receives no restore command. Both forms of the desktop reply require the
+requested endpoint.
+Generated HID++ replies and desktop events verify these boundaries. A CachyOS
+guest tested macro and native mapping activation with an empty registry and
+40 ms per background discovery reply. Both recovered on the saved units.
+A test delivers a delayed onboard-mode reply during the next probe and
+verifies that it uses the fresh reply. A matched identity failure and a
+timeout before sending leave the ID available. A lighting refresh updates
+the observed endpoint and preserves the other devices on the receiver.
+An endpoint without onboard or lighting control reports an unavailable
+operation. A supported mode already set to the requested value still
+reports success. The CachyOS guest passed both
+control-mode changes and verified recovery after an interrupted command and
+restart under different launch environments.
+Fixtures cover a stray RGB setter echo before the current
+readback, contention before a recovery session sends, and a legacy deadline
+expiring before its setter. On devices with a readable legacy lighting
+owner, takeover preserves the sync-event setting and verifies both values
+during restoration. A device without owner readback reports an unverified
+acknowledgement. If an onboard change may have reset an unknown owner, the
+rollback reports that uncertainty. Fixtures also cover a timed-out setter
+and a busy getter. The allocator skips the firmware's wired enumeration ID.
+[Legacy lighting control reference](https://openlogi.org/hidpp/features/x8070-color-led-effects#get_sw_control-fn-7).
+IPC 26 requires deadlines on lighting control and Apply requests. After
+discovery, the service checks the remaining caller time before opening the
+lighting session or applying saved settings. The CLI service check allows
+for the bounded lighting work already on the service thread. Private socket
+checks cover missing deadlines and a healthy service that takes more than
+eight seconds to answer while work is queued. A private Linux guest with
+kernel 7.3.8 verified both lighting mode changes through the real service
+socket and an emulated HID++ endpoint. It also killed the daemon while the
+emulated device was paused. Afterward, both a replacement service and a
+second service with a different state directory required a reconnect.
+[Protocol coverage](research/device-families.md#implemented-contracts).
+
 ## Match the Lighting menu to the connected zones
 
 The Lighting page uses the same effect IDs as the RAM write path. After a

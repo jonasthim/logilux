@@ -7,7 +7,9 @@ Rust binary. Runtime baseline is glibc 2.35 plus desktop graphics libraries.
 Native packages, the AppImage and the portable installer include AppStream metadata.
 The AppImage root launcher uses the AppStream component ID so the builder
 can find and validate it. The desktop entry installed by native packages and
-the portable installer keeps its existing name.
+the portable installer keeps its existing name. Their optional systemd user
+units allow 30 seconds for shutdown so a lighting request can finish its
+bounded recovery before the service exits.
 The installed package checks run `logilux --version`. The AppImage check
 compares the executable version with the release version.
 The Arch audio rehearsal checks that recovery keeps an unresolved microphone
@@ -279,17 +281,21 @@ The packager rejects nonempty output directories. It never installs on the
 host, enables services or modifies user state. AppImages use system desktop
 and graphics libraries; they are not glibc-independent bundles.
 
-Native packages own `/usr/lib/udev/rules.d/60-logilux.rules` and
-`/usr/lib/modules-load.d/logilux.conf`; installation activates policy without
-starting the app. AUR releases include `logilux.install` in both the recipe
-archive and optional registry publication. Portable setup writes
-`/etc/udev/rules.d/60-logilux.rules` and `/etc/modules-load.d/logilux.conf`
-through an authenticated one-shot helper. These share the native basenames;
-normal Linux precedence applies. Unknown administrator files and masks block
-replacement; only exact known installer revisions advance. Test normal
-installer invocation, policy presence/ownership, native install hooks, deferred
-activation in containers, removal, and the GUI retry path. Never activate test
-rules on the development host or run the GUI/session daemon as root.
+Native packages own `/usr/lib/udev/rules.d/60-logilux.rules`,
+`/usr/lib/modules-load.d/logilux.conf`, the systemd units
+`logilux-hidpp.socket` and `logilux-hidpp.service`, and the listener entry
+point at `/usr/libexec/logilux-hidpp-claim`. Package installation activates
+the socket and refreshes the policy. The unprivileged listener starts when
+a tracked HID++ command needs an ownership record. Use the same entry point
+in native and portable installs. Portable setup uses the authenticated
+one-shot helper to install the policy and units under `/etc` and provision
+a system-owned executable when the native package is absent.
+
+Keep the same unit and policy basenames across package formats to respect
+Linux precedence. Unknown administrator files and masks block replacement.
+Verify root ownership, offline registration, active desktop activation, and
+package removal in disposable systems. Test the GUI setup and repair paths
+with the app and user daemon running under a normal account.
 
 The successful AppImage administrator test uses the compiled inert authenticator
 only inside a fresh disposable container. It verifies root-owned private

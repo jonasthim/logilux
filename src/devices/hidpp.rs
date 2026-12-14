@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 // Avoid known IDs used by G HUB (D), Solaar (B), OpenRGB (7), LGSTrayEx (A).
-const SOFTWARE_ID: u8 = 0x0c;
+pub(super) const SOFTWARE_ID: u8 = 0x0c;
 pub(super) fn malformed(message: &str) -> Error {
     Error::Protocol(message.into())
 }
@@ -131,31 +131,54 @@ pub fn decode_reply(
     feature: u8,
     function_swid: u8,
 ) -> Result<Option<Vec<u8>>> {
+    match match_reply(report, device, feature, function_swid)? {
+        Reply::Unrelated => Ok(None),
+        Reply::Data(data) => Ok(Some(data)),
+        Reply::Rejected(error) => Err(error),
+    }
+}
+
+enum Reply {
+    Unrelated,
+    Data(Vec<u8>),
+    Rejected(Error),
+}
+
+fn match_reply(report: &[u8], device: u8, feature: u8, function_swid: u8) -> Result<Reply> {
     let length = match report.first() {
         Some(16) => 7,
         Some(17) => 20,
         Some(18) => 64,
-        _ => return Ok(None),
+        _ => return Ok(Reply::Unrelated),
     };
     if report.get(1) != Some(&device) {
-        return Ok(None);
+        return Ok(Reply::Unrelated);
     }
     if report.len() != length {
         return Err(malformed("Truncated or oversized HID++ reply"));
     }
     if matches!(report[2], 0xff | 0x8f) {
         if report[3] == feature && report[4] == function_swid {
-            return Err(malformed(&format!(
-                "HID++ feature {feature:02x} function {function_swid:02x} rejected: error {:02x}",
-                report[5]
-            )));
+            let code = report[5];
+            let error = if report[2] == 0xff {
+                Error::HidppRejected {
+                    feature,
+                    function: function_swid,
+                    code,
+                }
+            } else {
+                malformed(&format!(
+                    "HID++ feature {feature:02x} function {function_swid:02x} rejected: error {code:02x}"
+                ))
+            };
+            return Ok(Reply::Rejected(error));
         }
-        return Ok(None);
+        return Ok(Reply::Unrelated);
     }
     if report[2] != feature || report[3] != function_swid {
-        return Ok(None);
+        return Ok(Reply::Unrelated);
     }
-    Ok(Some(report[4..].to_vec()))
+    Ok(Reply::Data(report[4..].to_vec()))
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -171,6 +194,8 @@ pub struct Hidpp<T: Transport> {
     healthy: bool,
     pub(super) bluetooth: bool,
     operation_deadline: Option<Instant>,
+    software_id: u8,
+    sent: u64,
     pub protocol_version: (u8, u8),
 }
 impl<T: Transport> Hidpp<T> {
@@ -180,6 +205,24 @@ impl<T: Transport> Hidpp<T> {
     pub fn connect_bluetooth(transport: T, reports: ReportSupport) -> Result<Self> {
         Self::connect_bus(transport, 255, reports, true, None)
     }
+    #[doc(hidden)]
+    pub fn connect_with_software_id(
+        transport: T,
+        device: u8,
+        reports: ReportSupport,
+        operation_deadline: Option<Instant>,
+        software_id: u8,
+    ) -> Result<Self> {
+        Self::connect_bus_with_id(
+            transport,
+            device,
+            reports,
+            false,
+            operation_deadline,
+            software_id,
+        )
+    }
+
     pub(super) fn connect_bus(
         transport: T,
         device: u8,
@@ -187,8 +230,48 @@ impl<T: Transport> Hidpp<T> {
         bluetooth: bool,
         operation_deadline: Option<Instant>,
     ) -> Result<Self> {
+        Self::connect_bus_with_id(
+            transport,
+            device,
+            reports,
+            bluetooth,
+            operation_deadline,
+            SOFTWARE_ID,
+        )
+    }
+
+    pub(super) fn connect_bus_with_id(
+        transport: T,
+        device: u8,
+        reports: ReportSupport,
+        bluetooth: bool,
+        operation_deadline: Option<Instant>,
+        software_id: u8,
+    ) -> Result<Self> {
+        Self::connect_bus_with_reply_status(
+            transport,
+            device,
+            reports,
+            bluetooth,
+            operation_deadline,
+            software_id,
+        )
+        .map_err(|(error, _)| error)
+    }
+
+    pub(super) fn connect_bus_with_reply_status(
+        transport: T,
+        device: u8,
+        reports: ReportSupport,
+        bluetooth: bool,
+        operation_deadline: Option<Instant>,
+        software_id: u8,
+    ) -> std::result::Result<Self, (Error, bool)> {
+        if !(1..=15).contains(&software_id) {
+            return Err((malformed("Invalid HID++ software ID"), false));
+        }
         if device != 0xff && !(1..=6).contains(&device) {
-            return Err(malformed("Invalid HID++ endpoint"));
+            return Err((malformed("Invalid HID++ endpoint"), false));
         }
         let mut client = Self {
             transport,
@@ -197,25 +280,48 @@ impl<T: Transport> Hidpp<T> {
             healthy: true,
             bluetooth,
             operation_deadline,
+            software_id,
+            sent: 0,
             protocol_version: (0, 0),
         };
         let challenge = uuid::Uuid::new_v4().as_bytes()[0];
-        let reply = client.transaction(0, 1, &[0, 0, challenge], Some(challenge))?;
+        let reply = client
+            .transaction(0, 1, &[0, 0, challenge], |data| {
+                data.get(2) == Some(&challenge)
+            })
+            .map_err(|error| (error, !client.is_healthy()))?;
         if reply[0] < 2 {
-            return Err(Error::Unavailable("Endpoint does not speak HID++2".into()));
+            return Err((
+                Error::Unavailable("Endpoint does not speak HID++2".into()),
+                false,
+            ));
         }
         client.protocol_version = (reply[0], reply[1]);
         Ok(client)
     }
     pub fn request(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
-        self.transaction(feature, function, params, None)
+        self.transaction(feature, function, params, |_| true)
     }
+
+    pub(super) fn request_echo(
+        &mut self,
+        feature: u8,
+        function: u8,
+        params: &[u8],
+    ) -> Result<Vec<u8>> {
+        self.transaction(feature, function, params, |data| data.starts_with(params))
+    }
+
+    pub(super) fn sent_commands(&self) -> u64 {
+        self.sent
+    }
+
     fn transaction(
         &mut self,
         feature: u8,
         function: u8,
         params: &[u8],
-        challenge: Option<u8>,
+        matches_payload: impl Fn(&[u8]) -> bool,
     ) -> Result<Vec<u8>> {
         if !self.healthy {
             return Err(malformed(
@@ -223,17 +329,19 @@ impl<T: Transport> Hidpp<T> {
             ));
         }
         // Validate before sending; transport failures cannot be retried on this handle.
-        let frame = self
-            .reports
-            .encode(self.device, feature, function, SOFTWARE_ID, params)?;
+        let frame =
+            self.reports
+                .encode(self.device, feature, function, self.software_id, params)?;
+        let deadline = Instant::now() + Duration::from_millis(350);
+        let deadline = self
+            .operation_deadline
+            .map_or(deadline, |operation| operation.min(deadline));
+        if Instant::now() >= deadline {
+            return Err(Error::Timeout);
+        }
+        let mut matched_rejection = false;
         let result = (|| {
-            let deadline = Instant::now() + Duration::from_millis(350);
-            let deadline = self
-                .operation_deadline
-                .map_or(deadline, |operation| operation.min(deadline));
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
+            self.sent = self.sent.wrapping_add(1);
             self.transport.send(&frame)?;
             for _ in 0..256 {
                 let remaining = deadline.saturating_duration_since(Instant::now());
@@ -244,7 +352,7 @@ impl<T: Transport> Hidpp<T> {
                 if Instant::now() >= deadline {
                     return Err(Error::Timeout);
                 }
-                if let Some(reply) = decode_reply(
+                match match_reply(
                     &report,
                     if self.bluetooth && self.device == 255 && report.get(1) == Some(&0) {
                         0
@@ -252,19 +360,33 @@ impl<T: Transport> Hidpp<T> {
                         self.device
                     },
                     feature,
-                    (function << 4) | SOFTWARE_ID,
-                )? && challenge.is_none_or(|n| reply.get(2) == Some(&n))
-                {
-                    return Ok(reply);
+                    (function << 4) | self.software_id,
+                )? {
+                    Reply::Data(data) if matches_payload(&data) => {
+                        return Ok(data);
+                    }
+                    Reply::Rejected(error) => {
+                        matched_rejection = true;
+                        return Err(error);
+                    }
+                    _ => {}
                 }
             }
             Err(Error::Timeout)
         })();
-        if result.is_err() {
+        if result.is_err() && !matched_rejection {
             self.healthy = false;
         }
         result
     }
+    pub(super) fn set_operation_deadline(&mut self, deadline: Option<Instant>) {
+        self.operation_deadline = deadline;
+    }
+
+    pub(super) fn software_id(&self) -> u8 {
+        self.software_id
+    }
+
     pub fn is_healthy(&self) -> bool {
         self.healthy
     }
@@ -286,11 +408,13 @@ mod tests {
         writes: usize,
         reply: Option<Vec<u8>>,
         expire_reply: bool,
+        send_delay: Duration,
     }
 
     impl Transport for PingFixture {
         fn send(&mut self, frame: &[u8]) -> Result<()> {
             self.writes += 1;
+            std::thread::sleep(self.send_delay);
             self.reply = Some(vec![16, 255, frame[2], frame[3], 2, 0, frame[6]]);
             Ok(())
         }
@@ -326,6 +450,34 @@ mod tests {
             Hidpp::connect_bus(MustNotWrite, 255, reports(), false, Some(Instant::now())),
             Err(Error::Timeout)
         ));
+    }
+
+    #[test]
+    fn presend_expiry_keeps_the_session_for_recovery() {
+        let mut client = Hidpp::connect(PingFixture::default(), 255, reports()).unwrap();
+        client.set_operation_deadline(Some(Instant::now()));
+        assert!(matches!(client.request(2, 0, &[]), Err(Error::Timeout)));
+        assert!(client.is_healthy());
+        assert_eq!(client.transport.writes, 1);
+
+        client.set_operation_deadline(Some(Instant::now() + Duration::from_secs(1)));
+        assert!(client.request(2, 0, &[]).is_ok());
+        assert_eq!(client.transport.writes, 2);
+    }
+
+    #[test]
+    fn stalled_send_discards_the_late_reply_and_fences_the_handle() {
+        let mut client = Hidpp::connect(PingFixture::default(), 255, reports()).unwrap();
+        client.transport.send_delay = Duration::from_millis(100);
+        client.set_operation_deadline(Some(Instant::now() + Duration::from_millis(50)));
+        assert!(matches!(client.request(2, 0, &[]), Err(Error::Timeout)));
+        assert!(
+            client.transport.reply.is_some(),
+            "no reply is consumed after the blocked send"
+        );
+        assert!(!client.is_healthy());
+        assert!(client.request(3, 0, &[]).is_err());
+        assert_eq!(client.transport.writes, 2);
     }
 
     #[test]

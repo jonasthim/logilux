@@ -1,13 +1,28 @@
 use crate::{
     audio::AudioSink,
     devices::{ApplyReport, Device},
+    error::{Error, Result},
     model::{MacroDefinition, Profile},
 };
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
+pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
+// Linux USB HID can block for USB_CTRL_SET_TIMEOUT after a send starts.
+const HOST_CONTROL_SEND_ALLOWANCE: Duration = Duration::from_secs(5);
+const HOST_CONTROL_RECOVERY_BUDGET: Duration = Duration::from_secs(6);
+pub(crate) const HOST_CONTROL_RECOVERY_CUTOFF: Duration = HOST_CONTROL_FORWARD_BUDGET
+    .saturating_add(HOST_CONTROL_SEND_ALLOWANCE)
+    .saturating_add(HOST_CONTROL_RECOVERY_BUDGET);
+pub(crate) const HOST_CONTROL_BUDGET: Duration =
+    HOST_CONTROL_RECOVERY_CUTOFF.saturating_add(HOST_CONTROL_SEND_ALLOWANCE);
+pub(crate) const HOST_CONTROL_WINDOW: Duration =
+    HOST_CONTROL_BUDGET.saturating_add(Duration::from_secs(1));
+pub(crate) const APPLY_DEVICE_WINDOW: Duration = Duration::from_secs(8);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApplicationDetection {
@@ -330,6 +345,10 @@ pub enum Response {
     ProfileCreated(Profile),
     Applied(AppliedDevice),
     HidppStates(Vec<crate::devices::registry::ProbedDevice>),
+    AutomaticHidppReadPaused {
+        device_id: String,
+    },
+    LightingControlAcknowledged(Vec<crate::devices::registry::ProbedDevice>),
     FirmwareVersions {
         device_id: String,
         versions: Vec<crate::devices::firmware::Versions>,
@@ -388,10 +407,67 @@ pub enum Response {
 pub struct WireRequest {
     #[serde(default)]
     pub client_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_monotonic_ns: Option<u64>,
     pub version: u32,
     pub id: u64,
     pub request: Request,
 }
+fn monotonic_ns() -> Result<u64> {
+    let mut time = std::mem::MaybeUninit::uninit();
+    // SAFETY: clock_gettime initializes a valid timespec on success.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, time.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let time = unsafe { time.assume_init() };
+    let seconds = u64::try_from(time.tv_sec)
+        .map_err(|_| Error::Protocol("Invalid Linux monotonic clock".into()))?;
+    seconds
+        .checked_mul(1_000_000_000)
+        .and_then(|seconds| seconds.checked_add(time.tv_nsec as u64))
+        .ok_or_else(|| Error::Protocol("Linux monotonic clock overflow".into()))
+}
+
+impl WireRequest {
+    pub(crate) fn deadline_at(deadline: Instant) -> Result<u64> {
+        let clock = monotonic_ns()?;
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(Error::Timeout)?;
+        let nanos = u64::try_from(remaining.as_nanos()).map_err(|_| Error::Timeout)?;
+        clock.checked_add(nanos).ok_or(Error::Timeout)
+    }
+
+    pub(crate) fn dispatch_deadline(&self) -> Result<Option<Instant>> {
+        let needed = match self.request {
+            Request::SetHostControl { .. } => HOST_CONTROL_WINDOW,
+            Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
+            _ => Duration::ZERO,
+        };
+        let Some(deadline) = self.deadline_monotonic_ns else {
+            return if needed.is_zero() {
+                Ok(None)
+            } else {
+                Err(Error::Protocol(
+                    "This device command requires a deadline".into(),
+                ))
+            };
+        };
+        let sampled = Instant::now();
+        let remaining = deadline
+            .checked_sub(monotonic_ns()?)
+            .ok_or(Error::Timeout)?;
+        let remaining = Duration::from_nanos(remaining);
+        if remaining.is_zero() || remaining < needed {
+            return Err(Error::Timeout);
+        }
+        sampled
+            .checked_add(remaining)
+            .map(Some)
+            .ok_or(Error::Timeout)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RemoteError {
     pub kind: String,

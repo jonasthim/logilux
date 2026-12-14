@@ -23,8 +23,16 @@ pub enum Error {
     Upgrade(Box<crate::client::upgrade::UpgradeNotice>),
     #[error("{0}")]
     Unavailable(String),
+    #[error("HID++ feature {feature:02x} function {function:02x} rejected: error {code:02x}")]
+    HidppRejected { feature: u8, function: u8, code: u8 },
+    #[error("{0}")]
+    HidDeviceChanged(&'static str),
     #[error("Another HID++ command is using this interface")]
     HidBusy,
+    #[error(
+        "Background reads paused on this connection. Read the device manually or reconnect the receiver."
+    )]
+    BackgroundHidppPaused,
     #[error("Operation timed out")]
     Timeout,
 }

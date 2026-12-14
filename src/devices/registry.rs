@@ -69,8 +69,13 @@ pub fn probe_with<T: Transport>(
     let reports = address.reports;
     if let Some(parent_id) = &address.parent_id {
         let index = address.index;
-        let client = open(index, reports)?;
-        let state = client.state_with_reconnect(|| open(index, reports));
+        let mut reopen = || open(index, reports);
+        let client = reopen()?;
+        let state = if let Some(identity) = address.identity.as_deref() {
+            client.state_confirmed(Some(identity), |client| verify_identity(client, address))?
+        } else {
+            client.state_with_reconnect(reopen)
+        };
         let mut physical = parent.clone();
         physical.id = parent_id.clone();
         return Ok(vec![ProbedDevice {
@@ -131,7 +136,15 @@ pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<Prob
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
     let bluetooth = parent.hidpp.as_ref().is_some_and(|a| a.bluetooth);
     let result = probe_with(parent, |index, reports| {
-        open_endpoint(path, index, reports, bluetooth, Some(deadline), true)
+        open_endpoint(
+            path,
+            index,
+            reports,
+            bluetooth,
+            Some(deadline),
+            true,
+            super::hidpp::SOFTWARE_ID,
+        )
     });
     if Instant::now() >= deadline {
         return Err(Error::Timeout);
@@ -139,7 +152,7 @@ pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<Prob
     result
 }
 pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
-    open_verified_native(device, None, true)
+    open_verified_native(device, None, true, super::hidpp::SOFTWARE_ID)
 }
 
 pub(crate) fn open_current_verified(
@@ -148,7 +161,14 @@ pub(crate) fn open_current_verified(
     device: &Device,
     deadline: Instant,
 ) -> Result<Hidpp<Hidraw>> {
-    open_current_verified_with_wait(sysfs, connections, device, deadline, true)
+    open_current_verified_with_wait(
+        sysfs,
+        connections,
+        device,
+        deadline,
+        true,
+        super::hidpp::SOFTWARE_ID,
+    )
 }
 
 pub(crate) fn try_open_current_verified(
@@ -157,7 +177,100 @@ pub(crate) fn try_open_current_verified(
     device: &Device,
     deadline: Instant,
 ) -> Result<Hidpp<Hidraw>> {
-    open_current_verified_with_wait(sysfs, connections, device, deadline, false)
+    open_current_verified_with_wait(
+        sysfs,
+        connections,
+        device,
+        deadline,
+        false,
+        super::hidpp::SOFTWARE_ID,
+    )
+}
+
+pub(crate) fn open_lighting_verified(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    deadline: Instant,
+    software_id: u8,
+    software_ids: &mut super::hidpp_controls::LightingSoftwareIds,
+    wait_for_interface: bool,
+) -> Result<Hidpp<Hidraw>> {
+    verify_current_interface(sysfs, connections, device)?;
+    let address = device
+        .hidpp
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+    let path = device
+        .hid_path
+        .as_deref()
+        .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+    let handle = Hidraw::open_command(path, deadline, wait_for_interface)?;
+    let mut client = Hidpp::connect_bus_with_reply_status(
+        handle,
+        address.index,
+        address.reports,
+        address.bluetooth && address.index == 255,
+        Some(deadline),
+        software_id,
+    )
+    .map_err(|(error, reply_pending)| {
+        if reply_pending {
+            software_ids.retire(software_id);
+        }
+        error
+    })?;
+    verify_identity(&mut client, address).inspect_err(|_| {
+        if !client.is_healthy() {
+            software_ids.retire(software_id);
+        }
+    })?;
+    verify_current_interface(sysfs, connections, device)?;
+    Ok(client)
+}
+
+pub(crate) fn read_tracked_device<T: Transport>(
+    client: Hidpp<T>,
+    device: &Device,
+    full_settings: bool,
+    software_ids: &mut super::hidpp_controls::LightingSoftwareIds,
+) -> Result<Vec<ProbedDevice>> {
+    let address = device
+        .hidpp
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+    let software_id = client.software_id();
+    let state = client
+        .state_confirmed_with_reply_status(address.identity.as_deref(), full_settings, |client| {
+            verify_identity(client, address)
+        })
+        .map_err(|(error, reply_pending)| {
+            if reply_pending {
+                software_ids.retire(software_id);
+            }
+            error
+        })?;
+    let mut parent = device.clone();
+    if let Some(parent_id) = &address.parent_id {
+        parent.id.clone_from(parent_id);
+    }
+    Ok(vec![ProbedDevice {
+        device: endpoint_device(&parent, address.index, &state),
+        state,
+    }])
+}
+
+fn verify_current_interface(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<()> {
+    connections
+        .owns_hid(sysfs, device)
+        .then_some(())
+        .ok_or_else(|| {
+            Error::Unavailable("HID interface changed; refresh the device before applying.".into())
+        })
 }
 
 fn open_current_verified_with_wait(
@@ -166,20 +279,11 @@ fn open_current_verified_with_wait(
     device: &Device,
     deadline: Instant,
     wait: bool,
+    software_id: u8,
 ) -> Result<Hidpp<Hidraw>> {
-    let check_connection = || {
-        connections
-            .owns_hid(sysfs, device)
-            .then_some(())
-            .ok_or_else(|| {
-                Error::Unavailable(
-                    "HID interface changed; refresh the device before applying.".into(),
-                )
-            })
-    };
-    check_connection()?;
-    let client = open_verified_native(device, Some(deadline), wait)?;
-    check_connection()?;
+    verify_current_interface(sysfs, connections, device)?;
+    let client = open_verified_native(device, Some(deadline), wait, software_id)?;
+    verify_current_interface(sysfs, connections, device)?;
     Ok(client)
 }
 
@@ -187,6 +291,7 @@ fn open_verified_native(
     device: &Device,
     deadline: Option<Instant>,
     wait: bool,
+    software_id: u8,
 ) -> Result<Hidpp<Hidraw>> {
     let address = device
         .hidpp
@@ -203,6 +308,7 @@ fn open_verified_native(
         address.bluetooth,
         deadline,
         wait,
+        software_id,
     )?;
     verify_identity(&mut client, address)?;
     Ok(client)
@@ -215,6 +321,7 @@ fn open_endpoint(
     bluetooth: bool,
     deadline: Option<Instant>,
     wait: bool,
+    software_id: u8,
 ) -> Result<Hidpp<Hidraw>> {
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Err(Error::Timeout);
@@ -223,12 +330,13 @@ fn open_endpoint(
     // are broadcast to open descriptors, so reserve the interface for the
     // command session before sending any request.
     let lock_deadline = deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(5));
-    Hidpp::connect_bus(
+    Hidpp::connect_bus_with_id(
         Hidraw::open_command(path, lock_deadline, wait)?,
         index,
         reports,
         bluetooth && index == 255,
         deadline,
+        software_id,
     )
 }
 pub fn verify_identity<T: Transport>(client: &mut Hidpp<T>, address: &HidppAddress) -> Result<()> {
@@ -239,8 +347,8 @@ pub fn verify_identity<T: Transport>(client: &mut Hidpp<T>, address: &HidppAddre
     }
     let actual = client.identity()?;
     if address.identity.is_some() && actual != address.identity {
-        return Err(Error::Unavailable(
-            "Receiver slot/device changed. Read devices again before applying settings.".into(),
+        return Err(Error::HidDeviceChanged(
+            "Receiver slot/device changed. Read devices again before applying settings.",
         ));
     }
     Ok(())
@@ -365,6 +473,157 @@ fn saved_receiver_endpoint(physical: &[Device], id: &str) -> Option<Device> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ModeProbe {
+        retired_reply: Option<Vec<u8>>,
+        withhold_mode: bool,
+        unit: u8,
+        kind_response: Option<u8>,
+        replies: std::collections::VecDeque<Vec<u8>>,
+    }
+
+    impl Transport for ModeProbe {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            let mut reply = vec![0; 20];
+            reply[..4].copy_from_slice(&[0x11, data[1], data[2], data[3]]);
+            match (data[2], data[3] >> 4) {
+                (0, 1) => reply[4..7].copy_from_slice(&[2, 0, data[6]]),
+                (0, 0) => {
+                    reply[4] = match u16::from_be_bytes([data[4], data[5]]) {
+                        3 => 2,
+                        5 if self.kind_response.is_some() => 5,
+                        0x8100 => 6,
+                        0x2201 => 9,
+                        _ => 0,
+                    };
+                }
+                (2, 0) => {
+                    reply[4..17].copy_from_slice(&[1, 0, 0, 0, self.unit, 0, 0, 0, 1, 0, 2, 0, 3]);
+                }
+                (5, 0) => {}
+                (5, 2) => reply[4] = self.kind_response.unwrap(),
+                (9, 0) => reply[4] = 1,
+                (9, 1) => reply[5..7].copy_from_slice(&800u16.to_be_bytes()),
+                (9, 2) => reply[5..7].copy_from_slice(&800u16.to_be_bytes()),
+                (6, 2) => {
+                    if self.withhold_mode {
+                        return Ok(());
+                    }
+                    if let Some(retired) = self.retired_reply.take() {
+                        self.replies.push_back(retired);
+                    }
+                    reply[4] = 1;
+                }
+                _ => panic!("unexpected HID++ probe request: {data:?}"),
+            }
+            self.replies.push_back(reply);
+            Ok(())
+        }
+
+        fn receive(&mut self, _timeout: Duration) -> Result<Vec<u8>> {
+            self.replies.pop_front().ok_or(Error::Timeout)
+        }
+    }
+
+    #[test]
+    fn a_timed_out_getter_cannot_supply_the_next_paired_probe() {
+        use super::super::hidpp_controls::LightingSoftwareIds;
+
+        let reports = ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        };
+        let device = Device {
+            id: "receiver:hidpp:1:00000001000100020003".into(),
+            model_id: "fixture".into(),
+            name: "Fixture receiver".into(),
+            kind: "MOUSE".into(),
+            usb_id: "046d:0000".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: Some(HidppAddress {
+                index: 1,
+                bluetooth: false,
+                reports,
+                parent_id: Some("receiver".into()),
+                identity: Some("00000001000100020003".into()),
+            }),
+        };
+        let open_with_kind = |id, unit, withhold_mode, retired_reply, kind_response| {
+            Hidpp::connect_with_software_id(
+                ModeProbe {
+                    retired_reply,
+                    withhold_mode,
+                    unit,
+                    kind_response,
+                    replies: Default::default(),
+                },
+                1,
+                reports,
+                None,
+                id,
+            )
+            .unwrap()
+        };
+        let open = |id, unit, withhold_mode, retired_reply| {
+            open_with_kind(id, unit, withhold_mode, retired_reply, Some(3))
+        };
+        let mut ids = LightingSoftwareIds::default();
+        let first = ids.available(None).unwrap();
+        assert!(read_tracked_device(open(first, 1, true, None), &device, true, &mut ids).is_err());
+        let next = ids.available(None).unwrap();
+        assert_ne!(first, next);
+
+        let mut late = vec![0; 20];
+        late[..5].copy_from_slice(&[0x11, 1, 6, 0x20 | first, 2]);
+        let observed =
+            read_tracked_device(open(next, 1, false, Some(late)), &device, true, &mut ids).unwrap();
+        assert_eq!(observed[0].state.onboard_mode, Some(1));
+
+        assert!(read_tracked_device(open(next, 2, false, None), &device, true, &mut ids).is_err());
+        assert_eq!(ids.available(None), Some(next));
+
+        let mut expired = open(next, 1, false, None);
+        expired.set_operation_deadline(Some(Instant::now()));
+        assert!(matches!(
+            read_tracked_device(expired, &device, true, &mut ids),
+            Err(Error::Timeout)
+        ));
+        assert_eq!(ids.available(None), Some(next));
+
+        let profile_id = ids.available_background().unwrap();
+        let profile_endpoint =
+            read_tracked_device(open(profile_id, 1, true, None), &device, false, &mut ids).unwrap();
+        assert_eq!(profile_endpoint[0].device.kind, "MOUSE");
+        assert!(profile_endpoint[0].state.onboard_mode.is_none());
+
+        for missing_kind in [None, Some(0xff)] {
+            let fallback = read_tracked_device(
+                open_with_kind(profile_id, 1, true, None, missing_kind),
+                &device,
+                false,
+                &mut ids,
+            )
+            .unwrap();
+            assert_eq!(fallback[0].device.kind, "MOUSE");
+            assert!(fallback[0].state.dpi.is_some());
+            assert!(fallback[0].state.onboard_mode.is_none());
+        }
+
+        for expected in [0x05, 0x04, 0x03, 0x02] {
+            let background = ids.available_background().unwrap();
+            assert_eq!(background, expected);
+            assert!(
+                read_tracked_device(open(background, 1, true, None), &device, true, &mut ids)
+                    .is_err()
+            );
+        }
+        assert!(ids.available_background().is_none());
+        assert_eq!(ids.available(None), Some(next));
+    }
 
     #[test]
     fn a_cold_receiver_endpoint_keeps_its_saved_unit_identity() {

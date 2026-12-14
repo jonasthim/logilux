@@ -6,14 +6,43 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
+import socket
 import subprocess
 import time
 import uuid
 
 from macro_uinput_guest import (
-    APP, AS_USER, BUILD, PROTOCOL, STATE, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
+    APP, AS_USER, BUILD, PROTOCOL, STATE, UID_DIR, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
     pair, prepare_uinput, prepare_user, read_events, request, save, until,
 )
+
+
+def start_claim_listener(cleanup):
+    if PROTOCOL < 26:
+        return
+    owner = USER + 2
+    state = Path('/run/logilux-hidpp-claims')
+    state.mkdir(mode=0o700, parents=True)
+    os.chown(state, owner, owner)
+    path = Path('/run/logilux-hidpp.sock')
+    listener = cleanup.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET))
+    listener.bind(str(path))
+    cleanup.callback(path.unlink)
+    path.chmod(0o666)
+    listener.listen()
+    launcher = """import os, sys
+fd = int(sys.argv[1])
+if fd != 3:
+    os.dup2(fd, 3)
+    os.close(fd)
+os.set_inheritable(3, True)
+os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS='1')
+os.execv(sys.argv[2], [sys.argv[2], 'device-access', 'claim-listener'])
+"""
+    worker = start(cleanup, ['/usr/bin/python3', '-c', launcher, str(listener.fileno()), APP],
+                   user=owner, group=owner, extra_groups=[], pass_fds=[listener.fileno()])
+    return worker
 
 
 def start(cleanup, argv, **kwargs):
@@ -408,9 +437,13 @@ def test_receiver_macro_service():
         until(lambda: armed_slots() == expected, 'both saved receiver bindings')
         daemon.kill()
         daemon.wait(timeout=4)
+        if PROTOCOL >= 26:
+            send(10)  # Slow each background discovery command by 40 ms.
         daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
         until(lambda: ready_after_restart(pending=False), 'receiver service after restart')
         until(lambda: armed_slots() == expected, 'rearm both saved slot identities without a probe')
+        if PROTOCOL >= 26:
+            send(11)
         send(3)
         until(lambda: armed_slots() == {right['id']}, 'sibling remains armed after a slot replacement')
         assert flags(slots()[1]) == 0x101, 'replacement was changed'
@@ -930,10 +963,14 @@ def test_receiver_native_mappings():
         # Start with the saved profile and an empty endpoint registry.
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
+        if PROTOCOL >= 26:
+            assert os.write(handle, bytes((0x11, 0xff, 0x7e, 0x0c, 10)).ljust(20, b'\0')) == 20
         daemon = start_daemon()
         until(lambda: all(target_is(device, 0x56) for device in (first, sibling)),
               'saved native targets on both receiver slots', timeout=6)
         assert holds_mapping()
+        if PROTOCOL >= 26:
+            assert os.write(handle, bytes((0x11, 0xff, 0x7e, 0x0c, 11)).ljust(20, b'\0')) == 20
 
         replace_slot(True)
         replacement = slots()[1]
@@ -960,7 +997,124 @@ def test_receiver_native_mappings():
         assert daemon.wait(timeout=4) == 0
 
 
+def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, endpoint, device_id):
+    boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    record = UID_DIR / '.local/state/logilux/hidpp-lighting' / boot_id / f'{endpoint.name}-255.json'
+    assert not record.exists(), 'A verified lighting change retained its software IDs'
+    emulator.send_signal(signal.SIGSTOP)
+    try:
+        with socket.socket(socket.AF_UNIX) as stream:
+            os.seteuid(USER)
+            try:
+                stream.connect(str(STATE / 'service.sock'))
+            finally:
+                os.seteuid(0)
+            msg = dict(client_version=BUILD, version=PROTOCOL, id=32767,
+                       deadline_monotonic_ns=time.monotonic_ns() + 26_000_000_000,
+                       request={'op': 'SetHostControl', 'data': {'device_id': device_id, 'enabled': True}})
+            stream.sendall(json.dumps(msg).encode() + b'\n')
+            until(record.is_file, 'lighting software IDs reserved before the command')
+            daemon.kill()
+            daemon.wait(timeout=3)
+            assert record.is_file(), 'The interrupted service lost its lighting reservation'
+    finally:
+        emulator.send_signal(signal.SIGCONT)
+
+    def ready(state):
+        try:
+            return request('ServiceInfo', timeout=0.5, state=state)['Ok']['ServiceInfo']
+        except (FileNotFoundError, ConnectionRefusedError):
+            return None
+
+    alternate_state = STATE / 'other-service'
+    other_environment = AS_USER | {'env': {**AS_USER['env'],
+                                           'HOME': str(STATE / 'other-home'),
+                                           'XDG_STATE_HOME': str(STATE / 'other-xdg-state')}}
+    alternate = start(cleanup, [APP, 'daemon', '--state-dir', str(alternate_state)], **other_environment)
+    until(lambda: ready(alternate_state), 'service with a different state directory')
+    daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+    until(lambda: ready(STATE), 'replacement service socket')
+    for state in (STATE, alternate_state):
+        result = request('SetHostControl', {'device_id': device_id, 'enabled': True}, state=state)
+        assert 'Reconnect the USB receiver' in result['Err']['message'], result
+    assert 'Message' in request('Shutdown', state=alternate_state)['Ok']
+    assert alternate.wait(timeout=4) == 0
+    return daemon
+
+
+def test_lighting_claim_after_account_change():
+    other = USER + 1
+    other_home = Path('/home/second')
+    other_state = Path('/second-state')
+    for directory in (other_home, other_state):
+        directory.mkdir(mode=0o700)
+        os.chown(directory, other, other)
+    with Path('/etc/passwd').open('a') as accounts:
+        accounts.write(f'second:x:{other}:{other}:fixture:{other_home}:/bin/false\n')
+    as_other = dict(user=other, group=other, extra_groups=[], env={
+        'HOME': str(other_home), 'PATH': '/usr/bin:/bin',
+    })
+
+    def attached(path, state=STATE, uid=USER):
+        entries = request('Snapshot', state=state, uid=uid)['Ok']['Snapshot']['devices']
+        return next(device['id'] for device in entries if device['hid_path'] == str(path))
+
+    def set_control(device, enabled, state=STATE, uid=USER):
+        return request('SetHostControl', {'device_id': device, 'enabled': enabled},
+                       state=state, uid=uid)
+
+    def mode(device, state, uid):
+        reply = request('ProbeDevice', {'device_id': device}, state=state, uid=uid)
+        return reply['Ok']['HidppStates'][0]['state']['onboard_mode']
+
+    result = subprocess.run(
+        ['/usr/bin/python3', '-c', 'from pathlib import Path; Path("/run/logilux-hidpp-claims/foreign").touch()'],
+        capture_output=True, **as_other,
+    )
+    assert result.returncode != 0 and b'PermissionError' in result.stderr, result.stderr
+
+    with ExitStack() as cleanup:
+        emulator, path = start_emulator(cleanup)
+        second = start(cleanup, [APP, 'daemon', '--state-dir', str(other_state)], **as_other)
+        until(lambda: (other_state / 'service.sock').exists(), 'second lighting owner')
+        device = attached(path, other_state, other)
+        inactive = set_control(device, True, other_state, other)
+        assert 'Permission denied' in inactive['Err']['message'], inactive
+
+        first = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+        until(lambda: (STATE / 'service.sock').exists(), 'first lighting owner')
+        device = attached(path)
+        assert 'Ok' in set_control(device, True)
+        assert 'Message' in request('Shutdown')['Ok']
+        assert first.wait(timeout=4) == 0
+
+        os.chown(path, other, other)
+        device = attached(path, other_state, other)
+        original = mode(device, other_state, other)
+        refused = set_control(device, False, other_state, other)
+        assert 'Another Linux account owns' in refused['Err']['message'], refused
+        assert mode(device, other_state, other) == original
+
+        emulator.terminate()
+        emulator.wait(timeout=3)
+        until(lambda: not path.exists(), 'first lighting connection removed')
+        _, replacement = start_emulator(cleanup)
+        os.chown(replacement, other, other)
+        device = attached(replacement, other_state, other)
+        assert 'Ok' in set_control(device, True, other_state, other)
+        assert 'Message' in request('Shutdown', state=other_state, uid=other)['Ok']
+        assert second.wait(timeout=4) == 0
+
+
 def main():
+    with ExitStack() as claims:
+        worker = start_claim_listener(claims)
+        run_fixture()
+        if worker is not None:
+            assert worker.poll() is None, 'HID++ claim listener stopped unexpectedly'
+
+
+def run_fixture():
     macro_service = Path('/hidpp-macro-service').exists()
     focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
     kwin_guest = Path('/hidpp-kwin-profile').exists()
@@ -1007,8 +1161,11 @@ def main():
             daemon = test_follow_native_mapping(args, cleanup, daemon, control)
         for enabled, expected_mode in [(True, 2), (False, 1)]:
             reply = request('SetHostControl', {'device_id': device['id'], 'enabled': enabled})
+            assert 'Ok' in reply, reply
             states = reply['Ok']['HidppStates']
             assert len(states) == 1 and states[0]['state']['onboard_mode'] == expected_mode, reply
+        if PROTOCOL >= 26:
+            daemon = check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, path, device['id'])
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
@@ -1044,6 +1201,9 @@ def main():
             ready = poller.poll(2000)
             assert ready and ready[0][1] & (select.POLLERR | select.POLLHUP), ready
         until(lambda: not path.exists(), 'hidraw node removal')
+    if PROTOCOL >= 26:
+        test_lighting_claim_after_account_change()
+        until(lambda: hidraw() is None, 'cross-account lighting fixture removal')
     if rust is not None:
         test_replacement(rust_binary)
         until(lambda: hidraw() is None, 'replacement hidraw node removal')
@@ -1062,6 +1222,8 @@ def main():
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
+                      'lighting_reservation_shared_after_restart': PROTOCOL >= 26,
+                      'lighting_claim_isolated_after_account_change': PROTOCOL >= 26,
                       'saved_native_mapping': PROTOCOL >= 23,
                       'profile_native_mapping': PROTOCOL >= 24,
                       'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,

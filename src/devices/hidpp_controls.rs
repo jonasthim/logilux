@@ -72,6 +72,59 @@ pub struct LightingState {
 }
 
 const WAVE_EFFECT: u16 = 0x16;
+const SOFTWARE_CLUSTERS: u8 = 1;
+
+pub(crate) const RECONNECT_LIGHTING_DEVICE: &str = "Reconnect the USB receiver for paired gear, or reconnect a directly connected device. Then retry software control.";
+
+/// An ambiguous recovery request can still return on this physical HID connection.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LightingSoftwareIds(u16);
+
+impl LightingSoftwareIds {
+    const LIGHTING_IDS: [u8; 3] = [0x0e, 0x09, 0x06];
+    // Avoid the assignments documented by Solaar and used by libratbag.
+    const BACKGROUND_IDS: [u8; 4] = [0x05, 0x04, 0x03, 0x02];
+
+    pub(crate) fn reserve_lighting(mut self) -> Self {
+        for id in Self::LIGHTING_IDS {
+            self.retire(id);
+        }
+        self
+    }
+
+    pub fn available(&self, active: Option<u8>) -> Option<u8> {
+        Self::LIGHTING_IDS
+            .into_iter()
+            .find(|&id| Some(id) != active && self.0 & (1 << id) == 0)
+    }
+
+    pub(crate) fn available_background(&self) -> Option<u8> {
+        Self::BACKGROUND_IDS
+            .into_iter()
+            .find(|&id| self.0 & (1 << id) == 0)
+    }
+
+    pub(crate) fn retire(&mut self, id: u8) {
+        self.0 |= 1 << id;
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ModeChange {
+    Onboard {
+        feature: Feature,
+        before: u8,
+        after: u8,
+    },
+    Rgb {
+        feature: Feature,
+        before: [u8; 2],
+    },
+    Legacy {
+        feature: Feature,
+        before: Option<[u8; 2]>,
+    },
+}
 
 impl LightingEffect {
     pub(crate) fn hidpp_id(self) -> Option<u16> {
@@ -658,64 +711,396 @@ impl<T: Transport> Hidpp<T> {
         let Some(f) = self.feature(0x8100)? else {
             return Ok(None);
         };
-        let mode = self.request(f.index, 2, &[])?[0];
+        self.read_onboard_mode(f).map(Some)
+    }
+
+    fn read_onboard_mode(&mut self, feature: Feature) -> Result<u8> {
+        let mode = self.request(feature.index, 2, &[])?[0];
         if !matches!(mode, 1 | 2) {
             return Err(malformed("Invalid onboard control mode"));
         }
-        Ok(Some(mode))
+        Ok(mode)
     }
-    /// Explicit user action only; active control mode, not a flash/profile write.
-    pub fn set_host_mode(&mut self, enabled: bool) -> Result<()> {
+
+    fn write_onboard_mode(&mut self, feature: Feature, expected: u8) -> Result<()> {
+        self.request(feature.index, 1, &[expected])?;
+        if self.read_onboard_mode(feature)? != expected {
+            return Err(malformed("Control mode readback did not match"));
+        }
+        Ok(())
+    }
+
+    fn read_rgb_control(&mut self, feature: Feature) -> Result<[u8; 2]> {
+        let data = self.request_echo(feature.index, 5, &[0])?;
+        need(&data, 3)?;
+        Ok([data[1], data[2]])
+    }
+
+    fn write_rgb_control(&mut self, feature: Feature, expected: [u8; 2]) -> Result<()> {
+        self.request_echo(feature.index, 5, &[1, expected[0], expected[1]])?;
+        if self.read_rgb_control(feature)? != expected {
+            return Err(malformed("RGB control readback did not match"));
+        }
+        Ok(())
+    }
+
+    fn write_rgb_clusters(
+        &mut self,
+        feature: Feature,
+        mut current: [u8; 2],
+        clusters: u8,
+    ) -> Result<()> {
+        if current[0] & SOFTWARE_CLUSTERS != clusters {
+            current[0] = (current[0] & !SOFTWARE_CLUSTERS) | clusters;
+            self.write_rgb_control(feature, current)?;
+        }
+        Ok(())
+    }
+
+    fn read_legacy_lighting_control(&mut self, feature: Feature) -> Result<[u8; 2]> {
+        let data = self.request(feature.index, 7, &[])?;
+        need(&data, 2)?;
+        if data[0] > 1 {
+            return Err(malformed("Invalid legacy lighting control owner"));
+        }
+        Ok([data[0], u8::from(data[1] != 0)])
+    }
+
+    fn write_legacy_lighting_control(&mut self, feature: Feature, expected: [u8; 2]) -> Result<()> {
+        self.request(feature.index, 8, &expected)?;
+        if self.read_legacy_lighting_control(feature)? != expected {
+            return Err(malformed("Legacy lighting control readback did not match"));
+        }
+        Ok(())
+    }
+
+    fn restore_host_mode(
+        &mut self,
+        change: ModeChange,
+        verify_connection: &mut impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        match change {
+            ModeChange::Onboard { before, .. } => {
+                let feature = self
+                    .feature(0x8100)?
+                    .ok_or_else(|| unavailable("Onboard control is unavailable"))?;
+                let current = self.read_onboard_mode(feature)?;
+                verify_connection(self)?;
+                if current != before {
+                    self.write_onboard_mode(feature, before)?;
+                }
+            }
+            ModeChange::Rgb { before, .. } => {
+                let feature = self
+                    .feature(0x8071)?
+                    .ok_or_else(|| unavailable("RGB control is unavailable"))?;
+                let current = self.read_rgb_control(feature)?;
+                verify_connection(self)?;
+                self.write_rgb_clusters(feature, current, before[0] & SOFTWARE_CLUSTERS)?;
+            }
+            ModeChange::Legacy { before, .. } => {
+                let before = before.ok_or_else(|| {
+                    unavailable("This device does not report its legacy lighting control mode")
+                })?;
+                let feature = self
+                    .feature(0x8070)?
+                    .ok_or_else(|| unavailable("Legacy lighting control is unavailable"))?;
+                let current = self.read_legacy_lighting_control(feature)?;
+                verify_connection(self)?;
+                if current != before {
+                    self.write_legacy_lighting_control(feature, before)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn host_mode_plan(&mut self, enabled: bool) -> Result<Vec<ModeChange>> {
         let rgb = self.feature(0x8071)?;
         let legacy = if rgb.is_none() {
             self.feature(0x8070)?
         } else {
             None
         };
-        if legacy.is_some_and(|f| f.version < 1) {
+        if legacy.is_some_and(|feature| feature.version < 1) {
             return Err(unavailable(
                 "This lighting version has no supported software takeover; no mode was changed",
             ));
         }
-        if let Some(f) = self.feature(0x8100)? {
-            let mode = if enabled { 2 } else { 1 };
-            self.request(f.index, 1, &[mode])?;
-            if self.request(f.index, 2, &[])?[0] != mode {
-                return Err(malformed("Control mode readback did not match"));
+        let onboard = self.feature(0x8100)?;
+        if onboard.is_none() && rgb.is_none() && legacy.is_none() {
+            return Err(unavailable(
+                "This device does not advertise onboard or software lighting control",
+            ));
+        }
+        let mut changes = Vec::new();
+        if let Some(feature) = onboard {
+            let before = self.read_onboard_mode(feature)?;
+            let after = if enabled { 2 } else { 1 };
+            if before != after {
+                changes.push(ModeChange::Onboard {
+                    feature,
+                    before,
+                    after,
+                });
             }
         }
-        if let Some(f) = rgb {
-            let wanted = if enabled { 1 } else { 0 };
-            self.request(f.index, 5, &[1, wanted, 0])?;
-            let readback = self.request(f.index, 5, &[0])?;
-            need(&readback, 3)?;
-            if readback[1] != wanted || readback[2] != 0 {
-                // A responsive device may require a power manager we do not implement.
-                self.request(f.index, 5, &[1, 0, 0])?;
-                return Err(unavailable(
-                    "Device did not accept cluster-only control; returned LED control to firmware",
-                ));
+        if let Some(feature) = rgb {
+            let before = self.read_rgb_control(feature)?;
+            if !changes.is_empty() || before[0] & SOFTWARE_CLUSTERS != u8::from(enabled) {
+                changes.push(ModeChange::Rgb { feature, before });
             }
-        } else if let Some(f) = legacy {
-            self.request(f.index, 8, &[u8::from(enabled)])?;
+        } else if let Some(feature) = legacy {
+            let before = match self.read_legacy_lighting_control(feature) {
+                Ok(state) => Some(state),
+                Err(Error::HidppRejected {
+                    code: 0x07 | 0x09, ..
+                }) => None,
+                Err(error) => return Err(error),
+            };
+            if !changes.is_empty() || before.is_none_or(|state| state[0] != u8::from(enabled)) {
+                changes.push(ModeChange::Legacy { feature, before });
+            }
         }
-        Ok(())
+        Ok(changes)
+    }
+
+    /// Change active control mode with readback, retaining the device's previous settings on failure where possible.
+    pub fn set_host_mode(
+        mut self,
+        enabled: bool,
+        rollback_deadline: Option<std::time::Instant>,
+        software_ids: &mut LightingSoftwareIds,
+        mut reopen: impl FnMut(u8, &mut LightingSoftwareIds) -> Result<Self>,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<bool> {
+        let forward_id = self.software_id();
+        let changes = match self.host_mode_plan(enabled) {
+            Ok(changes) => changes,
+            Err(error) => {
+                if !self.is_healthy() {
+                    software_ids.retire(forward_id);
+                }
+                return Err(error);
+            }
+        };
+        if !changes.is_empty() && software_ids.available(Some(forward_id)).is_none() {
+            return Err(unavailable(RECONNECT_LIGHTING_DEVICE));
+        }
+        let mut last_attempted = None;
+        let forward = (|| {
+            let mut verified = true;
+            for (index, change) in changes.iter().copied().enumerate() {
+                let mut before_setter = None;
+                let result = (|| {
+                    match change {
+                        ModeChange::Onboard { feature, after, .. } => {
+                            verify_connection(&mut self)?;
+                            before_setter = Some(self.sent_commands());
+                            self.write_onboard_mode(feature, after)
+                        }
+                        ModeChange::Rgb { feature, before } => {
+                            // Onboard changes can refresh the lighting controls.
+                            let current = if index == 0 {
+                                before
+                            } else {
+                                self.read_rgb_control(feature)?
+                            };
+                            verify_connection(&mut self)?;
+                            let clusters = u8::from(enabled);
+                            if current[0] & SOFTWARE_CLUSTERS != clusters {
+                                before_setter = Some(self.sent_commands());
+                                self.write_rgb_clusters(feature, current, clusters)?;
+                            }
+                            Ok(())
+                        }
+                        ModeChange::Legacy { feature, before } => {
+                            let expected = before.map(|state| [u8::from(enabled), state[1]]);
+                            let current = if index > 0 && before.is_some() {
+                                Some(self.read_legacy_lighting_control(feature)?)
+                            } else {
+                                before
+                            };
+                            verify_connection(&mut self)?;
+                            before_setter = Some(self.sent_commands());
+                            match expected {
+                                Some(expected) if Some(expected) != current => {
+                                    self.write_legacy_lighting_control(feature, expected)
+                                }
+                                Some(_) => Ok(()),
+                                None => {
+                                    self.request(feature.index, 8, &[u8::from(enabled)])?;
+                                    verified = false;
+                                    Ok(())
+                                }
+                            }
+                        }
+                    }
+                })();
+                if before_setter.is_some_and(|count| self.sent_commands() != count) {
+                    last_attempted = Some(index);
+                }
+                result?;
+            }
+            if let Err(error) = verify_connection(&mut self) {
+                if matches!(error, Error::HidDeviceChanged(_)) {
+                    last_attempted = None;
+                }
+                return Err(unavailable(&format!(
+                    "Could not confirm the control mode on the original device: {error}"
+                )));
+            }
+            Ok(verified)
+        })();
+        let error = match forward {
+            Ok(verified) => return Ok(verified),
+            Err(error) => error,
+        };
+        if !self.is_healthy() {
+            software_ids.retire(forward_id);
+        }
+        let Some(last_attempted) = last_attempted else {
+            return Err(error);
+        };
+        self.set_operation_deadline(rollback_deadline);
+        let mut recovery = Some(self);
+        // Keep the command lock when the reply was complete. A failed
+        // transport needs a new handle with a different software ID.
+        let mut problems = Vec::new();
+        // Changing onboard mode can reset the lighting controls even
+        // before the forward lighting setter is reached.
+        for (step, attempted) in changes.iter().copied().enumerate() {
+            if step > last_attempted {
+                match attempted {
+                    ModeChange::Legacy { before: None, .. } => {
+                        problems.push("Legacy lighting control could not be verified after restoring onboard mode".into());
+                        break;
+                    }
+                    ModeChange::Onboard { .. } => break,
+                    _ => {}
+                }
+            }
+            if recovery
+                .as_ref()
+                .is_none_or(|client: &Self| !client.is_healthy())
+            {
+                if let Some(failed) = recovery.take() {
+                    software_ids.retire(failed.software_id());
+                }
+                let Some(software_id) = software_ids.available(Some(forward_id)) else {
+                    problems.push(RECONNECT_LIGHTING_DEVICE.into());
+                    break;
+                };
+                match reopen(software_id, software_ids) {
+                    Ok(client) => recovery = Some(client),
+                    Err(error) => {
+                        problems.push(error.to_string());
+                        break;
+                    }
+                }
+            }
+            let mut connection_failed = false;
+            let mut verify = |client: &mut Self| {
+                let result = verify_connection(client);
+                connection_failed = result.is_err();
+                result
+            };
+            if let Err(error) = recovery
+                .as_mut()
+                .unwrap()
+                .restore_host_mode(attempted, &mut verify)
+            {
+                problems.push(error.to_string());
+            }
+            if connection_failed {
+                break;
+            }
+        }
+        if problems.is_empty()
+            && let Err(error) = verify_connection(recovery.as_mut().unwrap())
+        {
+            problems.push(error.to_string());
+        }
+        if let Some(client) = recovery.as_ref()
+            && !client.is_healthy()
+        {
+            software_ids.retire(client.software_id());
+        }
+        Err(unavailable(&if problems.is_empty() {
+            format!("Control change failed: {error}. Previous control restored.")
+        } else {
+            format!(
+                "Control change failed: {error}. Could not confirm restoration: {}",
+                problems.join(". ")
+            )
+        }))
     }
     /// A failed transaction gets a new handle before another independent feature is queried.
-    pub fn state_with_reconnect(mut self, mut reopen: impl FnMut() -> Result<Self>) -> HidppState {
+    pub fn state_with_reconnect(self, reopen: impl FnMut() -> Result<Self>) -> HidppState {
         let mut state = HidppState::default();
+        if let Err(error) = self.read_state(&mut state, reopen) {
+            state.diagnostics.push(format!("Reconnect: {error}"));
+        }
+        state
+    }
+
+    pub(crate) fn state_confirmed(
+        self,
+        identity: Option<&str>,
+        verify: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<HidppState> {
+        self.state_confirmed_with_reply_status(identity, true, verify)
+            .map_err(|(error, _)| error)
+    }
+
+    pub(crate) fn state_confirmed_with_reply_status(
+        mut self,
+        identity: Option<&str>,
+        full_settings: bool,
+        mut verify: impl FnMut(&mut Self) -> Result<()>,
+    ) -> std::result::Result<HidppState, (Error, bool)> {
+        let unconfirmed = || {
+            unavailable(
+                "Could not confirm settings after a failed HID++ request. Read the device again.",
+            )
+        };
+        verify(&mut self).map_err(|error| (error, !self.is_healthy()))?;
+        let mut state = HidppState {
+            identity: identity.map(str::to_owned),
+            ..Default::default()
+        };
+        // Profile activation needs the paired unit's type, not every setting.
+        // Keep both forms of the observation on the verified session.
+        let mut client = if full_settings {
+            self.read_state(&mut state, || Err(unconfirmed()))
+                .map_err(|error| (error, true))?
+        } else {
+            state.kind = self
+                .device_kind()
+                .map_err(|error| (error, !self.is_healthy()))?;
+            if state.kind.as_deref().is_none_or(|kind| kind == "UNKNOWN") {
+                state.dpi = self.dpi().map_err(|error| (error, !self.is_healthy()))?;
+            }
+            self
+        };
+        if !client.is_healthy() {
+            return Err((unconfirmed(), true));
+        }
+        verify(&mut client).map_err(|error| (error, !client.is_healthy()))?;
+        Ok(state)
+    }
+
+    fn read_state(
+        mut self,
+        state: &mut HidppState,
+        mut reopen: impl FnMut() -> Result<Self>,
+    ) -> Result<Self> {
         macro_rules! read {
             ($field:ident,$method:ident,$label:literal) => {
                 if !self.is_healthy() {
                     // Close the failed session before acquiring a new command lock.
                     drop(self);
-                    match reopen() {
-                        Ok(client) => self = client,
-                        Err(e) => {
-                            state.diagnostics.push(format!("Reconnect: {e}"));
-                            return state;
-                        }
-                    }
+                    self = reopen()?;
                 }
                 match self.$method() {
                     Ok(value) => state.$field = value,
@@ -723,7 +1108,9 @@ impl<T: Transport> Hidpp<T> {
                 }
             };
         }
-        read!(identity, identity, "Identity");
+        if state.identity.is_none() {
+            read!(identity, identity, "Identity");
+        }
         read!(kind, device_kind, "Type");
         read!(name, device_name, "Name");
         read!(battery, battery, "Battery");
@@ -731,7 +1118,7 @@ impl<T: Transport> Hidpp<T> {
         read!(report_rate, report_rate, "Report rate");
         read!(lighting, lighting, "Lighting");
         read!(onboard_mode, onboard_mode, "Onboard mode");
-        state
+        Ok(self)
     }
     pub fn apply_settings(
         self,

@@ -3,7 +3,7 @@ use crate::error::Result;
 use std::{
     ffi::CString,
     fs::File,
-    io::{self, Write},
+    io::{self, Read},
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::fs::MetadataExt,
@@ -43,6 +43,16 @@ fn open_directory(parent: Option<&File>, name: &std::ffi::CStr) -> io::Result<Fi
     }
 }
 pub(super) fn write_fixed(root: &Path, relative: &str, bytes: &[u8], uid: u32) -> Result<()> {
+    write_policy_file(root, relative, bytes, 0o644, uid)
+}
+
+pub(super) fn write_policy_file(
+    root: &Path,
+    relative: &str,
+    mut source: impl Read,
+    mode: libc::mode_t,
+    uid: u32,
+) -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let mut directory = open_directory(
         None,
@@ -94,8 +104,8 @@ pub(super) fn write_fixed(root: &Path, relative: &str, bytes: &[u8], uid: u32) -
     }
     let mut file = unsafe { File::from_raw_fd(fd) };
     let result = (|| -> io::Result<()> {
-        file.write_all(bytes)?;
-        if unsafe { libc::fchmod(file.as_raw_fd(), 0o644) } != 0 {
+        io::copy(&mut source, &mut file)?;
+        if unsafe { libc::fchmod(file.as_raw_fd(), mode) } != 0 {
             return Err(io::Error::last_os_error());
         }
         file.sync_all()?;
@@ -153,12 +163,36 @@ fn tool(paths: &[&str], args: &[&str], deadline: Instant) -> bool {
         }
     }
 }
-pub(super) fn activate() -> Vec<String> {
+pub(super) fn activate(portable: bool) -> Vec<String> {
     let live_root = std::fs::metadata("/")
         .ok()
         .zip(std::fs::metadata("/proc/1/root").ok())
         .is_some_and(|(own, init)| own.dev() == init.dev() && own.ino() == init.ino());
-    activate_for_root(live_root, tool)
+    let mut notes = Vec::new();
+    let systemctl = ["/usr/bin/systemctl", "/bin/systemctl"];
+    let deadline = Instant::now() + Duration::from_secs(8);
+    if portable
+        && !tool(
+            &systemctl,
+            &["--root=/", "enable", "logilux-hidpp.socket"],
+            deadline,
+        )
+    {
+        notes.push("Could not enable the HID++ ownership socket for the next desktop boot.".into());
+    }
+    if live_root
+        && !(tool(&systemctl, &["daemon-reload"], deadline)
+            && tool(&systemctl, &["start", "logilux-hidpp.socket"], deadline)
+            && tool(
+                &systemctl,
+                &["try-restart", "logilux-hidpp.service"],
+                deadline,
+            ))
+    {
+        notes.push("HID++ ownership service activation was deferred. Retry device setup on a running systemd desktop.".into());
+    }
+    notes.extend(activate_for_root(live_root, tool));
+    notes
 }
 fn activate_for_root(
     live_root: bool,

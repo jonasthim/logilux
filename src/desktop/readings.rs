@@ -83,6 +83,7 @@ pub(super) struct Readings {
     issues: BTreeMap<String, &'static str>,
     errors: BTreeMap<String, String>,
     pub(super) proof: BTreeMap<String, BTreeSet<Feature>>,
+    pub stale_hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
     pub hidpp: BTreeMap<String, crate::devices::hidpp_controls::HidppState>,
     pub headsets: BTreeMap<String, crate::devices::centurion::HeadsetState>,
     pub cameras: BTreeMap<String, Vec<crate::camera::CameraControl>>,
@@ -137,7 +138,14 @@ impl Readings {
             .flatten()
     }
     pub fn loading(&mut self, id: &str) {
-        self.issues.insert(id.into(), "Reading device…");
+        if !self.stale_hidpp.contains_key(id) {
+            self.issues.insert(id.into(), "Reading device…");
+        }
+    }
+    pub fn clear_loading(&mut self, id: &str) {
+        if self.issues.get(id) == Some(&"Reading device…") {
+            self.issues.remove(id);
+        }
     }
     fn scope(&self, id: &str) -> Vec<String> {
         std::iter::once(id.to_owned())
@@ -155,6 +163,7 @@ impl Readings {
         self.cameras.remove(id);
         self.headsets.remove(id);
         self.hidpp.remove(id);
+        self.stale_hidpp.remove(id);
         self.issues.insert(id.into(), reason);
     }
     pub fn invalidate_read(&mut self, id: &str) {
@@ -170,15 +179,27 @@ impl Readings {
         self.errors
             .insert(id.into(), error.chars().take(512).collect());
     }
+    pub fn failed_paired_read(&mut self, id: &str, error: &str) {
+        if let Some(state) = self.hidpp.remove(id) {
+            self.stale_hidpp.insert(id.into(), state);
+        }
+        self.proof.remove(id);
+        let reason = if self.stale_hidpp.contains_key(id) {
+            "Last reading · settings may have changed"
+        } else {
+            "Read failed · read again"
+        };
+        self.issues.insert(id.into(), reason);
+        self.errors
+            .insert(id.into(), error.chars().take(512).collect());
+    }
     pub fn status(&self, id: &str) -> Option<&'static str> {
         self.issues.get(id).copied()
     }
     pub fn observe_for(&mut self, request: Option<&Request>, response: &Response, at: SystemTime) {
         if let (
             Some(
-                Request::ProbeDevice { device_id }
-                | Request::AutomaticReadDevice { device_id, .. }
-                | Request::SetHostControl { device_id, .. },
+                Request::ProbeDevice { device_id } | Request::AutomaticReadDevice { device_id, .. },
             ),
             Response::HidppStates(entries),
         ) = (request, response)
@@ -244,11 +265,12 @@ impl Readings {
                     },
                 );
             }
-            Response::HidppStates(entries) => {
+            Response::HidppStates(entries) | Response::LightingControlAcknowledged(entries) => {
                 for entry in entries {
                     let id = &entry.device.id;
                     self.issues.remove(id);
                     self.errors.remove(id);
+                    self.stale_hidpp.remove(id);
                     let mut connection = Connection::from(&entry.device);
                     if let Some(previous) = self.connections.get(id) {
                         connection.retain_known_identity(previous);
@@ -478,6 +500,22 @@ mod tests {
         assert!(r.status("b").is_none());
         assert!(!r.verified("a", Feature::Battery));
     }
+    #[test]
+    fn receiver_lighting_reply_keeps_unlisted_paired_devices() {
+        let receiver = device("receiver", None);
+        let child = device("mouse", Some("receiver"));
+        let request = Request::SetHostControl {
+            device_id: receiver.id.clone(),
+            enabled: true,
+        };
+        let mut r = Readings::default();
+        r.observe(&response(&[receiver.clone(), child]), at(100));
+        let reply = response(std::slice::from_ref(&receiver));
+        r.observe_for(Some(&request), &reply, at(200));
+        assert!(r.verified("mouse", Feature::Battery));
+        assert_eq!(r.last_read("receiver"), Some(at(200)));
+    }
+
     #[test]
     fn empty_receiver_scan_replaces_old_children_without_touching_another_receiver() {
         let a = device("a", Some("receiver"));

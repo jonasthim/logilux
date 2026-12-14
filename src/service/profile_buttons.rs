@@ -1,7 +1,7 @@
 use super::Service;
 use crate::{
     button_macro::ButtonMacro,
-    devices::{assignment_controls::TemporaryDiversion, registry},
+    devices::assignment_controls::TemporaryDiversion,
     error::{Error, Result},
     model::Profile,
 };
@@ -192,9 +192,7 @@ impl Service {
                 })
             });
         if let Some((device, control, macro_id)) = target {
-            if let Err(error) =
-                self.arm_profile_button(&device, control, macro_id, Instant::now() + ARM_BUDGET)
-            {
+            if let Err(error) = self.arm_profile_button(&device, control, macro_id) {
                 if self
                     .store
                     .button_diversions()?
@@ -222,24 +220,14 @@ impl Service {
         device_id: &str,
         control_id: u16,
         macro_id: Uuid,
-        deadline: Instant,
     ) -> Result<()> {
         self.require_native_mapping_idle(device_id, control_id)?;
         let definition = self.saved_macro(macro_id)?;
         Self::validate_playback_steps(&definition)?;
         Self::require_macro_output()?;
         let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
-        let mut device = self
-            .device_registry
-            .resolve_profile_endpoint(&physical, device_id)?;
-        if device.kind == "UNKNOWN" {
-            let observed = registry::probe_until(&device, deadline)?
-                .into_iter()
-                .find(|reply| reply.device.id == device_id)
-                .ok_or_else(|| Error::Unavailable("The saved receiver unit is missing".into()))?;
-            device = observed.device.clone();
-            self.device_registry.observe_endpoint(observed);
-        }
+        let device = self.resolve_profile_button_device(&physical, &connections, device_id)?;
+        let deadline = Instant::now() + ARM_BUDGET;
         if self
             .button_macros
             .get(device_id)

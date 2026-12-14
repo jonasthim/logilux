@@ -19,6 +19,7 @@ struct Entry {
     last_stamp: Option<SystemTime>,
     due: Option<Instant>,
     failures: u8,
+    paused: bool,
 }
 #[derive(Default)]
 pub(super) struct AutomaticReads {
@@ -34,7 +35,7 @@ impl AutomaticReads {
                 Some(entry) if entry.epoch == state.epoch => {
                     if state.stamp != entry.last_stamp {
                         entry.last_stamp = state.stamp;
-                        if state.stamp.is_some() {
+                        if state.stamp.is_some() && !entry.paused {
                             entry.due = Some(now + Duration::from_secs(30));
                             entry.failures = 0;
                         }
@@ -54,6 +55,7 @@ impl AutomaticReads {
                                 },
                             ),
                             failures: 0,
+                            paused: false,
                         },
                     );
                 }
@@ -83,16 +85,40 @@ impl AutomaticReads {
         self.flight = Some(ticket.clone());
         Some(ticket)
     }
-    pub fn complete(&mut self, ticket: &Ticket, success: bool, now: Instant) -> bool {
+    fn finish(&mut self, ticket: &Ticket) -> Option<&mut Entry> {
         if self.flight.as_ref() != Some(ticket) {
-            return false;
+            return None;
         }
         self.flight = None;
-        let Some(entry) = self
-            .entries
+        self.entries
             .get_mut(&ticket.id)
             .filter(|entry| entry.epoch == ticket.epoch)
-        else {
+    }
+    pub fn pause(&mut self, ticket: &Ticket) {
+        if let Some(entry) = self.finish(ticket) {
+            entry.paused = true;
+            entry.due = None;
+        }
+    }
+    pub fn paused(&self, id: &str) -> bool {
+        self.entries.get(id).is_some_and(|entry| entry.paused)
+    }
+    pub fn complete(&mut self, ticket: &Ticket, success: bool, now: Instant) -> bool {
+        self.complete_read(ticket, success, now, false)
+    }
+
+    pub fn fail_paired_read(&mut self, ticket: &Ticket, now: Instant) {
+        self.complete_read(ticket, false, now, true);
+    }
+
+    fn complete_read(
+        &mut self,
+        ticket: &Ticket,
+        success: bool,
+        now: Instant,
+        paired: bool,
+    ) -> bool {
+        let Some(entry) = self.finish(ticket) else {
             return false;
         };
         if success {
@@ -103,6 +129,7 @@ impl AutomaticReads {
             entry.due = match entry.failures {
                 1 => Some(now + Duration::from_secs(2)),
                 2 => Some(now + Duration::from_secs(5)),
+                3 | 4 if paired => Some(now + Duration::from_secs(10)),
                 _ => None,
             };
         }

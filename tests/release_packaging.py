@@ -398,7 +398,14 @@ else:
             subprocess.run(['bash', '-ec', 'source "$1"; package', 'qa', str(aur / 'PKGBUILD')], cwd=tmp, env=environment, check=True, capture_output=True)
             self.assertEqual((aur_stage / 'usr/lib/udev/rules.d/60-logilux.rules').read_bytes(), policy.read_bytes())
             self.assertTrue((aur_stage / 'usr/lib/modules-load.d/logilux.conf').is_file())
-            for packaged in [stage,aur_stage]:
+            for packaged in (stage, aur_stage):
+                system_units = packaged / 'usr/lib/systemd/system'
+                for name in release.HIDPP_UNITS:
+                    self.assertEqual((system_units / name).read_bytes(), (ROOT / 'packaging' / name).read_bytes())
+                self.assertEqual((system_units / 'sockets.target.wants/logilux-hidpp.socket').readlink(),
+                                 Path('../logilux-hidpp.socket'))
+                self.assertEqual((packaged / 'usr/libexec/logilux-hidpp-claim').readlink(),
+                                 Path('../bin/logilux'))
                 self.assertEqual((packaged / "usr/share/metainfo" / release.APPSTREAM_FILE).read_bytes(),
                                  (ROOT / "packaging" / release.APPSTREAM_FILE).read_bytes())
                 self.assertEqual((packaged / 'usr/lib/ladspa' / dsp.name).read_bytes(), dsp.read_bytes())
@@ -442,6 +449,9 @@ else:
             self.assertFalse(expected-actual,'staged files absent from actual RPM: '+str(sorted(expected-actual)))
             deb_root = tmp / 'extracted-deb'
             subprocess.run(['dpkg-deb', '--extract', str(next(out.glob('*.deb'))), str(deb_root)], check=True)
+            self.assertEqual((deb_root / 'usr/libexec/logilux-hidpp-claim').readlink(), Path('../bin/logilux'))
+            self.assertEqual((deb_root / 'usr/lib/systemd/system/sockets.target.wants/logilux-hidpp.socket').readlink(),
+                             Path('../logilux-hidpp.socket'))
             self.assertEqual((deb_root / 'usr/lib/ladspa' / release.DSP_MODULE).read_bytes(),
                              (tmp / release.DSP_MODULE).read_bytes())
             self.assertEqual((deb_root / 'usr/share/metainfo' / release.APPSTREAM_FILE).read_bytes(),
@@ -470,6 +480,7 @@ else:
                 self.assertGreater((stage / 'usr/share/doc/logilux' / name).stat().st_size, 0)
             unit = (stage / 'usr/lib/systemd/user/logilux.service').read_text()
             self.assertIn('ExecStart=/usr/bin/logilux daemon', unit)
+            self.assertIn('TimeoutStopSec=30', unit)
             appdir = tmp / 'Logilux.AppDir'
             release.stage_appimage(ROOT, stage, appdir)
             meta = appdir / 'usr/share/metainfo' / release.APPSTREAM_FILE
