@@ -762,6 +762,8 @@ supports `logilux pairing-start RECEIVER_ID --confirm`. Wait for the prompt,
 then put the intended device in LIGHTSPEED pairing mode. The receiver opens
 a 15-second window. Press **Ctrl+C** to cancel. Success returns the new slot
 as JSON after the receiver closes the window and confirms the stored pairing.
+The development build shows a rejection reason in the CLI and on the Device
+page when the receiver reports one and its stored inventory is still empty.
 Read the inventory again if the receiver could not confirm the result.
 The same flow is available under **Device → Pair a device** after the slots
 have loaded.

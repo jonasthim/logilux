@@ -3725,6 +3725,16 @@ Ubuntu guests verify the unprivileged CLI with an emulated hidraw receiver.
 [Pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md#pair-one-device-to-an-empty-receiver).
 
 
+## Report why the receiver rejected pairing
+
+The legacy adapter checks for a receiver rejection while polling the pairing
+window. It closes the window and verifies the stored slots before reporting
+the reason. Released 0.44 waited 15 seconds and showed a generic result in
+an emulated CachyOS guest. The candidate reported the unsupported device
+in under 10 ms in CachyOS, Debian and Ubuntu guests. Each run sent one Open
+and one Close and confirmed that the receiver remained empty.
+[Receiver rejection evidence](research/2026-12-12-lightspeed-pairing-reference.md#receiver-rejection-reasons).
+
 ## Pair a replacement receiver from the Device page
 
 The Device page offers pairing after reading an empty receiver. The service

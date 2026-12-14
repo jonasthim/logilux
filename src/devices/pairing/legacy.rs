@@ -324,12 +324,12 @@ fn pair(
     match <[LegacyPairedSlot; 1]>::try_from(inventory) {
         Ok([slot]) => Ok(Some(slot)),
         Err(slots) if slots.is_empty() => {
-            observed?;
+            let failure = observed?;
             if cancel.load(Ordering::Relaxed) {
                 Ok(None)
             } else {
                 Err(Error::Unavailable(
-                    "The pairing window closed without a saved device".into(),
+                    failure.unwrap_or("The pairing window closed without a saved device").into(),
                 ))
             }
         }
@@ -340,25 +340,62 @@ fn pair(
     }
 }
 
+struct PairingPoll<'a, T> {
+    transport: &'a mut T,
+    failure: Option<&'static str>,
+}
+
+impl<T: Transport> Transport for PairingPoll<'_, T> {
+    fn send(&mut self, report: &[u8]) -> Result<()> {
+        self.transport.send(report)
+    }
+
+    fn receive(&mut self, timeout: Duration) -> Result<Vec<u8>> {
+        let report = self.transport.receive(timeout)?;
+        // A terminal lock notice can arrive ahead of the connection count reply.
+        if self.failure.is_none()
+            && let [0x10, RECEIVER, 0x4a, flags, code, _, _] = report.as_slice()
+            && flags & 1 == 0
+        {
+            self.failure = match code {
+                0x01 => Some("The receiver timed out waiting for a device"),
+                0x02 => Some("The receiver does not support this device"),
+                0x03 => Some("The receiver reported no free pairing slots"),
+                0x06 => Some("The receiver timed out while connecting to the device"),
+                _ => None,
+            };
+        }
+        Ok(report)
+    }
+
+    fn release_command_lock(&mut self) -> Result<()> {
+        self.transport.release_command_lock()
+    }
+}
+
 fn await_pairing(
     transport: &mut impl Transport,
     verify: &dyn Fn() -> Result<()>,
     deadline: Instant,
     cancel: &AtomicBool,
-) -> Result<()> {
+) -> Result<Option<&'static str>> {
+    let mut poll = PairingPoll {
+        transport,
+        failure: None,
+    };
     while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
         verify()?;
-        match pairing_count(transport, deadline) {
-            Ok(0) => {}
-            Ok(_) => return Ok(()),
-            Err(Error::Timeout) if Instant::now() >= deadline => return Ok(()),
+        match pairing_count(&mut poll, deadline) {
+            Ok(0) if poll.failure.is_none() => {}
+            Ok(_) => break,
+            Err(Error::Timeout) if poll.failure.is_some() || Instant::now() >= deadline => break,
             Err(error) => return Err(error),
         }
         std::thread::sleep(
             Duration::from_millis(200).min(deadline.saturating_duration_since(Instant::now())),
         );
     }
-    Ok(())
+    Ok(poll.failure)
 }
 
 #[derive(Debug)]
@@ -853,6 +890,93 @@ mod tests {
             .contains("receiver changed")
         );
         assert!(replaced.exchanges.is_empty());
+    }
+
+    fn count_with_lock_report(count_value: u8, sender: u8, flags: u8, error: u8) -> Exchange {
+        let mut exchange = count(count_value);
+        exchange
+            .3
+            .insert(0, vec![0x10, sender, 0x4a, flags, error, 0, 0]);
+        exchange
+    }
+
+    #[test]
+    fn reports_receiver_failure_after_closing_and_verifying_an_empty_inventory() {
+        for (code, message) in [
+            (0x02, "does not support this device"),
+            (0x03, "no free pairing slots"),
+        ] {
+            let mut endpoint = receiver(
+                sample_inventory(None)
+                    .into_iter()
+                    .chain([
+                        lock(1, Some(0)),
+                        count_with_lock_report(0, RECEIVER, 0, code),
+                        lock(2, Some(0)),
+                    ])
+                    .chain(sample_inventory(None)),
+            );
+            let error = pair(
+                &mut endpoint,
+                &|| Ok(()),
+                deadline(),
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains(message));
+            assert!(endpoint.exchanges.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_verified_new_pairing_takes_precedence_over_a_receiver_failure_notice() {
+        let mut endpoint = receiver(
+            sample_inventory(None)
+                .into_iter()
+                .chain([
+                    lock(1, Some(0)),
+                    count_with_lock_report(0, RECEIVER, 0, 0x02),
+                    lock(2, Some(0)),
+                ])
+                .chain(sample_inventory(Some(4))),
+        );
+        let paired = pair(
+            &mut endpoint,
+            &|| Ok(()),
+            deadline(),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(paired.unwrap().slot, 4);
+        assert!(endpoint.exchanges.is_empty());
+    }
+
+    #[test]
+    fn ignores_open_and_nonreceiver_notices_during_pairing() {
+        let mut endpoint = receiver(
+            sample_inventory(None)
+                .into_iter()
+                .chain([
+                    lock(1, Some(0)),
+                    count_with_lock_report(0, RECEIVER, 1, 0x02),
+                    count_with_lock_report(0, 2, 0, 0x03),
+                    count(1),
+                    lock(2, Some(0)),
+                ])
+                .chain(sample_inventory(Some(4))),
+        );
+        let paired = pair(
+            &mut endpoint,
+            &|| Ok(()),
+            deadline(),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(paired.unwrap().slot, 4);
+        assert!(endpoint.exchanges.is_empty());
     }
 
     #[test]

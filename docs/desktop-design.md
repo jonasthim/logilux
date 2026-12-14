@@ -573,8 +573,10 @@ opening the 15-second window. Put the device into LIGHTSPEED pairing mode when
 the page reports that the window is open. **Cancel pairing** on the Device page
 or **Stop pairing** in the title bar closes the window. The Device page shows
 when the service is closing the window and verifying the saved slot. It shows the
-stored device after the service verifies the slot. A reconnect requires a new
-read before pairing again.
+stored device after the service verifies the slot. If the receiver reports a
+rejection and the slot check finds no saved device, the page shows the reason
+and offers **Refresh pairings**. A reconnect requires a new read before pairing
+again.
 
 For an occupied receiver, eligible slots offer **Unpair**. **Confirm unpair**
 disconnects the named device from its slot. **Back** dismisses the confirmation.

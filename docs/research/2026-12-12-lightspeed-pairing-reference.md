@@ -166,6 +166,28 @@ required no service or profile database. Physical pairing behavior and the
 other pairing workflows remain open.
 
 
+## Receiver rejection reasons
+
+While polling the connection count after Open, the legacy adapter receives
+short `0x4A` pairing-lock reports from receiver address `0xFF`. It recognizes
+closed-window reports with codes `0x01` (waiting timed out), `0x02`
+(unsupported device), `0x03` (no free slots), and `0x06` (connecting timed
+out). It still sends Close and reads every stored slot. A verified new slot
+wins over the rejection notice. Receivers that send no recognized notice still
+use the normal 15-second window. Notification setup follows the receiver’s
+existing settings.
+[Logitech notification specification](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=10) ·
+[Solaar notification handling](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/notifications.py).
+
+An ordinary-user CLI fixture sent an unsupported-device notice through real
+kernel hidraw on CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0. Released
+0.44 on the CachyOS fixture waited 15 seconds and reported a generic failure.
+The candidate showed the reported reason in under 10 ms on all three guests.
+Each run issued exactly one Open and one Close. A separate inventory read
+confirmed the receiver remained empty. X11 and Wayland desktop fixtures show
+the same reason after the controller moves from verification to failure, with
+no profile writes. Physical receiver operation remains open.
+
 ## Desktop and daemon pairing
 
 A successful empty inventory yields a one-use approval bound to the receiver’s
