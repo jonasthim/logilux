@@ -16,69 +16,6 @@ use std::{
 };
 
 const MAX_RECORD_BYTES: u64 = 32 * 1024;
-const CLAIM_DIRECTORY: &str = "/run/logilux-hidpp";
-const CLAIM_NAMESPACE: uuid::Uuid = uuid::Uuid::from_u128(0x89ef4c113a2443789391c47cc2b19cd2);
-
-fn claim_connection(directory: &Path, boot_id: &str, connection: &HidConnection) -> Result<()> {
-    let invalid_directory = || {
-        Error::Unavailable(
-            "The HID++ connection directory is unavailable. Set up device access in Logilux and reconnect the receiver or device."
-                .into(),
-        )
-    };
-    let metadata = fs::symlink_metadata(directory).map_err(|_| invalid_directory())?;
-    if !metadata.is_dir() || metadata.uid() != 0 || metadata.mode() & 0o1777 != 0o1777 {
-        return Err(invalid_directory());
-    }
-
-    // Use the installer-owned runtime path so logout's IPC cleanup cannot
-    // erase the previous account's claim while the receiver stays attached.
-    let identity = serde_json::to_vec(&(boot_id, connection))?;
-    let name = uuid::Uuid::new_v5(&CLAIM_NAMESPACE, &identity);
-    let path = directory.join(format!("logilux-hidpp-{name}"));
-    let file = match OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
-            .open(&path)?,
-        Err(error) => return Err(error.into()),
-    };
-    let metadata = file.metadata()?;
-    if !metadata.is_file()
-        || metadata.mode() & 0o077 != 0
-        || metadata.len() != 0
-        || metadata.uid() != unsafe { libc::geteuid() }
-    {
-        return Err(Error::Unavailable(
-            "Another Linux account owns the HID++ command reservation for this connection. Reconnect the receiver or directly connected device before changing software control.".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn check_device_access(endpoint: &Path) -> Result<()> {
-    use std::os::unix::fs::FileTypeExt;
-    // Ask the kernel for the same read/write access that the command needs.
-    // An inactive desktop with a stale inventory cannot reserve the interface.
-    let device = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-        .open(endpoint)?;
-    if !device.metadata()?.file_type().is_char_device() {
-        return Err(Error::Unavailable(
-            "The HID interface is no longer available.".into(),
-        ));
-    }
-    Ok(())
-}
 
 // The effective UID, rather than a launcher's HOME or XDG environment, owns
 // any unanswered HID++ transaction.
@@ -154,8 +91,7 @@ impl<'a> Journal<'a> {
     ) -> Result<Self> {
         let state_directory = account_home()?.join(".local/state/logilux/hidpp-lighting");
         let journal = Self::acquire_in(&state_directory, endpoint, slot, boot_id, connection)?;
-        check_device_access(endpoint)?;
-        claim_connection(Path::new(CLAIM_DIRECTORY), boot_id, connection)?;
+        crate::device_access::claims::acquire(endpoint, boot_id, connection)?;
         Ok(journal)
     }
 

@@ -488,8 +488,10 @@ consume its response or issue another command.
 [Linux USB HID output](https://github.com/torvalds/linux/blob/master/drivers/hid/usbhid/hid-core.c#L853-L920).
 
 Cold profile discovery and optional paired readback after Apply return promptly
-if another command holds the HID interface. Optional readback uses background
-command IDs, leaving the manual pool available. An automatic paired read that
+if another command holds the HID interface. A CachyOS guest held the kernel
+lock during cold discovery. The service reported contention, then activated the
+saved receiver mappings after the fixture released the lock. Optional readback
+uses background command IDs, leaving the manual pool available. An automatic paired read that
 fails leaves the previous values visible as stale and clears their write proof.
 Retries can reach the background pool's paused response, and a fresh manual read
 restores proof. Reconnect clears stale values for the previous connection.
@@ -515,15 +517,21 @@ The journal lives in the Linux account's home directory at
 `.local/state/logilux/hidpp-lighting/<boot-id>`. Daemons with different
 `HOME`, `XDG_STATE_HOME` or `--state-dir` values share that boot's
 reservations. Hosts sharing the account home use separate boot directories.
-An empty account-owned claim in `/run/logilux-hidpp` binds tracked HID++
-commands to the first Linux account on that boot and physical connection. The
-installed udev policy creates the directory on device add or refresh. Before
-claiming the connection, the daemon checks that the kernel grants its current
-account read/write access to the actual hidraw node. The claim contains no
-device or profile data and survives account logout. Logind
-can remove per-user files in `/dev/shm` during IPC cleanup. A second account
-can use the tracked commands after reconnecting the receiver or device.
-[Logind IPC cleanup](https://github.com/systemd/systemd/blob/main/src/shared/clean-ipc.c).
+An installed systemd socket at `/run/logilux-hidpp.sock` accepts ownership
+requests for tracked HID++ commands. The unprivileged listener obtains the
+Linux UID from the kernel and verifies a writable hidraw descriptor for
+the observed live connection. It stores the UID for that boot and connection
+in its private runtime directory. The session service sends HID++ commands
+after ownership is confirmed. The reservation survives service restarts and logout. Another account can
+use tracked commands after reconnecting the receiver or device. This keeps
+an inactive account from reserving an endpoint through the Logilux service
+or by creating an ownership file directly. The CachyOS UHID guest checks both
+accounts with the real ownership listener running under a separate UID. The
+first account applies lighting. After restarting the listener, another
+account is refused on the existing connection and can apply after reconnecting. Native
+package staging verifies the installed units and executable link. Portable
+setup verifies offline registration, policy ownership and administrator masks.
+
 Under the interface lock, the service rechecks the connection before accessing
 the journal. Releasing the journal unlocks it even if a fork briefly holds an
 inherited descriptor. A test keeps a duplicate descriptor open while it

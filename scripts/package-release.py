@@ -47,6 +47,9 @@ def copy(source, target, mode=0o644):
     target.chmod(mode)
 
 
+HIDPP_UNITS = ('logilux-hidpp.service', 'logilux-hidpp.socket')
+
+
 def stage_native(root, binary, stage):
     helper = binary.with_name('logilux-audio')
     if not helper.is_file() or not os.access(helper, os.X_OK):
@@ -61,6 +64,15 @@ def stage_native(root, binary, stage):
         copy(root / 'packaging/wireplumber' / name, stage / directory / name)
     copy(root / 'packaging/60-logilux.rules', stage / 'usr/lib/udev/rules.d/60-logilux.rules')
     copy(root / 'packaging/logilux.conf', stage / 'usr/lib/modules-load.d/logilux.conf')
+    system_units = stage / 'usr/lib/systemd/system'
+    for name in HIDPP_UNITS:
+        copy(root / 'packaging' / name, system_units / name)
+    wants = system_units / 'sockets.target.wants'
+    wants.mkdir()
+    (wants / 'logilux-hidpp.socket').symlink_to('../logilux-hidpp.socket')
+    libexec = stage / 'usr/libexec'
+    libexec.mkdir()
+    (libexec / 'logilux-hidpp-claim').symlink_to('../bin/logilux')
     docs = stage / 'usr/share/doc/logilux'
     for source, name in (
         ('LICENSE', 'LICENSE'), ('THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md'),
@@ -110,7 +122,7 @@ def portable_archive(root, binary, out, version):
 
 
 def stage_appimage(root, native, appdir):
-    shutil.copytree(native, appdir)
+    shutil.copytree(native, appdir, symlinks=True)
     copy(root / 'packaging/AppRun', appdir / 'AppRun', 0o755)
     copy(root / 'scripts/install-user-audio.sh',
          appdir / 'usr/libexec/logilux/install-user-audio.sh')
@@ -157,6 +169,11 @@ package() {{
     install -Dm644 lib/ladspa/{DSP_MODULE} "$pkgdir/usr/lib/ladspa/{DSP_MODULE}"
 {policy_install}    install -Dm644 packaging/60-logilux.rules "$pkgdir/usr/lib/udev/rules.d/60-logilux.rules"
     install -Dm644 packaging/logilux.conf "$pkgdir/usr/lib/modules-load.d/logilux.conf"
+    install -Dm644 packaging/logilux-hidpp.socket "$pkgdir/usr/lib/systemd/system/logilux-hidpp.socket"
+    install -Dm644 packaging/logilux-hidpp.service "$pkgdir/usr/lib/systemd/system/logilux-hidpp.service"
+    install -d "$pkgdir/usr/lib/systemd/system/sockets.target.wants" "$pkgdir/usr/libexec"
+    ln -s ../logilux-hidpp.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/logilux-hidpp.socket"
+    ln -s ../bin/logilux "$pkgdir/usr/libexec/logilux-hidpp-claim"
     install -Dm644 packaging/logilux.desktop "$pkgdir/usr/share/applications/logilux.desktop"
     install -Dm644 packaging/{APPSTREAM_FILE} "$pkgdir/usr/share/metainfo/{APPSTREAM_FILE}"
     install -Dm644 packaging/logilux.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/logilux.svg"
@@ -187,7 +204,7 @@ package() {{
 
 def native_packages(stage, out, version, temp):
     deb = temp / 'deb'
-    shutil.copytree(stage, deb)
+    shutil.copytree(stage, deb, symlinks=True)
     (deb / 'DEBIAN').mkdir()
     (deb / 'DEBIAN/control').write_text(f'''Package: logilux
 Version: {version}
@@ -207,6 +224,12 @@ Description: Native Rust Logitech device configuration for Linux
     (deb / 'DEBIAN/postinst').chmod(0o755)
     (deb / 'DEBIAN/postrm').write_text("#!/bin/sh\nif command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || true; fi\n")
     (deb / 'DEBIAN/postrm').chmod(0o755)
+    (deb / 'DEBIAN/prerm').write_text("""#!/bin/sh
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl stop logilux-hidpp.service logilux-hidpp.socket || true
+fi
+""")
+    (deb / 'DEBIAN/prerm').chmod(0o755)
     run('dpkg-deb', '--root-owner-group', '--build', deb, out / f'logilux_{version}_amd64.deb')
     for directory in ('BUILD', 'BUILDROOT', 'RPMS', 'SOURCES', 'SPECS', 'SRPMS'):
         (temp / 'rpm' / directory).mkdir(parents=True)
@@ -236,11 +259,19 @@ mv "%{{buildroot}}/usr/lib/ladspa/{DSP_MODULE}" "%{{buildroot}}/usr/lib64/ladspa
 rmdir "%{{buildroot}}/usr/lib/ladspa"
 %post
 /usr/bin/logilux device-access activate-system || :
+%preun
+if [ "$1" = 0 ] && [ -d /run/systemd/system ]; then
+    systemctl stop logilux-hidpp.service logilux-hidpp.socket || :
+fi
 %postun
 if command -v udevadm >/dev/null 2>&1; then udevadm control --reload-rules || :; fi
 %files
 /usr/lib/udev/rules.d/60-logilux.rules
 /usr/lib/modules-load.d/logilux.conf
+/usr/lib/systemd/system/logilux-hidpp.socket
+/usr/lib/systemd/system/logilux-hidpp.service
+/usr/lib/systemd/system/sockets.target.wants/logilux-hidpp.socket
+/usr/libexec/logilux-hidpp-claim
 /usr/bin/logilux
 /usr/bin/logilux-audio
 /usr/lib64/ladspa/{DSP_MODULE}

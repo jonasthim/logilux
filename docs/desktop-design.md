@@ -713,7 +713,10 @@ Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
 [Settings at 940×640](images/v0.8.4/device-access-settings-940.png).
 
 Settings also offers **Repair device access** to reapply an installed policy
-after deferred activation, with explicit administrator authentication.
+after deferred activation, with explicit administrator authentication. A missing HID++ ownership socket
+produces a setup or repair message when a tracked command is requested. If
+another account owns that connection, the message asks the user to reconnect
+the device or receiver. Both reuse the existing setup and error surfaces.
 
 The AppImage offers **Set up direct audio** in Settings. It installs
 the bundled PipeWire and WirePlumber component for the current user

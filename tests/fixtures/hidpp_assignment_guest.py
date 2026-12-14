@@ -18,10 +18,33 @@ from macro_uinput_guest import (
 )
 
 
-def prepare_connection_claims():
-    directory = Path('/run/logilux-hidpp')
-    directory.mkdir(parents=True, exist_ok=True)
-    directory.chmod(0o1777)
+def start_claim_listener(cleanup):
+    if PROTOCOL < 26:
+        return
+    owner = USER + 2
+    state = Path('/run/logilux-hidpp-claims')
+    state.mkdir(mode=0o700, parents=True)
+    os.chown(state, owner, owner)
+    path = Path('/run/logilux-hidpp.sock')
+    listener = cleanup.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET))
+    listener.bind(str(path))
+    cleanup.callback(path.unlink)
+    path.chmod(0o666)
+    listener.listen()
+    launcher = """import os, sys
+fd = int(sys.argv[1])
+if fd != 3:
+    os.dup2(fd, 3)
+    os.close(fd)
+os.set_inheritable(3, True)
+os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS='1')
+os.execv(sys.argv[2], [sys.argv[2], 'device-access', 'claim-listener'])
+"""
+    def launch():
+        return start(cleanup, ['/usr/bin/python3', '-c', launcher, str(listener.fileno()), APP],
+                     user=owner, group=owner, extra_groups=[], pass_fds=[listener.fileno()])
+
+    return launch
 
 
 def start(cleanup, argv, **kwargs):
@@ -944,7 +967,18 @@ def test_receiver_native_mappings():
         assert daemon.wait(timeout=4) == 0
         if PROTOCOL >= 26:
             assert os.write(handle, bytes((0x11, 0xff, 0x7e, 0x0c, 10)).ljust(20, b'\0')) == 20
-        daemon = start_daemon()
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                daemon = start_daemon()
+                until(lambda: any(
+                    'Another HID++ command is using this interface' in diagnostic
+                    for diagnostic in request('Snapshot')['Ok']['Snapshot']['diagnostics']
+                ), 'cold profile discovery reports the occupied receiver')
+                assert not holds_mapping()
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+        else:
+            daemon = start_daemon()
         until(lambda: all(target_is(device, 0x56) for device in (first, sibling)),
               'saved native targets on both receiver slots', timeout=6)
         assert holds_mapping()
@@ -1073,7 +1107,7 @@ def check_lighting_recovery_during_shutdown():
         assert daemon.wait(timeout=4) == 0
 
 
-def test_lighting_claim_after_account_change():
+def test_lighting_claim_after_account_change(restart_claim_listener):
     other = USER + 1
     other_home = Path('/home/second')
     other_state = Path('/second-state')
@@ -1098,6 +1132,12 @@ def test_lighting_claim_after_account_change():
         reply = request('ProbeDevice', {'device_id': device}, state=state, uid=uid)
         return reply['Ok']['HidppStates'][0]['state']['onboard_mode']
 
+    result = subprocess.run(
+        ['/usr/bin/python3', '-c', 'from pathlib import Path; Path("/run/logilux-hidpp-claims/foreign").touch()'],
+        capture_output=True, **as_other,
+    )
+    assert result.returncode != 0 and b'PermissionError' in result.stderr, result.stderr
+
     with ExitStack() as cleanup:
         emulator, path = start_emulator(cleanup)
         second = start(cleanup, [APP, 'daemon', '--state-dir', str(other_state)], **as_other)
@@ -1113,6 +1153,7 @@ def test_lighting_claim_after_account_change():
         assert 'Message' in request('Shutdown')['Ok']
         assert first.wait(timeout=4) == 0
 
+        restart_claim_listener()
         os.chown(path, other, other)
         device = attached(path, other_state, other)
         original = mode(device, other_state, other)
@@ -1132,7 +1173,25 @@ def test_lighting_claim_after_account_change():
 
 
 def main():
-    prepare_connection_claims()
+    with ExitStack() as claims:
+        launch = start_claim_listener(claims)
+        if launch is None:
+            run_fixture(None)
+            return
+        worker = launch()
+
+        def restart():
+            nonlocal worker
+            assert worker.poll() is None, 'HID++ claim listener stopped before restart'
+            worker.terminate()
+            worker.wait(timeout=3)
+            worker = launch()
+
+        run_fixture(restart)
+        assert worker.poll() is None, 'HID++ claim listener stopped unexpectedly'
+
+
+def run_fixture(restart_claim_listener):
     macro_service = Path('/hidpp-macro-service').exists()
     focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
     kwin_guest = Path('/hidpp-kwin-profile').exists()
@@ -1220,7 +1279,7 @@ def main():
             assert ready and ready[0][1] & (select.POLLERR | select.POLLHUP), ready
         until(lambda: not path.exists(), 'hidraw node removal')
     if PROTOCOL >= 26:
-        test_lighting_claim_after_account_change()
+        test_lighting_claim_after_account_change(restart_claim_listener)
         until(lambda: hidraw() is None, 'cross-account lighting fixture removal')
     if rust is not None:
         test_replacement(rust_binary)
@@ -1246,6 +1305,7 @@ def main():
                       'lighting_reservation_shared_after_restart': PROTOCOL >= 26,
                       'lighting_restored_during_shutdown': PROTOCOL >= 26,
                       'lighting_claim_isolated_after_account_change': PROTOCOL >= 26,
+                      'lighting_claim_survived_listener_restart': PROTOCOL >= 26,
                       'saved_native_mapping': PROTOCOL >= 23,
                       'profile_native_mapping': PROTOCOL >= 24,
                       'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,

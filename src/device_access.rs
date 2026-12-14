@@ -1,4 +1,5 @@
 //! Installer-owned active-session access. No privileged service RPC.
+pub(crate) mod claims;
 mod system;
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -11,8 +12,18 @@ use std::{
 const RULES: &str = include_str!("../packaging/60-logilux.rules");
 const MODULES: &str = include_str!("../packaging/logilux.conf");
 const PREVIOUS_RULES: &str = include_str!("../packaging/device-access-v1.rules");
+const V3_RULES: &str = include_str!("../packaging/device-access-v3.rules");
 const V2_RULES: &str = include_str!("../packaging/device-access-v2.rules");
 const LOCAL_RULES: &str = "etc/udev/rules.d/60-logilux.rules";
+const CLAIM_SOCKET: (&str, &str) = (
+    "logilux-hidpp.socket",
+    include_str!("../packaging/logilux-hidpp.socket"),
+);
+const CLAIM_SERVICE: (&str, &str) = (
+    "logilux-hidpp.service",
+    include_str!("../packaging/logilux-hidpp.service"),
+);
+const CLAIM_PROGRAM: &str = "usr/libexec/logilux-hidpp-claim";
 const LOCAL_MODULES: &str = "etc/modules-load.d/logilux.conf";
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Status {
@@ -75,22 +86,72 @@ fn effective(root: &Path, directory: &str, name: &str, uid: u32) -> io::Result<O
     }
     Ok(None)
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClaimProgram {
+    Native,
+    Portable,
+    Missing,
+}
+
+fn claim_program(root: &Path, uid: u32) -> io::Result<ClaimProgram> {
+    let path = root.join(CLAIM_PROGRAM);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(ClaimProgram::Missing),
+        Err(error) => return Err(error),
+    };
+    let executable = |meta: &fs::Metadata| {
+        meta.is_file() && meta.uid() == uid && meta.mode() & 0o022 == 0 && meta.mode() & 0o111 != 0
+    };
+    if meta.uid() == uid && meta.is_symlink() && fs::read_link(path)? == Path::new("../bin/logilux")
+    {
+        if executable(&fs::symlink_metadata(root.join("usr/bin/logilux"))?) {
+            return Ok(ClaimProgram::Native);
+        }
+    } else if executable(&meta) && meta.nlink() == 1 {
+        return Ok(ClaimProgram::Portable);
+    }
+    Err(io::Error::other(
+        "Untrusted Logilux HID++ ownership executable",
+    ))
+}
+
+fn current_claim_unit(root: &Path, uid: u32, (name, expected): (&str, &str)) -> Result<bool> {
+    // Match systemd's local runtime/vendor unit precedence for these fixed paths.
+    for prefix in ["etc", "run", "usr/local/lib", "usr/lib", "lib"] {
+        if let Some(value) = content(root, &format!("{prefix}/systemd/system/{name}"), uid)? {
+            if value == expected {
+                return Ok(true);
+            }
+            return Err(Error::Unavailable(format!(
+                "Administrator override for {name}; review the systemd unit before device setup."
+            )));
+        }
+    }
+    Ok(false)
+}
+
 fn check(root: &Path, uid: u32) -> Result<Status> {
     // One basename per policy, matching udev/modules-load precedence exactly.
     // Only exact known installer revisions may be updated; custom regular files
     // and masks remain administrator decisions, regardless of their location.
     let rules = effective(root, "udev/rules.d", "60-logilux.rules", uid)?;
-    if rules
-        .as_deref()
-        .is_some_and(|value| value != RULES && value != PREVIOUS_RULES && value != V2_RULES)
-    {
+    if rules.as_deref().is_some_and(|value| {
+        value != RULES && value != PREVIOUS_RULES && value != V2_RULES && value != V3_RULES
+    }) {
         return Err(Error::Unavailable("Administrator override for 60-logilux.rules; review the effective /etc, /run or /usr/local/lib policy before setup.".into()));
     }
     let modules = effective(root, "modules-load.d", "logilux.conf", uid)?;
     if modules.as_deref().is_some_and(|value| value != MODULES) {
         return Err(Error::Unavailable("Administrator override for modules-load.d/logilux.conf; review the effective policy before setup.".into()));
     }
-    let policy_installed = rules.as_deref() == Some(RULES);
+    let claim_socket_installed = current_claim_unit(root, uid, CLAIM_SOCKET)?;
+    let claim_service_installed = current_claim_unit(root, uid, CLAIM_SERVICE)?;
+    let program = claim_program(root, uid)?;
+    let policy_installed = rules.as_deref() == Some(RULES)
+        && claim_socket_installed
+        && claim_service_installed
+        && program != ClaimProgram::Missing;
     let module_load_configured = modules.as_deref() == Some(MODULES);
     Ok(Status {
         policy_installed,
@@ -113,9 +174,22 @@ fn status_at(root: &Path, uid: u32) -> Status {
 pub fn status() -> Status {
     status_at(Path::new("/"), 0)
 }
-fn install_files(root: &Path, uid: u32) -> Result<()> {
+fn install_files(root: &Path, uid: u32, source: impl Read) -> Result<()> {
     let status = check(root, uid)?;
-    if !status.policy_installed {
+    if claim_program(root, uid)? != ClaimProgram::Native {
+        system::write_policy_file(root, CLAIM_PROGRAM, source, 0o755, uid)?;
+    }
+    for unit in [CLAIM_SOCKET, CLAIM_SERVICE] {
+        if !current_claim_unit(root, uid, unit)? {
+            system::write_fixed(
+                root,
+                &format!("etc/systemd/system/{}", unit.0),
+                unit.1.as_bytes(),
+                uid,
+            )?;
+        }
+    }
+    if effective(root, "udev/rules.d", "60-logilux.rules", uid)?.as_deref() != Some(RULES) {
         system::write_fixed(root, LOCAL_RULES, RULES.as_bytes(), uid)?;
     }
     if !status.module_load_configured {
@@ -131,12 +205,15 @@ fn require_root() -> Result<()> {
 }
 pub fn install_system() -> Result<SetupReport> {
     require_root()?;
-    install_files(Path::new("/"), 0)?;
+    install_files(Path::new("/"), 0, fs::File::open("/proc/self/exe")?)?;
     activate_system()
 }
 pub fn activate_system() -> Result<SetupReport> {
     require_root()?;
-    activate_at(Path::new("/"), 0, system::activate)
+    let root = Path::new("/");
+    activate_at(root, 0, || {
+        system::activate(matches!(claim_program(root, 0), Ok(ClaimProgram::Portable)))
+    })
 }
 fn activate_at(
     root: &Path,
@@ -147,10 +224,13 @@ fn activate_at(
     if !status.installed()
         && content(root, "usr/lib/udev/rules.d/60-logilux.rules", uid)?.as_deref() == Some(RULES)
         && content(root, "usr/lib/modules-load.d/logilux.conf", uid)?.as_deref() == Some(MODULES)
+        && claim_program(root, uid)? == ClaimProgram::Native
+        && current_claim_unit(root, uid, CLAIM_SOCKET)?
+        && current_claim_unit(root, uid, CLAIM_SERVICE)?
     {
         // A native upgrade also advances an exact known portable revision at
         // /etc; an administrative override was already rejected by check().
-        install_files(root, uid)?;
+        install_files(root, uid, io::empty())?;
         status = check(root, uid)?;
     }
     if !status.installed() {
@@ -262,3 +342,8 @@ mod tests;
 
 #[cfg(test)]
 mod tty_tests;
+
+#[doc(hidden)]
+pub fn run_hidpp_claim_listener() -> Result<()> {
+    claims::listen()
+}
