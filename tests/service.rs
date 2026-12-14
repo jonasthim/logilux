@@ -478,3 +478,85 @@ fn an_unfinished_request_does_not_delay_a_second_client() {
     assert_eq!(reply.id, 1);
     assert!(matches!(reply.result.unwrap(), Response::ServiceInfo(_)));
 }
+
+#[test]
+fn a_large_reply_can_wait_for_its_reader_without_delaying_other_clients() {
+    use logilux::protocol::{BUILD_VERSION, VERSION, WireResponse};
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixStream,
+        time::Duration,
+    };
+
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
+    let state = private_temp();
+    let server = Service::bind(state.path()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let join = std::thread::spawn(move || server.run_until(flag).unwrap());
+    let client = Client::new(state.path());
+    for name in ["First large profile", "Second large profile"] {
+        let mut profile = Profile::new(name).unwrap();
+        for code in 1..=80 {
+            profile
+                .bindings
+                .insert(code, logilux::model::Assignment::Text("a".repeat(8192)));
+        }
+        client
+            .request(Request::SaveProfile {
+                profile,
+                expected_revision: 0,
+            })
+            .unwrap();
+    }
+
+    let socket = state.path().join("service.sock");
+    let mut first = UnixStream::connect(&socket).unwrap();
+    first
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    writeln!(
+        first,
+        "{}",
+        serde_json::json!({
+            "version": VERSION,
+            "client_version": BUILD_VERSION,
+            "id": 1,
+            "request": {"op": "Snapshot"},
+        }),
+    )
+    .unwrap();
+    let mut first = BufReader::new(first);
+    // Wait until the first reply starts arriving, then leave the rest unread.
+    assert!(!first.fill_buf().unwrap().is_empty());
+
+    let mut second = UnixStream::connect(&socket).unwrap();
+    second
+        .set_read_timeout(Some(Duration::from_millis(350)))
+        .unwrap();
+    writeln!(
+        second,
+        r#"{{"version":1,"id":2,"request":{{"op":"ServiceInfo"}}}}"#
+    )
+    .unwrap();
+    let mut info = String::new();
+    let info_read = BufReader::new(second).read_line(&mut info);
+
+    let mut snapshot = String::new();
+    let snapshot_read = info_read.is_ok().then(|| first.read_line(&mut snapshot));
+    drop(first);
+    stop.store(true, Ordering::Relaxed);
+    join.join().unwrap();
+
+    info_read.expect("a pending snapshot must let another client read its service status");
+    let reply: WireResponse = serde_json::from_str(&info).unwrap();
+    assert_eq!((reply.id, reply.version), (2, 1));
+    assert!(matches!(reply.result.unwrap(), Response::ServiceInfo(_)));
+    assert!(snapshot_read.unwrap().unwrap() > 1048576);
+    let reply: WireResponse = serde_json::from_str(&snapshot).unwrap();
+    assert_eq!((reply.id, reply.version), (1, VERSION));
+    let Response::Snapshot(snapshot) = reply.result.unwrap() else {
+        panic!("snapshot");
+    };
+    assert_eq!(snapshot.profiles.len(), 2);
+}
