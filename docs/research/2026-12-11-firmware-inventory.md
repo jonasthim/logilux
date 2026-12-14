@@ -107,3 +107,70 @@ The fixture used generated USB records and no physical firmware writes.
 
 [Synthetic headset lookup](../images/firmware-inventory/updates.png) ·
 [Synthetic BRIO lookup](../images/firmware-inventory/camera-updates.png).
+
+## Install one fwupd upgrade
+
+`logilux firmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm`
+reserves the Logilux service, stopping it only when idle. It uses the two
+versions supplied by the user and fwupd’s current upgrade list. It accepts a
+single direct USB connection and one fwupd entry. Composite updates belong in
+the system firmware updater. Logilux follows the configured HTTPS mirror when
+fwupd provides one. The cabinet needs a SHA-256 checksum, trusted metadata and
+payload, and one matching release. The checker verifies the exact USB
+connection, fwupd entry and upgrade again after download. It submits the open
+file to the same fwupd process with interactive system authorization and no
+install overrides. It only reports a verified result after a readback of the
+selected version on the same connection. The USB connection is checked before
+and after the final fwupd read. A staged update or connection reset requires a
+fresh read. A fwupd `NeedsUserAction` reply preserves its update-mode instructions
+and asks the user to check again before resubmitting. A client timeout cannot
+cancel a submitted install. Logilux reserves the operation until fwupd replies.
+If the reply is lost, the reservation waits for the original fwupd process to
+exit using a Linux process descriptor. Where D-Bus cannot provide the descriptor,
+Logilux obtains it on Linux 5.3 or later after checking the peer identity.
+[fwupd D-Bus methods](https://github.com/fwupd/fwupd/blob/2.1.10/src/org.freedesktop.fwupd.xml) ·
+[fwupd cabinet signing](https://github.com/fwupd/fwupd/blob/2.1.10/docs/only-trusted.md) ·
+[fwupd update-mode handling](https://github.com/fwupd/fwupd/blob/2.1.10/src/fu-engine.c#L3229-L3245) ·
+[Linux process descriptors](https://man7.org/linux/man-pages/man2/pidfd_open.2.html).
+
+A private HTTPS server and D-Bus fixture exercised the actual CLI with a
+generated USB camera. It checked the configured mirror and idle daemon handoff,
+rejected an absent confirmation, a wrong download checksum, an untrusted
+cabinet reply and a changed offer, and observed one installation request for
+each successful or staged case. An independent Rust `zbus` probe used real
+fwupd 2.1.10 and PolicyKit inside an isolated environment with only fwupd’s test
+camera. It verified that the default trust policy rejects an untrusted cabinet
+and that a locally signed synthetic cabinet installs 1.2.4 over 1.2.2. The CLI
+verification and the real daemon rehearsal use different test devices. No
+physical firmware was written. Physical installation and recovery remain open.
+
+The Device page receives one-use approval for the observed USB connection,
+fwupd device ID, and the SHA-256 hashes of eligible upgrades. The service
+consumes approval only when the user confirms an offered version. A private
+service fixture used the actual daemon, TLS and D-Bus to reject a wrong token,
+a changed digest before download and after inspection, and a replacement on
+the same USB port. Status remained readable while the fixture held the
+installation. The daemon rejected duplicate starts and both shutdown methods
+until completion. It verified the installed version and asked for a fresh read
+when the same port re-enumerated after verification. Native X11 and Weston
+Wayland fixtures covered opening and backing out of confirmation, installing,
+checking again after a staged result and showing a verified result. Physical
+device and desktop authorization behavior remains open.
+
+The real-daemon fixture also runs the actual Logilux service, fwupd 2.1.10,
+PolicyKit, and an HTTPS mirror together. It generates an isolated signing root,
+a signed synthetic camera cabinet, and a private remote. fwupd identifies the
+cabinet’s remote in the extra container-checksum record. The previous installer
+rejected that record as a second firmware release. The revised installer
+accepts the record when its SHA-256 matches the selected download. It still
+rejects a second versioned release or a different cabinet checksum. The
+Logilux service twice rejected shutdown during the test update, verified
+1.2.4 afterward, and reported 1.2.4 with no pending upgrade on the next check.
+In the `--drop-reply` rehearsal, the fixture stops the private bus during the
+simulated write and holds fwupd's process alive. Logilux reports the lost
+reply, keeps both shutdown requests and a second install blocked, and releases
+the reservation after that process exits. The previous binary failed the same
+check. The script creates no trust roots or update history on the host.
+Physical installation and recovery remain open.
+[fwupd cabinet detail construction](https://github.com/fwupd/fwupd/blob/2.1.10/src/fu-engine.c#L4978-L5018) ·
+[Synthetic confirmation](../images/firmware-inventory/camera-firmware-confirm.png).

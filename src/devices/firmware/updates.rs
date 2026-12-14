@@ -2,12 +2,21 @@
 use super::super::{Connections, Device, usb::UsbIdentity};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::Path,
+    time::Duration,
+};
 use uuid::Uuid;
 use zbus::{
     blocking::{Connection, Proxy, connection::Builder},
     zvariant::{Array, OwnedValue},
 };
+
+mod install;
+pub use install::InstallResult;
+pub(crate) use install::{ConfirmedOffer, install};
 
 const SERVICE: &str = "org.freedesktop.fwupd";
 const NOTHING_TO_DO: &str = "org.freedesktop.fwupd.NothingToDo";
@@ -27,6 +36,27 @@ pub enum UpdateCheck {
     },
 }
 
+#[derive(Debug)]
+pub(crate) struct CheckedUpdates {
+    pub updates: UpdateCheck,
+    pub(crate) selected: Option<CheckedTarget>,
+}
+
+#[derive(Debug)]
+pub(crate) struct CheckedTarget {
+    pub id: String,
+    pub versions: BTreeMap<String, String>,
+}
+
+impl From<UpdateCheck> for CheckedUpdates {
+    fn from(updates: UpdateCheck) -> Self {
+        Self {
+            updates,
+            selected: None,
+        }
+    }
+}
+
 pub fn supported(device: &Device) -> bool {
     device.usb_id.starts_with("046d:")
         // Discovery uses this prefix only with an observed sysfs USB parent.
@@ -43,7 +73,7 @@ pub(crate) fn check(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
-) -> Result<UpdateCheck> {
+) -> Result<CheckedUpdates> {
     check_with(sysfs, connections, device, |guid| {
         let connection = Builder::system()
             .and_then(|builder| builder.method_timeout(Duration::from_secs(3)).build())
@@ -58,8 +88,8 @@ fn check_with(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
-    lookup: impl FnOnce(Uuid) -> Result<UpdateCheck>,
-) -> Result<UpdateCheck> {
+    lookup: impl FnOnce(Uuid) -> Result<CheckedUpdates>,
+) -> Result<CheckedUpdates> {
     let changed =
         || Error::Unavailable("Device connection changed during the firmware check".into());
     if !supported(device) {
@@ -71,14 +101,15 @@ fn check_with(
         .current_usb_path(sysfs, device)
         .ok_or_else(changed)?;
     if !unique_usb_model(sysfs, path, &device.usb_id)? {
-        return Ok(UpdateCheck::Ambiguous);
+        return Ok(UpdateCheck::Ambiguous.into());
     }
     let guid = model_guid(&device.usb_id).ok_or_else(changed)?;
-    let updates = lookup(guid)?;
+    let mut checked = lookup(guid)?;
     if connections.current_usb_path(sysfs, device) != Some(path) {
         return Err(changed());
     }
-    verify_result(sysfs, connections, device, updates)
+    checked.updates = verify_result(sysfs, connections, device, checked.updates)?;
+    Ok(checked)
 }
 
 pub(crate) fn verify_result(
@@ -132,23 +163,14 @@ fn model_guid(usb_id: &str) -> Option<Uuid> {
     Some(Uuid::new_v5(&Uuid::NAMESPACE_DNS, instance.as_bytes()))
 }
 
-fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
-    let proxy = Proxy::new(connection, SERVICE, "/", SERVICE)
-        .map_err(|_| Error::Unavailable("The system firmware service is unavailable".into()))?;
+fn query(connection: &Connection, guid: Uuid) -> Result<CheckedUpdates> {
+    let proxy = proxy(connection)?;
     let target = match fwupd_target(&proxy, guid)? {
-        TargetMatch::Missing => return Ok(UpdateCheck::NotListed),
-        TargetMatch::Ambiguous => return Ok(UpdateCheck::Ambiguous),
+        TargetMatch::Missing => return Ok(UpdateCheck::NotListed.into()),
+        TargetMatch::Ambiguous => return Ok(UpdateCheck::Ambiguous.into()),
         TargetMatch::Matched(target) => target,
     };
-    let rows: Vec<Row> = match proxy.call("GetUpgrades", &(target.id.as_str(),)) {
-        Ok(rows) => rows,
-        Err(error) if nothing_to_do(&error) => Vec::new(),
-        Err(_) => {
-            return Err(Error::Unavailable(
-                "fwupd could not check upgrades for the matched device".into(),
-            ));
-        }
-    };
+    let rows = upgrade_rows(&proxy, &target.id)?;
     let mut versions = Vec::new();
     for row in &rows {
         let upgrade = version(row)
@@ -159,21 +181,45 @@ fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
     }
     match fwupd_target(&proxy, guid)? {
         TargetMatch::Matched(current) if current == target => {}
-        TargetMatch::Ambiguous => return Ok(UpdateCheck::Ambiguous),
+        TargetMatch::Ambiguous => return Ok(UpdateCheck::Ambiguous.into()),
         _ => {
             return Err(Error::Unavailable(
                 "The fwupd device changed during the firmware check. Check again.".into(),
             ));
         }
     }
-    let installed = target.installed;
     if versions.is_empty() {
-        Ok(UpdateCheck::NoUpgrades { installed })
-    } else {
-        Ok(UpdateCheck::Available {
-            installed,
+        return Ok(UpdateCheck::NoUpgrades {
+            installed: target.installed,
+        }
+        .into());
+    }
+    let selected =
+        (!target.composite_shared && target.installed.is_some()).then(|| CheckedTarget {
+            id: target.id,
+            versions: install::offer_checksums(&rows),
+        });
+    Ok(CheckedUpdates {
+        updates: UpdateCheck::Available {
+            installed: target.installed,
             versions,
-        })
+        },
+        selected,
+    })
+}
+
+fn proxy(connection: &Connection) -> Result<Proxy<'_>> {
+    Proxy::new(connection, SERVICE, "/", SERVICE)
+        .map_err(|_| Error::Unavailable("The system firmware service is unavailable".into()))
+}
+
+fn upgrade_rows(proxy: &Proxy<'_>, id: &str) -> Result<Vec<Row>> {
+    match proxy.call("GetUpgrades", &(id,)) {
+        Ok(rows) => Ok(rows),
+        Err(error) if nothing_to_do(&error) => Ok(Vec::new()),
+        Err(_) => Err(Error::Unavailable(
+            "fwupd could not check upgrades for the matched device".into(),
+        )),
     }
 }
 
@@ -181,6 +227,8 @@ fn query(connection: &Connection, guid: Uuid) -> Result<UpdateCheck> {
 struct FirmwareTarget {
     id: String,
     installed: Option<String>,
+    composite_shared: bool,
+    guids: Vec<Uuid>,
 }
 
 enum TargetMatch {
@@ -218,6 +266,20 @@ fn fwupd_target(proxy: &Proxy<'_>, guid: Uuid) -> Result<TargetMatch> {
     Ok(TargetMatch::Matched(FirmwareTarget {
         id: id.to_owned(),
         installed: version(row),
+        composite_shared: string(row, "ParentDeviceId").is_some()
+            || devices.iter().any(|other| {
+                !std::ptr::eq(row, other)
+                    && (string(other, "ParentDeviceId") == Some(id)
+                        || string(row, "CompositeId").is_some_and(|group| {
+                            !group.is_empty() && string(other, "CompositeId") == Some(group)
+                        }))
+            }),
+        guids: {
+            let mut guids: Vec<_> = guids(row).collect();
+            guids.sort_unstable();
+            guids.dedup();
+            guids
+        },
     }))
 }
 
@@ -226,16 +288,16 @@ fn nothing_to_do(error: &zbus::Error) -> bool {
 }
 
 fn matches_guid(row: &Row, guid: Uuid) -> bool {
+    guids(row).any(|reported| reported == guid)
+}
+
+fn guids(row: &Row) -> impl Iterator<Item = Uuid> + '_ {
     row.get("Guid")
         .and_then(|value| <&Array>::try_from(value).ok())
-        .is_some_and(|values| {
-            values.iter().any(|value| {
-                <&str>::try_from(value)
-                    .ok()
-                    .and_then(|value| Uuid::parse_str(value).ok())
-                    == Some(guid)
-            })
-        })
+        .into_iter()
+        .flat_map(|values| values.iter())
+        .filter_map(|value| <&str>::try_from(value).ok())
+        .filter_map(|value| Uuid::parse_str(value).ok())
 }
 
 fn string<'a>(row: &'a Row, key: &str) -> Option<&'a str> {
@@ -313,9 +375,9 @@ mod tests {
         let expected = model_guid("046d:086b").unwrap();
         let result = check_with(root, &connections, device, |guid| {
             assert_eq!(guid, expected);
-            Ok(UpdateCheck::NotListed)
+            Ok(UpdateCheck::NotListed.into())
         });
-        assert_eq!(result.unwrap(), UpdateCheck::NotListed);
+        assert_eq!(result.unwrap().updates, UpdateCheck::NotListed);
 
         let changed = check_with(root, &connections, device, |guid| {
             assert_eq!(guid, expected);
@@ -323,7 +385,8 @@ mod tests {
             Ok(UpdateCheck::Available {
                 installed: None,
                 versions: vec!["2.0".into()],
-            })
+            }
+            .into())
         });
         assert!(
             matches!(changed, Err(Error::Unavailable(message)) if message.contains("connection changed"))
@@ -500,7 +563,7 @@ mod tests {
                 .unwrap();
             let _server = server.join().unwrap();
             match expected {
-                Ok(expected) => assert_eq!(query(&client, guid).unwrap(), expected),
+                Ok(expected) => assert_eq!(query(&client, guid).unwrap().updates, expected),
                 Err(expected) => assert!(
                     query(&client, guid)
                         .unwrap_err()

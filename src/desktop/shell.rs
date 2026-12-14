@@ -57,6 +57,7 @@ impl App {
             pairing_read_visit: None,
             firmware_updates: Default::default(),
             firmware_check_pending: None,
+            firmware_confirmation: None,
             pairing_confirmation: None,
             pairing_poll_at: None,
             pairing_cancel_pending: None,
@@ -188,6 +189,7 @@ impl App {
     }
     pub(super) fn navigate(&mut self, destination: Destination) {
         self.pairing_confirmation = None;
+        self.firmware_confirmation = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {
@@ -347,6 +349,7 @@ impl App {
                 );
                 let button_macro = !self.editor.snapshot.button_macros.is_empty();
                 let button_restore = self.editor.snapshot.button_restore_pending;
+                let firmware_install = self.firmware_install_active();
                 let pairing = self
                     .editor
                     .snapshot
@@ -368,7 +371,7 @@ impl App {
                     });
                 let region_width = if width >= 1100. {
                     390.
-                } else if button_macro || button_restore || pairing.is_some() {
+                } else if button_macro || button_restore || pairing.is_some() || firmware_install {
                     290.
                 } else if self.playback_stop_visible() {
                     260.
@@ -413,6 +416,9 @@ impl App {
                         } else {
                             "Service unavailable"
                         });
+                        if firmware_install {
+                            ui.label(RichText::new("Updating firmware").small().color(CAUTION));
+                        }
                         if let Some((job_id, cancelling)) = pairing
                             && ui
                                 .add_enabled(

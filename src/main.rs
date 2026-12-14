@@ -156,7 +156,7 @@ fn run() -> Result<()> {
     let command = args.first().map(String::as_str).unwrap_or("gui");
     match command {
         "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|firmware-install|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nfirmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm: install the offered firmware through fwupd\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         ),
         "daemon" => {
             cancellation_signals();
@@ -237,6 +237,7 @@ fn run() -> Result<()> {
                 Response::FirmwareUpdates {
                     device_id: returned,
                     updates,
+                    ..
                 } if returned == *device_id => {
                     println!("{}", serde_json::to_string_pretty(&updates)?);
                 }
@@ -244,6 +245,27 @@ fn run() -> Result<()> {
                     return Err(Error::Protocol(
                         "The firmware update response did not match this device".into(),
                     ));
+                }
+            }
+        }
+        "firmware-install" => {
+            let [_, device_id, installed, selected, confirmation] = args.as_slice() else {
+                return Err(Error::Protocol("Usage: logilux firmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm".into()));
+            };
+            if confirmation != "--confirm" {
+                return Err(Error::Protocol(
+                    "Firmware installation requires --confirm".into(),
+                ));
+            }
+            cancellation_signals();
+            match logilux::service::install_firmware(&state, device_id, installed, selected)? {
+                logilux::devices::firmware::updates::InstallResult::Verified => {
+                    println!("Firmware {selected} installed and verified.");
+                }
+                logilux::devices::firmware::updates::InstallResult::CheckAgain => {
+                    println!(
+                        "fwupd accepted firmware {selected}. Check the installed version again after any requested restart or reconnect."
+                    );
                 }
             }
         }

@@ -20,6 +20,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod firmware;
 mod lighting_journal;
 mod pairing;
 mod profile_buttons;
@@ -51,7 +52,7 @@ struct HeadsetBattery {
 type FirmwareLookup = Result<(
     crate::devices::Device,
     crate::devices::Connections,
-    crate::devices::firmware::updates::UpdateCheck,
+    crate::devices::firmware::updates::CheckedUpdates,
 )>;
 
 struct PendingFirmwareCheck {
@@ -103,6 +104,77 @@ impl Drop for ServiceLock {
     }
 }
 
+fn private_state_directory(state: &Path) -> Result<()> {
+    if state.exists() {
+        let metadata = fs::symlink_metadata(state)?;
+        if !metadata.is_dir()
+            || metadata.file_type().is_symlink()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.permissions().mode() & 0o077 != 0
+        {
+            return Err(Error::Unavailable(
+                "State directory must be a private directory owned by this user (mode 0700)".into(),
+            ));
+        }
+    } else {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700).create(state)?;
+    }
+    Ok(())
+}
+
+/// The standalone firmware command holds the service's hardware reservation
+/// until fwupd finishes, allowing an ordinary user to authorize the update.
+pub fn install_firmware(
+    state: &Path,
+    device_id: &str,
+    installed: &str,
+    selected: &str,
+) -> Result<crate::devices::firmware::updates::InstallResult> {
+    private_state_directory(state)?;
+    let sysfs = Path::new("/sys");
+    let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+    let mut matched = devices.iter().filter(|device| device.id == device_id);
+    let device = matched
+        .next()
+        .filter(|_| matched.next().is_none())
+        .filter(|device| crate::devices::firmware::updates::supported(device))
+        .ok_or_else(|| {
+            Error::Unavailable("Select one connected direct Logitech USB device".into())
+        })?;
+    let lock_path = state.join("service.lock");
+    let _lock = match ServiceLock::acquire(&lock_path) {
+        Ok(lock) => lock,
+        Err(Error::Unavailable(_)) => {
+            crate::client::Client::new(state).request(Request::ShutdownIfIdle)?;
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                match ServiceLock::acquire(&lock_path) {
+                    Ok(lock) => break lock,
+                    Err(Error::Unavailable(_)) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Err(error) => return Err(error),
+    };
+    crate::devices::firmware::updates::install(
+        sysfs,
+        &connections,
+        device,
+        installed,
+        selected,
+        None,
+        || {
+            eprintln!(
+                "Lost the response from fwupd. Waiting for the firmware service to exit. Keep the device connected."
+            )
+        },
+    )
+}
+
 pub struct Service {
     listener: UnixListener,
     store: Store,
@@ -116,6 +188,7 @@ pub struct Service {
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
     firmware_check: Option<PendingFirmwareCheck>,
+    firmware_install: firmware::InstallController,
     replies: VecDeque<ReplyFrame>,
     pairing: pairing::Controller,
     assignment_observation: Option<crate::devices::assignment_controls::Observation>,
@@ -203,22 +276,7 @@ impl Service {
         let sysfs = fs::canonicalize(sysfs)?;
         let camera_sysfs = sysfs.clone();
         let control_sysfs = sysfs.clone();
-        if state.exists() {
-            let metadata = fs::symlink_metadata(state)?;
-            if !metadata.is_dir()
-                || metadata.file_type().is_symlink()
-                || metadata.uid() != unsafe { libc::geteuid() }
-                || metadata.permissions().mode() & 0o077 != 0
-            {
-                return Err(Error::Unavailable(
-                    "State directory must be a private directory owned by this user (mode 0700)"
-                        .into(),
-                ));
-            }
-        } else {
-            let mut builder = fs::DirBuilder::new();
-            builder.recursive(true).mode(0o700).create(state)?;
-        }
+        private_state_directory(state)?;
         let lock = ServiceLock::acquire(&state.join("service.lock"))?;
         let socket = state.join("service.sock");
         if let Ok(metadata) = fs::symlink_metadata(&socket) {
@@ -276,6 +334,7 @@ impl Service {
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
             firmware_check: None,
+            firmware_install: Default::default(),
             replies: VecDeque::new(),
             pairing: Default::default(),
             assignment_observation: None,
@@ -330,16 +389,21 @@ impl Service {
         let mut next_profile_update = Instant::now();
         let mut next_connection_scan = next_profile_update;
         let mut incoming = VecDeque::new();
-        while !stop.load(Ordering::Relaxed)
-            && !TERMINATE.load(Ordering::Relaxed)
-            && !self.shutdown_requested
-        {
+        loop {
+            self.firmware_install.poll();
+            let stopping = stop.load(Ordering::Relaxed)
+                || TERMINATE.load(Ordering::Relaxed)
+                || self.shutdown_requested;
+            let installing = self.firmware_install.active();
+            if stopping && !installing {
+                break;
+            }
             let now = Instant::now();
-            if now >= next_connection_scan {
+            if !installing && now >= next_connection_scan {
                 next_connection_scan = now + Duration::from_secs(1);
                 self.refresh_profile_connections();
             }
-            if now >= next_profile_update {
+            if !installing && now >= next_profile_update {
                 next_profile_update = now + PROFILE_DEVICE_INTERVAL;
                 if let Err(error) = self.update_application_profiles(now) {
                     eprintln!("Application device settings: {error}");
@@ -1700,6 +1764,7 @@ impl Service {
                 })
                 .collect(),
             pairing: self.pairing.progress(),
+            firmware_install: self.firmware_install.progress(&self.sysfs),
             button_restore_pending: self.store.button_diversions()?.iter().any(|stored| {
                 let (device_id, control_id) = stored.recovery.target();
                 self.button_macros
@@ -1719,6 +1784,7 @@ impl Service {
             wheel_range_active: self.wheel_adjustment.active(),
             button_mapping_active: self.profile_mappings.has_recoveries(),
             pairing_active: self.pairing.active(),
+            firmware_install_active: self.firmware_install.active(),
             voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
             playback_active: self
                 .playback_job
@@ -1740,6 +1806,15 @@ impl Service {
         request: Request,
         client_deadline: Option<Instant>,
     ) -> Result<Response> {
+        self.firmware_install.poll();
+        if self.firmware_install.active()
+            && !matches!(request, Request::Snapshot | Request::ServiceInfo)
+        {
+            return Err(Error::Unavailable(
+                "A firmware installation is running. Keep the device connected until it finishes."
+                    .into(),
+            ));
+        }
         let target = match &request {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
@@ -1786,6 +1861,29 @@ impl Service {
                 return Ok(Response::CameraControl(
                     self.camera_controls.execute(command)?,
                 ));
+            }
+            Request::InstallFirmware {
+                device_id,
+                approval,
+                version,
+            } => {
+                if TERMINATE.load(Ordering::Relaxed)
+                    || !self.info().idle()
+                    || self.profile_devices.has_work()
+                    || self.profile_cameras.has_work()
+                    || self.firmware_check.is_some()
+                {
+                    return Err(Error::Unavailable(
+                        "Finish active device work, then try the firmware installation again."
+                            .into(),
+                    ));
+                }
+                return Ok(Response::FirmwareInstall(self.firmware_install.start(
+                    &self.sysfs,
+                    device_id,
+                    approval,
+                    version,
+                )?));
             }
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
@@ -2839,11 +2937,18 @@ impl Service {
         device_id: &str,
     ) -> Result<()> {
         let mut start = || {
+            if self.firmware_install.active() {
+                return Err(Error::Unavailable(
+                    "A firmware installation is running".into(),
+                ));
+            }
             if self.firmware_check.is_some() {
                 return Err(Error::Unavailable(
                     "A firmware update check is already running.".into(),
                 ));
             }
+            self.firmware_install.invalidate(device_id);
+            self.firmware_install.clear_result(device_id);
             let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
             let device = self.device_registry.resolve(&physical, device_id)?;
             let sysfs = self.sysfs.clone();
@@ -2890,16 +2995,25 @@ impl Service {
             Err(mpsc::TryRecvError::Empty) => return Ok(()),
         };
         if let Some((stream, id, version)) = self.firmware_check.take().unwrap().reply {
-            let outcome = result.and_then(|(device, connections, updates)| {
+            let outcome = result.and_then(|(device, connections, checked)| {
                 let updates = crate::devices::firmware::updates::verify_result(
                     &self.sysfs,
                     &connections,
                     &device,
-                    updates,
+                    checked.updates,
                 )?;
+                let device_id = device.id.clone();
+                let approval = self.firmware_install.approve(
+                    &self.sysfs,
+                    device,
+                    connections,
+                    &updates,
+                    checked.selected,
+                );
                 Ok(Response::FirmwareUpdates {
-                    device_id: device.id,
+                    device_id,
                     updates,
+                    approval,
                 })
             });
             self.send_reply(stream, id, version, outcome)?;

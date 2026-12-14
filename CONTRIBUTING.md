@@ -998,13 +998,27 @@ versions must unload the exact owned modules and preserve unrelated exports.
 
 For fwupd update discovery, run `cargo test --locked --lib devices::firmware::updates`.
 The native fixture in `tests/firmware_updates_ui.jsonl` checks the update list,
-permission errors and ambiguous matches. Use `QA_MODE=firmware_updates` with
+permission errors, ambiguous matches and device-bound installation confirmation.
+It simulates a staged flash, a verified result and a lost installation reply. Use `QA_MODE=firmware_updates` with
 `tests/native_ui.py` and an isolated display, as in the firmware commands below.
 Run `python3 tests/firmware_updates_concurrency.py target/debug/logilux` after
 building to test rechecks on a private D-Bus service and generated USB records.
 This fixture needs Bubblewrap, a D-Bus session runner and Python D-Bus and
 PyGObject bindings. It keeps macro Stop available during the lookup and tests
-USB replacement, changed fwupd entries, ambiguity and retry.
+USB replacement, changed fwupd entries, ambiguity and retry. The same Rust
+suite exercises the installer with a private D-Bus peer, generated USB camera
+and cabinet stream. Use an isolated test device when verifying actual fwupd
+installation. The suite itself does not flash hardware.
+
+Run `python3 tests/firmware_real_daemon.py target/debug/logilux` to rehearse an
+update with the actual daemon, PolicyKit and a private HTTPS source. Build both
+Logilux binaries first. This fixture uses Bubblewrap, `dbus-daemon`, OpenSSL,
+`gdbus`, and fwupd 2.1 with the `test` plugin and `fwupdtool`. Its private
+device, keys, firmware state and bus are temporary. Namespace UID 0 maps to
+the invoking user. The host’s device tree and system bus are absent. Run the
+same command with `--drop-reply` to stop the private bus during the simulated
+write and verify that the install reservation survives until that fwupd process
+exits.
 
 ```sh
 cargo test --locked --lib devices::firmware

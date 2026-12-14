@@ -38,6 +38,7 @@ if os.environ.get('QA_MODE')=='firmware_updates':
  camera.update(id='046d:086b:usb-path::devices/fixture-camera',hid_path=None)
 mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c','KEYBOARD','G513');wheel=device('046d:c266','WHEEL','G923')
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
+firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
 receiver_mic={'connection':[7,42,29710],'raw_gain':74,'gain':100,'muted':False}
 controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
@@ -179,7 +180,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
 def serve():
- global pairing_approval
+ global pairing_approval,firmware_approval
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  while not stop.is_set():
   try:c,_=listener.accept()
@@ -276,7 +277,18 @@ def serve():
      result={'PairingProgress':snapshot['pairing']}
     elif op=='FirmwareUpdates':
      target=req['request']['data'];assert target['device_id'] in (headset['id'],camera['id']) and target['connection_epoch']>0
-     result={'FirmwareUpdates':{'device_id':target['device_id'],'updates':firmware_update_state}}
+     if target['device_id']==camera['id'] and firmware_update_state['state']=='available':
+      firmware_approval=str(uuid.uuid4())
+     else:firmware_approval=None
+     snapshot.pop('firmware_install',None)
+     result={'FirmwareUpdates':{'device_id':target['device_id'],'updates':firmware_update_state,'approval':({'token':firmware_approval,'versions':firmware_update_state['versions']} if firmware_approval else None)}}
+    elif op=='InstallFirmware':
+     target=req['request']['data']
+     assert os.environ.get('QA_MODE')=='firmware_updates' and target['device_id']==camera['id']
+     assert firmware_approval and target['approval']==firmware_approval and target['version'] in firmware_update_state['versions']
+     firmware_approval=None
+     snapshot['firmware_install']={'device_id':target['device_id'],'requested_version':target['version'],'phase':'running'}
+     result={'FirmwareInstall':snapshot['firmware_install']}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
@@ -918,7 +930,7 @@ try:
    expect_read=command.get('expect_read')
    request_start=len(requests)
    if expect_read is not None:
-    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting')
+    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting','FirmwareUpdates')
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
    if action=='click_text':
     hold_seconds=float(command.get('hold_before_release',.06 if expect_read else 0))
@@ -959,6 +971,9 @@ try:
   elif action=='restart_reply_input':restart_reply_input=command['input']
   elif action=='firmware_update_state':
    firmware_update_state=command['value']
+  elif action=='firmware_install_phase':
+   assert os.environ.get('QA_MODE')=='firmware_updates'
+   snapshot['firmware_install']['phase']=command['value']
   elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
   elif action=='hold':held_ops.clear();held_ops.update(command['ops']);release_reply.clear()
   elif action=='release':held_ops.clear();release_reply.set()

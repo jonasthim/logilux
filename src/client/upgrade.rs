@@ -45,6 +45,10 @@ impl Inspection {
                 (false, format!("A newer Logilux service ({}) is running. Reopen the newer installed app; this window cannot downgrade it.",info.build_version)),
             Kind::Modern(info) if compare_version(&info.build_version,BUILD_VERSION).is_none() =>
                 (false,"The service build is unknown. Reopen the installed app; this window cannot safely replace it.".into()),
+            Kind::Modern(info) if info.firmware_install_active => (
+                false,
+                "A firmware installation is running. Keep the device connected and reopen Logilux after it finishes.".into(),
+            ),
             Kind::Modern(info) => {
                 let active: Vec<_> = [
                     (info.voice_active, "microphone processing"),
@@ -644,6 +648,7 @@ mod tests {
                         wheel_range_active: false,
                         button_mapping_active: false,
                         pairing_active: false,
+                        firmware_install_active: false,
                     })),
                 };
                 stream

@@ -553,13 +553,24 @@ inventory and upgrade metadata. The button for that device shows
 commands stay available. Cameras and audio devices can use this check without
 a HID interface. It shows available versions, an empty result, or why the
 device could not be matched. If fwupd changes the matching entry or installed
-version during the lookup, run **Check for updates** again. Firmware installation
-remains open.
+version during the lookup, run **Check for updates** again. Select an offered
+version, review the device and both versions, then choose **Confirm firmware
+update**. **Back** dismisses the confirmation. The title bar shows **Updating
+firmware** while the background service runs the operation. The service keeps
+status available during the update. Device operations and service restart wait
+until the update finishes. A verified result shows the installed version. A
+staged result asks you to check the version again after any requested restart
+or reconnect. Instructions from fwupd appear when the device requires manual
+update mode. A lost installation reply shows **Lost the response from fwupd**
+and keeps **Updating firmware** in the title bar until the original fwupd
+process exits. Physical firmware installation and recovery remain open.
 
+[Synthetic lost reply](images/firmware-inventory/camera-firmware-waiting.png) ·
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
 [Synthetic lookup in progress](images/firmware-inventory/checking.png) ·
 [Synthetic headset lookup](images/firmware-inventory/updates.png) ·
-[Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png).
+[Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png) ·
+[Synthetic firmware confirmation](images/firmware-inventory/camera-firmware-confirm.png).
 
 ## Stored receiver pairings
 

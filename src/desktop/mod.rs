@@ -116,9 +116,9 @@ struct App {
     readings: presentation::Readings,
     automatic: automatic::AutomaticReads,
     firmware: device_controls::ConnectionRead<Vec<crate::devices::firmware::Versions>>,
-    firmware_updates:
-        device_controls::ConnectionRead<crate::devices::firmware::updates::UpdateCheck>,
+    firmware_updates: device_controls::ConnectionRead<device_controls::FirmwareOffers>,
     firmware_check_pending: Option<(String, u64)>,
+    firmware_confirmation: Option<device_controls::FirmwareConfirmation>,
     pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
     pairing_read_visit: Option<(String, u64)>,
     pairing_confirmation: Option<device_controls::PairingConfirmation>,
@@ -298,6 +298,14 @@ impl App {
         }
     }
 
+    fn firmware_install_active(&self) -> bool {
+        self.editor
+            .snapshot
+            .firmware_install
+            .as_ref()
+            .is_some_and(|progress| progress.phase.active())
+    }
+
     fn poll_pairing(&mut self, ctx: &egui::Context) {
         let Some(job_id) = self
             .editor
@@ -425,14 +433,46 @@ impl App {
                         Ok(Response::FirmwareUpdates {
                             device_id: returned,
                             updates,
-                        }) if returned == device_id => Ok(updates.clone()),
+                            approval,
+                        }) if returned == device_id => Ok(device_controls::FirmwareOffers {
+                            updates: updates.clone(),
+                            approval: approval.clone(),
+                        }),
                         Ok(_) => {
                             Err("The firmware update response did not match this device".into())
                         }
                         Err(error) => Err(error.message.clone()),
                     };
+                    if updates.is_ok()
+                        && self
+                            .editor
+                            .snapshot
+                            .firmware_install
+                            .as_ref()
+                            .is_some_and(|job| job.device_id == *device_id && !job.phase.active())
+                    {
+                        self.editor.snapshot.firmware_install = None;
+                    }
                     self.firmware_updates
                         .complete(device_id, *connection_epoch, updates);
+                }
+                continue;
+            }
+            if let Ok(Response::FirmwareInstall(progress)) = &result {
+                if let Some(Request::InstallFirmware {
+                    device_id, version, ..
+                }) = &request
+                    && &progress.device_id == device_id
+                    && &progress.requested_version == version
+                {
+                    self.firmware_updates.clear(device_id);
+                    self.editor.snapshot.firmware_install = Some(progress.clone());
+                    self.notice = None;
+                } else {
+                    self.notice = Some((
+                        "The firmware response did not match the confirmed update".into(),
+                        true,
+                    ));
                 }
                 continue;
             }
@@ -840,6 +880,7 @@ impl App {
                         | Response::AutomaticHidppReadPaused { .. }
                         | Response::FirmwareVersions { .. }
                         | Response::FirmwareUpdates { .. }
+                        | Response::FirmwareInstall(_)
                         | Response::PairingInventory { .. }
                         | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }
@@ -1171,7 +1212,7 @@ impl App {
             .collect();
         self.automatic.reconcile(&states, now);
         // Keep the worker free for the focus-sensitive start at the deadline.
-        if self.pending > 0 || self.scheduled_macro.is_some() {
+        if self.pending > 0 || self.scheduled_macro.is_some() || self.firmware_install_active() {
             return;
         }
         if let Some(ticket) = self
