@@ -1,3 +1,11 @@
+## Wait for service cleanup before relaunching
+
+The stable 0.46.0 candidate failed during the Arch microphone verification
+when its CLI tried to relaunch the service between test phases. Holding the
+old service lock without a socket reproduced the same startup failure. The
+startup path now waits for the lock or connects to an instance that becomes
+available during that wait. A private CLI test verifies the restart window.
+
 ## Verify the published 0.45.0 release
 
 All nine downloads matched their published digests. The public AppImage
@@ -82,18 +90,15 @@ read. The peer check, request size limit and dispatch deadlines still apply. A l
 a reply while a second client's earlier request is incomplete, then both clients
 receive their own results when the earlier request finishes.
 
-## Compare Wayland text macro delivery on KDE and GNOME
+## Measure fractional alignment at 44.1 kHz
 
-An isolated KDE session named Logilux in the portal prompt and granted
-keyboard access for one session. A focused GTK field received ordinary
-text, a euro sign, an emoji and Return. Canceling a fresh prompt granted
-no device access and left the field intact. GNOME 50.1 granted the same
-keyboard mask and accepted the keysym calls. Two runs dropped the first
-letter and the emoji. Application integration and physical desktop
-acceptance remain open.
-A complete Shift press and release before the next GNOME run restored the
-initial letter. The emoji still produced zero events.
-[Wayland portal verification](research/2026-12-14-wayland-text-portal.md).
+A conversion impulse comparison predicted the fractional correction used
+for each isolated Blue VO!CE stage and for Broadcaster 1. Applying those
+corrections to the packaged Logilux replay reduced the measured difference
+on both synthetic stereo inputs. The existing EQ position had the lowest
+or tied RMS error among six positions at both 44.1 and 48 kHz. Full-chain
+waveform agreement and physical speech remain open.
+[Alignment and EQ-order measurements](research/2026-12-13-microphone-capture-formats.md#conversion-delay-and-eq-order).
 
 ## Keep the direct microphone dry when all effects are off
 
