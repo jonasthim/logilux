@@ -21,18 +21,6 @@ or a recipe that would drop the AUR epoch leaves the remote commit intact.
 Live AUR publication requires the repository's configured
 AUR account. [Release workflow](releases/README.md#optional-aur-publication).
 
-## Recheck camera modes immediately before dependent profile writes
-
-A guarded camera batch now skips a dependent write when the relevant mode
-changed or became unreadable. The worker also rechecks a mode after it
-sets and verifies that mode itself. A synthetic shutter-priority to manual
-change left exposure writable under both modes. Logilux kept the exposure
-value in that changed mode and continued the independent brightness write.
-The production helper tests confirm that brightness can still apply when a
-lost manual baseline blocks the affected mode and dependent setting.
-Restoration keeps its initial checks.
-[Foreground camera verification](research/2026-12-11-foreground-camera.md#dependent-settings-and-mode-changes).
-
 ## Keep large service replies from delaying other clients
 
 The service sends replies in short, nonblocking passes and resumes each reply
@@ -1614,6 +1602,18 @@ that mode change, and the worker verifies the baseline again before writing.
 Synthetic service and driver checks cover an unreadable manual value, a
 change between preparation and write, and a return to the original automatic
 mode. [Foreground camera verification](research/2026-12-11-foreground-camera.md).
+
+## Recheck camera modes immediately before dependent profile writes
+
+A guarded camera batch now skips a dependent write when the relevant mode
+changed or became unreadable. The worker also rechecks a mode after it
+sets and verifies that mode itself. A synthetic shutter-priority to manual
+change left exposure writable under both modes. Logilux kept the exposure
+value in that changed mode and continued the independent brightness write.
+The production helper tests confirm that brightness can still apply when a
+lost manual baseline blocks the affected mode and dependent setting.
+Restoration keeps its initial checks.
+[Foreground camera verification](research/2026-12-11-foreground-camera.md#dependent-settings-and-mode-changes).
 
 ## Foreground camera release fixture
 
