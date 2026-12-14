@@ -147,7 +147,8 @@ fn wait_audio(path: &Path, after: u64, left: f64, right: f64, job: &PlaybackJob)
                 }
             }
         }
-        assert_eq!(job.status().phase, "Running", "{:?}", job.status());
+        let status = job.status();
+        assert_eq!(status.phase, "Running", "{status:?}");
         assert!(
             Instant::now() < end,
             "no expected processed audio: L/R={last:?}, bytes={count}, status={:?}",
@@ -475,6 +476,37 @@ fn blocked_audio_server_keeps_recovery_records_without_delaying_worker_stop() {
             .extension()
             .is_some_and(|ext| ext == "fifo" || ext == "owner")
     }));
+}
+
+#[test]
+#[ignore = "requires tests/private_audio.py; pauses only its owned Pulse process"]
+fn playback_reports_monitor_error_while_cleanup_is_still_running() {
+    let root = private_root();
+    let mut job = start_job(root.path(), "logilux_qa_baseline", [0.; 10], owner()).unwrap();
+    let pause = PausedPulse::new();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let during_cleanup = loop {
+        let status = job.status();
+        if status.phase == "Stopping" {
+            break status;
+        }
+        assert_eq!(status.phase, "Running", "{status:?}");
+        assert!(Instant::now() < deadline, "{status:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    drop(pause);
+    let stopped = job.stop();
+    assert_eq!(stopped.phase, "Failed", "{stopped:?}");
+    assert_eq!(
+        during_cleanup.error.as_deref(),
+        Some("Playback output check timed out")
+    );
+    assert!(
+        stopped
+            .error
+            .unwrap()
+            .contains("Playback output check timed out")
+    );
 }
 
 #[test]

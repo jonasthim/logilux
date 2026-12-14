@@ -154,6 +154,7 @@ fn monitor(
                 let error = match result {
                     Ok(true) => None,
                     Ok(false) => Some("Playback output disconnected".into()),
+                    Err(Error::Timeout) => Some("Playback output check timed out".into()),
                     Err(error) => Some(error.to_string()),
                 };
                 if let Some(error) = error {
@@ -451,6 +452,7 @@ fn worker(
     shared.cancel.store(true, Ordering::Release);
     if let Ok(mut status) = shared.status.lock() {
         status.phase = "Stopping".into();
+        status.error = result.as_ref().err().map(ToString::to_string);
     }
     let cleanup = route.close(shared.cleanup_deadline());
     let watch_result = watch.map_or(Ok(()), JoinHandle::join);
