@@ -188,8 +188,52 @@ pub(crate) fn open_lighting_verified(
     device: &Device,
     deadline: Instant,
     software_id: u8,
+    software_ids: &mut super::hidpp_controls::LightingSoftwareIds,
 ) -> Result<Hidpp<Hidraw>> {
-    open_current_verified_with_wait(sysfs, connections, device, deadline, true, software_id)
+    verify_current_interface(sysfs, connections, device)?;
+    let address = device
+        .hidpp
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+    let path = device
+        .hid_path
+        .as_deref()
+        .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+    let handle = Hidraw::open_command(path, deadline, true)?;
+    let mut client = Hidpp::connect_bus_with_reply_status(
+        handle,
+        address.index,
+        address.reports,
+        address.bluetooth && address.index == 255,
+        Some(deadline),
+        software_id,
+    )
+    .map_err(|(error, reply_pending)| {
+        if reply_pending {
+            software_ids.retire(software_id);
+        }
+        error
+    })?;
+    verify_identity(&mut client, address).inspect_err(|_| {
+        if !client.is_healthy() {
+            software_ids.retire(software_id);
+        }
+    })?;
+    verify_current_interface(sysfs, connections, device)?;
+    Ok(client)
+}
+
+fn verify_current_interface(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<()> {
+    connections
+        .owns_hid(sysfs, device)
+        .then_some(())
+        .ok_or_else(|| {
+            Error::Unavailable("HID interface changed; refresh the device before applying.".into())
+        })
 }
 
 fn open_current_verified_with_wait(
@@ -200,19 +244,9 @@ fn open_current_verified_with_wait(
     wait: bool,
     software_id: u8,
 ) -> Result<Hidpp<Hidraw>> {
-    let check_connection = || {
-        connections
-            .owns_hid(sysfs, device)
-            .then_some(())
-            .ok_or_else(|| {
-                Error::Unavailable(
-                    "HID interface changed; refresh the device before applying.".into(),
-                )
-            })
-    };
-    check_connection()?;
+    verify_current_interface(sysfs, connections, device)?;
     let client = open_verified_native(device, Some(deadline), wait, software_id)?;
-    check_connection()?;
+    verify_current_interface(sysfs, connections, device)?;
     Ok(client)
 }
 

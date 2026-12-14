@@ -54,8 +54,12 @@ physical compatibility with every firmware version.
   command lock when the session is healthy and reserves time to verify the
   previous onboard mode before restoring RGB ownership. If the transport
   fails, restoration opens a fresh handle with a separate HID++ software ID.
-  The service keeps ambiguous forward and recovery IDs retired for the
-  observed HID connection. A mode change reserves a spare ID for recovery when it
+  The service excludes IDs used by the kernel and known userspace tools,
+  and retires an ID only when a request may still have an outstanding reply.
+  A timeout waiting for the HID command lock leaves the ID available.
+  Function 5 readbacks match the read selector, and write acknowledgements
+  echo the setter request before readback can confirm cluster ownership.
+  A mode change reserves a spare ID for recovery when it
   has writes to perform. A read of an already-correct mode can use the final
   available ID. The previous onboard mode may need restoring before the
   first RGB write was reached. Restoration checks device identity again
@@ -66,7 +70,11 @@ physical compatibility with every firmware version.
   the forward budget. The client includes a local monotonic deadline so
   an expired request cannot start after queueing. Apply and lighting require
   time remaining for their bounded device work before dispatch.
-  [Linux clock reference](https://man7.org/linux/man-pages/man3/clock_gettime.3.html). Legacy lighting without a
+  [Linux clock reference](https://man7.org/linux/man-pages/man3/clock_gettime.3.html).
+- Development IPC 26 identifies the client deadline and the revised lighting
+  command semantics. The prior protocol cannot dispatch a lighting write.
+  [libratbag identifier](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c#L130-L141) ·
+  [RGB command format](https://openlogi.org/hidpp/features/x8071-rgb-effects#get_sw_control-fn-5). Legacy lighting without a
   readback reports an unconfirmed result. These commands do not write onboard flash.
   [RGB software control fields](https://openlogi.org/hidpp/features/x8071-rgb-effects#get-sw-control-fn-5).
 

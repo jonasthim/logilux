@@ -366,7 +366,10 @@ first read fails. Socket checks cover an expired save waiting for dispatch
 and an Apply with too little time left to finish. A slow paired fixture uses
 the longer forward budget, and a command that needs no setter succeeds
 while the last usable software ID is reserved for its reads. The service
-verifies the paired identity again when refreshing settings.
+verifies the paired identity again when refreshing settings. Fixtures also
+cover a stray RGB setter echo before the current readback, contention before
+a recovery session sends, and a legacy deadline expiring before its setter.
+IPC 26 rejects lighting requests from the previous protocol.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
 ## Match the Lighting menu to the connected zones

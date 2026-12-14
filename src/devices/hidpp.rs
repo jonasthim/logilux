@@ -186,6 +186,7 @@ pub struct Hidpp<T: Transport> {
     pub(super) bluetooth: bool,
     operation_deadline: Option<Instant>,
     software_id: u8,
+    sent: u64,
     pub protocol_version: (u8, u8),
 }
 impl<T: Transport> Hidpp<T> {
@@ -238,11 +239,30 @@ impl<T: Transport> Hidpp<T> {
         operation_deadline: Option<Instant>,
         software_id: u8,
     ) -> Result<Self> {
+        Self::connect_bus_with_reply_status(
+            transport,
+            device,
+            reports,
+            bluetooth,
+            operation_deadline,
+            software_id,
+        )
+        .map_err(|(error, _)| error)
+    }
+
+    pub(super) fn connect_bus_with_reply_status(
+        transport: T,
+        device: u8,
+        reports: ReportSupport,
+        bluetooth: bool,
+        operation_deadline: Option<Instant>,
+        software_id: u8,
+    ) -> std::result::Result<Self, (Error, bool)> {
         if !(1..=15).contains(&software_id) {
-            return Err(malformed("Invalid HID++ software ID"));
+            return Err((malformed("Invalid HID++ software ID"), false));
         }
         if device != 0xff && !(1..=6).contains(&device) {
-            return Err(malformed("Invalid HID++ endpoint"));
+            return Err((malformed("Invalid HID++ endpoint"), false));
         }
         let mut client = Self {
             transport,
@@ -252,25 +272,47 @@ impl<T: Transport> Hidpp<T> {
             bluetooth,
             operation_deadline,
             software_id,
+            sent: 0,
             protocol_version: (0, 0),
         };
         let challenge = uuid::Uuid::new_v4().as_bytes()[0];
-        let reply = client.transaction(0, 1, &[0, 0, challenge], Some(challenge))?;
+        let reply = client
+            .transaction(0, 1, &[0, 0, challenge], |data| {
+                data.get(2) == Some(&challenge)
+            })
+            .map_err(|error| (error, !client.is_healthy()))?;
         if reply[0] < 2 {
-            return Err(Error::Unavailable("Endpoint does not speak HID++2".into()));
+            return Err((
+                Error::Unavailable("Endpoint does not speak HID++2".into()),
+                false,
+            ));
         }
         client.protocol_version = (reply[0], reply[1]);
         Ok(client)
     }
     pub fn request(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
-        self.transaction(feature, function, params, None)
+        self.transaction(feature, function, params, |_| true)
     }
+
+    pub(super) fn request_echo(
+        &mut self,
+        feature: u8,
+        function: u8,
+        params: &[u8],
+    ) -> Result<Vec<u8>> {
+        self.transaction(feature, function, params, |data| data.starts_with(params))
+    }
+
+    pub(super) fn sent_commands(&self) -> u64 {
+        self.sent
+    }
+
     fn transaction(
         &mut self,
         feature: u8,
         function: u8,
         params: &[u8],
-        challenge: Option<u8>,
+        matches_payload: impl Fn(&[u8]) -> bool,
     ) -> Result<Vec<u8>> {
         if !self.healthy {
             return Err(malformed(
@@ -290,6 +332,7 @@ impl<T: Transport> Hidpp<T> {
         }
         let mut matched_rejection = false;
         let result = (|| {
+            self.sent = self.sent.wrapping_add(1);
             self.transport.send(&frame)?;
             for _ in 0..256 {
                 let remaining = deadline.saturating_duration_since(Instant::now());
@@ -310,7 +353,7 @@ impl<T: Transport> Hidpp<T> {
                     feature,
                     (function << 4) | self.software_id,
                 )? {
-                    Reply::Data(data) if challenge.is_none_or(|n| data.get(2) == Some(&n)) => {
+                    Reply::Data(data) if matches_payload(&data) => {
                         return Ok(data);
                     }
                     Reply::Rejected(error) => {

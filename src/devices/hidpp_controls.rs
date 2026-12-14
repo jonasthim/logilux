@@ -80,19 +80,13 @@ pub struct LightingSoftwareIds(u16);
 
 impl LightingSoftwareIds {
     pub fn available(&self, active: Option<u8>) -> Option<u8> {
-        [0x0e, 0x0f, 0x09, 0x08, 0x06]
+        [0x0e, 0x0f, 0x09, 0x06]
             .into_iter()
             .find(|&id| Some(id) != active && self.0 & (1 << id) == 0)
     }
 
     pub(crate) fn retire(&mut self, id: u8) {
         self.0 |= 1 << id;
-    }
-
-    pub(crate) fn failed_open(&mut self, id: u8, error: &Error) {
-        if matches!(error, Error::Timeout | Error::Io(_) | Error::Protocol(_)) {
-            self.retire(id);
-        }
     }
 }
 
@@ -648,13 +642,13 @@ impl<T: Transport> Hidpp<T> {
     }
 
     fn read_rgb_control(&mut self, feature: Feature) -> Result<[u8; 2]> {
-        let data = self.request(feature.index, 5, &[0])?;
+        let data = self.request_echo(feature.index, 5, &[0])?;
         need(&data, 3)?;
         Ok([data[1], data[2]])
     }
 
     fn write_rgb_control(&mut self, feature: Feature, expected: [u8; 2]) -> Result<()> {
-        self.request(feature.index, 5, &[1, expected[0], expected[1]])?;
+        self.request_echo(feature.index, 5, &[1, expected[0], expected[1]])?;
         if self.read_rgb_control(feature)? != expected {
             return Err(malformed("RGB control readback did not match"));
         }
@@ -748,7 +742,7 @@ impl<T: Transport> Hidpp<T> {
         enabled: bool,
         rollback_deadline: Option<std::time::Instant>,
         software_ids: &mut LightingSoftwareIds,
-        mut reopen: impl FnMut(u8) -> Result<Self>,
+        mut reopen: impl FnMut(u8, &mut LightingSoftwareIds) -> Result<Self>,
         mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<()> {
         let forward_id = self.software_id();
@@ -768,11 +762,12 @@ impl<T: Transport> Hidpp<T> {
         }
         let mut last_attempted = None;
         for (index, change) in changes.iter().copied().enumerate() {
+            let mut before_setter = None;
             let result = (|| {
                 match change {
                     ModeChange::Onboard { feature, after, .. } => {
                         verify_connection(&mut self)?;
-                        last_attempted = Some(index);
+                        before_setter = Some(self.sent_commands());
                         self.write_onboard_mode(feature, after)
                     }
                     ModeChange::Rgb { feature, before } => {
@@ -785,19 +780,22 @@ impl<T: Transport> Hidpp<T> {
                         verify_connection(&mut self)?;
                         let clusters = u8::from(enabled);
                         if current[0] & SOFTWARE_CLUSTERS != clusters {
-                            last_attempted = Some(index);
+                            before_setter = Some(self.sent_commands());
                             self.write_rgb_clusters(feature, current, clusters)?;
                         }
                         Ok(())
                     }
                     ModeChange::Legacy { feature, enabled } => {
                         verify_connection(&mut self)?;
-                        last_attempted = Some(index);
+                        before_setter = Some(self.sent_commands());
                         self.request(feature.index, 8, &[u8::from(enabled)])?;
                         Ok(())
                     }
                 }
             })();
+            if before_setter.is_some_and(|count| self.sent_commands() != count) {
+                last_attempted = Some(index);
+            }
             if let Err(error) = result {
                 if !self.is_healthy() {
                     software_ids.retire(forward_id);
@@ -829,10 +827,9 @@ impl<T: Transport> Hidpp<T> {
                             );
                             break;
                         };
-                        match reopen(software_id) {
+                        match reopen(software_id, software_ids) {
                             Ok(client) => recovery = Some(client),
                             Err(error) => {
-                                software_ids.failed_open(software_id, &error);
                                 problems.push(error.to_string());
                                 break;
                             }

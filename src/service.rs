@@ -2164,19 +2164,20 @@ impl Service {
                     &device,
                     now + HOST_CONTROL_FORWARD_BUDGET,
                     forward_id,
-                )
-                .inspect_err(|error| recovery.software_ids.failed_open(forward_id, error))?;
+                    &mut recovery.software_ids,
+                )?;
                 forward.set_host_mode(
                     enabled,
                     Some(deadline),
                     &mut recovery.software_ids,
-                    |software_id| {
+                    |software_id, ids| {
                         crate::devices::registry::open_lighting_verified(
                             &self.sysfs,
                             &connections,
                             &device,
                             deadline,
                             software_id,
+                            ids,
                         )
                     },
                     |client| {
@@ -2568,6 +2569,36 @@ impl Drop for Service {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn previous_ipc_cannot_dispatch_a_lighting_write_even_with_the_same_build() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: None,
+            version: VERSION - 1,
+            id: 1,
+            request: Request::SetHostControl {
+                device_id: "missing mouse".into(),
+                enabled: true,
+            },
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        service.handle_connection(stream).unwrap();
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert_eq!(reply.id, wire.id);
+        assert!(
+            reply
+                .result
+                .unwrap_err()
+                .message
+                .contains("Unsupported protocol version")
+        );
+    }
 
     #[test]
     fn expired_socket_request_cannot_write_after_waiting_for_dispatch() {

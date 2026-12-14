@@ -514,7 +514,7 @@ fn explicit_host_mode_verifies_active_mode_without_writing_flash() {
         true,
         None,
         &mut LightingSoftwareIds::default(),
-        |_| panic!("the first session succeeds"),
+        |_, _| panic!("the first session succeeds"),
         |_| Ok(()),
     )
     .unwrap();
@@ -553,7 +553,7 @@ fn rgb_software_control_changes_only_cluster_ownership() {
             enabled,
             None,
             &mut LightingSoftwareIds::default(),
-            |_| panic!("the first session succeeds"),
+            |_, _| panic!("the first session succeeds"),
             |_| Ok(()),
         )
         .unwrap();
@@ -593,7 +593,7 @@ fn rejected_rgb_takeover_restores_both_controls_on_the_locked_session() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |_| panic!("the device returned complete replies"),
+            |_, _| panic!("the device returned complete replies"),
             |_| {
                 verified += 1;
                 Ok(())
@@ -626,7 +626,7 @@ fn timed_out_onboard_setter_restores_rgb_ownership_before_any_rgb_write() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |id| {
+            |id, _| {
                 assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
                     vec![
@@ -674,7 +674,7 @@ fn matched_rgb_rejection_retains_the_command_lock_during_recovery() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |_| panic!("The rejection identifies the completed request"),
+            |_, _| panic!("The rejection identifies the completed request"),
             |_| Ok(()),
         )
         .unwrap_err()
@@ -701,7 +701,7 @@ fn changed_receiver_slot_prevents_the_first_control_write() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |_| panic!("no write was attempted"),
+            |_, _| panic!("no write was attempted"),
             |_| Err(Error::Unavailable("Receiver slot changed".into())),
         )
         .unwrap_err()
@@ -732,7 +732,7 @@ fn recovery_ignores_the_late_rgb_write_reply_and_preserves_flags() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |id| {
+            |id, _| {
                 assert!(![7, 10, 11, 12, 13].contains(&id));
                 Ok(mock_device(
                     vec![
@@ -777,7 +777,7 @@ fn an_unanswered_forward_read_cannot_satisfy_the_next_actions_read() {
         true,
         None,
         &mut ids,
-        |_| panic!("no write to restore"),
+        |_, _| panic!("no write to restore"),
         |_| Ok(()),
     );
     assert!(matches!(result, Err(Error::Timeout)));
@@ -789,7 +789,7 @@ fn an_unanswered_forward_read_cannot_satisfy_the_next_actions_read() {
             (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
             (0, 0, vec![0x81, 0], vec![0, 0, 0]),
             (6, 5, vec![0], vec![0, 0, 2]),
-            (6, 5, vec![1, 1, 2], vec![]),
+            (6, 5, vec![1, 1, 2], vec![1, 1, 2]),
             (6, 5, vec![0], vec![0, 1, 2]),
         ],
         next,
@@ -801,23 +801,126 @@ fn an_unanswered_forward_read_cannot_satisfy_the_next_actions_read() {
         true,
         None,
         &mut ids,
-        |_| panic!("readback succeeds"),
+        |_, _| panic!("readback succeeds"),
         |_| Ok(()),
     )
     .unwrap();
 }
 
 #[test]
+fn rgb_read_ignores_a_set_acknowledgement_with_the_same_header() {
+    mock_device(
+        vec![
+            (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+            (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+            (6, 5, vec![0], vec![0, 0, 2]),
+            (6, 5, vec![1, 1, 2], vec![1, 1, 2]),
+            (6, 5, vec![0], vec![0, 1, 2]),
+        ],
+        12,
+        None,
+        true,
+        Some((6, 12)),
+    )
+    .set_host_mode(
+        true,
+        None,
+        &mut LightingSoftwareIds::default(),
+        |_, _| panic!("the echoed acknowledgement and readback are valid"),
+        |_| Ok(()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn contention_before_opening_a_recovery_session_does_not_retire_its_id() {
+    let mut ids = LightingSoftwareIds::default();
+    let next_recovery = ids.available(Some(12)).unwrap();
+    for _ in 0..6 {
+        let error = timed_out_rgb_takeover()
+            .set_host_mode(
+                true,
+                None,
+                &mut ids,
+                |id, _| {
+                    assert_eq!(id, next_recovery);
+                    Err(Error::Timeout)
+                },
+                |_| Ok(()),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("Could not confirm restoration"));
+        assert_eq!(ids.available(Some(12)), Some(next_recovery));
+    }
+}
+
+#[test]
+fn legacy_deadline_before_the_setter_only_restores_the_earlier_onboard_write() {
+    let cutoff = Instant::now() + Duration::from_millis(250);
+    let mut checks = 0;
+    let client = Hidpp::connect_with_software_id(
+        Wire {
+            steps: vec![
+                (0, 0, vec![0x80, 0x71], vec![0, 0, 0]),
+                (0, 0, vec![0x80, 0x70], vec![6, 0, 4]),
+                (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+                (10, 2, vec![], vec![1]),
+                (10, 1, vec![2], vec![]),
+                (10, 2, vec![], vec![2]),
+                (0, 0, vec![0x81, 0], vec![10, 0, 0]),
+                (10, 2, vec![], vec![2]),
+                (10, 1, vec![1], vec![]),
+                (10, 2, vec![], vec![1]),
+            ]
+            .into(),
+            reply: None,
+            timeout_at: None,
+            software_id: 14,
+            assert_consumed: true,
+            late_write: None,
+            late_reply: None,
+            reply_delay: Duration::ZERO,
+        },
+        255,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+        Some(cutoff),
+        14,
+    )
+    .unwrap();
+    let error = client
+        .set_host_mode(
+            true,
+            Some(cutoff + Duration::from_secs(2)),
+            &mut LightingSoftwareIds::default(),
+            |_, _| panic!("the expired forward phase sent no legacy command"),
+            |_| {
+                checks += 1;
+                if checks == 2 {
+                    std::thread::sleep(cutoff.saturating_duration_since(Instant::now()));
+                }
+                Ok(())
+            },
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("Previous control restored"));
+    assert_eq!(checks, 4);
+}
+
+#[test]
 fn the_last_available_id_can_confirm_an_unchanged_control_mode() {
     let mut ids = LightingSoftwareIds::default();
-    for _ in 0..4 {
+    for _ in 0..3 {
         let id = ids.available(None).unwrap();
         assert!(matches!(
             timed_out_rgb_read(id).set_host_mode(
                 true,
                 None,
                 &mut ids,
-                |_| panic!("no write to restore"),
+                |_, _| panic!("no write to restore"),
                 |_| Ok(()),
             ),
             Err(Error::Timeout)
@@ -840,7 +943,7 @@ fn the_last_available_id_can_confirm_an_unchanged_control_mode() {
         true,
         None,
         &mut ids,
-        |_| panic!("control mode is already correct"),
+        |_, _| panic!("control mode is already correct"),
         |_| Ok(()),
     )
     .unwrap();
@@ -867,7 +970,7 @@ fn forward_budget_allows_slow_valid_paired_lighting_control_replies() {
     ]);
     steps.extend(identity);
     steps.extend([
-        (6, 5, vec![1, 1, 2], vec![]),
+        (6, 5, vec![1, 1, 2], vec![1, 1, 2]),
         (6, 5, vec![0], vec![0, 1, 2]),
     ]);
     let now = Instant::now();
@@ -903,7 +1006,7 @@ fn forward_budget_allows_slow_valid_paired_lighting_control_replies() {
             true,
             Some(now + Duration::from_secs(12)),
             &mut LightingSoftwareIds::default(),
-            |_| panic!("each reply is within its timeout"),
+            |_, _| panic!("each reply is within its timeout"),
             verify_identity,
         )
         .unwrap();
@@ -917,7 +1020,7 @@ fn ambiguous_recovery_id_is_unavailable_to_a_later_action() {
         true,
         None,
         &mut ids,
-        |id| {
+        |id, _| {
             ambiguous_id = Some(id);
             Ok(mock_device(
                 vec![
@@ -942,7 +1045,7 @@ fn ambiguous_recovery_id_is_unavailable_to_a_later_action() {
         true,
         None,
         &mut ids,
-        |id| {
+        |id, _| {
             assert_ne!(Some(id), ambiguous_id);
             Ok(mock_device(
                 vec![
@@ -973,7 +1076,7 @@ fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |id| {
+            |id, _| {
                 Ok(mock_device(
                     vec![
                         (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
@@ -1010,7 +1113,7 @@ fn changed_receiver_slot_after_restore_prevents_claiming_success() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |id| {
+            |id, _| {
                 Ok(mock_device(
                     vec![
                         (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
@@ -1052,7 +1155,7 @@ fn version_zero_led_control_is_rejected_before_any_mode_setter() {
             true,
             None,
             &mut LightingSoftwareIds::default(),
-            |_| panic!("there were no writes"),
+            |_, _| panic!("there were no writes"),
             |_| Ok(())
         )
         .is_err()
