@@ -3884,3 +3884,16 @@ Logilux Headphones because the direct component is unavailable. The private
 AppImage desktop fixture checks that the Settings action keeps the running EQ
 output and microphone operation. Native package and active direct-route
 fixtures cover where the setup link is absent.
+
+## Keep playback EQ running during a slow output check
+
+The virtual playback EQ previously stopped on one 500 ms inventory timeout.
+The output monitor now retries once and clears the retry count after a valid
+check. Consecutive timeouts still stop playback EQ and show the timeout during
+cleanup. The private PipeWire test delays only the monitor's inventory
+command. Generated audio keeps its verified gain, output and helper through
+two separate delays. All nine private playback tests passed on the host. The
+same Ubuntu-built test executable and audio helper passed all nine on Ubuntu
+22.04 (PipeWire 0.3.48) and Arch (PipeWire 1.6.12), including output
+replacement, persistent server stalls and bounded Stop. The test sessions
+kept their original audio defaults.

@@ -28,6 +28,7 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                     'target_replacement_stops_job_without_falling_back_to_an_alternate',
                     'blocked_audio_server_keeps_recovery_records_without_delaying_worker_stop',
                     'playback_reports_monitor_error_while_cleanup_is_still_running',
+                    'playback_survives_single_monitor_timeouts_on_the_same_export',
                     'startup_faults_share_one_deadline_and_preserve_unconfirmed_cleanup',
                     'process_crash_stops_playback_and_next_start_recovers_only_its_state',
                     'blocked_playback_child_is_reaped_without_stranding_export'],
