@@ -1493,10 +1493,14 @@ until the daemon shuts down.
 A published build displayed a default value and a hardware verification
 badge when the driver reported a control without returning its current value.
 Image now identifies the unreadable row and reports the count of verified
-values. Applying defaults skips missing baselines so other controls can
-still change and Discard can restore them. The generated fixture verifies
-a read with no current values, a mixed read, and a default and restore on
-the readable control on X11 and Weston Wayland. A private candidate service
+values. Defaults and reversible mode changes preserve the readings that
+Discard needs to restore the previous settings. The previous candidate
+could enable autofocus with unreadable manual focus, leaving an independent
+contrast edit unrestored. The generated X11 and Weston Wayland fixture
+verifies that **Use defaults** now changes only Contrast and **Discard**
+restores it while autofocus stays off. It also checks the empty and partial
+read states. The camera service test verifies rejection before a write when
+an automatic mode would overwrite an unreadable manual exposure. A private candidate service
 moved Contrast on a physical StreamCam (046d:0893) by one driver step and
 verified the readback. The service restored the original contrast on the
 same connection. All 17 current values matched the initial read after

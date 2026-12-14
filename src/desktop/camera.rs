@@ -1,5 +1,6 @@
 use super::*;
 use crate::camera::CameraControl;
+use crate::camera::control::unreadable_mode_dependency;
 
 const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
 const IMAGE_STABILIZATION: u32 = 0x009a0916;
@@ -54,7 +55,11 @@ fn read_count(controls: &[CameraControl]) -> String {
 fn default_edits(controls: &[CameraControl]) -> Vec<(u32, i32)> {
     let mut edits: Vec<_> = controls
         .iter()
-        .filter(|c| c.current.is_some() && c.validate_value(c.default).is_ok())
+        .filter(|c| {
+            c.current.is_some()
+                && c.validate_value(c.default).is_ok()
+                && unreadable_mode_dependency(controls, c.id).is_none()
+        })
         .map(|c| (c.id, c.default))
         .collect();
     edits.sort_by_key(|(id, _)| matches!(*id, 0x0098090c | 0x009a0901 | 0x009a090c));
@@ -65,6 +70,7 @@ fn control(
     c: &CameraControl,
     settings: &mut DeviceSettings,
     edited: bool,
+    blocked_dependency: Option<&str>,
 ) -> bool {
     let mut value = display_value(c, settings, edited);
     let before = value;
@@ -77,7 +83,7 @@ fn control(
                 ui.label(RichText::new("Value unreadable").small().color(FAINT));
                 return;
             };
-            ui.add_enabled_ui(c.writable(), |ui| {
+            ui.add_enabled_ui(c.writable() && blocked_dependency.is_none(), |ui| {
                 if c.kind == 2 {
                     let mut checked = *value != 0;
                     if widgets::toggle(ui, &mut checked, "Enabled").changed() {
@@ -110,7 +116,13 @@ fn control(
                 }
             });
         });
-        if before.is_some() && !c.writable() {
+        if let Some(dependency) = blocked_dependency {
+            ui.label(
+                RichText::new(format!("Read {dependency} first"))
+                    .small()
+                    .color(FAINT),
+            );
+        } else if before.is_some() && !c.writable() {
             ui.label(
                 RichText::new(if c.flags & 0x10 != 0 {
                     "Automatic"
@@ -321,6 +333,8 @@ impl App {
                             context
                                 .as_ref()
                                 .is_some_and(|ctx| self.camera_live.touched(ctx, c.id)),
+                            unreadable_mode_dependency(&controls, c.id)
+                                .map(|dependent| dependent.name.as_str()),
                         ) {
                             changed = true;
                             edits.push((c.id, s.camera[&c.id]));
@@ -406,5 +420,22 @@ mod tests {
             unreadable,
         ]);
         assert_eq!(edits, vec![(manual, 30), (auto, 30)]);
+    }
+
+    #[test]
+    fn defaults_skip_automatic_modes_with_unreadable_manual_baselines() {
+        let auto = 0x009a0901;
+        let mut manual = c(0x009a0902, 10);
+        manual.current = None;
+        let unrelated = c(1, 25);
+        assert_eq!(
+            default_edits(&[c(auto, 1), manual.clone(), unrelated.clone()]),
+            vec![(unrelated.id, unrelated.default)]
+        );
+        manual.flags = 0x10;
+        assert_eq!(
+            default_edits(&[c(auto, 1), manual, unrelated]),
+            vec![(1, 30), (auto, 30)]
+        );
     }
 }
