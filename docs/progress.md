@@ -190,6 +190,18 @@ The tests cover periodic discovery, immediate focus loss, shutdown, and retry
 after a temporary read failure on the same connection.
 [Connection verification](research/2026-12-13-profile-restore-connection.md).
 
+## Preserve outside DPI and polling rate changes
+
+When a linked application profile releases a mouse, Logilux compares the
+live DPI axes and polling rate with the values the profile could have
+written before restoring the fallback. The verification fixture exercises
+a clean restore and outside changes even when the saved fallback is
+unsupported. Lost replies and failed readback preserve only the attempted
+value and any previously owned value. The fixtures cover a Y-only change
+and outside polling-rate changes. Paired-unit readback also verifies that a replacement receives no DPI,
+polling-rate or lighting zone writes from the previous profile.
+[Mouse profile verification](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
 ## Preserve outside wheel range changes
 
 Leaving a linked game or stopping the service preserves a steering range
@@ -385,6 +397,14 @@ helper and DSP matched the preview used in Dilla’s private mic test. The
 public files passed all four character voices and Off on the original input
 with PulseAudio and ALSA PipeWire PCM recorders.
 [Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Keep manual Apply on the verified HID++ device
+
+The service verifies the current HID++ connection immediately before each
+DPI, rate and lighting write, and checks the paired unit before reporting a
+setting as applied. A simulated receiver replaced the mouse during DPI and
+rate reads, after a DPI write, and between lighting zones. Apply stopped
+sending setters and kept the earlier confirmed settings in its report.
 
 ## Read the full range on extended DPI mice
 
