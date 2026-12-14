@@ -447,7 +447,8 @@ control-mode changes and verified recovery after an interrupted command and
 restart under different launch environments. A separate guest case withheld
 the onboard setter acknowledgement after changing modes, then delivered
 SIGTERM to Logilux. The service restored the original mode before exiting.
-The replacement service independently read back that mode.
+The replacement service independently read back that mode on CachyOS 7.3.8,
+Debian 13 with kernel 6.12.117 and Ubuntu 22.04 with kernel 5.15.0-208.
 Fixtures cover a stray RGB setter echo before the current
 readback, contention before a recovery session sends, and a legacy deadline
 expiring before its setter. On devices with a readable legacy lighting
