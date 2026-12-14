@@ -734,11 +734,22 @@ impl<T: Transport> Hidpp<T> {
         state
     }
     pub fn apply_settings(
+        self,
+        device_id: &str,
+        settings: &DeviceSettings,
+        is_mouse: bool,
+        reopen: impl FnMut() -> Result<Self>,
+    ) -> Result<ApplyReport> {
+        self.apply_settings_guarded(device_id, settings, is_mouse, reopen, |_| Ok(()))
+    }
+
+    pub(crate) fn apply_settings_guarded(
         mut self,
         device_id: &str,
         settings: &DeviceSettings,
         is_mouse: bool,
         mut reopen: impl FnMut() -> Result<Self>,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<ApplyReport> {
         const ONBOARD: &str = "Device is in onboard mode. Enable software control before Apply.";
         settings.validate()?;
@@ -791,25 +802,38 @@ impl<T: Transport> Hidpp<T> {
                     }
                 }
             }
-            let result = match setting {
-                Setting::Dpi => self
-                    .set_dpi(settings.dpi[settings.active_dpi])
-                    .map(|value| format!("Active DPI {value} (readback verified)")),
-                Setting::ReportRate => self
-                    .set_report_rate(settings.report_rate)
-                    .map(|value| format!("Report rate {value} Hz (readback verified)")),
-                Setting::Lighting => self.set_lighting(&settings.lighting).map(|verified| {
-                    if verified {
-                        "Lighting (RAM only, readback verified)"
-                    } else {
-                        "Lighting acknowledged (RAM only; no readback available)"
-                    }
-                    .into()
-                }),
+            let mut connection_unverified = false;
+            let mut verify = |client: &mut Self| {
+                verify_connection(client).inspect_err(|_| connection_unverified = true)
             };
-            match result {
+            let result = match setting {
+                Setting::Dpi => {
+                    let dpi = settings.dpi[settings.active_dpi];
+                    self.set_dpi_if(dpi, |client, _| verify(client).map(|()| true))
+                        .map(|_| format!("Active DPI {dpi} (readback verified)"))
+                }
+                Setting::ReportRate => {
+                    let rate = settings.report_rate;
+                    self.set_report_rate_if(rate, |client, _| verify(client).map(|()| true))
+                        .map(|_| format!("Report rate {rate} Hz (readback verified)"))
+                }
+                Setting::Lighting => self
+                    .set_lighting_guarded(&settings.lighting, &mut verify)
+                    .map(|verified| {
+                        if verified {
+                            "Lighting (RAM only, readback verified)"
+                        } else {
+                            "Lighting acknowledged (RAM only; no readback available)"
+                        }
+                        .into()
+                    }),
+            };
+            match result.and_then(|message| verify(&mut self).map(|()| message)) {
                 Ok(message) => report.applied.push(message),
                 Err(error) => report.errors.push(format!("{label}: {error}")),
+            }
+            if connection_unverified {
+                break;
             }
         }
         Ok(report)
