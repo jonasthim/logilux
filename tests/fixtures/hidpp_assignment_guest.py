@@ -53,10 +53,10 @@ def wait_line(process, expected):
     assert process.stdout.readline().strip() == expected
 
 
-def start_emulator(cleanup, *args, serial='logilux-hidraw-fixture'):
+def start_emulator(cleanup, *args, serial='logilux-hidraw-fixture', pass_fds=()):
     if serial != 'logilux-hidraw-fixture':
         args = (*args, serial)
-    emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture', *args])
+    emulator = start(cleanup, ['/usr/bin/hidpp-assignment-fixture', *args], pass_fds=pass_fds)
     path = until(lambda: hidraw(serial), 'emulated hidraw device')
     os.chown(path, USER, USER)
     os.chmod(path, 0o600)
@@ -962,6 +962,18 @@ def test_receiver_native_mappings():
         assert daemon.wait(timeout=4) == 0
 
 
+def send_lighting_takeover(stream, state, device_id):
+    os.seteuid(USER)
+    try:
+        stream.connect(str(state / 'service.sock'))
+    finally:
+        os.seteuid(0)
+    msg = dict(client_version=BUILD, version=PROTOCOL, id=32767,
+               deadline_monotonic_ns=time.monotonic_ns() + 26_000_000_000,
+               request={'op': 'SetHostControl', 'data': {'device_id': device_id, 'enabled': True}})
+    stream.sendall(json.dumps(msg).encode() + b'\n')
+
+
 def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, endpoint, device_id):
     boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     record = UID_DIR / '.local/state/logilux/hidpp-lighting' / boot_id / f'{endpoint.name}-255.json'
@@ -969,15 +981,7 @@ def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, end
     emulator.send_signal(signal.SIGSTOP)
     try:
         with socket.socket(socket.AF_UNIX) as stream:
-            os.seteuid(USER)
-            try:
-                stream.connect(str(STATE / 'service.sock'))
-            finally:
-                os.seteuid(0)
-            msg = dict(client_version=BUILD, version=PROTOCOL, id=32767,
-                       deadline_monotonic_ns=time.monotonic_ns() + 26_000_000_000,
-                       request={'op': 'SetHostControl', 'data': {'device_id': device_id, 'enabled': True}})
-            stream.sendall(json.dumps(msg).encode() + b'\n')
+            send_lighting_takeover(stream, STATE, device_id)
             until(record.is_file, 'lighting software IDs reserved before the command')
             daemon.kill()
             daemon.wait(timeout=3)
@@ -1005,6 +1009,54 @@ def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, end
     assert 'Message' in request('Shutdown', state=alternate_state)['Ok']
     assert alternate.wait(timeout=4) == 0
     return daemon
+
+
+def check_lighting_recovery_during_shutdown():
+    with ExitStack() as cleanup:
+        state = STATE / 'lighting-shutdown'
+
+        def start_daemon():
+            process = start(cleanup, [APP, 'daemon', '--state-dir', str(state)], **AS_USER)
+            until(lambda: (state / 'service.sock').exists(), 'lighting shutdown service socket')
+            assert 'ServiceInfo' in request('ServiceInfo', state=state)['Ok']
+            return process
+
+        daemon = start_daemon()
+        pidfd = os.pidfd_open(daemon.pid)
+        try:
+            _, endpoint = start_emulator(
+                cleanup, '--shutdown-on-mode-write', str(pidfd), pass_fds=(pidfd,),
+            )
+        finally:
+            os.close(pidfd)
+        observer = os.open(endpoint, os.O_RDONLY | os.O_NONBLOCK)
+        cleanup.callback(os.close, observer)
+        devices = request('Snapshot', state=state)['Ok']['Snapshot']['devices']
+        device = next(device for device in devices if device['usb_id'] == '046d:c099')
+
+        # The emulator sends SIGTERM before notifying this observer and before
+        # returning from the still-unanswered mode write.
+        with socket.socket(socket.AF_UNIX) as stream:
+            stream.settimeout(8)
+            send_lighting_takeover(stream, state, device['id'])
+
+            def onboard_write_observed():
+                data = receive(observer)
+                return data[:5] == bytes((0x11, 0xff, 0x7c, 0, 2))
+
+            until(onboard_write_observed, 'guest daemon signaled during an unanswered mode write')
+            with stream.makefile('rb') as lines:
+                reply = json.loads(lines.readline())
+            assert reply['id'] == 32767, reply
+            assert 'Previous control restored' in reply['result'].get('Err', {}).get('message', ''), reply
+
+        assert daemon.wait(timeout=10) == 0
+        assert not (state / 'service.sock').exists()
+        daemon = start_daemon()
+        reply = request('ProbeDevice', {'device_id': device['id']}, state=state)
+        assert reply['Ok']['HidppStates'][0]['state']['onboard_mode'] == 1, reply
+        assert 'Message' in request('Shutdown', state=state)['Ok']
+        assert daemon.wait(timeout=4) == 0
 
 
 def main():
@@ -1097,6 +1149,9 @@ def main():
     if rust is not None:
         test_replacement(rust_binary)
         until(lambda: hidraw() is None, 'replacement hidraw node removal')
+    if PROTOCOL >= 26:
+        check_lighting_recovery_during_shutdown()
+        until(lambda: hidraw() is None, 'lighting shutdown fixture removal')
     if macro_service:
         test_macro_service()
         until(lambda: hidraw() is None, 'direct macro fixture removal')
@@ -1113,6 +1168,7 @@ def main():
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
                       'lighting_reservation_shared_after_restart': PROTOCOL >= 26,
+                      'lighting_restored_during_shutdown': PROTOCOL >= 26,
                       'saved_native_mapping': PROTOCOL >= 23,
                       'profile_native_mapping': PROTOCOL >= 24,
                       'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,
