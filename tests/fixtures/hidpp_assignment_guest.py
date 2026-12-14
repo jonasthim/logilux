@@ -944,7 +944,18 @@ def test_receiver_native_mappings():
         assert daemon.wait(timeout=4) == 0
         if PROTOCOL >= 26:
             assert os.write(handle, bytes((0x11, 0xff, 0x7e, 0x0c, 10)).ljust(20, b'\0')) == 20
-        daemon = start_daemon()
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                daemon = start_daemon()
+                until(lambda: any(
+                    'Another HID++ command is using this interface' in diagnostic
+                    for diagnostic in request('Snapshot')['Ok']['Snapshot']['diagnostics']
+                ), 'cold profile discovery reports the occupied receiver')
+                assert not holds_mapping()
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+        else:
+            daemon = start_daemon()
         until(lambda: all(target_is(device, 0x56) for device in (first, sibling)),
               'saved native targets on both receiver slots', timeout=6)
         assert holds_mapping()

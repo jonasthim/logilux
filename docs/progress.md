@@ -488,8 +488,10 @@ consume its response or issue another command.
 [Linux USB HID output](https://github.com/torvalds/linux/blob/master/drivers/hid/usbhid/hid-core.c#L853-L920).
 
 Cold profile discovery and optional paired readback after Apply return promptly
-if another command holds the HID interface. Optional readback uses background
-command IDs, leaving the manual pool available. An automatic paired read that
+if another command holds the HID interface. A CachyOS guest held the kernel
+lock during cold discovery. The service reported contention, then activated the
+saved receiver mappings after the fixture released the lock. Optional readback
+uses background command IDs, leaving the manual pool available. An automatic paired read that
 fails leaves the previous values visible as stale and clears their write proof.
 Retries can reach the background pool's paused response, and a fresh manual read
 restores proof. Reconnect clears stale values for the previous connection.
