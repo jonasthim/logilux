@@ -33,19 +33,23 @@ def until(check, description, timeout=4):
     raise AssertionError(f'Timed out waiting for {description}')
 
 
-def request(op, body=None, *, timeout=4):
+def request(op, body=None, *, timeout=4, state=STATE):
     bootstrap = op in ('ServiceInfo', 'Shutdown')
     version = 1 if bootstrap else PROTOCOL
     request_id = next(REQUEST_IDS)
     payload = {'op': op}
     if body is not None:
         payload['data'] = body
+    if PROTOCOL >= 26 and op in ('SetHostControl', 'ApplyDevice'):
+        timeout = max(timeout, 26)
     msg = dict(client_version=BUILD, version=version, id=request_id, request=payload)
+    if PROTOCOL >= 26 and not bootstrap:
+        msg['deadline_monotonic_ns'] = time.monotonic_ns() + int(timeout * 1_000_000_000)
     with socket.socket(socket.AF_UNIX) as stream:
         stream.settimeout(timeout)
         os.seteuid(USER)
         try:
-            stream.connect(str(STATE/'service.sock'))
+            stream.connect(str(state/'service.sock'))
         finally:
             os.seteuid(0)
         stream.sendall(json.dumps(msg).encode() + b'\n')

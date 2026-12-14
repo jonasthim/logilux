@@ -6,12 +6,14 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
+import socket
 import subprocess
 import time
 import uuid
 
 from macro_uinput_guest import (
-    APP, AS_USER, BUILD, PROTOCOL, STATE, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
+    APP, AS_USER, BUILD, PROTOCOL, STATE, UID_DIR, USER, KEY_A, KEY_LEFTCTRL, cli, completed, event_node,
     pair, prepare_uinput, prepare_user, read_events, request, save, until,
 )
 
@@ -960,6 +962,50 @@ def test_receiver_native_mappings():
         assert daemon.wait(timeout=4) == 0
 
 
+def check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, endpoint, device_id):
+    record = UID_DIR / '.local/state/logilux/hidpp-lighting' / f'{endpoint.name}-255.json'
+    if not record.parent.exists():
+        # Earlier IPC 26 builds stored reservations in a private temporary directory.
+        record = Path('/tmp') / f'logilux-hidpp-{USER}' / f'{endpoint.name}-255.json'
+    assert not record.exists(), 'A verified lighting change retained its software IDs'
+    emulator.send_signal(signal.SIGSTOP)
+    try:
+        with socket.socket(socket.AF_UNIX) as stream:
+            os.seteuid(USER)
+            try:
+                stream.connect(str(STATE / 'service.sock'))
+            finally:
+                os.seteuid(0)
+            msg = dict(client_version=BUILD, version=PROTOCOL, id=32767,
+                       deadline_monotonic_ns=time.monotonic_ns() + 26_000_000_000,
+                       request={'op': 'SetHostControl', 'data': {'device_id': device_id, 'enabled': True}})
+            stream.sendall(json.dumps(msg).encode() + b'\n')
+            until(record.is_file, 'lighting software IDs reserved before the command')
+            daemon.kill()
+            daemon.wait(timeout=3)
+            assert record.is_file(), 'The interrupted service lost its lighting reservation'
+    finally:
+        emulator.send_signal(signal.SIGCONT)
+
+    def ready(state):
+        try:
+            return request('ServiceInfo', timeout=0.5, state=state)['Ok']['ServiceInfo']
+        except (FileNotFoundError, ConnectionRefusedError):
+            return None
+
+    alternate_state = STATE / 'other-service'
+    alternate = start(cleanup, [APP, 'daemon', '--state-dir', str(alternate_state)], **AS_USER)
+    until(lambda: ready(alternate_state), 'service with a different state directory')
+    daemon = start(cleanup, [APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+    until(lambda: ready(STATE), 'replacement service socket')
+    for state in (STATE, alternate_state):
+        result = request('SetHostControl', {'device_id': device_id, 'enabled': True}, state=state)
+        assert 'Reconnect the USB receiver' in result['Err']['message'], result
+    assert 'Message' in request('Shutdown', state=alternate_state)['Ok']
+    assert alternate.wait(timeout=4) == 0
+    return daemon
+
+
 def main():
     macro_service = Path('/hidpp-macro-service').exists()
     focus_guest = Path('/usr/bin/hidpp-focus-game').exists()
@@ -1007,8 +1053,11 @@ def main():
             daemon = test_follow_native_mapping(args, cleanup, daemon, control)
         for enabled, expected_mode in [(True, 2), (False, 1)]:
             reply = request('SetHostControl', {'device_id': device['id'], 'enabled': enabled})
+            assert 'Ok' in reply, reply
             states = reply['Ok']['HidppStates']
             assert len(states) == 1 and states[0]['state']['onboard_mode'] == expected_mode, reply
+        if PROTOCOL >= 26:
+            daemon = check_lighting_reservation_after_service_loss(cleanup, emulator, daemon, path, device['id'])
         assert 'Message' in request('Shutdown')['Ok']
         assert daemon.wait(timeout=4) == 0
 
@@ -1062,6 +1111,7 @@ def main():
     print(json.dumps({'build': BUILD, 'protocol': PROTOCOL, 'kernel': os.uname().release,
                       'daemon_uid': USER, 'readers': 2, 'identical_reports': len(expected),
                       'assignment_controls': 2,
+                      'lighting_reservation_shared_after_restart': PROTOCOL >= 26,
                       'saved_native_mapping': PROTOCOL >= 23,
                       'profile_native_mapping': PROTOCOL >= 24,
                       'profile_native_x11': PROTOCOL >= 24 and focus_guest and not kwin_guest,

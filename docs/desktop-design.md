@@ -55,6 +55,15 @@ changes during Apply, the report keeps the settings already confirmed and
 asks you to refresh the device.
 [Sensitivity with an unavailable saved stage](images/advertised-dpi/dpi-unavailable.png) · [Two-axis mouse fixture](images/advertised-dpi/dpi-dual-axis.png)
 
+A failed **Enable software control** or **Return control to device** reports
+whether the previous control mode was restored. When a legacy device
+acknowledges the change and lacks readback, the desktop reports its
+acknowledgement and marks lighting ownership as unverified. If the command
+completed and the refresh failed, read the current control mode before retrying. If the
+service cannot safely reuse a command ID, the error asks you to reconnect
+the receiver or the directly connected device. Restarting the service keeps
+the affected IDs reserved on the same connection.
+
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected

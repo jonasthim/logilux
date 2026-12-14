@@ -117,6 +117,10 @@ pub(super) fn validate_device_response(
             Response::HidppStates(entries),
         ) => endpoints_match(device_id, entries),
         (
+            Some(Request::SetHostControl { device_id, .. }),
+            Response::LightingControlAcknowledged(entries),
+        ) => endpoints_match(device_id, entries),
+        (
             Some(
                 Request::ApplyDevice {
                     device_id,
@@ -151,6 +155,7 @@ pub(super) fn validate_device_response(
             Response::CameraControls { .. }
             | Response::HeadsetState { .. }
             | Response::HidppStates(_)
+            | Response::LightingControlAcknowledged(_)
             | Response::Applied(_)
             | Response::CameraControl(_),
         ) => false,

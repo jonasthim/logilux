@@ -21,8 +21,10 @@ physical compatibility with every firmware version.
   HID++ short/long/very-long reports are7/20/64bytes. Only advertised output
   formats are emitted. Time, malformed replies and notification floods are bounded.
 - Root ping checks a challenge; transactions match endpoint, feature, function
-  and nonzero software ID. Both error formats are recognized. Failure poisons
-  the session; no replay/retry after an ambiguous hardware transaction.
+  and nonzero software ID. Both error formats are recognized. A matched
+  rejection completes the request. Transport or framing failure poisons the
+  session, and an ambiguous hardware transaction is never replayed. A deadline
+  that expires before a send leaves the command lock available for rollback.
 - Explicit Read probes direct ff, then receiver slots1–6 where needed.
   Paired endpoints have distinct profile IDs containing slot and unit identity.
   Apply rechecks the unit identity; missing receiver identity disables writes.
@@ -45,10 +47,42 @@ physical compatibility with every firmware version.
   select volatile storage. Logilux verifies `8070` readback where available
   and reports command acknowledgement for `8071`.
 - Enable software control / Return control to device are explicit actions.
-  They change active8100 mode and version-supported LED control, with mode
-  readback.8071 claims clusters only, leaves power management with firmware and
-  verifies the claim; a rejected cluster-only claim is released and reported. They do not write onboard flash. Devices may restore their firmware
-  settings at sleep/reconnect; continuous vendor power management is not implemented.
+  They change the active `0x8100` mode and version-supported LED control.
+  The `0x8071` change verifies cluster ownership and preserves the observed
+  power-management and notification flags. The command checks the connection
+  and paired identity immediately before each write. Restoration keeps the
+  command lock when the session is healthy and reserves time to verify the
+  previous onboard mode before restoring RGB ownership. If the transport
+  fails, restoration opens a fresh handle with a separate HID++ software ID.
+  The service excludes IDs used by the kernel and known userspace tools,
+  and retires an ID only when a request may still have an outstanding reply.
+  A timeout waiting for the HID command lock leaves the ID available. The
+  service records the reserve in a shared, per-user HID++ journal before the
+  first command. An interface lock spans selection, recovery and the final
+  journal update across state directories. Normal completion keeps only IDs
+  with a possible outstanding reply. A new HID connection or boot clears the
+  reservation for that slot.
+  Function 5 readbacks match the read selector, and write acknowledgements
+  echo the setter request before readback can confirm cluster ownership.
+  A mode change reserves a spare ID for recovery when it
+  has writes to perform. A read of an already-correct mode can use the final
+  available ID. The previous onboard mode may need restoring before the
+  first RGB write was reached. Restoration checks device identity again
+  after the final readback. The subsequent settings refresh also requires
+  the same paired unit ID.
+- Lighting reserves six seconds for the forward phase and six for rollback.
+  A paired fixture completes sixteen requests with 250 ms replies inside
+  the forward budget. The client includes a local monotonic deadline so
+  an expired request cannot start after queueing. Apply and lighting require
+  time remaining for their bounded device work before dispatch.
+  [Linux clock reference](https://man7.org/linux/man-pages/man3/clock_gettime.3.html).
+- Development IPC 26 identifies the client deadline and the revised lighting
+  command semantics. The prior protocol cannot dispatch a lighting write.
+  [libratbag identifier](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c#L130-L141) ·
+  [Firmware and userspace IDs](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/base.py#L903-L915) ·
+  [RGB command format](https://openlogi.org/hidpp/features/x8071-rgb-effects#get_sw_control-fn-5). Legacy lighting without a
+  readback reports an unconfirmed result. These commands do not write onboard flash.
+  [RGB software control fields](https://openlogi.org/hidpp/features/x8071-rgb-effects#get-sw-control-fn-5).
 
 ## User flow
 

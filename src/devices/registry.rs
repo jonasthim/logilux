@@ -69,8 +69,13 @@ pub fn probe_with<T: Transport>(
     let reports = address.reports;
     if let Some(parent_id) = &address.parent_id {
         let index = address.index;
-        let client = open(index, reports)?;
-        let state = client.state_with_reconnect(|| open(index, reports));
+        let mut reopen = || open(index, reports);
+        let client = reopen()?;
+        let state = if let Some(identity) = address.identity.as_deref() {
+            client.state_confirmed(Some(identity), |client| verify_identity(client, address))?
+        } else {
+            client.state_with_reconnect(reopen)
+        };
         let mut physical = parent.clone();
         physical.id = parent_id.clone();
         return Ok(vec![ProbedDevice {
@@ -131,7 +136,15 @@ pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<Prob
         .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
     let bluetooth = parent.hidpp.as_ref().is_some_and(|a| a.bluetooth);
     let result = probe_with(parent, |index, reports| {
-        open_endpoint(path, index, reports, bluetooth, Some(deadline), true)
+        open_endpoint(
+            path,
+            index,
+            reports,
+            bluetooth,
+            Some(deadline),
+            true,
+            super::hidpp::SOFTWARE_ID,
+        )
     });
     if Instant::now() >= deadline {
         return Err(Error::Timeout);
@@ -139,7 +152,7 @@ pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<Prob
     result
 }
 pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
-    open_verified_native(device, None, true)
+    open_verified_native(device, None, true, super::hidpp::SOFTWARE_ID)
 }
 
 pub(crate) fn open_current_verified(
@@ -148,7 +161,14 @@ pub(crate) fn open_current_verified(
     device: &Device,
     deadline: Instant,
 ) -> Result<Hidpp<Hidraw>> {
-    open_current_verified_with_wait(sysfs, connections, device, deadline, true)
+    open_current_verified_with_wait(
+        sysfs,
+        connections,
+        device,
+        deadline,
+        true,
+        super::hidpp::SOFTWARE_ID,
+    )
 }
 
 pub(crate) fn try_open_current_verified(
@@ -157,7 +177,89 @@ pub(crate) fn try_open_current_verified(
     device: &Device,
     deadline: Instant,
 ) -> Result<Hidpp<Hidraw>> {
-    open_current_verified_with_wait(sysfs, connections, device, deadline, false)
+    open_current_verified_with_wait(
+        sysfs,
+        connections,
+        device,
+        deadline,
+        false,
+        super::hidpp::SOFTWARE_ID,
+    )
+}
+
+pub(crate) fn open_lighting_verified(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    deadline: Instant,
+    software_id: u8,
+    software_ids: &mut super::hidpp_controls::LightingSoftwareIds,
+) -> Result<Hidpp<Hidraw>> {
+    verify_current_interface(sysfs, connections, device)?;
+    let address = device
+        .hidpp
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+    let path = device
+        .hid_path
+        .as_deref()
+        .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+    let handle = Hidraw::open_command(path, deadline, true)?;
+    let mut client = Hidpp::connect_bus_with_reply_status(
+        handle,
+        address.index,
+        address.reports,
+        address.bluetooth && address.index == 255,
+        Some(deadline),
+        software_id,
+    )
+    .map_err(|(error, reply_pending)| {
+        if reply_pending {
+            software_ids.retire(software_id);
+        }
+        error
+    })?;
+    verify_identity(&mut client, address).inspect_err(|_| {
+        if !client.is_healthy() {
+            software_ids.retire(software_id);
+        }
+    })?;
+    verify_current_interface(sysfs, connections, device)?;
+    Ok(client)
+}
+
+pub(crate) fn read_lighting_device(
+    client: Hidpp<Hidraw>,
+    device: &Device,
+) -> Result<Vec<ProbedDevice>> {
+    let address = device
+        .hidpp
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+    let state = client.state_confirmed(address.identity.as_deref(), |client| {
+        verify_identity(client, address)
+    })?;
+    let mut parent = device.clone();
+    if let Some(parent_id) = &address.parent_id {
+        parent.id.clone_from(parent_id);
+    }
+    Ok(vec![ProbedDevice {
+        device: endpoint_device(&parent, address.index, &state),
+        state,
+    }])
+}
+
+fn verify_current_interface(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<()> {
+    connections
+        .owns_hid(sysfs, device)
+        .then_some(())
+        .ok_or_else(|| {
+            Error::Unavailable("HID interface changed; refresh the device before applying.".into())
+        })
 }
 
 fn open_current_verified_with_wait(
@@ -166,20 +268,11 @@ fn open_current_verified_with_wait(
     device: &Device,
     deadline: Instant,
     wait: bool,
+    software_id: u8,
 ) -> Result<Hidpp<Hidraw>> {
-    let check_connection = || {
-        connections
-            .owns_hid(sysfs, device)
-            .then_some(())
-            .ok_or_else(|| {
-                Error::Unavailable(
-                    "HID interface changed; refresh the device before applying.".into(),
-                )
-            })
-    };
-    check_connection()?;
-    let client = open_verified_native(device, Some(deadline), wait)?;
-    check_connection()?;
+    verify_current_interface(sysfs, connections, device)?;
+    let client = open_verified_native(device, Some(deadline), wait, software_id)?;
+    verify_current_interface(sysfs, connections, device)?;
     Ok(client)
 }
 
@@ -187,6 +280,7 @@ fn open_verified_native(
     device: &Device,
     deadline: Option<Instant>,
     wait: bool,
+    software_id: u8,
 ) -> Result<Hidpp<Hidraw>> {
     let address = device
         .hidpp
@@ -203,6 +297,7 @@ fn open_verified_native(
         address.bluetooth,
         deadline,
         wait,
+        software_id,
     )?;
     verify_identity(&mut client, address)?;
     Ok(client)
@@ -215,6 +310,7 @@ fn open_endpoint(
     bluetooth: bool,
     deadline: Option<Instant>,
     wait: bool,
+    software_id: u8,
 ) -> Result<Hidpp<Hidraw>> {
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Err(Error::Timeout);
@@ -223,12 +319,13 @@ fn open_endpoint(
     // are broadcast to open descriptors, so reserve the interface for the
     // command session before sending any request.
     let lock_deadline = deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(5));
-    Hidpp::connect_bus(
+    Hidpp::connect_bus_with_id(
         Hidraw::open_command(path, lock_deadline, wait)?,
         index,
         reports,
         bluetooth && index == 255,
         deadline,
+        software_id,
     )
 }
 pub fn verify_identity<T: Transport>(client: &mut Hidpp<T>, address: &HidppAddress) -> Result<()> {

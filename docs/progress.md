@@ -437,6 +437,53 @@ Automatic input selected, and a successful Start clears an earlier Start
 error. The fixture used no physical microphone.
 [Restart screenshot](images/microphone-restart/restart-input-mismatch.png)
 
+## Restore hardware control after rejected lighting takeover
+
+The control action reads the original onboard mode and RGB ownership before
+writing. A failed change restores those controls with readback on the same
+verified device. Generated replies cover rollback while holding the command
+lock, a late RGB reply after reconnect, and a timed-out onboard setter that
+resets RGB ownership. Device identity is checked before writes and after the
+last rollback readback. Generated replies also cover a matched device rejection
+while the command lock stays held and a later action skipping an ambiguous
+recovery ID. A timed-out forward read can deliver a delayed read reply with
+different ownership flags during the next action. The fixture verifies that
+only the current reply sets those flags. Socket checks cover an expired save
+waiting for dispatch and an Apply with too little time left to finish. A slow paired fixture uses
+the longer forward budget, and a command that needs no setter succeeds
+while the last usable software ID is reserved for its reads. When IDs run out,
+the error directs users of paired gear to reconnect the receiver. The
+reserve is written to the user's shared HID++ journal before a command sends.
+The journal lives under Logilux's per-user XDG state directory, and changing
+`--state-dir` still uses the same lighting journal. Under the interface lock,
+the service rechecks the connection before reading or writing reservations.
+The post-command refresh runs under that lock with a tracked lighting ID.
+It verifies the paired identity again before publishing settings and retires
+the ID if the read cannot be confirmed. The CachyOS guest confirmed both
+control-mode changes by readback and verified that an interrupted command's
+reservations survived a service restart and an alternate `--state-dir`.
+Ordinary paired reads stop at an uncertain reply. A fixture leaves a late reply pending and verifies that the
+failed probe opens no new handle. Fixtures cover a stray RGB setter echo before the current
+readback, contention before a recovery session sends, and a legacy deadline
+expiring before its setter. On devices with a readable legacy lighting
+owner, takeover preserves the sync-event setting and verifies both values
+during restoration. A device without owner readback reports an unverified
+acknowledgement. If an onboard change may have reset an unknown owner, the
+rollback reports that uncertainty. Fixtures also cover a timed-out setter
+and a busy getter. The allocator skips the firmware's wired enumeration ID.
+[Legacy lighting control reference](https://openlogi.org/hidpp/features/x8070-color-led-effects#get_sw_control-fn-7).
+IPC 26 requires deadlines on lighting control and Apply requests. After
+discovery, the service checks the remaining caller time before opening the
+lighting session or applying saved settings. The CLI service check allows
+for the bounded lighting work already on the service thread. Private socket
+checks cover missing deadlines and a healthy service that takes more than
+eight seconds to answer while work is queued. A private Linux guest with
+kernel 7.3.8 verified both lighting mode changes through the real service
+socket and an emulated HID++ endpoint. It also killed the daemon while the
+emulated device was paused. Afterward, both a replacement service and a
+second service with a different state directory required a reconnect.
+[Protocol coverage](research/device-families.md#implemented-contracts).
+
 ## Match the Lighting menu to the connected zones
 
 The Lighting page uses the same effect IDs as the RAM write path. After a

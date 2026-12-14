@@ -96,49 +96,65 @@ fn different_parent_path_does_not_resurrect_stale_slot() {
     assert!(r.resolve(&[changed], &d.id).is_err());
 }
 
-#[test]
-fn receiver_enumeration_checks_all_slots_without_setters_or_cross_slot_identity() {
-    use logilux::{
-        devices::{hidpp::Hidpp, registry::probe_with, transport::Transport},
-        error::{Error, Result},
-    };
-    use std::time::Duration;
-    struct Endpoint {
-        index: u8,
-        reply: Option<Vec<u8>>,
-    }
-    impl Transport for Endpoint {
-        fn send(&mut self, data: &[u8]) -> Result<()> {
-            assert_eq!(data[1], self.index);
-            let mut reply = vec![0; 20];
-            reply[..4].copy_from_slice(&[17, self.index, data[2], data[3]]);
-            match (data[2], data[3] >> 4) {
-                (0, 1) => reply[4..7].copy_from_slice(&[2, 0, data[6]]),
-                (0, 0) => {
-                    let id = u16::from_be_bytes([data[4], data[5]]);
+use logilux::{
+    devices::{hidpp::Hidpp, registry::probe_with, transport::Transport},
+    error::{Error, Result},
+};
+use std::time::Duration;
+
+struct Endpoint {
+    index: u8,
+    unit: u8,
+    timeout_after_identity: bool,
+    late_reply: Option<std::rc::Rc<std::cell::Cell<bool>>>,
+    allow_state_reads: bool,
+    reply: Option<Vec<u8>>,
+}
+impl Transport for Endpoint {
+    fn send(&mut self, data: &[u8]) -> Result<()> {
+        assert_eq!(data[1], self.index);
+        let mut reply = vec![0; 20];
+        reply[..4].copy_from_slice(&[17, self.index, data[2], data[3]]);
+        match (data[2], data[3] >> 4) {
+            (0, 1) => reply[4..7].copy_from_slice(&[2, 0, data[6]]),
+            (0, 0) => {
+                let id = u16::from_be_bytes([data[4], data[5]]);
+                assert!(
+                    [
+                        3, 5, 0x1004, 0x1000, 0x0104, 0x2202, 0x2201, 0x8061, 0x8060, 0x8071,
+                        0x8070, 0x8100
+                    ]
+                    .contains(&id)
+                );
+                if id == 3 {
+                    reply[4] = 2;
+                } else {
                     assert!(
-                        [
-                            3, 5, 0x1004, 0x1000, 0x0104, 0x2202, 0x2201, 0x8061, 0x8060, 0x8071,
-                            0x8070, 0x8100
-                        ]
-                        .contains(&id)
+                        self.allow_state_reads,
+                        "replacement unit settings were queried"
                     );
-                    if id == 3 {
-                        reply[4] = 2;
+                    if self.timeout_after_identity && id == 5 {
+                        self.timeout_after_identity = false;
+                        self.late_reply.as_ref().unwrap().set(true);
+                        return Ok(());
                     }
                 }
-                (2, 0) => {
-                    reply[4..17].copy_from_slice(&[1, 0, 0, 0, self.index, 0, 0, 0, 1, 0, 2, 0, 3])
-                }
-                _ => panic!("enumeration must never issue a setter"),
             }
-            self.reply = Some(reply);
-            Ok(())
+            (2, 0) => {
+                reply[4..17].copy_from_slice(&[1, 0, 0, 0, self.unit, 0, 0, 0, 1, 0, 2, 0, 3])
+            }
+            _ => panic!("enumeration must never issue a setter"),
         }
-        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
-            self.reply.take().ok_or(Error::Timeout)
-        }
+        self.reply = Some(reply);
+        Ok(())
     }
+    fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+        self.reply.take().ok_or(Error::Timeout)
+    }
+}
+
+#[test]
+fn receiver_enumeration_checks_all_slots_without_setters_or_cross_slot_identity() {
     let mut opened = Vec::new();
     let p = parent();
     let result = probe_with(&p, |index, reports| {
@@ -146,13 +162,71 @@ fn receiver_enumeration_checks_all_slots_without_setters_or_cross_slot_identity(
         if index == 255 || index > 2 {
             return Err(Error::Timeout);
         }
-        Hidpp::connect(Endpoint { index, reply: None }, index, reports)
+        Hidpp::connect(
+            Endpoint {
+                index,
+                unit: index,
+                timeout_after_identity: false,
+                late_reply: None,
+                allow_state_reads: true,
+                reply: None,
+            },
+            index,
+            reports,
+        )
     })
     .unwrap();
     assert_eq!(opened, vec![255, 1, 2, 3, 4, 5, 6]);
     assert_eq!(result.len(), 2);
     assert_ne!(result[0].device.id, result[1].device.id);
     assert_eq!(result[1].device.hidpp.as_ref().unwrap().index, 2);
+}
+
+#[test]
+fn paired_refresh_reports_unconfirmed_when_a_timed_out_getter_can_reply_late() {
+    let receiver = parent();
+    let expected = "00000001000100020003";
+    let paired = endpoint_device(&receiver, 1, &state(expected));
+    for (unit, timeout) in [(1, false), (1, true), (2, false)] {
+        let late_reply = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut opened = false;
+        let result = probe_with(&paired, |index, reports| {
+            assert!(!opened, "reopening could consume the delayed feature reply");
+            opened = true;
+            Hidpp::connect(
+                Endpoint {
+                    index,
+                    unit,
+                    timeout_after_identity: timeout,
+                    late_reply: Some(late_reply.clone()),
+                    allow_state_reads: unit == 1,
+                    reply: None,
+                },
+                index,
+                reports,
+            )
+        });
+        if timeout {
+            assert!(late_reply.get());
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Could not confirm settings")
+            );
+        } else if unit == 2 {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("slot/device changed")
+            );
+        } else {
+            let entries = result.unwrap();
+            assert_eq!(entries[0].device.id, paired.id);
+            assert_eq!(entries[0].state.identity.as_deref(), Some(expected));
+        }
+    }
 }
 
 #[test]

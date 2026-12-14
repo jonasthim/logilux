@@ -127,6 +127,7 @@ fn exchange(
     let info_request = matches!(request, Request::ServiceInfo);
     let wire = WireRequest {
         client_version: Some(BUILD_VERSION.into()),
+        deadline_monotonic_ns: None,
         version,
         id,
         request,
@@ -563,7 +564,8 @@ fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
 
 fn ensure(state: &Path, forced: Option<&ServicePeer>) -> Result<()> {
     io::validate_state(state)?;
-    let deadline = Instant::now() + Duration::from_secs(8);
+    // A verified lighting write and its rollback can occupy the service thread.
+    let deadline = Instant::now() + HOST_CONTROL_BUDGET + Duration::from_secs(8);
     let lock = io::private_lock(&state.join("upgrade.lock"))?;
     io::lock_until(&lock, deadline)?;
     recover(state, deadline)?;
@@ -604,9 +606,16 @@ mod tests {
         os::unix::{fs::PermissionsExt, net::UnixListener},
     };
     #[test]
-    fn managed_replacement_is_verified_before_the_upgrade_is_reported_ready() {
-        for (build, accepted) in [(BUILD_VERSION, true), ("0.8.3", false)] {
-            let t = tempfile::tempdir().unwrap();
+    fn service_inspection_verifies_build_and_allows_queued_lighting_work() {
+        for (build, accepted, busy) in [
+            (BUILD_VERSION, true, false),
+            ("0.8.3", false, false),
+            (BUILD_VERSION, true, true),
+        ] {
+            let t = tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir()
+                .unwrap();
             let path = t.path().join("service.sock");
             let socket = UnixListener::bind(&path).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -616,6 +625,9 @@ mod tests {
                 use std::io::BufRead;
                 BufReader::new(&stream).read_line(&mut line).unwrap();
                 let wire: WireRequest = serde_json::from_str(&line).unwrap();
+                if busy {
+                    std::thread::sleep(Duration::from_millis(8_100));
+                }
                 let response = WireResponse {
                     service_version: Some(build.into()),
                     version: 1,
@@ -639,13 +651,17 @@ mod tests {
                     .unwrap();
                 stream.write_all(b"\n").unwrap();
             });
-            let result = wait_owned(t.path(), Instant::now() + Duration::from_secs(1));
-            server.join().unwrap();
+            let result = if busy {
+                ensure_service(t.path())
+            } else {
+                wait_owned(t.path(), Instant::now() + Duration::from_secs(1))
+            };
             assert_eq!(
                 result.is_ok(),
                 accepted,
-                "replacement build {build} was not checked"
+                "replacement build {build} was not checked: {result:?}"
             );
+            server.join().unwrap();
         }
     }
     #[test]

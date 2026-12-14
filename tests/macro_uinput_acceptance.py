@@ -218,6 +218,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
+    (root / 'tmp').chmod(0o1777)
     (root / 'etc/passwd').write_text('root:x:0:0:root:/root:/bin/false\nqa:x:1000:1000:temporary user:/home/qa:/bin/false\n')
     (root / 'etc/group').write_text('root:x:0:\nqa:x:1000:\n')
     (root / 'fixture.json').write_text(json.dumps((build, protocol)))

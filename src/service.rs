@@ -25,6 +25,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod lighting_journal;
 mod pairing;
 mod profile_buttons;
 mod profile_mappings;
@@ -1658,6 +1659,14 @@ impl Service {
         }
     }
     fn dispatch(&mut self, request: Request) -> Result<Response> {
+        self.dispatch_until(request, None)
+    }
+
+    fn dispatch_until(
+        &mut self,
+        request: Request,
+        client_deadline: Option<Instant>,
+    ) -> Result<Response> {
         let target = match &request {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
@@ -1867,6 +1876,11 @@ impl Service {
                 {
                     crate::camera::control_helper::selected_camera(&cameras, &device_id)?;
                     self.camera_profile_idle(&device_id)?;
+                    check_device_command_window(
+                        client_deadline,
+                        Instant::now(),
+                        APPLY_DEVICE_WINDOW,
+                    )?;
                     return Ok(Response::Applied(crate::protocol::AppliedDevice {
                         profile_id,
                         revision: profile.revision,
@@ -1875,6 +1889,7 @@ impl Service {
                 }
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&devices, &device_id)?;
+                check_device_command_window(client_deadline, Instant::now(), APPLY_DEVICE_WINDOW)?;
                 let mut report = crate::devices::ApplyReport {
                     device_id: device_id.clone(),
                     ..Default::default()
@@ -1943,7 +1958,6 @@ impl Service {
                         self.remember_headset_battery(&connections, &device, &state);
                     }
                 } else if let Some(address) = &device.hidpp {
-                    // Leave room in the eight-second IPC window for request handling.
                     let deadline = Instant::now() + Duration::from_secs(6);
                     let open = || {
                         crate::devices::registry::open_current_verified(
@@ -2238,26 +2252,110 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let deadline = Instant::now() + Duration::from_secs(6);
-                {
-                    let mut client = crate::devices::registry::open_current_verified(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                        deadline,
-                    )?;
-                    client.set_host_mode(enabled)?;
-                }
                 let check_connection = || {
                     connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(||
                     Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
                 )
                 };
+                let address = device
+                    .hidpp
+                    .as_ref()
+                    .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+                let hid_path = device
+                    .hid_path
+                    .clone()
+                    .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+                let connection = connections.observed_hid(&device).ok_or_else(|| {
+                    Error::Unavailable("The lighting device reconnected. Read its settings to confirm the control mode.".into())
+                })?;
+                use crate::devices::hidpp_controls::{
+                    LightingSoftwareIds, RECONNECT_LIGHTING_DEVICE,
+                };
+                let boot_id = boot_id()?;
+                let journal = lighting_journal::Journal::acquire(
+                    &hid_path,
+                    address.index,
+                    &boot_id,
+                    connection,
+                )?;
                 check_connection()?;
-                let entries = crate::devices::registry::probe_until(&device, deadline)?;
+                let mut software_ids = journal.read()?;
+                let forward_id = software_ids
+                    .available(None)
+                    .ok_or_else(|| Error::Unavailable(RECONNECT_LIGHTING_DEVICE.into()))?;
+                // Until the command finishes, any forward or recovery ID could
+                // have a reply pending if the daemon exits in the middle.
+                let now = Instant::now();
+                check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
+                journal.write(LightingSoftwareIds::all_reserved())?;
+                let mut switch_and_read = || -> Result<_> {
+                    let now = Instant::now();
+                    check_device_command_window(client_deadline, now, HOST_CONTROL_WINDOW)?;
+                    let deadline = now + HOST_CONTROL_BUDGET;
+                    let forward = crate::devices::registry::open_lighting_verified(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                        now + HOST_CONTROL_FORWARD_BUDGET,
+                        forward_id,
+                        &mut software_ids,
+                    )?;
+                    let verified = forward.set_host_mode(
+                        enabled,
+                        Some(deadline),
+                        &mut software_ids,
+                        |software_id, ids| {
+                            crate::devices::registry::open_lighting_verified(
+                                &self.sysfs,
+                                &connections,
+                                &device,
+                                deadline,
+                                software_id,
+                                ids,
+                            )
+                        },
+                        |client| {
+                            check_connection()?;
+                            crate::devices::registry::verify_identity(client, address)?;
+                            check_connection()
+                        },
+                    )?;
+                    let refresh = (|| {
+                        let software_id = software_ids
+                            .available(None)
+                            .ok_or_else(|| Error::Unavailable(RECONNECT_LIGHTING_DEVICE.into()))?;
+                        let client = crate::devices::registry::open_lighting_verified(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                            deadline,
+                            software_id,
+                            &mut software_ids,
+                        )?;
+                        let entries = crate::devices::registry::read_lighting_device(client, &device)
+                            .inspect_err(|_| software_ids.retire(software_id))?;
+                        check_connection()?;
+                        Ok(entries)
+                    })().map_err(|error: Error| {
+                        Error::Unavailable(format!(
+                            "Control command completed, but refreshing device settings failed: {error}. Read the current control mode before retrying."
+                        ))
+                    })?;
+                    Ok((refresh, verified))
+                };
+                let result = switch_and_read();
                 check_connection()?;
+                journal.write(software_ids).map_err(|error| Error::Unavailable(format!(
+                    "The lighting recovery record could not be updated: {error}. Read the control mode before retrying. {RECONNECT_LIGHTING_DEVICE}"
+                )))?;
+                drop(journal);
+                let (entries, verified) = result?;
                 self.device_registry.replace(&device, entries.clone());
-                return Ok(Response::HidppStates(entries));
+                return Ok(if verified {
+                    Response::HidppStates(entries)
+                } else {
+                    Response::LightingControlAcknowledged(entries)
+                });
             }
             Request::ArmButtonMacro {
                 id,
@@ -2643,13 +2741,19 @@ impl Service {
                     build_version: Some(BUILD_VERSION.into()),
                 });
             }
-            Ok(wire.request)
+            let deadline = wire.dispatch_deadline()?;
+            Ok((wire.request, deadline))
         })();
         match request {
-            Ok(Request::FirmwareUpdates { device_id, .. }) => {
+            Ok((Request::FirmwareUpdates { device_id, .. }, _)) => {
                 self.start_firmware_check(stream, id, response_version, &device_id)
             }
-            Ok(request) => Self::write_reply(stream, id, response_version, self.dispatch(request)),
+            Ok((request, deadline)) => Self::write_reply(
+                stream,
+                id,
+                response_version,
+                self.dispatch_until(request, deadline),
+            ),
             Err(error) => Self::write_reply(stream, id, response_version, Err(error)),
         }
     }
@@ -2692,6 +2796,19 @@ fn boot_id() -> Result<String> {
     let id = uuid::Uuid::parse_str(value.trim())
         .map_err(|_| Error::Protocol("Invalid Linux boot identity".into()))?;
     Ok(id.to_string())
+}
+
+fn check_device_command_window(
+    client_deadline: Option<Instant>,
+    now: Instant,
+    needed: Duration,
+) -> Result<()> {
+    // In-process callers already own the service thread. Socket callers must
+    // still have their full window after discovery and identity resolution.
+    if client_deadline.is_some_and(|deadline| deadline.saturating_duration_since(now) < needed) {
+        return Err(Error::Timeout);
+    }
+    Ok(())
 }
 
 impl Drop for Service {
@@ -2772,6 +2889,148 @@ mod tests {
                 .unwrap();
             assert!(error(client, 3).contains("Device is disconnected"));
         }
+    }
+
+    #[test]
+    fn previous_ipc_cannot_dispatch_a_lighting_write_even_with_the_same_build() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: None,
+            version: VERSION - 1,
+            id: 1,
+            request: Request::SetHostControl {
+                device_id: "missing mouse".into(),
+                enabled: true,
+            },
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        service.handle_connection(stream).unwrap();
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert_eq!(reply.id, wire.id);
+        assert!(
+            reply
+                .result
+                .unwrap_err()
+                .message
+                .contains("Unsupported protocol version")
+        );
+    }
+
+    #[test]
+    fn lighting_and_apply_socket_requests_require_a_deadline() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let device_id = "missing mouse".to_owned();
+        for (index, request) in [
+            Request::SetHostControl {
+                device_id: device_id.clone(),
+                enabled: true,
+            },
+            Request::ApplyDevice {
+                device_id,
+                profile_id: uuid::Uuid::nil(),
+                expected_revision: 0,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (mut client, stream) = UnixStream::pair().unwrap();
+            let wire = WireRequest {
+                client_version: Some(BUILD_VERSION.into()),
+                deadline_monotonic_ns: None,
+                version: VERSION,
+                id: index as u64 + 1,
+                request,
+            };
+            serde_json::to_writer(&mut client, &wire).unwrap();
+            client.write_all(b"\n").unwrap();
+            service.handle_connection(stream).unwrap();
+            let reply: WireResponse =
+                serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+            assert_eq!(reply.id, wire.id);
+            assert!(
+                reply
+                    .result
+                    .unwrap_err()
+                    .message
+                    .contains("requires a deadline")
+            );
+        }
+    }
+
+    #[test]
+    fn device_discovery_does_not_extend_the_socket_command_window() {
+        let accepted = Instant::now();
+        for window in [HOST_CONTROL_WINDOW, APPLY_DEVICE_WINDOW] {
+            let deadline = Some(accepted + window + Duration::from_secs(1));
+            assert!(check_device_command_window(deadline, accepted, window).is_ok());
+            let resolved = accepted + Duration::from_secs(2);
+            assert!(matches!(
+                check_device_command_window(deadline, resolved, window),
+                Err(Error::Timeout)
+            ));
+        }
+    }
+
+    #[test]
+    fn expired_socket_request_cannot_write_after_waiting_for_dispatch() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let profile = crate::model::Profile::new("Queued profile").unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let deadline = Instant::now() + Duration::from_millis(150);
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: Some(WireRequest::deadline_at(deadline).unwrap()),
+            version: VERSION,
+            id: 1,
+            request: Request::SaveProfile {
+                profile: profile.clone(),
+                expected_revision: 0,
+            },
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        service.handle_connection(stream).unwrap();
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert_eq!(reply.id, wire.id);
+        assert!(reply.result.unwrap_err().message.contains("timed out"));
+        assert!(service.store.profile(profile.id).is_err());
+    }
+
+    #[test]
+    fn apply_with_insufficient_client_time_is_rejected_before_profile_lookup() {
+        let state = tempfile::tempdir().unwrap();
+        let mut service = Service::bind(&state.path().join("state")).unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: Some(
+                WireRequest::deadline_at(Instant::now() + Duration::from_secs(1)).unwrap(),
+            ),
+            version: VERSION,
+            id: 2,
+            request: Request::ApplyDevice {
+                device_id: "missing mouse".into(),
+                profile_id: uuid::Uuid::nil(),
+                expected_revision: 0,
+            },
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        service.handle_connection(stream).unwrap();
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert_eq!(reply.id, wire.id);
+        assert!(reply.result.unwrap_err().message.contains("timed out"));
     }
 
     #[test]
