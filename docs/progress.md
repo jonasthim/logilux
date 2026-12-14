@@ -1,3 +1,11 @@
+## Verify the published 0.42.0 downloads and audio handoff
+
+The nine downloads matched their public digests, including the AppImage,
+native packages and AUR recipe. The public AppImage passed Dilla tests at
+48 and 96 kHz. A private upgrade from the public 0.41.0 AppImage retained
+the same recorder and regular microphone through the service handoff.
+[Release verification](research/2026-12-14-0.42.0-release-acceptance.md).
+
 ## Verify the published 0.41.0 packages and Dilla microphone
 
 All nine public downloads matched the published digests. The AppImage

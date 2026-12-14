@@ -118,7 +118,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.42.0 download verification](docs/research/2026-12-14-0.42.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -173,7 +173,7 @@ sh scripts/install-user.sh
 
 The installer adds the binary, desktop entry, original icon, AppStream metadata, license notices and optional user service unit, then requests administrator authentication to install Logilux’s device-access policy. Native DEB/RPM/AUR packages install that policy through the package manager. Neither path enables startup or applies device settings. The GUI and background service run as your normal user. Custom installations support `--prefix /absolute/path` and `--binary /absolute/path/logilux`. Host-linked x86-64 archives are not universal AppImages; inspect `ldd bin/logilux` on another distribution.
 
-In the 0.42 development build, native installation also sets up the systemd
+Starting with 0.42.0, native installation also sets up the systemd
 socket that protects HID++ command ownership. AppImage users can install it
 through **Settings → Set up device access**. The first Linux account with
 access to a connection keeps its reservation for tracked commands, including
