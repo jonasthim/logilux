@@ -24,6 +24,151 @@ release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 
 
+AUR_STAGE_SPEC = importlib.util.spec_from_file_location('aur_stage', ROOT / 'scripts/stage-aur-release.py')
+aur_stage = importlib.util.module_from_spec(AUR_STAGE_SPEC)
+AUR_STAGE_SPEC.loader.exec_module(aur_stage)
+
+
+class AurRelease(unittest.TestCase):
+    def test_stage_only_the_verified_stable_recipe_and_portable_source(self):
+        repo = 'jonasthim/logilux'
+        tag = f'v{VERSION}'
+        archive_name = f'logilux-bin-{VERSION}-aur.tar.gz'
+        portable_name = f'logilux-{VERSION}-linux-x86_64.tar.gz'
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            portable = root / portable_name
+            portable.write_bytes(b'published portable package')
+            portable_digest = hashlib.sha256(portable.read_bytes()).hexdigest()
+            recipe = release.aur_recipe(root, VERSION, portable)
+            recipe_files = {path.name: path.read_bytes() for path in recipe.iterdir()}
+            for case, error in (
+                ('valid', None),
+                ('wrong bytes', 'does not match the published digest'),
+                ('prerelease', 'must be public and stable'),
+                ('draft', 'must be public and stable'),
+                ('bad portable digest', 'metadata does not match'),
+                ('bad PKGBUILD', 'PKGBUILD does not match'),
+                ('symlink', 'small regular files'),
+                ('unexpected file', 'Unexpected files'),
+            ):
+                with self.subTest(case=case):
+                    archive_path = root / archive_name
+                    with tarfile.open(archive_path, 'w:gz') as archive:
+                        files = dict(recipe_files)
+                        if case == 'bad PKGBUILD':
+                            files['PKGBUILD'] = files['PKGBUILD'].replace(portable_digest.encode(), b'0' * 64)
+                        if case == 'unexpected file':
+                            files['../outside'] = b'not part of the recipe'
+                        for name, contents in files.items():
+                            entry = tarfile.TarInfo(name)
+                            if case == 'symlink' and name == 'logilux.install':
+                                entry.type = tarfile.SYMTYPE
+                                entry.linkname = '../outside'
+                                archive.addfile(entry)
+                            else:
+                                entry.size = len(contents)
+                                archive.addfile(entry, io.BytesIO(contents))
+                    archive_digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+                    metadata = {
+                        'tag_name': tag,
+                        'draft': case == 'draft',
+                        'prerelease': case == 'prerelease',
+                        'assets': [
+                            {'name': archive_name, 'state': 'uploaded',
+                             'digest': 'sha256:' + ('0' * 64 if case == 'wrong bytes' else archive_digest)},
+                            {'name': portable_name, 'state': 'uploaded',
+                             'digest': 'sha256:' + ('0' * 64 if case == 'bad portable digest' else portable_digest)},
+                        ],
+                    }
+                    out = root / case
+
+                    def download(arguments, *, check):
+                        self.assertTrue(check)
+                        self.assertEqual(arguments[:-1], [
+                            'gh', 'release', 'download', tag, '--repo', repo, '--pattern', archive_name, '--dir',
+                        ])
+                        shutil.copyfile(archive_path, Path(arguments[-1]) / archive_name)
+
+                    with patch.object(aur_stage.subprocess, 'check_output', return_value=json.dumps(metadata)), \
+                         patch.object(aur_stage.subprocess, 'run', side_effect=download) as transfer:
+                        if error is None:
+                            aur_stage.stage(repo, tag, out)
+                            self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, recipe_files)
+                        else:
+                            with self.assertRaisesRegex(ValueError, error):
+                                aur_stage.stage(repo, tag, out)
+                            self.assertFalse(out.exists())
+                        if case in ('prerelease', 'draft'):
+                            transfer.assert_not_called()
+
+
+    def test_publisher_preserves_aur_packaging_changes_when_retrying(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            remote = root / 'aur.git'
+            subprocess.run(['git', 'init', '--bare', '--initial-branch=master', str(remote)],
+                           check=True, capture_output=True)
+            repo = 'ssh://aur@aur.archlinux.org/logilux-bin.git'
+            env = dict(os.environ, GIT_CONFIG_COUNT='1',
+                       GIT_CONFIG_KEY_0=f'url.{remote.as_uri()}.insteadOf', GIT_CONFIG_VALUE_0=repo,
+                       AUR_USERNAME='fixture', AUR_SSH_PRIVATE_KEY='unused', AUR_KNOWN_HOSTS='unused')
+
+            def publish(version):
+                out = root / version
+                out.mkdir(exist_ok=True)
+                portable = out / f'logilux-{version}-linux-x86_64.tar.gz'
+                portable.write_bytes(version.encode())
+                recipe = release.aur_recipe(out, version, portable)
+                return subprocess.run(['bash', str(ROOT / 'scripts/publish-aur.sh'), str(recipe)],
+                                      env=dict(env, RELEASE_VERSION=version), capture_output=True, text=True)
+
+            def head():
+                return subprocess.check_output(['git', '-C', str(remote), 'rev-parse', 'master'], text=True)
+
+            first = publish('0.9.0')
+            self.assertEqual(first.returncode, 0, first.stderr)
+            previous = head()
+            update = publish('0.10.0')
+            self.assertEqual(update.returncode, 0, update.stderr)
+            current = head()
+            self.assertNotEqual(previous, current)
+            retry = publish('0.10.0')
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            stale = publish('0.9.0')
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn('0.10.0, which is newer than 0.9.0', stale.stderr)
+            self.assertEqual(head(), current)
+
+            maintainer = root / 'maintainer'
+            subprocess.run(['git', 'clone', str(remote), str(maintainer)], check=True, capture_output=True)
+
+            def publish_maintainer_update(description):
+                git = ['git', '-C', str(maintainer)]
+                subprocess.run([*git, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                                'commit', '-am', description], check=True, capture_output=True)
+                subprocess.run([*git, 'push', 'origin', 'master'], check=True, capture_output=True)
+                return head()
+
+            pkgbuild = maintainer / 'PKGBUILD'
+            srcinfo = maintainer / '.SRCINFO'
+            pkgbuild.write_text(pkgbuild.read_text().replace('pkgrel=1', 'pkgrel=2'))
+            srcinfo.write_text(srcinfo.read_text().replace('pkgrel = 1', 'pkgrel = 2'))
+            revision = publish_maintainer_update('Use AUR package revision 2')
+            same_version = publish('0.10.0')
+            self.assertNotEqual(same_version.returncode, 0)
+            self.assertIn('different recipe for 0.10.0', same_version.stderr)
+            self.assertEqual(head(), revision)
+
+            pkgbuild.write_text(pkgbuild.read_text().replace('pkgrel=2', 'pkgrel=2\nepoch=1'))
+            srcinfo.write_text(srcinfo.read_text().replace('pkgrel = 2', 'pkgrel = 2\n\tepoch = 1'))
+            with_epoch = publish_maintainer_update('Increase the AUR package epoch')
+            lost_epoch = publish('0.11.0')
+            self.assertNotEqual(lost_epoch.returncode, 0)
+            self.assertIn('newer package epoch', lost_epoch.stderr)
+            self.assertEqual(head(), with_epoch)
+
+
 class Packaging(unittest.TestCase):
     def test_appimage_token_is_only_used_for_github_api_metadata(self):
         asset_url = 'https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage'
