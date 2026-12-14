@@ -1,12 +1,15 @@
 # Text macro playback on X11
 
-The service uses the active layout group and lock state of the local X11
-keyboard. It checks all text against that layout before starting and reads
-it again before each text step. A text stroke presses the required Shift or
-AltGr modifiers, types its key and releases those modifiers in reverse order.
-Text with no corresponding stroke reports the first unavailable Unicode
-code point. Users can include tabs and line breaks. Dead-key composition
-and input-method composition have no translation in this adapter.
+The service reads the active X11 layout group and lock state. It identifies
+its own virtual keyboard by the kernel event node and checks the keymap on
+that X11 device as well. Text playback requires an agreed stroke on both
+keyboards. The service checks all text before starting and refreshes the
+mapping before each text step. A stroke presses the required Shift or AltGr
+modifiers, types its key and releases those modifiers in reverse order.
+The ISO key can serve as AltGr when it is mapped to the third level. The
+service reports the first Unicode code point with a differing or unavailable
+stroke. Users can include tabs and line breaks. The adapter types characters
+available directly from the keyboard layout.
 
 ## Verification
 
@@ -24,8 +27,12 @@ accepted ordinary key strokes and refused text before creating an input
 device. No host peripherals were used.
 [Repeat the test](../../CONTRIBUTING.md#kernel-level-macro-playback).
 
-Rust tests cover group selection, Caps Lock, AltGr, unmapped characters,
-CRLF normalization and modifier release after an output failure.
+The guest also held German on the active seat while configuring the Logilux
+keyboard for US English. Logilux refused the text before sending any key
+and kept the same virtual keyboard. Restoring German on that keyboard let
+the next run type the saved text. Rust tests cover group selection, Caps
+Lock, the remapped ISO key, unmapped characters, CRLF normalization and
+modifier release after an output failure.
 
 Fresh, unfocused native Wayland clients received keymaps from both KDE
 Plasma and Weston but did not receive modifier or group events during the

@@ -626,8 +626,10 @@ playback immediately and is intended for use when the target has focus.
 Use **+ Text** in the macro editor to add a text step. On an X11 desktop,
 text steps type using the active keyboard layout, including Shift, AltGr,
 tabs and line breaks. Release modifier keys before
-playback and place key releases before any **Text** step. The service reports
-characters that the active layout cannot type before starting playback.
+playback and place key releases before any **Text** step. The service checks
+that the active X11 keyboard and the virtual macro keyboard agree on each
+keystroke before sending input. The playback status reports the first
+character that needs a different mapping.
 Wayland currently supports key steps. [X11 text playback verification](docs/research/2026-12-14-x11-text-macros.md).
 
 To delete a macro that a saved profile references, remove its assignments and

@@ -407,9 +407,10 @@ Add `--xorg-module-dir /usr/lib/xorg/modules` to repeat the run with a
 focused X11 client inside the guest. The directory needs the Xorg dummy
 video and evdev input drivers. The host also needs Xorg, `xkbcomp`,
 `setxkbmap`, XKeyboardConfig data, `udevadm`, `libxkbcommon` and its X11
-library, and Xlib development headers. The guest uses a software display and
-opens the virtual input device explicitly. The focused client checks German
-layout key events and refusal to type text containing an unmapped character.
+library, and Xlib and XTest development headers. The guest uses a software
+display and opens the virtual input device explicitly. The focused client
+checks German layout key events and refusal before typing when a character is
+unmapped or the virtual keyboard uses a different keystroke.
 
 Use `--weston-runtime /` in a separate run to test native Wayland delivery
 and automatic keyboard discovery. The host needs Weston with the DRM backend

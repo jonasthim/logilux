@@ -283,7 +283,9 @@ Use **+ Text** in the steps card to add a multiline text field. On X11
 the same countdown applies to a saved macro with **Text** steps.
 The macro editor explains near the playback controls when the session
 cannot play text or when a text step follows a key that is still held. The
-daemon lists unavailable characters in its diagnostics. Native Wayland still
+daemon checks the active X11 layout against the virtual macro keyboard and
+reports the first character with a differing or unavailable keystroke.
+Native Wayland still
 supports recorded key steps.
 
 ![A saved macro with a multiline text step on X11](images/macro-text-x11.png)
