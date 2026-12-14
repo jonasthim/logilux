@@ -376,6 +376,14 @@ public files passed all four character voices and Off on the original input
 with PulseAudio and ALSA PipeWire PCM recorders.
 [Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
 
+## Keep manual Apply on the verified HID++ device
+
+The service verifies the current HID++ connection immediately before each
+DPI, rate and lighting write, and checks the paired unit before reporting a
+setting as applied. A simulated receiver replaced the mouse during DPI and
+rate reads, after a DPI write, and between lighting zones. Apply stopped
+sending setters and kept the earlier confirmed settings in its report.
+
 ## Read the full range on extended DPI mice
 
 Logilux now reads the complete advertised range stream for each supported

@@ -1932,7 +1932,7 @@ impl Service {
                     if let Some(state) = state {
                         self.remember_headset_battery(&connections, &device, &state);
                     }
-                } else if device.hidpp.is_some() {
+                } else if let Some(address) = &device.hidpp {
                     // Leave room in the eight-second IPC window for request handling.
                     let deadline = Instant::now() + Duration::from_secs(6);
                     let open = || {
@@ -1944,11 +1944,24 @@ impl Service {
                         )
                     };
                     let client = open()?;
-                    report = client.apply_settings(
+                    report = client.apply_settings_guarded(
                         &device_id,
                         settings,
                         device.kind == "MOUSE",
                         open,
+                        |client| {
+                            let check = || {
+                                connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(|| {
+                                    Error::Unavailable("HID interface changed. Refresh the device before applying.".into())
+                                })
+                            };
+                            check()?;
+                            if address.parent_id.is_some() {
+                                crate::devices::registry::verify_identity(client, address)?;
+                                check()?;
+                            }
+                            Ok(())
+                        },
                     )?;
                     if connections.owns_hid(&self.sysfs, &device)
                         && let Ok(entries) =
@@ -2953,6 +2966,7 @@ printf 'Detached\n'
                     [0x80, 0x61] | [0x80, 0x71] => vec![0, 0, 0],
                     [0x80, 0x70] => vec![10, 0, 1],
                     [0, 3] => vec![8, 0, 0],
+                    [0x81, 0x00] => vec![0, 0, 0],
                     id => panic!("unexpected feature request {id:?}"),
                 },
                 (6, 1) => vec![0, 0, 1],
@@ -3148,6 +3162,53 @@ printf 'Detached\n'
                 Ok(client.identity()?.as_deref() == Some(original_unit.as_str()))
             });
             assert!(matches!(outcome, Outcome::ConnectionChanged));
+            assert_eq!(hardware.get().writes, allowed_writes);
+        }
+    }
+
+    #[test]
+    fn manual_apply_stops_at_a_receiver_slot_change_and_keeps_confirmed_results() {
+        use crate::model::{DeviceSettings, LightingEffect};
+
+        for (replacement, allowed_writes, applied, failed_control) in [
+            ((6, 5), 0, 0, "DPI"),
+            ((6, 6), 1, 0, "DPI"),
+            ((7, 1), 1, 1, "Report rate"),
+            ((10, 3), 3, 2, "Lighting"),
+        ] {
+            let hardware = std::rc::Rc::new(std::cell::Cell::new(MouseSettings {
+                x: 800,
+                y: 800,
+                period: 1,
+                writes: 0,
+            }));
+            let mut client = mouse_fixture(&hardware, Some(replacement));
+            let original_unit = client.identity().unwrap().unwrap();
+            let mut settings = DeviceSettings {
+                active_dpi: 2,
+                report_rate: 500,
+                ..Default::default()
+            };
+            settings.lighting.effect = LightingEffect::Off;
+            let report = client
+                .apply_settings_guarded(
+                    "mouse",
+                    &settings,
+                    true,
+                    || panic!("a verified replacement must stop rather than reopen"),
+                    |client| {
+                        if client.identity()?.as_deref() != Some(original_unit.as_str()) {
+                            return Err(Error::Unavailable("Receiver slot changed".into()));
+                        }
+                        Ok(())
+                    },
+                )
+                .unwrap();
+            assert_eq!(report.applied.len(), applied, "{report:?}");
+            assert_eq!(
+                report.errors,
+                [format!("{failed_control}: Receiver slot changed")]
+            );
             assert_eq!(hardware.get().writes, allowed_writes);
         }
     }
