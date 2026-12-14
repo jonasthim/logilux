@@ -39,7 +39,7 @@ def spectrum(recording, frequencies):
     return {f'{hz:.2f}': round(tone_amplitude(pcm, hz), 2) for hz in frequencies}
 
 
-def verify(old, new):
+def verify(old, new, profile_schemas=None, expect_virtual_fallback=False):
     runtime = Path(os.environ['PIPEWIRE_RUNTIME_DIR'])
     assert runtime.parent.name.startswith('logilux-audio-qa-')
     assert os.environ['LOGILUX_PRIVATE_AUDIO'] == os.environ['LOGILUX_PRIVATE_EQ_LEASES'] == '1'
@@ -119,10 +119,10 @@ def verify(old, new):
                 stream_serial = wait_for(lambda: properties(stream)['object.serial'],
                                          'Recorder did not connect')
 
-                def assert_route():
+                def assert_route(expected_endpoints=original_endpoints):
                     assert properties(stream)['object.serial'] == stream_serial
                     assert properties(source)['object.serial'] == source_serial
-                    assert endpoints() == original_endpoints
+                    assert endpoints() == expected_endpoints
                     assert default_names() == original_defaults
 
                 levels = {'dry_before': spectrum(recording, (375, 305, 445))}
@@ -146,18 +146,39 @@ def verify(old, new):
                 assert levels['after_stop']['375.00'] > 3200, levels
                 assert max(levels['after_stop'][hz] for hz in ('305.00', '445.00')) < 100, levels
                 assert_route()
-                assert json.loads(cli(new, 'profiles', 'list')) == [profile]
+                expected_profile = profile
+                if profile_schemas is not None:
+                    old_schema, new_schema = profile_schemas
+                    assert profile['schema_version'] == old_schema, profile['schema_version']
+                    expected_profile = dict(profile, schema_version=new_schema)
+                profiles_after = json.loads(cli(new, 'profiles', 'list'))
+                assert profiles_after == [expected_profile], (expected_profile, profiles_after)
                 new_identity = identify()
                 new_version = new_identity[0]
                 assert old_identity != new_identity, 'The fixture requires a different build version or service protocol'
                 assert service.stat().st_ino != first_inode
                 after = snapshot(new_identity, 'StartMicrophone', start_for(new_identity))['voice']
-                assert after['in_place'] and after['output'] == source, after
-                wait_for(lambda: snapshot(new_identity, 'Snapshot')['voice']['phase'] == 'Processing',
-                         'New service did not detect the retained recording')
-                levels['new_robot'] = spectrum(recording, (375, 305, 445))
+                if expect_virtual_fallback:
+                    assert not after['in_place'] and after['started_without_direct_policy'], after
+                    fallback = after['output']
+                    assert fallback not in original_endpoints['sources'], fallback
+                    with_fallback = dict(original_endpoints, sources=sorted([*original_endpoints['sources'], fallback]))
+                    assert_route(with_fallback)
+                    levels['regular_with_fallback'] = spectrum(recording, (375, 305, 445))
+                    assert levels['regular_with_fallback']['375.00'] > 3200, levels
+                    assert max(levels['regular_with_fallback'][hz] for hz in ('305.00', '445.00')) < 100, levels
+                    with tempfile.TemporaryFile(dir=runtime) as virtual_recording, running_client(
+                        capture_command(fallback), stdout=virtual_recording,
+                    ):
+                        levels['new_robot'] = spectrum(virtual_recording, (375, 305, 445))
+                    assert_route(with_fallback)
+                else:
+                    assert after['in_place'] and after['output'] == source, after
+                    wait_for(lambda: snapshot(new_identity, 'Snapshot')['voice']['phase'] == 'Processing',
+                             'New service did not detect the retained recording')
+                    levels['new_robot'] = spectrum(recording, (375, 305, 445))
+                    assert_route()
                 assert min(levels['new_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
-                assert_route()
                 snapshot(new_identity, 'StopMicrophone')
                 levels['dry_after'] = spectrum(recording, (375, 305, 445))
                 assert levels['dry_after']['375.00'] > 3200, levels
@@ -165,6 +186,9 @@ def verify(old, new):
                 assert_route()
                 print(json.dumps(dict(old=old_version, new=new_version,
                                       old_protocol=old_identity[1], new_protocol=new_identity[1],
+                                      old_schema=profile['schema_version'],
+                                      new_schema=profiles_after[0]['schema_version'],
+                                      route='direct' if after['in_place'] else 'virtual',
                                       retained_recorder=stream_serial,
                                       source=source_serial, defaults_unchanged=True, levels=levels)))
         finally:
@@ -177,5 +201,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('old', type=Path, help='Path to the older Logilux executable')
     parser.add_argument('new', type=Path, help='Path to the newer Logilux executable')
+    parser.add_argument('--profile-schemas', type=int, nargs=2, metavar=('OLD', 'NEW'),
+                        help='Allow only the stated change to the profile schema number')
+    parser.add_argument('--expect-virtual-fallback', action='store_true',
+                        help='Verify the virtual input when the running policy is too old for direct effects')
     args = parser.parse_args()
-    verify(args.old.resolve(), args.new.resolve())
+    verify(args.old.resolve(), args.new.resolve(), args.profile_schemas, args.expect_virtual_fallback)

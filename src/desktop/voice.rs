@@ -106,7 +106,7 @@ impl App {
             let help = if self.portable_audio.available() {
                 "Direct audio was unavailable at startup. After setup, sign out and back in, then start the microphone again."
             } else {
-                "Direct audio was unavailable at startup. After a new install, restart your audio session, then stop and start the microphone."
+                "Direct audio was unavailable at startup. After installing or updating Logilux, sign out and back in, then start the microphone again."
             };
             ui.label(RichText::new(help).small().color(MUTED));
             self.direct_audio_setup_link(ui);

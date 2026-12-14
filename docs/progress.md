@@ -201,6 +201,14 @@ recorder to dry audio, and the new service reopened the saved profile and
 restored the effect. The preview also passed the separate retired-endpoint
 check with two PipeWire servers. These tests used generated audio.
 
+The published 0.27.0 and 0.43.0 AppImages also passed from IPC 21 to 26.
+Only the profile's schema identifier changed. The current WirePlumber
+policy kept the regular recorder connected through the handoff. The older
+policy kept the regular recorder dry while the verified virtual input carried
+Robot. Both routes preserved defaults and returned to their initial endpoints
+on Stop. The desktop now explains how to reload the policy after an update.
+[Older audio upgrade](research/2026-12-14-0.27-to-0.43-audio-upgrade.md).
+
 ## Report direct microphone activity on the selected input
 
 A background-running PipeWire source can have no recorder. The direct audio
