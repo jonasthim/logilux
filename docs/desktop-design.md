@@ -194,8 +194,10 @@ page tells native package users who installed or updated Logilux to sign out
 and back in, then start direct processing again. In the development AppImage, **Open direct audio setup**
 opens the existing Settings card while the virtual microphone keeps running.
 When a running session carries unprocessed audio, its
-status shows **Bypassed** until the worker applies updated processing
-settings. **Stop microphone** ends either route from the same controls.
+status shows **Bypassed**. Turning off every Blue VO!CE stage and setting
+Character to **Off** also shows **Bypassed** once the saved settings take
+effect. The direct microphone passes through the graph samples at their
+current rate. **Stop microphone** ends either route from the same controls.
 
 ![Synthetic direct microphone ready for a recording app](images/in-place-microphone/microphone-waiting-for-audio.png)
 
@@ -204,6 +206,8 @@ settings. **Stop microphone** ends either route from the same controls.
 ![Synthetic microphone activity status after the check times out](images/in-place-microphone/microphone-activity-unknown.png)
 
 ![A synthetic live microphone with effects bypassed](images/in-place-microphone/microphone-bypassed.png)
+
+![A synthetic live microphone with all cleanup and character effects off](images/in-place-microphone/microphone-all-effects-off.png)
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
 

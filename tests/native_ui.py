@@ -179,6 +179,10 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
+VOICE_STAGE_FLAGS=(('high_pass_filter','enabled'),('multi_band_eq','enabled'),('noise_reduction','enabled'),
+                   ('gating_compressor','noise_gate_enabled'),('gating_compressor','compressor_enabled'),
+                   ('de_popper','enabled'),('de_esser','enabled'),('hard_limiter','enabled'))
+
 def serve():
  global pairing_approval,firmware_approval
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
@@ -440,6 +444,9 @@ def serve():
       restart_reply_input=None
      else:
       voice_baseline=copy.deepcopy(saved['devices'][data['device_id']]['voice'])
+      blue_voice=voice_baseline.get('blue_voice')
+      empty_effects=(blue_voice is not None and voice_baseline.get('character','off')=='off'
+                     and not any(blue_voice[stage][flag] for stage,flag in VOICE_STAGE_FLAGS))
       phase='Processing'
       if in_place:
        if op=='RestartMicrophone' and snapshot['voice']['input']==source:
@@ -447,7 +454,7 @@ def serve():
        else:
         phase='Waiting for audio'
       snapshot['voice'].update(phase=phase,input=source,output=source if in_place else 'Logilux Microphone',
-                               effects_bypassed=voice_baseline['bypass'],
+                               effects_bypassed=voice_baseline['bypass'] or empty_effects,
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],
@@ -772,6 +779,14 @@ try:
    if 'camera' in command:assert profile.get('follow_camera',False)==command['camera'],profile
    if 'button_macros' in command:assert profile.get('follow_button_macros',False)==command['button_macros'],profile
    if 'button_mappings' in command:assert profile.get('follow_button_mappings',False)==command['button_mappings'],profile
+   continue
+  if action=='microphone_cleanup_off':
+   assert os.environ.get('QA_MODE')=='in_place_microphone' and not snapshot['voice']['phase']
+   saved=snapshot['profiles'][0]
+   voice=saved['devices'][headset['id']]['voice']
+   assert not voice['bypass'] and voice.get('character','off')=='off'
+   for stage,flag in VOICE_STAGE_FLAGS:voice['blue_voice'][stage][flag]=False
+   saved['revision']+=1
    continue
   if action=='microphone_activity':
    assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio','Activity unknown')

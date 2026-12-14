@@ -135,7 +135,7 @@ impl App {
                 true,
             )
         };
-        let help = if show_buffering {
+        let help = if show_buffering && !config.effects_bypassed() {
             format!(
                 "{help} Signal cleanup adds up to {} ms at 48 kHz.",
                 BlueVoiceStream::MAX_LATENCY_MS

@@ -27,4 +27,14 @@
 {"action":"assert_text","timeout_seconds":4,"contains":["ready","Stop"],"absent":["live"],"region":[805,3,170,41]}
 {"action":"click_text","text":"Stop microphone"}
 {"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone","SaveProfile","StartMicrophone","SaveProfile","RestartMicrophone","StopMicrophone"],"counts":{"SaveProfile":2,"StartMicrophone":2,"RestartMicrophone":1,"StopMicrophone":2}}
+{"action":"microphone_cleanup_off"}
+{"action":"assert_text","timeout_seconds":6,"contains":["Custom voice"]}
+{"action":"click_text","text":"Start microphone","hold_before_release":0.08}
+{"action":"assert_text","timeout_seconds":6,"contains":["Microphone effects are bypassed on your selected input.","Waiting for audio"],"absent":["Microphone effects are active","Logilux Microphone"]}
+{"action":"microphone_activity","active":true}
+{"action":"assert_text","timeout_seconds":6,"contains":["Microphone effects are bypassed on your selected input.","Bypassed","Stop microphone"],"absent":["Waiting for audio","Microphone effects are active","Logilux Microphone","Signal cleanup adds up to"]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"microphone-all-effects-off.png"}
+{"action":"click_text","text":"Stop microphone","hold_before_release":0.08}
+{"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone","SaveProfile","StartMicrophone","SaveProfile","RestartMicrophone","StopMicrophone","StartMicrophone","StopMicrophone"],"counts":{"SaveProfile":2,"StartMicrophone":3,"RestartMicrophone":1,"StopMicrophone":3}}
 {"action":"quit"}

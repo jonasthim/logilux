@@ -151,6 +151,17 @@ impl GatingCompressorSettings {
 }
 
 impl BlueVoiceSettings {
+    pub(super) fn has_enabled_stages(&self) -> bool {
+        self.high_pass_filter.enabled
+            || self.multi_band_eq.enabled
+            || self.noise_reduction.enabled
+            || self.gating_compressor.noise_gate_enabled
+            || self.gating_compressor.compressor_enabled
+            || self.de_popper.enabled
+            || self.de_esser.enabled
+            || self.hard_limiter.enabled
+    }
+
     /// Validate recovered UI ranges, including disabled stages. These are not
     /// assertions about the native library's validator or algorithm semantics.
     pub fn validate(&self) -> Result<()> {
@@ -282,14 +293,7 @@ impl BlueVoiceStream {
                     )
                 })
                 .transpose()?,
-            active: s.high_pass_filter.enabled
-                || s.multi_band_eq.enabled
-                || s.noise_reduction.enabled
-                || s.gating_compressor.noise_gate_enabled
-                || s.gating_compressor.compressor_enabled
-                || s.de_popper.enabled
-                || s.de_esser.enabled
-                || s.hard_limiter.enabled,
+            active: s.has_enabled_stages(),
         })
     }
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
