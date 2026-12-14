@@ -21,6 +21,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Under **Gear → device → Assignments**, use **Capture input**, **Capture output** or **Capture chord** to enter a supported physical key without looking up its Linux code. Press Escape to cancel. Choose **Save binding to draft**, then save the profile.
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. Extended DPI reads include all verified range pages and a DPI change preserves the current lift-off distance. An unavailable saved stage stays in the profile and offers the closest supported replacement.
+- If a paired mouse or keyboard is replaced during **Apply**, Logilux stops writing and reports the settings it already confirmed. Refresh the device before applying to the replacement.
 - The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
 - A failed HID++ software control change tries to restore the previous onboard mode and lighting ownership on the same connection. If Logilux asks for a reconnect, reconnect the USB receiver for paired gear or reconnect the directly connected device.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
@@ -182,9 +183,10 @@ audio setup → Set up direct audio** to install the same component for
 your account. Settings identifies staged audio files that need an update
 to match this AppImage. **Update direct audio setup** replaces those files
 and **Remove setup** removes them. Sign out and back in to load the
-change. If Settings reports a different native Logilux audio policy,
-update your native package too, since the system audio session can use it
-first.
+change. If Settings reports a different system-installed audio policy,
+install a native Logilux package that matches the AppImage before signing
+out. The native policy takes precedence in the standard setup, even after
+the AppImage audio files have been updated.
 
 ## Editing profiles
 
@@ -235,8 +237,8 @@ lighting after focus settles, and restores the fallback values when leaving the
 linked app. Automatic HID++ controls and steering range restore only on the
 connection they changed. If that connection was replaced, an active linked
 profile can apply its saved values once the new connection is verified.
-If another tool changes the steering range during a linked session, Logilux
-keeps that range when the link releases it.
+Logilux preserves DPI, polling rate and steering range changes made by another
+tool while the linked profile is active.
 Imported and duplicated profiles start with automatic application off.
 Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the

@@ -41,6 +41,16 @@ A three-window regression covers the normal microphone pipeline with
 small reads. The other factory outputs matched the earlier measurements.
 [AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
 
+## Keep the AppImage audio warning after updating the files
+
+On a host with Logilux 0.27.0 installed, the 0.41.0 AppImage reported a
+mismatched native WirePlumber policy. Settings now tells users to match the
+native package to the AppImage before signing out. After the staged files
+match, the update notification still reports native policy precedence.
+Isolated X11 and Wayland flows verified the warning with a synthetic older
+policy. The ordinary update and removal flow passed with a matching policy.
+[Settings screenshot](images/appimage-audio-setup/settings-direct-audio.png).
+
 ## Detect stale AppImage audio setup
 
 The 0.38.0 AppImage reported audio setup as installed after the staged
@@ -159,6 +169,18 @@ the original HID++ connection or wheel driver attribute again before writing.
 The tests cover periodic discovery, immediate focus loss, shutdown, and retry
 after a temporary read failure on the same connection.
 [Connection verification](research/2026-12-13-profile-restore-connection.md).
+
+## Preserve outside DPI and polling rate changes
+
+When a linked application profile releases a mouse, Logilux compares the
+live DPI axes and polling rate with the values the profile could have
+written before restoring the fallback. The verification fixture exercises
+a clean restore and outside changes even when the saved fallback is
+unsupported. Lost replies and failed readback preserve only the attempted
+value and any previously owned value. The fixtures cover a Y-only change
+and outside polling-rate changes. Paired-unit readback also verifies that a replacement receives no DPI,
+polling-rate or lighting zone writes from the previous profile.
+[Mouse profile verification](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
 
 ## Preserve outside wheel range changes
 
@@ -355,6 +377,14 @@ helper and DSP matched the preview used in Dilla’s private mic test. The
 public files passed all four character voices and Off on the original input
 with PulseAudio and ALSA PipeWire PCM recorders.
 [Release verification](research/2026-12-13-0.33.0-candidate-acceptance.md#stable-publication-and-downloads).
+
+## Keep manual Apply on the verified HID++ device
+
+The service verifies the current HID++ connection immediately before each
+DPI, rate and lighting write, and checks the paired unit before reporting a
+setting as applied. A simulated receiver replaced the mouse during DPI and
+rate reads, after a DPI write, and between lighting zones. Apply stopped
+sending setters and kept the earlier confirmed settings in its report.
 
 ## Read the full range on extended DPI mice
 
