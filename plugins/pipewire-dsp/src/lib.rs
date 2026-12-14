@@ -289,7 +289,7 @@ unsafe extern "C" fn activate(handle: Handle) {
         }
         .and_then(|values| voice_config(&values))
         .and_then(|config| {
-            if config.bypass {
+            if config.effects_bypassed() {
                 return None;
             }
             let voice = VoiceStream::for_channels(&config, channels).ok()?;
@@ -490,6 +490,99 @@ mod tests {
         }
     }
 
+    fn render_stereo_voice_at_rate(
+        rate: c_ulong,
+        config: &VoiceConfig,
+        channels: &mut [Vec<f32>; 2],
+    ) {
+        let mut controls = voice_controls(config);
+        let stereo = &STEREO_VOICE;
+        let handle = unsafe { (stereo.instantiate)(stereo, rate) };
+        assert!(!handle.is_null());
+        unsafe {
+            for (port, value) in controls.iter_mut().enumerate() {
+                (stereo.connect_port)(handle, (STEREO_VOICE_AUDIO_PORTS + port) as c_ulong, value);
+            }
+            stereo.activate.unwrap()(handle);
+            for offset in (0..channels[0].len()).step_by(157) {
+                let frames = (channels[0].len() - offset).min(157);
+                // The two output ports alias their corresponding inputs.
+                for (channel, samples) in channels.iter_mut().enumerate() {
+                    let audio = samples[offset..].as_mut_ptr();
+                    (stereo.connect_port)(handle, channel as c_ulong, audio);
+                    (stereo.connect_port)(handle, (channel + 2) as c_ulong, audio);
+                }
+                (stereo.run)(handle, frames as c_ulong);
+            }
+            (stereo.cleanup)(handle);
+        }
+    }
+
+    #[test]
+    fn microphone_with_all_effects_off_preserves_pcm_without_conversion() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.high_pass_filter.enabled = false;
+        settings.multi_band_eq.enabled = false;
+        settings.noise_reduction.enabled = false;
+        settings.gating_compressor.noise_gate_enabled = false;
+        settings.gating_compressor.compressor_enabled = false;
+        settings.de_popper.enabled = false;
+        settings.de_esser.enabled = false;
+        settings.hard_limiter.enabled = false;
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..VoiceConfig::default()
+        };
+        let original: [Vec<f32>; 2] = [
+            (0..1049)
+                .map(|frame| match frame % 127 {
+                    0 => 0.26,
+                    2 => -0.07,
+                    _ => 0.0,
+                })
+                .collect(),
+            (0..1049)
+                .map(|frame| match frame % 113 {
+                    0 => -0.16,
+                    1 => 0.08,
+                    _ => -0.0,
+                })
+                .collect(),
+        ];
+        let bits = |pcm: &[f32]| {
+            pcm.iter()
+                .map(|sample| sample.to_bits())
+                .collect::<Vec<_>>()
+        };
+        for rate in [32000, 44100, 48000, 96000] {
+            let mut mono = original[0].clone();
+            render_at_rate(VOICE_ID, rate, 157, &mut voice_controls(&config), &mut mono);
+            let mut stereo = original.clone();
+            render_stereo_voice_at_rate(rate, &config, &mut stereo);
+            assert!(
+                bits(&mono) == bits(&original[0]),
+                "mono at {rate} Hz altered dry PCM"
+            );
+            assert!(
+                stereo.each_ref().map(|pcm| bits(pcm)) == original.each_ref().map(|pcm| bits(pcm)),
+                "stereo at {rate} Hz altered dry PCM"
+            );
+        }
+        let config = VoiceConfig {
+            character: CharacterVoice::Robot,
+            ..config
+        };
+        let mut effected = original[0].clone();
+        render_at_rate(
+            VOICE_ID,
+            44100,
+            157,
+            &mut voice_controls(&config),
+            &mut effected,
+        );
+        assert_ne!(bits(&effected), bits(&original[0]));
+    }
+
     fn tone() -> Vec<f32> {
         (0..4096).map(|i| (i as f32 * 0.13).sin() * 0.4).collect()
     }
@@ -627,7 +720,6 @@ mod tests {
             blue_voice: Some(settings),
             ..VoiceConfig::default()
         };
-        let stereo = &STEREO_VOICE;
         let tones = [(375.0, 0.75), (1650.0, 0.05)];
         for rate in [32000, 44100, 48000, 96000] {
             let phase =
@@ -637,30 +729,7 @@ mod tests {
                     .map(|frame| (level * phase(hz, frame).sin()) as f32)
                     .collect::<Vec<_>>()
             });
-            let mut controls = voice_controls(&config);
-            let handle = unsafe { (stereo.instantiate)(stereo, rate) };
-            assert!(!handle.is_null());
-            unsafe {
-                for (port, value) in controls.iter_mut().enumerate() {
-                    (stereo.connect_port)(
-                        handle,
-                        (STEREO_VOICE_AUDIO_PORTS + port) as c_ulong,
-                        value,
-                    );
-                }
-                stereo.activate.unwrap()(handle);
-                for offset in (0..channels[0].len()).step_by(157) {
-                    let frames = (channels[0].len() - offset).min(157);
-                    // The two output ports alias their corresponding inputs.
-                    for (channel, samples) in channels.iter_mut().enumerate() {
-                        let audio = samples[offset..].as_mut_ptr();
-                        (stereo.connect_port)(handle, channel as c_ulong, audio);
-                        (stereo.connect_port)(handle, (channel + 2) as c_ulong, audio);
-                    }
-                    (stereo.run)(handle, frames as c_ulong);
-                }
-                (stereo.cleanup)(handle);
-            }
+            render_stereo_voice_at_rate(rate, &config, &mut channels);
             let amplitude = |channel: usize, hz| {
                 let samples = &channels[channel][channels[channel].len() - rate as usize / 5..];
                 let (mut real, mut imaginary) = (0., 0.);

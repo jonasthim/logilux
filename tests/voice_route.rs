@@ -438,9 +438,42 @@ fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
     let current = status(client.request(Request::Snapshot).unwrap());
     assert_eq!(current.output, source);
     assert!(!current.effects_bypassed);
+    let mut profile = Profile::new("Microphone effects off").unwrap();
+    let mut cleanup = logilux::dsp::bluevoice::presets()[0].settings.clone();
+    cleanup.high_pass_filter.enabled = false;
+    cleanup.multi_band_eq.enabled = false;
+    cleanup.noise_reduction.enabled = false;
+    cleanup.gating_compressor.noise_gate_enabled = false;
+    cleanup.gating_compressor.compressor_enabled = false;
+    cleanup.de_popper.enabled = false;
+    cleanup.de_esser.enabled = false;
+    cleanup.hard_limiter.enabled = false;
+    let mut settings = DeviceSettings::default();
+    settings.voice.blue_voice = Some(cleanup);
+    profile.devices.insert(device_id.into(), settings);
+    client
+        .request(Request::SaveProfile {
+            profile: profile.clone(),
+            expected_revision: 0,
+        })
+        .unwrap();
+    let dry = status(
+        client
+            .request(Request::RestartMicrophone {
+                source: source.into(),
+                profile_id: profile.id,
+                device_id: device_id.into(),
+                expected_revision: 1,
+            })
+            .unwrap(),
+    );
+    assert!(dry.effects_bypassed, "{dry:?}");
+    assert!(dry.in_place);
+    assert_eq!(dry.output, source);
+    assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
     let stopped = status(
         client
-            .request(Request::DeleteProfile { id: edited.id })
+            .request(Request::DeleteProfile { id: profile.id })
             .unwrap(),
     );
     assert_eq!(stopped.phase, "Stopped");
