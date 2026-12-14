@@ -40,6 +40,7 @@ static uint8_t back_target = 0x53;
 static uint8_t back_analytics;
 static uint8_t held_buttons[2];
 static uint8_t onboard_mode = 1;
+static int lose_next_onboard_write_reply;
 static int macro_service;
 static int receiver_service;
 static int corrupt_restore_ack;
@@ -124,6 +125,10 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         exit(1);
     }
     uint8_t endpoint = request[1];
+    if (!macro_service && request[2] == 0x7c) {
+        lose_next_onboard_write_reply = 1;
+        return;
+    }
     if (!macro_service && request[2] == 0x7d) {
         back_analytics = request[4];
         return;
@@ -164,6 +169,12 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         }
     } else if (request[2] == 8 && function == 1 && (request[4] == 1 || request[4] == 2)) {
         onboard_mode = request[4];
+        if (lose_next_onboard_write_reply) {
+            lose_next_onboard_write_reply = 0;
+            uint8_t notice[20] = {0x11, endpoint, 0x7c, 0, onboard_mode};
+            send_report(fd, notice, sizeof(notice));
+            return;
+        }
     } else if (request[2] == 8 && function == 2) {
         reply[4] = onboard_mode;
     } else if (request[2] == 7 && function == 0) {

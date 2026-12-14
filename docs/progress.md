@@ -444,7 +444,10 @@ test delivers a delayed onboard-mode reply during the next probe and verifies
 that it uses the fresh reply. A matched identity failure and a timeout
 before sending leave the ID available. The CachyOS guest passed both
 control-mode changes and verified recovery after an interrupted command and
-restart under different launch environments.
+restart under different launch environments. A separate guest case withheld
+the onboard setter acknowledgement after changing modes, then delivered
+SIGTERM to Logilux. The service restored the original mode before exiting.
+The replacement service independently read back that mode.
 Fixtures cover a stray RGB setter echo before the current
 readback, contention before a recovery session sends, and a legacy deadline
 expiring before its setter. On devices with a readable legacy lighting
