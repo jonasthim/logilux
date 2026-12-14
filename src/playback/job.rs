@@ -144,16 +144,27 @@ fn monitor(
     observer: RouteObserver,
     shared: Arc<Shared>,
 ) -> Result<(Receiver<String>, JoinHandle<()>)> {
+    const CHECK_INTERVAL: Duration = Duration::from_millis(500);
     let (errors, receive) = mpsc::sync_channel(1);
     let worker = std::thread::Builder::new()
         .name("logilux-output-watch".into())
         .spawn(move || {
+            let mut timed_out = false;
             while !shared.cancel.load(Ordering::Acquire) {
                 let start = Instant::now();
-                let result = observer.check(start + Duration::from_millis(500), &shared.cancel);
+                let result = observer.check(start + CHECK_INTERVAL, &shared.cancel);
                 let error = match result {
-                    Ok(true) => None,
+                    Ok(true) => {
+                        timed_out = false;
+                        None
+                    }
                     Ok(false) => Some("Playback output disconnected".into()),
+                    // The running audio helper still owns and pins the same
+                    // stream. Give one slow inventory a fresh, bounded check.
+                    Err(Error::Timeout) if !timed_out => {
+                        timed_out = true;
+                        None
+                    }
                     Err(Error::Timeout) => Some("Playback output check timed out".into()),
                     Err(error) => Some(error.to_string()),
                 };
@@ -163,9 +174,7 @@ fn monitor(
                     }
                     return;
                 }
-                while !shared.cancel.load(Ordering::Acquire)
-                    && start.elapsed() < Duration::from_millis(500)
-                {
+                while !shared.cancel.load(Ordering::Acquire) && start.elapsed() < CHECK_INTERVAL {
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
