@@ -231,6 +231,7 @@ pub(crate) fn open_lighting_verified(
 pub(crate) fn read_tracked_device<T: Transport>(
     client: Hidpp<T>,
     device: &Device,
+    full_settings: bool,
     software_ids: &mut super::hidpp_controls::LightingSoftwareIds,
 ) -> Result<Vec<ProbedDevice>> {
     let address = device
@@ -239,7 +240,7 @@ pub(crate) fn read_tracked_device<T: Transport>(
         .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
     let software_id = client.software_id();
     let state = client
-        .state_confirmed_with_reply_status(address.identity.as_deref(), |client| {
+        .state_confirmed_with_reply_status(address.identity.as_deref(), full_settings, |client| {
             verify_identity(client, address)
         })
         .map_err(|(error, reply_pending)| {
@@ -488,6 +489,7 @@ mod tests {
                 (0, 0) => {
                     reply[4] = match u16::from_be_bytes([data[4], data[5]]) {
                         3 => 2,
+                        5 => 5,
                         0x8100 => 6,
                         _ => 0,
                     };
@@ -495,6 +497,8 @@ mod tests {
                 (2, 0) => {
                     reply[4..17].copy_from_slice(&[1, 0, 0, 0, self.unit, 0, 0, 0, 1, 0, 2, 0, 3]);
                 }
+                (5, 0) => {}
+                (5, 2) => reply[4] = 3,
                 (6, 2) => {
                     if self.withhold_mode {
                         return Ok(());
@@ -559,25 +563,41 @@ mod tests {
         };
         let mut ids = LightingSoftwareIds::default();
         let first = ids.available(None).unwrap();
-        assert!(read_tracked_device(open(first, 1, true, None), &device, &mut ids).is_err());
+        assert!(read_tracked_device(open(first, 1, true, None), &device, true, &mut ids).is_err());
         let next = ids.available(None).unwrap();
         assert_ne!(first, next);
 
         let mut late = vec![0; 20];
         late[..5].copy_from_slice(&[0x11, 1, 6, 0x20 | first, 2]);
         let observed =
-            read_tracked_device(open(next, 1, false, Some(late)), &device, &mut ids).unwrap();
+            read_tracked_device(open(next, 1, false, Some(late)), &device, true, &mut ids).unwrap();
         assert_eq!(observed[0].state.onboard_mode, Some(1));
 
-        assert!(read_tracked_device(open(next, 2, false, None), &device, &mut ids).is_err());
+        assert!(read_tracked_device(open(next, 2, false, None), &device, true, &mut ids).is_err());
         assert_eq!(ids.available(None), Some(next));
 
         let mut expired = open(next, 1, false, None);
         expired.set_operation_deadline(Some(Instant::now()));
         assert!(matches!(
-            read_tracked_device(expired, &device, &mut ids),
+            read_tracked_device(expired, &device, true, &mut ids),
             Err(Error::Timeout)
         ));
+        assert_eq!(ids.available(None), Some(next));
+
+        let profile_id = ids.available_background().unwrap();
+        let profile_endpoint =
+            read_tracked_device(open(profile_id, 1, true, None), &device, false, &mut ids).unwrap();
+        assert_eq!(profile_endpoint[0].device.kind, "MOUSE");
+        assert!(profile_endpoint[0].state.onboard_mode.is_none());
+
+        for _ in 0..5 {
+            let background = ids.available_background().unwrap();
+            assert!(
+                read_tracked_device(open(background, 1, true, None), &device, true, &mut ids)
+                    .is_err()
+            );
+        }
+        assert!(ids.available_background().is_none());
         assert_eq!(ids.available(None), Some(next));
     }
 
