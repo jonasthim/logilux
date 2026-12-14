@@ -1175,11 +1175,12 @@ fn forward_budget_allows_slow_valid_paired_lighting_control_replies() {
         (10, 2, vec![], vec![2]),
         (6, 5, vec![0], vec![0, 0, 2]),
     ]);
-    steps.extend(identity);
+    steps.extend(identity.clone());
     steps.extend([
         (6, 5, vec![1, 1, 2], vec![1, 1, 2]),
         (6, 5, vec![0], vec![0, 1, 2]),
     ]);
+    steps.extend(identity);
     let now = Instant::now();
     let client = Hidpp::connect_with_software_id(
         Wire {
@@ -1310,6 +1311,40 @@ fn rgb_rollback_stops_before_writing_if_the_unit_identity_changed() {
         .to_string();
     assert!(error.contains("Could not confirm restoration"));
     assert!(error.contains("The original receiver unit changed"));
+}
+
+#[test]
+fn changed_receiver_slot_after_successful_readback_is_unconfirmed() {
+    let device = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (0, 0, vec![0x81, 0], vec![0, 0, 0]),
+        (6, 5, vec![0], vec![0, 0, 0]),
+        (6, 5, vec![1, 1, 0], vec![1, 1, 0]),
+        (6, 5, vec![0], vec![0, 1, 0]),
+    ]);
+    let mut verified = 0;
+    let error = device
+        .set_host_mode(
+            true,
+            None,
+            &mut LightingSoftwareIds::default(),
+            |_, _| panic!("a replacement unit must not receive a recovery write"),
+            |_| {
+                verified += 1;
+                if verified == 1 {
+                    Ok(())
+                } else {
+                    Err(Error::Unavailable(
+                        "Receiver slot changed after readback".into(),
+                    ))
+                }
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Could not confirm the control mode on the original device"));
+    assert!(error.contains("Receiver slot changed after readback"));
+    assert_eq!(verified, 2);
 }
 
 #[test]

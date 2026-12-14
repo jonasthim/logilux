@@ -27,6 +27,10 @@ pub enum Error {
     HidppRejected { feature: u8, function: u8, code: u8 },
     #[error("Another HID++ command is using this interface")]
     HidBusy,
+    #[error(
+        "Background reads paused on this connection. Read the device manually or reconnect the receiver."
+    )]
+    BackgroundHidppPaused,
     #[error("Operation timed out")]
     Timeout,
 }

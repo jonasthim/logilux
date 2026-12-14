@@ -49,6 +49,7 @@ static int receiver_service;
 static int corrupt_restore_ack;
 static unsigned int refused_restore_writes;
 static int receiver_slot_replaced;
+static int slow_profile_reads;
 static int sibling_available_for_arming;
 /* Keep the sibling and replacement in distinguishable, already diverted states. */
 static uint8_t receiver_diversion[3] = {0, 0, 1};
@@ -98,6 +99,8 @@ static void fixture_action(int fd, uint8_t action, uint8_t endpoint) {
         refused_restore_writes = action == 5 ? 2 : 1;
     } else if (receiver_service && (action == 3 || action == 4)) {
         receiver_slot_replaced = action == 3;
+    } else if (receiver_service && (action == 10 || action == 11)) {
+        slow_profile_reads = action == 10;
     } else if (receiver_service && action == 6) {
         receiver_diversion[2] = 0;
         sibling_available_for_arming = 1;
@@ -278,6 +281,10 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     } else {
         fprintf(stderr, "Unexpected HID++ feature %u function %u\n", request[2], function);
         exit(1);
+    }
+    const uint8_t software_id = request[3] & 0x0f;
+    if (slow_profile_reads && endpoint != 0xff && software_id >= 2 && software_id <= 5) {
+        usleep(40000);
     }
     send_report(fd, reply, reply_length);
 }

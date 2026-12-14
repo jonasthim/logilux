@@ -187,7 +187,7 @@ impl Service {
         } else if let Some((key, target)) = self
             .profile_mappings
             .apply_next(now, |id| !self.pairing.blocks(id))
-            && let Err(error) = self.claim_profile_mapping(&key, target, now + IO_BUDGET)
+            && let Err(error) = self.claim_profile_mapping(&key, target)
         {
             self.profile_mappings.record_error(key, error);
         }
@@ -208,7 +208,7 @@ impl Service {
             .try_for_each(|control| self.require_native_mapping_idle(device, control))
     }
 
-    fn claim_profile_mapping(&mut self, key: &Key, target: u16, deadline: Instant) -> Result<()> {
+    fn claim_profile_mapping(&mut self, key: &Key, target: u16) -> Result<()> {
         let (device_id, control) = key;
         if self
             .button_macros
@@ -225,18 +225,8 @@ impl Service {
             ));
         }
         let (physical, connections) = discover_with_connections(&self.sysfs);
-        let mut device = self
-            .device_registry
-            .resolve_profile_endpoint(&physical, device_id)?;
-        if device.kind == "UNKNOWN" {
-            let endpoint = self
-                .read_hidpp_current(&connections, &device, deadline, super::HidppRead::Profile)?
-                .into_iter()
-                .find(|reply| reply.device.id == *device_id)
-                .ok_or_else(|| Error::Unavailable("The saved receiver unit is missing".into()))?;
-            device = endpoint.device.clone();
-            self.device_registry.observe_endpoint(endpoint);
-        }
+        let device = self.resolve_profile_button_device(&physical, &connections, device_id)?;
+        let deadline = Instant::now() + IO_BUDGET;
         let boot_id = boot_id()?;
         let proof = apply_profile_mapping(
             &self.sysfs,

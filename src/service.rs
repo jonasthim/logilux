@@ -36,6 +36,7 @@ type MacroJob = (
 pub static TERMINATE: AtomicBool = AtomicBool::new(false);
 const PROFILE_DEVICE_INTERVAL: Duration = Duration::from_millis(250);
 const PROFILE_DEVICE_BUDGET: Duration = Duration::from_millis(300);
+const PROFILE_BUTTON_DISCOVERY_BUDGET: Duration = Duration::from_millis(1200);
 struct VoiceBinding {
     profile: crate::voice::VoiceProfile,
     device_id: String,
@@ -2060,7 +2061,13 @@ impl Service {
                         } else {
                             HidppRead::Manual
                         },
-                    )?;
+                    );
+                    let entries = match entries {
+                        Err(Error::BackgroundHidppPaused) if automatic_read => {
+                            return Ok(Response::AutomaticHidppReadPaused { device_id });
+                        }
+                        result => result?,
+                    };
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
@@ -2352,16 +2359,28 @@ impl Service {
                         check_connection()?;
                         Ok(entries)
                     })().map_err(|error: Error| {
+                        let outcome = if verified {
+                            "The control mode was verified."
+                        } else {
+                            "The device acknowledged the change. Lighting ownership remains unverified."
+                        };
                         Error::Unavailable(format!(
-                            "Control command completed, but refreshing device settings failed: {error}. Read the current control mode before retrying."
+                            "{outcome} The settings refresh failed: {error}. Read live settings to refresh available controls."
                         ))
                     })?;
                     Ok((refresh, verified))
                 };
                 let result = switch_and_read();
-                check_connection()?;
+                if let Err(connection_error) = check_connection() {
+                    return Err(match result {
+                        Err(command_error) => {
+                            Error::Unavailable(format!("{command_error}\n{connection_error}"))
+                        }
+                        Ok(_) => connection_error,
+                    });
+                }
                 journal.write(software_ids).map_err(|error| Error::Unavailable(format!(
-                    "The lighting recovery record could not be updated: {error}. Read the control mode before retrying. {RECONNECT_LIGHTING_DEVICE}"
+                    "The lighting recovery record could not be updated: {error}. Read live settings to refresh available controls. {RECONNECT_LIGHTING_DEVICE}"
                 )))?;
                 drop(journal);
                 let (entries, verified) = result?;
@@ -2645,6 +2664,33 @@ impl Service {
         }
         Ok(Response::Snapshot(Box::new(self.snapshot()?)))
     }
+    fn resolve_profile_button_device(
+        &mut self,
+        physical: &[crate::devices::Device],
+        connections: &crate::devices::Connections,
+        device_id: &str,
+    ) -> Result<crate::devices::Device> {
+        let device = self
+            .device_registry
+            .resolve_profile_endpoint(physical, device_id)?;
+        if device.kind != "UNKNOWN" {
+            return Ok(device);
+        }
+        let endpoint = self
+            .read_hidpp_current(
+                connections,
+                &device,
+                Instant::now() + PROFILE_BUTTON_DISCOVERY_BUDGET,
+                HidppRead::Profile,
+            )?
+            .into_iter()
+            .find(|reply| reply.device.id == device_id)
+            .ok_or_else(|| Error::Unavailable("The saved receiver unit is missing".into()))?;
+        let device = endpoint.device.clone();
+        self.device_registry.observe_endpoint(endpoint);
+        Ok(device)
+    }
+
     fn read_hidpp_current(
         &self,
         connections: &crate::devices::Connections,
@@ -2680,13 +2726,15 @@ impl Service {
         check_connection()?;
         let mut ids = journal.read()?;
         let id = match read {
-            HidppRead::Manual => ids.available(None),
-            HidppRead::Automatic | HidppRead::Profile => ids.available_background(),
-        }
-        .ok_or_else(|| Error::Unavailable(match read {
-            HidppRead::Manual => "Reconnect the USB receiver, then read the paired device again.",
-            HidppRead::Automatic | HidppRead::Profile => "Background reads paused on this connection. Read the device manually or reconnect the receiver.",
-        }.into()))?;
+            HidppRead::Manual => ids.available(None).ok_or_else(|| {
+                Error::Unavailable(
+                    "Reconnect the USB receiver, then read the paired device again.".into(),
+                )
+            }),
+            HidppRead::Automatic | HidppRead::Profile => ids
+                .available_background()
+                .ok_or(Error::BackgroundHidppPaused),
+        }?;
         let mut in_flight = ids;
         in_flight.retire(id);
         journal.write(in_flight)?;

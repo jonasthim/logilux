@@ -477,6 +477,7 @@ mod tests {
         retired_reply: Option<Vec<u8>>,
         withhold_mode: bool,
         unit: u8,
+        kind_response: Option<u8>,
         replies: std::collections::VecDeque<Vec<u8>>,
     }
 
@@ -489,8 +490,9 @@ mod tests {
                 (0, 0) => {
                     reply[4] = match u16::from_be_bytes([data[4], data[5]]) {
                         3 => 2,
-                        5 => 5,
+                        5 if self.kind_response.is_some() => 5,
                         0x8100 => 6,
+                        0x2201 => 9,
                         _ => 0,
                     };
                 }
@@ -498,7 +500,10 @@ mod tests {
                     reply[4..17].copy_from_slice(&[1, 0, 0, 0, self.unit, 0, 0, 0, 1, 0, 2, 0, 3]);
                 }
                 (5, 0) => {}
-                (5, 2) => reply[4] = 3,
+                (5, 2) => reply[4] = self.kind_response.unwrap(),
+                (9, 0) => reply[4] = 1,
+                (9, 1) => reply[5..7].copy_from_slice(&800u16.to_be_bytes()),
+                (9, 2) => reply[5..7].copy_from_slice(&800u16.to_be_bytes()),
                 (6, 2) => {
                     if self.withhold_mode {
                         return Ok(());
@@ -546,12 +551,13 @@ mod tests {
                 identity: Some("00000001000100020003".into()),
             }),
         };
-        let open = |id, unit, withhold_mode, retired_reply| {
+        let open_with_kind = |id, unit, withhold_mode, retired_reply, kind_response| {
             Hidpp::connect_with_software_id(
                 ModeProbe {
                     retired_reply,
                     withhold_mode,
                     unit,
+                    kind_response,
                     replies: Default::default(),
                 },
                 1,
@@ -560,6 +566,9 @@ mod tests {
                 id,
             )
             .unwrap()
+        };
+        let open = |id, unit, withhold_mode, retired_reply| {
+            open_with_kind(id, unit, withhold_mode, retired_reply, Some(3))
         };
         let mut ids = LightingSoftwareIds::default();
         let first = ids.available(None).unwrap();
@@ -590,8 +599,22 @@ mod tests {
         assert_eq!(profile_endpoint[0].device.kind, "MOUSE");
         assert!(profile_endpoint[0].state.onboard_mode.is_none());
 
-        for _ in 0..5 {
+        for missing_kind in [None, Some(0xff)] {
+            let fallback = read_tracked_device(
+                open_with_kind(profile_id, 1, true, None, missing_kind),
+                &device,
+                false,
+                &mut ids,
+            )
+            .unwrap();
+            assert_eq!(fallback[0].device.kind, "MOUSE");
+            assert!(fallback[0].state.dpi.is_some());
+            assert!(fallback[0].state.onboard_mode.is_none());
+        }
+
+        for expected in [0x05, 0x04, 0x03, 0x02] {
             let background = ids.available_background().unwrap();
+            assert_eq!(background, expected);
             assert!(
                 read_tracked_device(open(background, 1, true, None), &device, true, &mut ids)
                     .is_err()
