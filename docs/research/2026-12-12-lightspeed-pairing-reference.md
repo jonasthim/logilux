@@ -208,10 +208,14 @@ A fresh inventory yields one approval for the eligible slots on that
 connection. Missing, empty and duplicate serials leave affected slots
 read-only. Approval is consumed by a valid selection. The worker locks the
 receiver interface and checks the product and serial before issuing one
-Disconnect. Success requires the selected slot to disappear and the other
-slot records to match the inventory before the write. A timeout waiting for the
-acknowledgement never sends a second write. The serial is kept within the
-daemon. An armed macro or pending restoration of button reporting or a
+Disconnect. It checks the other slots for a newly duplicated target serial
+before sending that command. Success requires the selected slot to disappear
+and the other slot records to match the inventory before the write. The worker
+also rereads any extended identities it obtained from those other slots. A
+changed or unreadable identity leaves removal unverified. Receivers that omit
+extended identity for another slot still get the basic inventory comparison.
+A timeout waiting for the acknowledgement never sends a second write. The
+serial stays within the daemon. An armed macro or pending restoration of button reporting or a
 profile mapping blocks removal of that slot. The service defers new automatic
 button changes on a receiver with a pairing operation in progress.
 
@@ -221,6 +225,15 @@ guest hidraw on CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0 with two
 emulated slots. The first approval failed after the slot returned a new serial
 for the same model. An updated approval removed slot 2 with exactly one
 Disconnect and left slot 7 visible. The desktop confirmation and readback
-passed at 940×640 on X11 and Weston Wayland. Physical receiver validation and
-pairing changes for HID++ feature `0x1894` remain open.
+passed at 940×640 on X11 and Weston Wayland.
+
+The published 0.44.0 daemon reported a successful removal in a CachyOS guest
+even when the remaining emulated slot changed its extended device identity
+under the same name and wireless product ID. The updated daemon reported an
+unverified removal on CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 6.8.0. Each run
+sent exactly one Disconnect. A separate CachyOS run with an unchanged peer
+identity confirmed removal. These tests use kernel hidraw and an emulated
+receiver.
+
+Physical receiver validation and pairing changes for HID++ feature `0x1894` remain open.
 [Synthetic removal confirmation](../images/unpair-slot.png).
