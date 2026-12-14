@@ -11,6 +11,7 @@ use std::{
 const RULES: &str = include_str!("../packaging/60-logilux.rules");
 const MODULES: &str = include_str!("../packaging/logilux.conf");
 const PREVIOUS_RULES: &str = include_str!("../packaging/device-access-v1.rules");
+const V2_RULES: &str = include_str!("../packaging/device-access-v2.rules");
 const LOCAL_RULES: &str = "etc/udev/rules.d/60-logilux.rules";
 const LOCAL_MODULES: &str = "etc/modules-load.d/logilux.conf";
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -81,7 +82,7 @@ fn check(root: &Path, uid: u32) -> Result<Status> {
     let rules = effective(root, "udev/rules.d", "60-logilux.rules", uid)?;
     if rules
         .as_deref()
-        .is_some_and(|value| value != RULES && value != PREVIOUS_RULES)
+        .is_some_and(|value| value != RULES && value != PREVIOUS_RULES && value != V2_RULES)
     {
         return Err(Error::Unavailable("Administrator override for 60-logilux.rules; review the effective /etc, /run or /usr/local/lib policy before setup.".into()));
     }

@@ -2086,6 +2086,7 @@ mod tests {
         app.automatic.reconcile(&[read.clone()], now);
         let due = now + std::time::Duration::from_secs(30);
         let ticket = app.automatic.next(Some(&id), due).unwrap();
+        app.readings.loading(&id);
         let request = Request::AutomaticReadDevice {
             device_id: id.clone(),
             connection_epoch: ticket.epoch,
@@ -2111,6 +2112,8 @@ mod tests {
             .unwrap();
         app.receive();
         assert!(app.automatic.paused(&id));
+        assert!(app.readings.status(&id).is_none());
+        assert_eq!(app.readings.current_stamp(&id), Some(at));
         assert_eq!(app.readings.last_read(&id), Some(at));
         assert!(app.readings.hidpp.contains_key(&id));
         read.stamp = Some(at + std::time::Duration::from_secs(32));

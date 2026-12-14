@@ -139,6 +139,11 @@ impl Readings {
     pub fn loading(&mut self, id: &str) {
         self.issues.insert(id.into(), "Reading device…");
     }
+    pub fn clear_loading(&mut self, id: &str) {
+        if self.issues.get(id) == Some(&"Reading device…") {
+            self.issues.remove(id);
+        }
+    }
     fn scope(&self, id: &str) -> Vec<String> {
         std::iter::once(id.to_owned())
             .chain(
