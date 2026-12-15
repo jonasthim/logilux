@@ -109,6 +109,12 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
             actual_rate(UNSUPPORTED_RATE)
             wait_for(lambda: lease_instance(source) is None,
                      "The unsupported automatic rate did not release its effects lease")
+            # Keep the unsupported recording alive through several recovery probes.
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                instance = lease_instance(source)
+                assert instance is None, ("A microphone lease was opened at 12 kHz", instance)
+                time.sleep(0.025)
         with capture(48000):
             actual_rate(48000)
             processed(previous_lease)
