@@ -98,6 +98,17 @@ previous USB connection.
 [Browser call rehearsal](research/2026-12-15-firefox-microphone-recording.md#change-effects-while-browsers-are-already-recording) ·
 [Camera control verification](research/2026-12-15-camera-kernel-controls.md).
 
+## Restore direct microphone effects after WirePlumber restarts
+
+Two mpv players kept their surround EQ after a private WirePlumber restart,
+but the 0.56.0 microphone helper exited and left the original recording dry.
+The development helper now reports the policy interruption through the
+activity query. The worker retires the old graph and verifies the last
+applied effects on the original input. The Arch package check restarts
+WirePlumber during an active recording and verifies that a saved, unapplied
+change stays pending.
+[Microphone policy restart checks](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
+
 ## Verify the default input and output after an audio restart
 
 When the previous devices reappear, Logilux checks whether they are still

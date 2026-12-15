@@ -120,3 +120,31 @@ private mic test through a forced 32→24→32 kHz change. In Dilla's test the
 Robot sidebands returned after recovery, and the original microphone input,
 headphone output, both streams, and system defaults stayed the same. The
 private tests used generated audio. Physical speech remains open.
+
+## Recover after a WirePlumber restart
+
+With two mpv players running 7.1 surround, the development PipeWire graph
+switched through 176.4 and 192 kHz and back to 48 kHz. A retained AUX0
+recorder on the regular microphone input measured Robot sidebands throughout
+those clock changes. Restarting WirePlumber left both playback streams
+processed. The original microphone helper exited when its policy marker
+disappeared, and the same recorder returned to a dry signal. The focused
+regression reproduced the failure independently with the 0.56.0 package
+candidate executables.
+
+The development helper reports a lost microphone policy as a missing graph
+through the existing activity query. The worker verifies retirement and
+opens a new lease on the original input using the last applied configuration.
+The combined test then measured Robot on the same recorder after restarting
+WirePlumber and after stopping playback EQ. Stopping microphone processing
+restored the dry signal. The tests used generated audio and no physical devices.
+
+The focused private regression passed with a saved edit pending. It verified
+the last applied boost on both the meter and recorded samples after restart,
+a fresh lease on the same source, and unchanged recorder and audio defaults.
+The existing forced and unforced graph-rate checks also passed.
+
+The helper-level package fixture verifies the missing-graph activity reply
+after the restart. Closing the helper's input then confirms detachment and
+the recorder returns to its dry signal. The separate duplicate-policy
+fixture still rejects overlapping policy owners.

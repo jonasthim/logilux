@@ -212,7 +212,7 @@ if [[ "$check" == all || "$check" == archlinux:base ]]; then
     test "$microphone_status" -eq 0
   done
   runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-graph" \
-    --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_graph_recovery.py \
+    --installed-wireplumber-eq-leases --expect-wireplumber-restart -- python3 /source/tests/microphone_graph_recovery.py \
     /usr/bin/logilux || microphone_status=$?
   find "$audio_qa/microphone-graph" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0

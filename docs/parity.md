@@ -92,6 +92,10 @@ Its private service test keeps generated mono and stereo inputs at six
 matching source and graph rates, including 16 and 24 kHz, and checks a 96 kHz
 input on a 48 kHz graph. Generated Robot audio recovers on the original
 recording through graph rate changes. Physical speech remains open.
+The development helper also recovers direct microphone effects after
+WirePlumber restarts over the same PipeWire session. The private package check
+verifies the last applied effects, the retained recording and unchanged
+endpoints. [Policy restart verification](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
 [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
 
 The development audio helper reports a policy conflict if separate PipeWire
