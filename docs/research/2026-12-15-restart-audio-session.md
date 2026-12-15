@@ -31,3 +31,11 @@ files and restarting the private WirePlumber process let the same service
 start Robot on the original input. The original source, recorder and audio
 defaults were retained. Stopping the effect returned the recording to the
 dry signal. The audio test used generated signals.
+
+A disposable Arch guest with the CachyOS 7.3.8 kernel and WirePlumber 0.5.21
+also exercised the actual systemd user unit. The X11 fixture completed 21
+commands, including confirming the restart from Logilux. The user manager
+replaced the old process and loaded the updated component. A generated Robot
+signal then reached the original recorder on the original input, with the
+input and output defaults preserved. The guest had no hardware audio
+devices or network adapter.
