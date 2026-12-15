@@ -279,6 +279,18 @@ def verify(binary):
                 )
                 assert lease_instance(source) == initial_lease
                 save("robot")
+                restart_peak = None
+                if restart_file := os.environ.get("LOGILUX_PRIVATE_WP_RESTART"):
+                    restart = Path(restart_file)
+                    assert restart == runtime.parent / "restart-wireplumber", restart
+                    restart.touch()
+                    initial_lease = processed(initial_lease)
+                    restart_peak = verify_peak()
+                    status = request("MicrophoneStatus")["voice"]
+                    assert status["settings"]["update_pending"], status
+                    assert abs(restart_peak["reported"] - boosted_peak["reported"]) < 0.02, (
+                        restart_peak, boosted_peak,
+                    )
                 start("RestartMicrophone")
                 graph_rate(96000)
                 high_rate_lease = processed(initial_lease)
@@ -341,6 +353,7 @@ def verify(binary):
                               "lost_idle_graph_reported": True, "missing_clock_reported": True,
                               "direct_meter_dry": dry_peak, "direct_meter_robot": character_peak,
                               "direct_meter_boosted_robot": boosted_peak,
+                              "applied_effects_after_policy_restart": restart_peak,
                               "transient_recovery": True, "recovery_cancelled_by_stop": True}))
         finally:
             stop_service()

@@ -392,10 +392,10 @@ shows the peak of the signal sent to apps during recording, including when
 effects are bypassed. The meter refreshes about four times a second while the
 Microphone page is visible and processing is running. It uses the existing
 recording path. **Activity unknown** appears while Logilux checks
-the running graph and recording connection. If PipeWire rebuilds the graph,
-Logilux tries to restore the applied effects on the same input, even while
-you are between calls or recordings. The development build retries during
-brief graph changes. Stop cancels recovery. If the graph remains unavailable,
+the running graph and recording connection. If PipeWire rebuilds the graph
+or WirePlumber restarts while the PipeWire session stays open, Logilux tries
+to restore the applied effects on the same input. It can recover between calls
+and while recording. Stop cancels recovery. If the graph remains unavailable,
 Logilux reports the error and offers Start again. After reconnecting a disconnected microphone, choose **Start
 microphone** to apply effects to the new connection. Use **System default**
 if your headset is already the default input. **Bypassed** means apps receive
