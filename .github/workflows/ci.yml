@@ -320,7 +320,7 @@ jobs:
       - *desktop_diagnostics
 
   audio_and_profiles:
-    name: Audio and application workflows
+    name: Audio and profile editing workflows
     needs: build
     runs-on: ubuntu-24.04
     steps:
@@ -356,6 +356,31 @@ jobs:
           QA_MODE=in_place_microphone LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/in-place-microphone-wayland" python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
           QA_MODE=missing_microphone_policy LOGILUX_UI_OUT="$PWD/target/missing-microphone-policy-x11" python3 tests/native_ui.py < tests/missing_microphone_policy_ui.jsonl
           QA_MODE=missing_microphone_policy LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/missing-microphone-policy-wayland" python3 tests/native_ui.py < tests/missing_microphone_policy_ui.jsonl
+      - name: Exercise Settings output volume and a disconnected selection
+        run: |
+          LOGILUX_UI_OUT="$PWD/target/settings-volume-x11" python3 tests/native_ui.py < tests/settings_volume_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/settings-volume-wayland" python3 tests/native_ui.py < tests/settings_volume_ui.jsonl
+      - name: Exercise saved headset surround formats on both desktops
+        run: |
+          LOGILUX_UI_OUT="$PWD/target/playback-surround-x11" python3 tests/native_ui.py < tests/playback_surround_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-surround-wayland" python3 tests/native_ui.py < tests/playback_surround_ui.jsonl
+      - name: Exercise saved EQ updates on the regular surround output
+        run: |
+          QA_MODE=in_place_surround LOGILUX_UI_OUT="$PWD/target/playback-direct-surround-x11" python3 tests/native_ui.py < tests/playback_direct_surround_ui.jsonl
+          QA_MODE=in_place_surround LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-direct-surround-wayland" python3 tests/native_ui.py < tests/playback_direct_surround_ui.jsonl
+      - *desktop_diagnostics
+
+  settings_and_applications:
+    name: Device settings and application profile workflows
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *linux_dependencies
+      - *download_native_qa
+      - *clear_native_qa_download
+      - *retry_native_qa_download
+      - *verify_native_qa
       - name: Exercise Linux wheel readback presentation
         run: |
           QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
@@ -383,22 +408,10 @@ jobs:
           python3 tests/brio_camera_ui.py
           LOGILUX_UI_OUT="$PWD/target/brio-camera-ui" python3 tests/native_ui.py < target/brio-camera-ui/commands.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/brio-camera-wayland-ui" python3 tests/native_ui.py < target/brio-camera-ui/commands.jsonl
-      - name: Exercise Settings output volume and a disconnected selection
-        run: |
-          LOGILUX_UI_OUT="$PWD/target/settings-volume-x11" python3 tests/native_ui.py < tests/settings_volume_ui.jsonl
-          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/settings-volume-wayland" python3 tests/native_ui.py < tests/settings_volume_ui.jsonl
       - name: Exercise saved-revision hardware Apply through synthetic IPC
         run: |
           LOGILUX_UI_OUT="$PWD/target/apply-revision-ui-x11" python3 tests/native_ui.py < tests/apply_revision_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/apply-revision-ui-wayland" python3 tests/native_ui.py < tests/apply_revision_ui.jsonl
-      - name: Exercise saved headset surround formats on both desktops
-        run: |
-          LOGILUX_UI_OUT="$PWD/target/playback-surround-x11" python3 tests/native_ui.py < tests/playback_surround_ui.jsonl
-          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-surround-wayland" python3 tests/native_ui.py < tests/playback_surround_ui.jsonl
-      - name: Exercise saved EQ updates on the regular surround output
-        run: |
-          QA_MODE=in_place_surround LOGILUX_UI_OUT="$PWD/target/playback-direct-surround-x11" python3 tests/native_ui.py < tests/playback_direct_surround_ui.jsonl
-          QA_MODE=in_place_surround LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-direct-surround-wayland" python3 tests/native_ui.py < tests/playback_direct_surround_ui.jsonl
       - name: Exercise Catalogue scrolling, keyboard navigation, search and window sizing
         run: |
           LOGILUX_UI_DESKTOP=1 LOGILUX_UI_OUT="$PWD/target/catalogue-tall-x11" python3 tests/native_ui.py < tests/catalogue_tall_ui.jsonl
@@ -460,7 +473,7 @@ jobs:
           retention-days: 7
 
   linux:
-    needs: [build, desktop, devices, audio_and_profiles, camera]
+    needs: [build, desktop, devices, audio_and_profiles, settings_and_applications, camera]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -470,12 +483,14 @@ jobs:
           DESKTOP_RESULT: ${{ needs.desktop.result }}
           DEVICES_RESULT: ${{ needs.devices.result }}
           AUDIO_AND_PROFILES_RESULT: ${{ needs.audio_and_profiles.result }}
+          SETTINGS_AND_APPLICATIONS_RESULT: ${{ needs.settings_and_applications.result }}
           CAMERA_RESULT: ${{ needs.camera.result }}
         run: |
-          printf 'Build %s\nDesktop %s\nDevices %s\nAudio and profiles %s\nCamera %s\n' \
-            "$BUILD_RESULT" "$DESKTOP_RESULT" "$DEVICES_RESULT" "$AUDIO_AND_PROFILES_RESULT" "$CAMERA_RESULT"
+          printf 'Build %s\nDesktop %s\nDevices %s\nAudio and profile editing %s\nDevice settings and applications %s\nCamera %s\n' \
+            "$BUILD_RESULT" "$DESKTOP_RESULT" "$DEVICES_RESULT" "$AUDIO_AND_PROFILES_RESULT" "$SETTINGS_AND_APPLICATIONS_RESULT" "$CAMERA_RESULT"
           test "$BUILD_RESULT" = success
           test "$DESKTOP_RESULT" = success
           test "$DEVICES_RESULT" = success
           test "$AUDIO_AND_PROFILES_RESULT" = success
+          test "$SETTINGS_AND_APPLICATIONS_RESULT" = success
           test "$CAMERA_RESULT" = success
