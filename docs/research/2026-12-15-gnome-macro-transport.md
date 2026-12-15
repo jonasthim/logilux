@@ -30,6 +30,10 @@ service stopped before typing the next step and left the second browser
 window unchanged. Revoking permission prevented another run. The fixture
 used a private desktop and no `/dev/uinput` or physical device.
 
-KDE's existing private portal transport tests and the GNOME installer tests
-also passed locally. The GNOME 50.1 product path needs its own end-to-end
-check.
+A separate headless GNOME Shell 50.1 session ran the same Logilux service
+against a native GTK 4 editor. It denied and granted access in the Shell
+prompt, replaced the selected text with the full Unicode string, rejected a
+second D-Bus connection, and refused playback after revocation. This case
+used a generated editor and did not exercise Return, an application switch,
+or a physical lock screen. KDE's existing private portal tests and the
+GNOME installer tests also passed locally.

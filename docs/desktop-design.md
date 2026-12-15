@@ -320,7 +320,8 @@ Wayland desktops.
 
 [Macro countdown verification](research/2026-12-12-macro-playback-focus.md) ·
 [X11 text verification](research/2026-12-14-x11-text-macros.md) ·
-[KDE Wayland text verification](research/2026-12-15-kde-wayland-text-macros.md).
+[KDE Wayland text verification](research/2026-12-15-kde-wayland-text-macros.md) ·
+[GNOME Wayland text verification](research/2026-12-15-gnome-macro-transport.md).
 
 ## Character voice control design
 
