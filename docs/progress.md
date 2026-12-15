@@ -9,6 +9,14 @@ published archive. [Release verification](research/2026-12-15-0.47.0-release-acc
 
 ## Verify the combined 0.47.0 candidate locally
 
+## Exercise the 0.48.0 candidate upgrade
+
+A private upgrade from the downloaded 0.47.0 AppImage to the local 0.48.0
+build retained the profile and replaced the idle daemon automatically. An
+explicit active restart retained the recorder and original microphone with
+the same audio defaults and measured Robot processing on both builds.
+[Candidate acceptance](research/2026-12-15-0.48.0-candidate-acceptance.md).
+
 Private X11 and KDE Wayland clients verified text playback. KDE stopped a
 macro during its delay when keyboard access ended. A private upgrade from
 0.46.0 preserved the profile and a retained recording. The combined fixture
