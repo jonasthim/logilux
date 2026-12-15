@@ -233,7 +233,9 @@ frames.
 An emulated USB device in a disposable Linux guest exercised the real
 `uvcvideo` capture path, disconnect, retry, and 15 → 30 → 15 fps restoration.
 Changing only the USB instance reading ended the follow-up preview while
-the driver could still deliver frames.
+the driver could still deliver frames. The 0.56.0 candidate recovered from
+four incomplete MJPEG frames on two guest kernels. Sustained frame loss
+ended the preview, restored the original format and allowed retry.
 [Kernel UVC verification](research/2026-12-15-camera-kernel-uvc.md).
 The desktop also closes an active preview when a controls read confirms a
 new connection for the same Gear entry. Generated X11 and Wayland tests
