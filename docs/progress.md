@@ -256,6 +256,15 @@ Isolated X11 and Wayland flows verified the warning with a synthetic older
 policy. The ordinary update and removal flow passed with a matching policy.
 [Settings screenshot](images/appimage-audio-setup/settings-direct-audio.png).
 
+## Verify late audio policy loading and detect duplicate owners
+
+A separate WirePlumber profile loaded the existing Logilux policy while a
+private recording was open. The recorder measured Robot on the same input
+and returned to dry audio after Stop. Loading a second copy reproduced
+ambiguous policy metadata. The audio helper now reports the conflict instead
+of accepting the last marker it saw.
+[Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
+
 ## Detect stale AppImage audio setup
 
 The 0.38.0 AppImage reported audio setup as installed after the staged

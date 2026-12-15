@@ -14,6 +14,8 @@ The installed package checks run `logilux --version`. The AppImage check
 compares the executable version with the release version.
 The Arch audio rehearsal checks that recovery keeps an unresolved microphone
 record while its PipeWire server is alive and clears it after that server exits.
+A separate Arch fixture exercises late policy loading with an active generated
+recording and verifies duplicate policy detection in the installed helper.
 [AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
 1. Update the version in both workspace manifests and `Cargo.lock`, and author

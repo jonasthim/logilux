@@ -75,6 +75,11 @@ Its private service test keeps generated mono and stereo inputs at all four
 advertised rates on the original device, including a 96 kHz input on a 48 kHz
 graph. [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
 
+The development audio helper reports a policy conflict if separate PipeWire
+metadata objects advertise the same Logilux effect. A private session with
+an existing recorder measured direct microphone effects after loading a
+separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
+
 Native packages offer an in-app restart of the already running WirePlumber
 user service when direct audio is unavailable. The app verifies a new running
 WirePlumber process. Starting the effect again checks direct routing.

@@ -384,8 +384,9 @@ playback. On desktops without a systemd user WirePlumber service, sign out and
 back in to load it. If Logilux was using its virtual route, choose **Stop
 microphone**, then **Start microphone** to check for direct audio again. Select your usual microphone in the calling
 or recording app. When direct audio is unavailable, select **Logilux
-Microphone** in that app to hear the processed signal. The fallback input has
-low automatic routing priority so an available regular microphone stays the
+Microphone** in that app to hear the processed signal. If more than one Logilux policy advertises the same direct audio effect, the
+development build reports a conflict. Direct audio requires one policy owner
+for that effect. The fallback input has low automatic routing priority so an available regular microphone stays the
 default under ordinary WirePlumber settings.
 
 Save, then use **Restart microphone** to hear edited settings on the current

@@ -222,6 +222,7 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 ```
 
 [Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
+
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
 integration targets in the guarded Ubuntu 22.04 container, after compilation and
@@ -236,6 +237,21 @@ Three pure configuration-guard tests run in CI with
 `python3 -m unittest discover -s tests -p test_private_audio.py`. Unknown hardware
 profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
 unset so older pulse servers do not append a second runtime subdirectory.
+
+To exercise late policy loading, build the matching desktop app, audio
+helper and LADSPA module. Start a private session without the bundled audio
+component. The fixture loads one copy after recording starts, then checks
+that duplicate policy markers are rejected.
+
+```sh
+cargo build --locked --all-features -p logilux -p logilux-pipewire-dsp
+audio_build=$(realpath target/debug)
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-policy-activation -- \
+  python3 tests/microphone_policy_late_activation.py "$audio_build/logilux-audio"
+```
+
+[Policy ownership verification](docs/research/2026-12-15-wireplumber-policy-ownership.md).
 
 For Ubuntu 22.04, use the
 [isolated audio image](tests/containers/audio-ubuntu22.Containerfile). Legacy Lua

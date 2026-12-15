@@ -21,6 +21,7 @@ name: Release packages
       - 'src/voice.rs'
       - 'src/voice/**'
       - 'tests/wireplumber_eq_recovery.py'
+      - 'tests/microphone_policy_late_activation.py'
       - 'examples/pipewire_policy_client.rs'
       - 'tests/test_private_audio.py'
       - 'tests/compiled_audio.py'
