@@ -550,6 +550,16 @@ and applies settings through the verified graph. The private service test
 exercises four matching source and graph rates and a 96 kHz source on a 48 kHz
 graph. [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
 
+## Keep direct microphone effects at 16 and 24 kHz
+
+The Rust microphone filter now accepts 16 and 24 kHz PipeWire graphs through
+its 48 kHz voice chain. Private tests kept the original input for generated
+mono and stereo capture. Robot recovered while the same recorder stayed open
+through graph rate changes, and Stop removed processing. Dilla measured all
+four character voices and Off at both rates on its original input and output.
+Initial Start on an unsupported 12 kHz graph still offers the virtual route.
+[Source and graph rate checks](research/2026-12-15-microphone-source-rates.md#16-and-24-khz-graphs).
+
 ## Recover direct microphone processing after graph changes
 
 The 0.37.0 build added 96 kHz PipeWire graphs through the 48 kHz
