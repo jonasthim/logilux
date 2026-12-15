@@ -209,7 +209,10 @@ graph supports direct effects. With direct effects ready, the
 Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
 when the selected input has an active recording link and a verified effects
-graph. **Activity unknown** appears while Logilux checks the connection or
+graph. When that graph reports levels, the Microphone page uses the existing
+meter and peak readout for the signal sent to the recorder. The readout clears
+when recording closes, processing stops or activity becomes unknown.
+**Activity unknown** appears while Logilux checks the connection or
 restores the effects graph, including between recordings. Recovery retries
 for up to four seconds on the same input. Stop stays available in all three
 states and cancels recovery.
@@ -230,7 +233,7 @@ current rate. **Stop microphone** ends either route from the same controls.
 
 ![Synthetic direct microphone ready for a recording app](images/in-place-microphone/microphone-waiting-for-audio.png)
 
-![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+![Synthetic microphone processing and level meter on an existing input](images/in-place-microphone/microphone-in-place.png)
 
 ![Synthetic microphone activity status after the check times out](images/in-place-microphone/microphone-activity-unknown.png)
 

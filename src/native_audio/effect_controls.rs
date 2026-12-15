@@ -170,6 +170,7 @@ struct Effect {
     graph: Uuid,
     kind: Kind,
     expected: Vec<f32>,
+    meter: bool,
 }
 
 #[derive(Default)]
@@ -247,6 +248,7 @@ impl Effect {
             graph: spec.graph,
             kind: Kind::Playback,
             expected: spec.gains.into(),
+            meter: false,
         })
     }
 
@@ -263,6 +265,7 @@ impl Effect {
             graph: spec.graph,
             kind: Kind::Microphone(spec.source.layout),
             expected: pipewire::voice_controls(&spec.config).into(),
+            meter: std::env::var_os(logilux::dsp::direct_meter::HELPER_ENV).is_some(),
         })
     }
 
@@ -292,6 +295,21 @@ impl Effect {
         Ok(effect)
     }
 
+    fn microphone_controls(&self, values: &[f32]) -> serde_json::Map<String, serde_json::Value> {
+        use logilux::dsp::direct_meter;
+
+        let mut controls = pipewire::microphone_control_object(values);
+        if self.meter {
+            controls.extend(
+                direct_meter::PORTS
+                    .into_iter()
+                    .zip(direct_meter::controls(self.graph))
+                    .map(|(name, value)| (name.into(), value.into())),
+            );
+        }
+        controls
+    }
+
     fn microphone_parameters(&self, values: &[f32]) -> String {
         let name = pipewire::microphone_instance_name(self.graph);
         let stereo = matches!(
@@ -308,7 +326,7 @@ impl Effect {
             "name": name,
             "label": label,
             "plugin": "liblogilux_pipewire_dsp",
-            "control": pipewire::microphone_control_object(values)
+            "control": self.microphone_controls(values)
         }] });
         if stereo {
             graph["inputs"] =
@@ -674,8 +692,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
             ("logilux.mic.instance", effect.graph.simple().to_string()),
             (
                 "logilux.mic.controls",
-                serde_json::Value::Object(pipewire::microphone_control_object(&effect.expected))
-                    .to_string(),
+                serde_json::Value::Object(effect.microphone_controls(&effect.expected)).to_string(),
             ),
         ])?;
         // Publish on the same core only after reporting its cookie.

@@ -6,7 +6,10 @@ use super::{
 use crate::{
     audio_update::{self, FollowState, Update},
     capture::SourceTarget,
-    dsp::{VoiceConfig, VoiceStream},
+    dsp::{
+        VoiceConfig, VoiceStream,
+        direct_meter::{HELPER_ENV, MeterOwner},
+    },
     error::{Error, Result},
     playback::process::{self, AudioHelper},
 };
@@ -40,6 +43,7 @@ struct Route {
     detach_unverified: bool,
     handoff_failure: Option<String>,
     activity: ActivityQuery,
+    meter: Option<MeterOwner>,
 }
 
 pub(crate) struct DirectCleanup {
@@ -109,6 +113,7 @@ fn request(
     command
         .env_remove(direct_journal::STATE_ENV)
         .env_remove(direct_journal::RECOVERY_SOCKET_ENV)
+        .env_remove(HELPER_ENV)
         .arg(action)
         .arg(
             json!({
@@ -176,6 +181,10 @@ impl Route {
     ) -> Result<Self> {
         let graph = Uuid::new_v4();
         let mut command = request(helper, action, &source, graph, config, None);
+        let meter = MeterOwner::start(graph).ok();
+        if meter.is_some() {
+            command.env(HELPER_ENV, "1");
+        }
         if let Some(state) = journal {
             command.env(direct_journal::STATE_ENV, state);
         }
@@ -193,6 +202,7 @@ impl Route {
             detach_unverified: false,
             handoff_failure: None,
             activity: ActivityQuery::Scheduled(Instant::now() + ACTIVITY_INTERVAL),
+            meter,
         })
     }
 
@@ -256,6 +266,7 @@ impl Route {
             if let Ok(mut status) = status.lock() {
                 status.phase = "Switching input".into();
                 status.error = None;
+                status.clear_direct_level();
             }
             let phase = self
                 .release_for_handoff(release_deadline, deadline, stop)
@@ -274,18 +285,18 @@ impl Route {
         // A killed helper can have written new controls before the reply.
         // Retire the graph if that update cannot be confirmed.
         self.unconfirmed = true;
-        let reply = process::output(
-            request(
-                &self.helper,
-                "set-mic",
-                &self.source,
-                self.graph,
-                config,
-                None,
-            ),
-            deadline,
-            stop,
-        )?;
+        let mut command = request(
+            &self.helper,
+            "set-mic",
+            &self.source,
+            self.graph,
+            config,
+            None,
+        );
+        if self.meter.is_some() {
+            command.env(HELPER_ENV, "1");
+        }
+        let reply = process::output(command, deadline, stop)?;
         if reply != b"Verified\n" {
             return Err(Error::Protocol("Unexpected microphone readback".into()));
         }
@@ -570,8 +581,16 @@ impl Job {
                                     MICROPHONE_ACTIVITY_UNKNOWN
                                 }
                             };
+                            let level = route.meter.as_mut().and_then(MeterOwner::take_level);
                             if let Ok(mut status) = shared.lock() {
                                 status.phase = phase.into();
+                                if let (MicrophoneActivity::Processing, Some((frames, peak))) = (activity, level) {
+                                    status.frames = frames;
+                                    status.peak = peak;
+                                    status.in_place_meter = true;
+                                } else {
+                                    status.clear_direct_level();
+                                }
                             }
                             if matches!(
                                 activity,
@@ -644,6 +663,10 @@ impl Job {
                                         *graph_missing_since = None;
                                         status.phase = phase.into();
                                     }
+                                    if let Some(meter) = &mut current_route.meter {
+                                        meter.take_level();
+                                    }
+                                    status.clear_direct_level();
                                     status.input.clone_from(&current_route.source.source);
                                     status.output.clone_from(&current_route.source.source);
                                     status.effects_bypassed = change.config.effects_bypassed();
@@ -707,6 +730,7 @@ impl Job {
                         (Some(error), None) => Some(error.to_string()),
                         (None, warning) => warning,
                     };
+                    status.clear_direct_level();
                     status.phase = if status.error.is_some() { "Failed" } else { "Stopped" }.into();
                 }
                 cleanup

@@ -362,7 +362,9 @@ updated component. [Stereo microphone measurements](docs/research/2026-12-13-lin
 **Waiting for audio** means the effects are ready. Start recording on your
 usual microphone. When the page says **Microphone effects are active on your
 selected input**, PipeWire has an active recording link and Logilux has
-verified the effects graph. **Activity unknown** appears while Logilux checks
+verified the effects graph. With the current audio component, the level meter
+shows the peak of the signal sent to apps during recording, including when
+effects are bypassed. It uses the existing recording path. **Activity unknown** appears while Logilux checks
 the running graph and recording connection. If PipeWire rebuilds the graph,
 Logilux tries to restore the applied effects on the same input, even while
 you are between calls or recordings. The development build retries during
