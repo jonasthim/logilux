@@ -3,10 +3,12 @@ use logilux::{
     client::Client,
     protocol::{BUILD_VERSION, Request, VERSION},
 };
+use rustix::fs::inotify;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Write},
+    mem::MaybeUninit,
     os::{
         fd::AsRawFd,
         unix::{
@@ -316,6 +318,17 @@ fn an_older_build_using_current_ipc_uses_atomic_idle_shutdown() {
         active: false,
         playback: false,
     });
+    // A previous daemon can stop between bind and publication.
+    let staged = fixture.state.path().join(".sock-new");
+    drop(UnixListener::bind(&staged).unwrap());
+    let watch =
+        inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+    inotify::add_watch(
+        &watch,
+        fixture.state.path(),
+        inotify::WatchFlags::CREATE | inotify::WatchFlags::MOVED_TO | inotify::WatchFlags::ATTRIB,
+    )
+    .unwrap();
     let result = fixture.cli();
     assert!(
         result.status.success(),
@@ -324,6 +337,30 @@ fn an_older_build_using_current_ipc_uses_atomic_idle_shutdown() {
     );
     assert!(fixture.calls().contains(&"ShutdownIfIdle".into()));
     assert!(!fixture.calls().contains(&"Shutdown".into()));
+
+    let mut buffer = [MaybeUninit::uninit(); 1024];
+    let mut events = inotify::Reader::new(watch, &mut buffer);
+    let mut socket_events = Vec::new();
+    loop {
+        match events.next() {
+            Ok(event) if event.file_name() == Some(c"service.sock") => {
+                socket_events.push(event.events());
+            }
+            Ok(_) => {}
+            Err(rustix::io::Errno::AGAIN) => break,
+            Err(error) => panic!("read service socket events: {error}"),
+        }
+    }
+    assert_eq!(socket_events, [inotify::ReadFlags::MOVED_TO]);
+    assert!(!staged.exists());
+    assert_eq!(
+        fs::metadata(fixture.state.path().join("service.sock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
 }
 
 #[test]

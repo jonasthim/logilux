@@ -4558,3 +4558,13 @@ when closed or when the user leaves the page.
 One Xbox G923 test also verifies that two matching driver layouts yield
 one sample from the connected interface.
 [Implementation and verification](research/2026-12-15-live-wheel-inputs.md).
+## Publish the service socket after it is ready
+
+The package run caught an upgrade attempt that saw the replacement socket
+between bind and permission setup. Logilux now binds under a staging name
+while holding the instance lock, sets the private permissions and publishes
+the socket atomically. The same-protocol upgrade regression records Linux
+filesystem events and checks the replacement mode. The former code published
+the socket and then changed its permissions. A stale staging socket left by a
+stopped daemon is removed during startup.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497).

@@ -8,6 +8,7 @@ use crate::{
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::{self, File, OpenOptions, TryLockError},
+    io,
     os::unix::{
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -123,6 +124,41 @@ fn private_state_directory(state: &Path) -> Result<()> {
         builder.recursive(true).mode(0o700).create(state)?;
     }
     Ok(())
+}
+
+fn publish_service_listener(socket: &Path) -> Result<UnixListener> {
+    // Keep the staging name shorter than service.sock for long state paths.
+    // The instance lock is held for staging, publication and cleanup.
+    let staging = socket.with_file_name(".sock-new");
+    match fs::symlink_metadata(&staging) {
+        Ok(metadata)
+            if metadata.file_type().is_socket()
+                && metadata.uid() == rustix::process::geteuid().as_raw() =>
+        {
+            fs::remove_file(&staging)?;
+        }
+        Ok(_) => {
+            return Err(Error::Unavailable(
+                "Service socket staging path is occupied by another file".into(),
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    // Publishing the bound path before chmod lets clients observe the
+    // initial permissions and reject a daemon that is still starting.
+    let listener = UnixListener::bind(&staging)?;
+    let publish = || -> Result<()> {
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        crate::client::upgrade::rename_no_replace(&staging, socket)
+    };
+    if let Err(error) = publish() {
+        let _ = fs::remove_file(staging);
+        return Err(error);
+    }
+    Ok(listener)
 }
 
 /// The standalone firmware command holds the service's hardware reservation
@@ -307,22 +343,20 @@ impl Service {
             .err()
             .map(|error| error.to_string());
         fs::set_permissions(state.join("profiles.db"), fs::Permissions::from_mode(0o600))?;
-        let listener = UnixListener::bind(&socket)?;
-        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-        listener.set_nonblocking(true)?;
         let previews = crate::camera::preview::PreviewSessions::new_with_sysfs(
             camera_helper.as_ref(),
             &sysfs,
         )?;
+        let camera_controls =
+            crate::camera::control_helper::ControlHelpers::new(camera_helper.as_ref())?;
+        let listener = publish_service_listener(&socket)?;
         let mut service = Self {
             listener,
             audio_helper: audio_helper.into(),
             sysfs,
             previews,
             camera_inventory: Box::new(move || crate::devices::discover(&camera_sysfs)),
-            camera_controls: crate::camera::control_helper::ControlHelpers::new(
-                camera_helper.as_ref(),
-            )?,
+            camera_controls,
             control_inventory: Box::new(move || crate::devices::discover(&control_sysfs)),
             shutdown_requested: false,
             _lock: lock,

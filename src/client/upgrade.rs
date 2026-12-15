@@ -6,6 +6,7 @@ use crate::{
     protocol::*,
 };
 pub use io::Peer as ServicePeer;
+pub(crate) use io::rename_no_replace;
 use std::{
     fmt, fs,
     io::Read,
