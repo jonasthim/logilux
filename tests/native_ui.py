@@ -865,6 +865,11 @@ try:
    active=snapshot['playback']
    assert active['in_place'] and active['phase']=='Running' and active['layout'] in ('Surround51','Surround71'),active
    active['surround_activity']=command['value']
+   first_request=len(requests)
+   deadline=time.monotonic()+7
+   while 'Snapshot' not in requests[first_request:]:
+    assert time.monotonic()<deadline, 'Headphones did not request the updated surround state'
+    time.sleep(.025)
    continue
   if action=='assert_playback':
    active=snapshot['playback'];assert active['phase']==command['phase'],active
