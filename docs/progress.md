@@ -1,3 +1,12 @@
+## Publish and verify 0.50.0
+
+The stable workflow published the tested release commit after the audio and
+clean-distribution package checks. All nine public assets matched their
+published digests. The AppImage mounted through FUSE, cleaned up its mount,
+and passed Dilla’s private character voice checks at 96 kHz on the original
+microphone and output. The AUR recipe is available as a release download.
+[Public release acceptance](research/2026-12-15-0.50.0-release-acceptance.md).
+
 ## Rehearse the 0.50.0 upgrade
 
 The local 0.50.0 build replaced the downloaded 0.49.0 AppImage’s idle
