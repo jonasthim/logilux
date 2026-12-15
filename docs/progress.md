@@ -96,6 +96,14 @@ exercised Playback EQ retry and the virtual microphone status. A separate
 private check verified the direct EQ cleanup guard on a suspended output.
 [Release upgrade verification](research/2026-12-15-release-upgrade-ci.md).
 
+## Verify the published 0.49.0 release
+
+All nine downloads matched their GitHub digests. The stable workflow passed
+the native package, portable archive, AppImage and AUR recipe checks. The
+downloaded AppImage passed all four character voices and Off in Dilla on its
+original input and output at 96 kHz with generated audio.
+[Release verification](research/2026-12-15-0.49.0-release-acceptance.md).
+
 ## Verify the combined 0.47.0 candidate locally
 
 ## Exercise the 0.48.0 candidate upgrade
@@ -559,6 +567,16 @@ and applies settings through the verified graph. The private service test
 exercises four matching source and graph rates and a 96 kHz source on a 48 kHz
 graph. [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
 
+## Keep direct microphone effects at 16 and 24 kHz
+
+The Rust microphone filter now accepts 16 and 24 kHz PipeWire graphs through
+its 48 kHz voice chain. Private tests kept the original input for generated
+mono and stereo capture. Robot recovered while the same recorder stayed open
+through graph rate changes, and Stop removed processing. Dilla measured all
+four character voices and Off at both rates on its original input and output.
+Initial Start on an unsupported 12 kHz graph still offers the virtual route.
+[Source and graph rate checks](research/2026-12-15-microphone-source-rates.md#16-and-24-khz-graphs).
+
 ## Recover direct microphone processing after graph changes
 
 The 0.37.0 build added 96 kHz PipeWire graphs through the 48 kHz
@@ -997,6 +1015,15 @@ that a zone with `0x04` alone prevents the entire operation. The synthetic
 desktop flows verify saving Wave and preserving an unavailable saved effect
 on X11 and Wayland. Physical lighting acceptance remains open.
 [Lighting verification](research/device-families.md#lighting-effect-availability).
+
+## Preview draft lighting effects
+
+The Lighting illustration now animates Breathing, Cycle and Wave from the
+draft brightness and period. Static uses the chosen colour and Off leaves the
+accents dark. The renderer caches the device shape and accent mask, and
+only repaints the animation while the preview is visible and focused. The
+preview runs in the desktop and sends no device commands.
+[Synthetic Wave preview](images/lighting-effects/lighting-wave.png).
 
 ## Check what Linux offers for firmware updates
 

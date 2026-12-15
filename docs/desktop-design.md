@@ -84,11 +84,16 @@ when Logilux reports that the first account owns the connection.
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
-effect appear in the editor. The device illustration shows the colour and
-brightness for Static and Breathing. Off, Cycle and Wave use neutral artwork.
-Cycle shows brightness and period when each zone advertises either supported
-Cycle variant. The editor uses one saved Cycle setting across those zones.
-Wave shows brightness and period when every zone supports the same variant.
+effect appear in the editor. **Draft preview** uses the colour, brightness
+and period while editing. Breathing changes intensity, Cycle changes the
+accent colour together, and Wave moves colour across the illustration. Off
+leaves the accents dark. The illustration uses schematic lighting accents.
+The generic device illustration previews the effect on its panels.
+The editor uses one saved Cycle setting across zones that advertise either
+supported Cycle variant. Wave is available when every zone advertises its
+supported variant.
+Save the profile and choose **Apply to device** to change the supported
+hardware settings.
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
 [Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
@@ -172,7 +177,7 @@ Connecting or disconnecting other devices preserves it.
 
 ![Staged G-SHIFT trigger change in a synthetic onboard profile](images/onboard-g-shift-trigger-draft.png)
 
-The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Since 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control adjusts gain recovery around the measured reference. Maximum attenuation sets an upper limit. The microphone transport shows up to 34 ms of signal cleanup delay at 48 kHz when noise reduction, gating, compression, band cleanup and limiting are enabled. Direct effects convert 32, 44.1, and 96 kHz graphs to the microphone chain’s 48 kHz rate. [Capture format verification](research/2026-12-13-microphone-capture-formats.md). Direct stereo processing keeps the left and right outputs separate and applies shared gate, compressor and limiter gain. [Stereo microphone measurements](research/2026-12-13-linked-stereo-microphone.md). [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
+The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Since 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control adjusts gain recovery around the measured reference. Maximum attenuation sets an upper limit. The microphone transport shows up to 34 ms of signal cleanup delay at 48 kHz when noise reduction, gating, compression, band cleanup and limiting are enabled. Direct effects convert 16, 24, 32, 44.1, and 96 kHz graphs to the microphone chain’s 48 kHz rate. [Capture format verification](research/2026-12-13-microphone-capture-formats.md). Direct stereo processing keeps the left and right outputs separate and applies shared gate, compressor and limiter gain. [Stereo microphone measurements](research/2026-12-13-linked-stereo-microphone.md). [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 ![Microphone delay shown on the Character panel](images/microphone-character-latency.png)
 
@@ -194,8 +199,9 @@ The screenshot uses a synthetic receiver and source.
 ## Microphone routing
 
 Direct effects depend on the live PipeWire graph and the installed audio
-component. A microphone advertising 32 or 96 kHz can stay selected in other
-apps when the graph supports direct effects. With direct effects ready, the
+component. The development build supports 16, 24, 32, 44.1, 48, and 96 kHz
+graphs. Your regular microphone can stay selected in other apps when the
+graph supports direct effects. With direct effects ready, the
 Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
 when the selected input has an active recording link and a verified effects

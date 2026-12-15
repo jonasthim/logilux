@@ -220,8 +220,9 @@ server quantum. The optimized Rust build keeps up with the PCM stream.
 
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
+The service test includes generated mono and stereo inputs at 16 and 24 kHz.
 The separate fixtures check which fallback reason survives Stop when the
-policy is missing or the graph rate is unsupported.
+policy is missing or the graph runs at an unsupported rate such as 12 kHz.
 Use your build output directory for `audio_build` if it differs from `target/debug`.
 
 ```sh
