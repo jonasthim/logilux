@@ -87,6 +87,14 @@ exercised Playback EQ retry and the virtual microphone status. A separate
 private check verified the direct EQ cleanup guard on a suspended output.
 [Release upgrade verification](research/2026-12-15-release-upgrade-ci.md).
 
+## Verify the published 0.49.0 release
+
+All nine downloads matched their GitHub digests. The stable workflow passed
+the native package, portable archive, AppImage and AUR recipe checks. The
+downloaded AppImage passed all four character voices and Off in Dilla on its
+original input and output at 96 kHz with generated audio.
+[Release verification](research/2026-12-15-0.49.0-release-acceptance.md).
+
 ## Verify the combined 0.47.0 candidate locally
 
 ## Exercise the 0.48.0 candidate upgrade
