@@ -3,7 +3,7 @@
 {"action":"click_text","text":"No repeat"}
 {"action":"click_text","text":"Repeat count"}
 {"action":"assert_text","contains":["Unsaved macro edits"]}
-{"action":"hold","ops":["AutomaticReadDevice"]}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
 {"action":"connect_fixture_camera"}
 {"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
 {"action":"click_text","text":"Save macro"}
@@ -13,7 +13,7 @@
 {"action":"assert_macros","names":["Push to mute"],"saved":{"name":"Push to mute","revision":2,"mode":{"Count":3},"steps":[{"KeyDown":57},{"Delay":50},{"KeyUp":57}]}}
 {"action":"click_text","text":"Repeat count"}
 {"action":"click_text","text":"No repeat"}
-{"action":"hold","ops":["AutomaticReadDevice"]}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-shortcut-camera"}
 {"action":"connect_fixture_camera","id":"qa-shortcut-camera"}
 {"action":"assert_auto_reads","minimum":{"qa-shortcut-camera":1},"timeout":5}
 {"action":"key","keys":["Control_L","s"]}

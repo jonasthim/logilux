@@ -40,7 +40,7 @@ add('assert_profiles',names=['Pending desktop','Gaming'])
 add('assert_ops',sequence=[],counts={'SaveProfile':4,'SelectProfile':0,'ApplyDevice':0,'StartMicrophone':0})
 # A background read can delay the save without blocking the dialog action.
 add('click',x=160,y=140);edit('Background read draft');target();modal()
-add('hold',ops=['AutomaticReadDevice']);add('connect_fixture_camera')
+add('hold',ops=['AutomaticReadDevice'],device_id='qa-background-camera');add('connect_fixture_camera')
 add('assert_auto_reads',minimum={'qa-background-camera':1},timeout=5)
 add('click_text',text='Save and switch')
 add('assert_text',contains=['Saving profile','Background read draft'])

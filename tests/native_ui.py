@@ -134,7 +134,7 @@ if os.environ.get('QA_MODE')=='application_focus':
  snapshot.update(profiles=[profile,linked],devices=[headset,camera,mouse],foreground_profile=linked['id'],application_detection='ready')
 service_build='0.8.4' if os.environ.get('QA_MODE')=='service_upgrade' else build_version
 if os.environ.get('QA_MODE')=='service_upgrade':snapshot['voice']['phase']='Processing'
-listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_ops=set();release_reply=threading.Event();release_reply.set()
+listener=thread=None;stop=threading.Event();requests=[];errors=[];fail_ops=set();held_reply=(frozenset(),None);release_reply=threading.Event();release_reply.set()
 restart_reply_input=None
 voice_baseline=None
 preview=PreviewFixture(stop,errors)
@@ -194,7 +194,9 @@ def serve():
     line=c.makefile('r').readline()
     if not line:continue
     req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
-    if op in held_ops and not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
+    held_ops,held_device=held_reply
+    if op in held_ops and (held_device is None or req['request']['data']['device_id']==held_device):
+     if not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
     if op in fail_ops:
      if op=='CancelMacro' and os.environ.get('QA_MODE')=='button_macro':
       snapshot['button_macros']=[]
@@ -1005,8 +1007,11 @@ try:
    assert os.environ.get('QA_MODE')=='firmware_updates'
    snapshot['firmware_install']['phase']=command['value']
   elif action=='fail':fail_ops.clear();fail_ops.update(command['ops'])
-  elif action=='hold':held_ops.clear();held_ops.update(command['ops']);release_reply.clear()
-  elif action=='release':held_ops.clear();release_reply.set()
+  elif action=='hold':
+   ops=frozenset(command['ops']);device_id=command.get('device_id')
+   assert device_id is None or ops=={'AutomaticReadDevice'},'A device filter requires an automatic read'
+   release_reply.clear();held_reply=(ops,device_id)
+  elif action=='release':held_reply=(frozenset(),None);release_reply.set()
   elif action=='assert_macros':
    assert sorted(m['name'] for m in snapshot['macros'])==sorted(command['names']),snapshot['macros']
    if 'saved' in command:
