@@ -1,3 +1,12 @@
+## Support both advertised LIGHTSYNC Cycle variants
+
+The public 0.48.0 app hid Cycle when a zone advertised only `0x15`.
+The development build resolves `0x03` or `0x15` per zone and uses the
+matching period and brightness layout. Generated wire tests cover
+both layouts in one RAM-only RGB apply and verify readback when
+available. The X11 and Wayland fixtures also save the same Cycle
+profile across both variants. [Sources and verification](research/device-families.md#lighting-effect-availability).
+
 ## Keep the focused Catalogue model visible
 
 The published 0.48.0 AppImage let Tab move focus below the Catalogue list
