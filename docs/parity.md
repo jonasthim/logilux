@@ -235,8 +235,9 @@ Published 0.14.0 / IPC14 carries auxiliary mono and stereo microphone layouts
 and auxiliary stereo output through native negotiation and route checks.
 Headphones automatically selects the only compatible output associated with
 the headset. Multiple compatible outputs offer a choice restricted to the same
-device. The service pins the selected output and rejects replacement during
-startup and playback. USB HID keys include the serial and port. Previous
+device. Start checks the output identity last shown in the desktop before
+allocating audio. The live label and worker hold that identity even when a
+replacement uses the same name. USB HID keys include the serial and port. Previous
 settings remain exportable and can be re-entered under the new key.
 [Audio routing acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
 

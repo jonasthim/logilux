@@ -529,10 +529,11 @@ def serve():
      layout=device_settings.get('playback_layout','Stereo')
      if op=='StartPlaybackEq':
       assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
-      assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
+      matches=[sink for sink in snapshot['audio'] if sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_')]
+      assert len(matches)==1 and matches[0]['volume_target']==data['expected_output'],('Wrong or stale EQ output',data,matches)
       mode=os.environ.get('QA_MODE')
       in_place=(mode=='in_place_playback' and layout=='Stereo') or (mode=='in_place_surround' and layout!='Stereo')
-      snapshot['playback'].update(in_place=in_place,surround_activity='Attached' if in_place and layout!='Stereo' else None,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'},
+      snapshot['playback'].update(in_place=in_place,surround_activity='Attached' if in_place and layout!='Stereo' else None,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],**data['expected_output'],'layout':'Stereo'},
                                   started_without_direct_policy=mode in ('missing_playback_policy','appimage_audio') and layout=='Stereo')
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']

@@ -36,6 +36,7 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                       'saved_surround_formats_render_directional_pcm_and_require_restart',
                       'saved_surround_formats_fall_back_after_the_late_helper_releases',
                       'a_connected_device_rejects_an_unassociated_output_before_allocating_audio',
+                      'queued_start_rejects_a_replacement_with_the_same_output_name',
                       'private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner',
                       'replacement_during_audio_inventory_cannot_receive_the_old_profile',
                       'service_preflight_and_worker_share_the_original_five_second_deadline',

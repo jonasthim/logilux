@@ -331,6 +331,7 @@ pub enum Request {
     StopMicrophone,
     StartPlaybackEq {
         sink: String,
+        expected_output: crate::audio::VolumeTarget,
         profile_id: Uuid,
         device_id: String,
         expected_revision: u64,

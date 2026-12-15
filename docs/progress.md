@@ -106,6 +106,18 @@ It kept the recorder and audio defaults through the handoff. The Arch
 recipe is available from the release.
 [0.51.0 acceptance](research/2026-12-15-0.51.0-release-acceptance.md).
 
+## Bind playback EQ to the observed output
+
+Start checks the PipeWire output identity shown in Headphones before
+allocating playback. If a replacement uses the same name, the running
+session shows its original output as unavailable. A private PipeWire
+test replaced the actual output under the same name, verified the stale
+Start was refused and started EQ on the fresh identity.
+The private cleanup test queues Start with the identity it observed before
+pausing WirePlumber. It verifies the service's cleanup refusal while the
+microphone stays active.
+[Headphones reconnect behavior](desktop-design.md#headphones-09-candidate).
+
 ## Keep KWin focus profiles tied to the observed process
 
 The foreground monitor keeps the process directory from KWin's focus
