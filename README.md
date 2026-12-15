@@ -604,7 +604,8 @@ and [service acceptance](docs/research/2026-12-09-camera-preview-service-accepta
 A physical StreamCam restored its 15 fps baseline after Stop or a client
 close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
-**Save macro** and Ctrl+S can queue one save behind a device settings read.
+**Save macro** and Ctrl+S can queue one save behind an automatic device
+settings read.
 Discard waits for pending operations so it uses the latest saved version.
 A macro is marked saved after the service confirms its content and next
 revision. Failures and newer edits leave the draft open.
