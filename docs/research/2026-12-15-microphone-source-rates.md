@@ -150,6 +150,21 @@ keep the file-backed fixture. The oscillator depends on a monitor link and
 stopped supplying PCM in a private WirePlumber restart trial.
 [PipeWire filter chain](https://docs.pipewire.org/page_module_filter_chain.html).
 
+### Dilla on a 192 kHz graph
+
+Dilla 0.2.0alpha39's built-in mic test ran against the 0.52.0 candidate
+in a private PipeWire 1.6.12 and WirePlumber 0.5.21 session. The graph
+ran at 192 kHz. Dilla captured the generated AUX0 source through its
+48 kHz stereo ALSA PipeWire stream. The original capture stream,
+playback stream, endpoint list and defaults stayed the same throughout
+Giant, Chipmunk, Robot, Radio and Off. No virtual Logilux input appeared.
+
+A recording of Dilla's playback measured the expected Giant and Chipmunk
+pitches at 250.28 and 561.87 Hz. Robot produced 305 and 445 Hz sidebands.
+Radio reduced the 12 kHz to 375 Hz amplitude ratio to about 11% of its
+initial value. Off returned the dominant tone to 375 Hz. This check used
+generated audio. Physical speech and a live call remain open.
+
 ## Stereo conversion callback cost
 
 The development converter mirrors its stereo history so a filter window is

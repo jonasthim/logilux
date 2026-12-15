@@ -1,3 +1,10 @@
+## Verify the 0.52.0 candidate with Dilla at 192 kHz
+
+Dilla 0.2.0alpha39 kept its original capture and playback streams while
+its mic test played Giant, Chipmunk, Robot, Radio and Off. The private
+PipeWire graph ran at 192 kHz and used a generated source.
+[Dilla signal and routing verification](research/2026-12-15-microphone-source-rates.md#dilla-on-a-192-khz-graph).
+
 ## Keep microphone setup buffers moving during control checks
 
 The temporary input setup stream now returns buffers on PipeWire's audio
