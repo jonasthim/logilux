@@ -1,7 +1,7 @@
 use super::{Mode, abi::*, interval::Interval, pixel_format, ranked_modes, stepped, unavailable};
 use crate::{
     camera::{
-        capture::{Dequeued, StreamIo},
+        capture::{Dequeued, StreamIo, preview_start_error},
         decode::{MAX_INPUT_BYTES, VideoFormat},
     },
     devices::Device,
@@ -400,14 +400,7 @@ impl StreamIo for NativeStreamIo {
                 {
                     last = error.into()
                 }
-                Err(crate::error::Error::Io(error))
-                    if error.raw_os_error() == Some(libc::EBUSY) =>
-                {
-                    return Err(unavailable(
-                        "Camera is busy. Close other apps using it and retry preview.",
-                    ));
-                }
-                Err(error) => return Err(error),
+                Err(error) => return Err(preview_start_error(error)),
             }
         }
         Err(last)

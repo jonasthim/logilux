@@ -239,9 +239,11 @@ missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.
 [Startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
 
-When a V4L2 driver refuses the first preview format change because the
-camera is busy, the error offers Retry preview with a concrete reason.
-The helper preserves restoration for formats it previously changed.
+A V4L2 busy response when opening the preview or starting capture offers
+**Retry preview**. Scripted driver tests cover denial on open, format change,
+buffer allocation and stream start. Cleanup frees owned buffers and retains
+restoration for formats Logilux previously changed. Generated X11 and Wayland
+flows cover using Enter to retry a failed preview and Space to stop capture.
 [Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
 
 Automatic HID++ settings and steering range discard a pending restore when

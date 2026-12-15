@@ -276,6 +276,7 @@ fn select_capture_in<T>(
     let entries = fs::read_dir(sysfs.join("class/video4linux"))
         .map_err(|e| Error::Unavailable(format!("Video devices: {e}")))?;
     let mut matches = Vec::new();
+    let mut busy = None;
     for entry in entries.flatten() {
         let Some(usb) = crate::devices::video::usb_parent(&entry.path().join("device")) else {
             continue;
@@ -284,15 +285,23 @@ fn select_capture_in<T>(
             continue;
         }
         let path = dev.join(entry.file_name());
-        if let Ok(Some(opened)) = probe(&path) {
-            if crate::devices::video::usb_parent(&entry.path().join("device")).as_ref()
-                != Some(selected_usb)
-            {
-                return Err(Error::Unavailable(
-                    "Video node changed USB identity while opening capture".into(),
-                ));
+        match probe(&path) {
+            Ok(Some(opened)) => {
+                if crate::devices::video::usb_parent(&entry.path().join("device")).as_ref()
+                    != Some(selected_usb)
+                {
+                    return Err(Error::Unavailable(
+                        "Video node changed USB identity while opening capture".into(),
+                    ));
+                }
+                matches.push((path, opened));
             }
-            matches.push((path, opened));
+            Err(Error::Io(error))
+                if preview_connection.is_some() && error.raw_os_error() == Some(libc::EBUSY) =>
+            {
+                busy = Some(Error::Io(error));
+            }
+            _ => {}
         }
     }
     let (fresh_after, locations_after) = crate::devices::discover_with_video_locations(sysfs);
@@ -308,9 +317,9 @@ fn select_capture_in<T>(
     verify_preview_connection(selected_usb, preview_connection)?;
     match matches.len() {
         1 => Ok(matches.remove(0)),
-        0 => Err(Error::Unavailable(
-            "No accessible capture node matches this camera's identity".into(),
-        )),
+        0 => Err(busy.unwrap_or_else(|| {
+            Error::Unavailable("No accessible capture node matches this camera's identity".into())
+        })),
         _ => Err(Error::Unavailable(
             "Multiple capture nodes match this camera; select a unique interface".into(),
         )),
@@ -558,6 +567,39 @@ mod node_identity_tests {
                 .0,
             dev.join("video4")
         );
+    }
+
+    #[test]
+    fn preview_open_preserves_busy_from_the_selected_camera_only() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "BRIO-A", &["video4", "video5"]);
+        usb_video(t.path(), "5-3", "BRIO-B", &["video6"]);
+        let usb = t.path().join("devices/usb5/5-2");
+        fs::write(usb.join("busnum"), "5").unwrap();
+        fs::write(usb.join("devnum"), "10").unwrap();
+        let cameras = crate::devices::discover(t.path());
+        let camera = cameras.iter().find(|d| d.id.ends_with("5-2")).unwrap();
+        let instance = crate::devices::video::instances(t.path())[&camera.id].to_string();
+        let dev = Path::new("/fake-dev");
+        let probe = |path: &Path| {
+            assert!(!path.ends_with("video6"), "do not probe another camera");
+            if path.ends_with("video4") {
+                return Err(std::io::Error::from_raw_os_error(libc::EBUSY).into());
+            }
+            Ok(None::<()>)
+        };
+        let error = select_capture_in(camera, t.path(), dev, Some(&instance), probe).unwrap_err();
+        assert!(matches!(error, Error::Io(e) if e.raw_os_error() == Some(libc::EBUSY)));
+
+        let available = select_capture_in(camera, t.path(), dev, Some(&instance), |path| {
+            if path.ends_with("video5") {
+                Ok(Some(()))
+            } else {
+                probe(path)
+            }
+        })
+        .unwrap();
+        assert_eq!(available.0, dev.join("video5"));
     }
 
     #[test]

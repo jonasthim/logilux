@@ -14,8 +14,8 @@ if args.case=='core':
   {'action':'wait','seconds':.8},
   {'action':'capture','path':'preview-wide-b.png'},
   {'action':'assert_preview_pixels','paths':['preview-wide-a.png','preview-wide-b.png']},
-  # Changing generated frames can change whole-window OCR segmentation.
-  {'action':'click_text','text':'Stop preview','region':[650,138,124,44]},
+  # Start keeps focus as the same control becomes Stop.
+  {'action':'key','keys':['space']},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_text','contains':['Start preview','unsaved']},
   {'action':'resize','width':940,'height':640},
@@ -70,7 +70,7 @@ elif args.case=='recovery':
   {'action':'capture','path':'preview-busy.png'},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'active':0}},
   {'action':'preview_fixture','mode':'replaced'},
-  {'action':'click_text','text':'Retry preview'},
+  {'action':'key','keys':['Return']},
   {'action':'assert_text','contains':['Retry preview','Camera connection changed','Refresh devices']},
   {'action':'capture','path':'preview-connection-changed.png'},
   {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'active':0,'frames':0}},
@@ -157,7 +157,8 @@ elif args.case=='no-profile':
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1},'minimum':{'frames':3}},
   {'action':'capture','path':'preview-no-profile.png'},
-  {'action':'click_text','text':'Stop preview','region':[500,135,118,46]},
+  # Read the label between the focus outline and the preview edge.
+  {'action':'click_text','text':'Stop preview','region':[516,149,94,20]},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
  ]

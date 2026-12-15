@@ -628,6 +628,8 @@ try:
      # Rounded borders can make PSM7 discard the whole line (Retry preview).
      # Read the actual interior too, retaining exact text and coordinate offsets.
      if not logo and height>=26:regions.append([x+4,y+4,width-8,height-8])
+     # Exclude the second border when a dark button has a lime focus ring.
+     if not logo and height>=36:regions.append([x+9,y+10,width-18,height-20])
   return regions
  def clipboard_text():
   if backend=='wayland':return session.clipboard_text()

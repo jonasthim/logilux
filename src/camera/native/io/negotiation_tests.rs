@@ -12,6 +12,7 @@ struct Kernel {
     optional_request: Option<libc::c_ulong>,
     reject_preferred: Option<i32>,
     busy_fallback: bool,
+    busy_on: Option<libc::c_ulong>,
     invalid_preferred: bool,
     fail_buffers: bool,
     fail_restore: bool,
@@ -158,6 +159,9 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
         REQBUFS => {
             let v = data.downcast_mut::<RequestBuffers>().unwrap();
             k.events.push(format!("buffers:{}", v.count));
+            if v.count > 0 && k.busy_on == Some(request) {
+                return error(libc::EBUSY);
+            }
             if k.fail_buffers && v.count > 0 {
                 return error(libc::ENOMEM);
             }
@@ -167,7 +171,9 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
             buffer.length = 4096;
             buffer.m.offset = 0;
         }
-        QBUF | STREAMON | STREAMOFF => {}
+        STREAMON if k.busy_on == Some(request) => return error(libc::EBUSY),
+        QBUF | STREAMON => {}
+        STREAMOFF => k.events.push("stream-off".into()),
         _ => panic!("unexpected ioctl {request:x}"),
     }
     Ok(())
@@ -183,6 +189,7 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
         optional_request: None,
         reject_preferred: None,
         busy_fallback: false,
+        busy_on: None,
         invalid_preferred: false,
         fail_buffers: false,
         fail_restore: false,
@@ -265,6 +272,50 @@ fn busy_fallback_preserves_restoration_owed_by_an_earlier_format_change() {
     io.restore_configuration().unwrap();
     assert_original(&k.borrow());
     assert!(error.to_string().contains("Camera is busy"), "{error}");
+}
+
+#[test]
+fn busy_capture_start_reports_retry_and_restores_owned_configuration() {
+    use crate::camera::capture::CaptureEngine;
+    use std::sync::Arc;
+
+    for request in [REQBUFS, STREAMON] {
+        let (io, kernel) = fixture();
+        io.file.set_len(4096).unwrap();
+        kernel.borrow_mut().busy_on = Some(request);
+        let Err(error) =
+            CaptureEngine::start(io, uuid::Uuid::new_v4(), Arc::new(AtomicBool::new(false)))
+        else {
+            panic!("busy capture must not start");
+        };
+        assert!(error.to_string().contains("Camera is busy"), "{error}");
+        let driver = kernel.borrow();
+        assert_original(&driver);
+        if request == REQBUFS {
+            assert_eq!(
+                driver.events,
+                [
+                    "get-format",
+                    "get-interval",
+                    "set-format",
+                    "buffers:3",
+                    "restore-format",
+                    "set-interval:1/24",
+                ],
+                "the losing file descriptor never acquired capture buffers"
+            );
+        } else {
+            let position = |name| {
+                driver
+                    .events
+                    .iter()
+                    .position(|event| event == name)
+                    .unwrap()
+            };
+            assert!(position("stream-off") < position("buffers:0"));
+            assert!(position("buffers:0") < position("restore-format"));
+        }
+    }
 }
 
 #[test]
