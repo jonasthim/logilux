@@ -130,3 +130,36 @@ workflow. Performance under competing load and physical inputs remains open.
 | 22.05 kHz | 763 | `c186df6a5dd6e2cb466aaa25365a5c9340d5b5d41859a7025316a150396e48ce` |
 | 176.4 kHz | 5,812 | `6d8f6bc2309708188d5d4a4ad5d9a59507f07ef5ef1911a84d350cf737d573ec` |
 | 192 kHz | 6,326 | `a797e2a1c2dbdeb21ec1d473872f96d6670cf7438322acf3e0d69118682a525b` |
+
+## Stereo conversion callback cost
+
+The development converter mirrors its stereo history so a filter window is
+contiguous and shares each coefficient across the two channels. It accumulates
+each channel in the original sample order. The mono converter uses the
+scalar circular history.
+
+The benchmark ran optimized LADSPA modules on one core of an AMD Ryzen 7
+7800X3D. Each trial processed two seconds of generated input in 1,024-frame
+callbacks. The stereo input used 375 and 6,170 Hz on the left and 1,650 and
+14,500 Hz on the right, with independent amplitudes. Both modules used the
+same input, Broadcaster 1 controls and benchmark process. The table gives
+median thread CPU time across three paired batches of five measured
+trials. The callback column gives the median of the three per-batch 95th
+percentiles after warmup.
+
+| Stereo graph rate | Previous CPU time per two seconds | Development CPU time per two seconds | Previous and development callback p95 |
+| --- | ---: | ---: | ---: |
+| 88.2 kHz | 37.15 ms | 30.50 ms | 276.7 µs / 229.3 µs |
+| 176.4 kHz | 49.49 ms | 33.58 ms | 206.9 µs / 145.5 µs |
+| 192 kHz | 49.21 ms | 35.07 ms | 199.1 µs / 145.0 µs |
+
+All 28 combinations of mono or stereo, seven graph rates and two control
+settings produced the same PCM hashes in both modules. The unit test also
+compares the two stereo outputs with independent mono runs across
+conversion windows.
+
+In a separate monitored replay, both baseline ALSA fixtures passed while
+sharing one CPU and their retained recorders reported zero errors in
+`pw-top`. The setup streams recorded errors during the run. The cause of
+the earlier missed amplitude checks with several local suites running
+remains open.

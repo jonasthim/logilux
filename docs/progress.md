@@ -1,3 +1,11 @@
+## Reduce CPU use during stereo microphone conversion
+
+The stereo converter reads each filter coefficient once for the frame. The
+channel histories and accumulation order are independent. Generated mono and
+stereo PCM matched word for word against the previous plugin. The high-rate
+CPU benchmark measures the complete microphone callback as well as the
+converter. [Callback measurements](research/2026-12-15-microphone-source-rates.md#stereo-conversion-callback-cost).
+
 ## Keep microphone effects on more PipeWire graph rates
 
 The direct microphone supports 22.05, 88.2, 176.4 and 192 kHz through its
