@@ -1,3 +1,10 @@
+## Confirm audio devices after a session restart
+
+Logilux checks for the previous microphone and output after systemd
+reports the new process. A session with a dummy output or missing
+microphone shows a recovery notice instead of prompting the user to
+start effects. [Audio restart recovery](research/2026-12-15-audio-restart-device-recovery.md).
+
 ## Publish and verify 0.51.0
 
 All nine downloads matched their published digests. A private upgrade

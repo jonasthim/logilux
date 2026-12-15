@@ -256,14 +256,18 @@ current rate. **Stop microphone** ends either route from the same controls.
 
 For native packages, **Restart audio session…** is available from the
 missing component message. The confirmation explains that the running audio
-session can be interrupted. A successful restart prompts the user to start
-the effect again and check direct routing. The AppImage opens Settings so
+session can be interrupted. After restarting, Logilux waits for the
+previous audio devices before prompting the user to start the effect and
+check direct routing. If it cannot confirm the devices are available, the
+notice directs the user to sound settings. The AppImage opens Settings so
 the user can check or update the staged files before restarting.
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png) ·
 [Reload instructions after stopping the synthetic microphone](images/in-place-microphone/microphone-policy-stopped.png)
 
 ![Audio restart confirmation in the synthetic microphone fixture](images/in-place-microphone/restart-audio-session.png)
+
+[Audio restart with a delayed microphone in the synthetic fixture](images/in-place-microphone/audio-restart-devices-pending.png)
 
 [Synthetic AppImage microphone fallback with the Settings shortcut](images/in-place-microphone/appimage-microphone-direct-setup.png)
 

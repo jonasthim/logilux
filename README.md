@@ -205,8 +205,9 @@ to match this AppImage. **Update direct audio setup** replaces those files.
 When they match, choose **Restart audio session…** to reload the user
 configuration and restart PipeWire and WirePlumber, including PipeWire’s
 PulseAudio service if it is running. Close calls and recordings before
-confirming. The next time you start an effect, Logilux checks whether
-it can use your regular device. Sign out and back in if your desktop cannot
+confirming. Logilux waits for the previous audio devices to become visible
+and directs you to sound settings if it cannot confirm their return. The
+next effect start checks whether it can use your regular device. Sign out and back in if your desktop cannot
 reload the component this way. **Remove setup** removes the files and takes
 effect after signing out and back in. If Settings reports a different system-installed audio policy,
 install a native Logilux package that matches the AppImage before signing
@@ -406,8 +407,9 @@ during setup.
 On a native installation, choose **Restart audio session…** when Logilux
 reports that direct audio was unavailable. Close calls and recordings first.
 Confirming reloads WirePlumber's installed policy and may briefly interrupt
-playback. On desktops without a systemd user WirePlumber service, sign out and
-back in to load it. If Logilux was using its virtual route, choose **Stop
+playback. Logilux checks for the previous input and output before reporting
+that the devices are back. On desktops without a systemd user WirePlumber
+service, sign out and back in to load it. If Logilux was using its virtual route, choose **Stop
 microphone**, then **Start microphone** to check for direct audio again. Select your usual microphone in the calling
 or recording app. When the title bar shows **Virtual mic**, select **Logilux
 Microphone** in that app to hear the processed signal. If more than one Logilux policy advertises the same direct audio effect, the

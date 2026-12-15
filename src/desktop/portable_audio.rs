@@ -1,4 +1,4 @@
-use super::*;
+use super::{audio_session::DevicesAfterRestart, *};
 use crate::portable_audio::{Installer, SetupStatus};
 use std::sync::mpsc::{self, TryRecvError};
 
@@ -15,7 +15,7 @@ struct JobResult {
 pub(super) struct Setup {
     installer: Option<Installer>,
     restart_program: Option<&'static str>,
-    restart_job: Option<Receiver<crate::error::Result<()>>>,
+    restart_job: Option<Receiver<crate::error::Result<DevicesAfterRestart>>>,
     pub(super) restart_confirmation: bool,
     readout: Option<Readout>,
     job: Option<Receiver<JobResult>>,
@@ -215,9 +215,16 @@ impl App {
                 setup.restart_job = None;
                 setup.refresh_pending |= setup.available();
                 self.notice = Some(match result {
-                    Ok(()) => (
-                        "Audio session restarted. Stop and start the Logilux effect again to check direct audio."
-                            .into(),
+                    Ok(DevicesAfterRestart::Returned) => (
+                        "Audio devices are back. Stop and start the Logilux effect to check direct audio.".into(),
+                        false,
+                    ),
+                    Ok(DevicesAfterRestart::WaitingForPrevious) => (
+                        "Audio services restarted. Check sound settings for your previous input and output.".into(),
+                        true,
+                    ),
+                    Ok(DevicesAfterRestart::PreviousUnknown) => (
+                        "Audio services restarted. Check that your input and output are available in sound settings.".into(),
                         false,
                     ),
                     Err(error) => (format!("Could not verify the audio restart. {error}"), true),
