@@ -297,11 +297,12 @@ impl App {
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
-        let ready = self.connected
+        let available = self.connected
             && !self.topology_pending
-            && self.pending == 0
             && self.firmware_check_pending.is_none()
             && !self.firmware_install_active();
+        let ready = available && self.pending == 0;
+        let can_review = available && self.pending <= usize::from(self.automatic.in_flight());
         let checking = self
             .firmware_check_pending
             .as_ref()
@@ -389,7 +390,7 @@ impl App {
                                 ui.label(format!("Available {version}"));
                                 if ui
                                     .add_enabled(
-                                        ready && self.firmware_confirmation.is_none(),
+                                        can_review && self.firmware_confirmation.is_none(),
                                         egui::Button::new(format!("Install {version}")),
                                     )
                                     .clicked()
@@ -1344,7 +1345,7 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         let reading = self.readings.hidpp.get(&d.id);
         let zones = reading.and_then(|state| state.lighting.as_ref());
         let supported = |effect: LightingEffect| {
-            effect.hidpp_id().is_some()
+            !effect.hidpp_ids().is_empty()
                 && (reading.is_none() || zones.is_some_and(|zones| zones.supports_effect(effect)))
         };
         let options: Vec<_> = [

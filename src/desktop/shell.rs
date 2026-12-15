@@ -46,7 +46,7 @@ impl App {
             camera_live: Default::default(),
             camera_editing: Default::default(),
             headphone_mode: Default::default(),
-            microphone_selection: String::new(),
+            microphone_selections: Default::default(),
             microphone_retry_input: None,
             presets_voice: true,
             voice_panel: VoicePanel::Equalizer,
@@ -117,19 +117,20 @@ impl App {
             ));
             return;
         }
-        let Some(profile) = self.editor.draft.as_ref().and_then(|p| {
-            self.editor
-                .snapshot
-                .profiles
-                .iter()
-                .find(|saved| saved.id == p.id)
-        }) else {
+        let Some(profile_id) = self.editor.draft.as_ref().map(|profile| profile.id) else {
             return;
         };
         let Some(device_id) = self.editor.selected_device.clone() else {
             return;
         };
-        if !profile.devices.contains_key(&device_id) || !self.microphone_input_available() {
+        let Some(expected_revision) = self.microphone_saved_revision(profile_id, &device_id) else {
+            self.notice = Some((
+                "Save microphone settings for this device before restarting.".into(),
+                true,
+            ));
+            return;
+        };
+        if !self.microphone_input_available() {
             self.notice = Some((
                 "Choose an available raw microphone input before restarting.".into(),
                 true,
@@ -139,9 +140,9 @@ impl App {
         if let Some(source) = self.microphone_input(&device_id) {
             self.send(Request::RestartMicrophone {
                 source,
-                profile_id: profile.id,
+                profile_id,
                 device_id,
-                expected_revision: profile.revision,
+                expected_revision,
             });
         }
     }
@@ -477,7 +478,7 @@ impl App {
                         if (button_macro || button_restore)
                             && ui
                                 .add_enabled(
-                                    self.connected && self.pending == 0,
+                                    self.button_restore_ready(),
                                     egui::Button::new(
                                         RichText::new(if button_macro {
                                             "Stop macro"
@@ -844,7 +845,13 @@ impl App {
                                 } else if microphone && self.microphone_changes_pending() {
                                     "Saved · restart to hear changes".into()
                                 } else if microphone && self.microphone_restart_needed() {
-                                    "Input changed · restart microphone".into()
+                                    if device.as_ref().is_some_and(|device| {
+                                        self.microphone_owned_by_another_device(&device.id)
+                                    }) {
+                                        "Switch microphone settings".into()
+                                    } else {
+                                        "Input changed · restart microphone".into()
+                                    }
                                 } else {
                                     format!(
                                         "Saved to {}{}",
@@ -872,7 +879,11 @@ impl App {
                                 {
                                     if widgets::action(
                                         ui,
-                                        !self.microphone_restart_blocked() && self.microphone_input_available(),
+                                        !self.microphone_restart_blocked()
+                                            && self.microphone_input_available()
+                                            && device.as_ref().is_some_and(|device| {
+                                                self.microphone_saved_revision(profile.id, &device.id).is_some()
+                                            }),
                                         "Restart microphone",
                                     )
                                     .clicked()
@@ -1094,7 +1105,8 @@ mod tests {
                 target: "node".into(),
                 association: None,
             });
-        app.microphone_selection = "synthetic".into();
+        app.microphone_selections
+            .insert("headset".into(), "synthetic".into());
         app.editor.snapshot.voice.phase = "Processing".into();
         app.editor.snapshot.voice.input = "synthetic".into();
         app.editor.snapshot.voice.settings = Some(crate::voice::VoiceSettingsStatus {
@@ -1550,7 +1562,8 @@ mod tests {
         let mut second = a.editor.snapshot.audio_sources[0].clone();
         second.name = "second".into();
         a.editor.snapshot.audio_sources.push(second);
-        a.microphone_selection = "second".into();
+        a.microphone_selections
+            .insert("headset".into(), "second".into());
         assert!(!a.editor.dirty && !a.microphone_changes_pending());
         assert!(a.device_dock_visible(), "input-only change hides Restart");
         a.restart_voice();
@@ -1559,6 +1572,31 @@ mod tests {
         );
         assert!(requests.try_recv().is_err());
     }
+
+    #[test]
+    fn switching_device_settings_on_the_same_input_requires_a_saved_profile_entry() {
+        let (mut app, requests, _events, _state) = app();
+        let profile_id = app.editor.draft.as_ref().unwrap().id;
+        app.editor.selected_device = Some("yeti".into());
+        app.microphone_selections
+            .insert("yeti".into(), "synthetic".into());
+        assert!(app.microphone_restart_needed());
+        app.restart_voice();
+        assert!(requests.try_recv().is_err());
+
+        app.editor.snapshot.profiles[0]
+            .devices
+            .insert("yeti".into(), DeviceSettings::default());
+        app.restart_voice();
+        assert!(matches!(
+            requests.recv().unwrap(),
+            Request::RestartMicrophone {
+                source, device_id, expected_revision: 1, profile_id: requested_profile
+            } if source.name() == "synthetic" && device_id == "yeti" && requested_profile == profile_id
+        ));
+        assert!(requests.try_recv().is_err());
+    }
+
     #[test]
     fn rendering_preserves_explicit_or_live_microphone_identity() {
         for (selected, live, expected) in [
@@ -1567,7 +1605,11 @@ mod tests {
             ("", "vanished", "vanished"),
         ] {
             let (mut a, requests, _events, _t) = app();
-            a.microphone_selection = selected.into();
+            a.microphone_selections.remove("headset");
+            if !selected.is_empty() {
+                a.microphone_selections
+                    .insert("headset".into(), selected.into());
+            }
             a.editor.snapshot.voice.input = live.into();
             let mut preferred = a.editor.snapshot.audio_sources[0].clone();
             preferred.name = "PRO_X_2_preferred".into();
@@ -1593,7 +1635,12 @@ mod tests {
                 a.voice_controls(ui, &device, id, &mut config, &mut changed)
             });
             output.textures_delta.clear();
-            assert_eq!(a.microphone_selection, selected);
+            assert_eq!(
+                a.microphone_selections
+                    .get("headset")
+                    .map_or("", String::as_str),
+                selected
+            );
             assert_eq!(a.microphone_input("headset").unwrap().name(), expected);
             assert!(requests.try_recv().is_err());
             if expected != "synthetic" {
@@ -1649,7 +1696,8 @@ mod tests {
         a.restart_voice();
         assert!(requests.try_recv().is_err());
         a.editor.dirty = false;
-        a.microphone_selection = "missing".into();
+        a.microphone_selections
+            .insert("headset".into(), "missing".into());
         a.restart_voice();
         assert!(requests.try_recv().is_err());
     }
@@ -1743,7 +1791,7 @@ mod tests {
     #[test]
     fn automatic_restart_retries_the_requested_input_after_a_mismatch() {
         let (mut app, requests, events, _state) = app();
-        app.microphone_selection.clear();
+        app.microphone_selections.remove("headset");
         set_microphone_update_pending(&mut app.editor.snapshot.voice, true);
         app.restart_voice();
         let restart = requests.recv().unwrap();
@@ -1756,7 +1804,7 @@ mod tests {
             })
             .unwrap();
         app.receive();
-        assert!(app.microphone_selection.is_empty());
+        assert!(app.microphone_selections.is_empty());
         assert_eq!(app.editor.snapshot.voice.input, "other");
         app.restart_voice();
         assert!(matches!(requests.recv().unwrap(),

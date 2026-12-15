@@ -715,8 +715,9 @@ QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python
 ```
 
 The Lighting fixtures use two synthetic zones. Run with `QA_LIGHTING_WAVE=1`
-to test saving an advertised Wave, or use the mixed-zone fixture to check
-that an unavailable saved Wave stays visible. Repeat both commands with
+to verify that the same Cycle control saves across two different advertised
+Cycle variants, then save Wave. The second fixture checks that an unavailable
+saved Wave stays visible. Repeat both desktop commands with
 `LOGILUX_UI_BACKEND=wayland` for Wayland.
 
 ```bash
@@ -768,6 +769,8 @@ input list to reflect each synthetic inventory change before selecting a source.
 cargo test --locked --lib capture_association_tests
 LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
+QA_MODE=microphone_device_scope LOGILUX_UI_OUT="$PWD/target/microphone-device-scope-x11" python3 tests/native_ui.py < tests/microphone_device_scope_ui.jsonl
+QA_MODE=microphone_device_scope LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/microphone-device-scope-wayland" python3 tests/native_ui.py < tests/microphone_device_scope_ui.jsonl
 ```
 
 ### Microphone release handoff

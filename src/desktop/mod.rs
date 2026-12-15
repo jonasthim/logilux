@@ -109,7 +109,7 @@ struct App {
     camera_live: camera_live::State,
     camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
-    microphone_selection: String,
+    microphone_selections: std::collections::BTreeMap<String, String>,
     microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
     presets_voice: bool,
     voice_panel: VoicePanel,
@@ -199,6 +199,11 @@ impl App {
 
     fn hardware_apply_ready(&self, device_id: &str) -> bool {
         self.device_action_ready(device_id) && !self.editor.dirty && !self.camera_live.busy()
+    }
+
+    fn button_restore_ready(&self) -> bool {
+        // The worker can queue one restore behind a read-only device poll.
+        self.connected && self.pending <= usize::from(self.automatic.in_flight())
     }
 
     fn send(&mut self, request: Request) {

@@ -91,8 +91,12 @@ leaves the accents dark. The illustration uses schematic lighting accents.
 The generic device illustration previews the effect on its panels.
 Save the profile and choose **Apply to device** to change the supported
 hardware settings.
+Cycle shows brightness and period when each zone advertises either supported
+Cycle variant. The editor uses one saved Cycle setting across those zones.
+Wave shows brightness and period when every zone supports the same variant.
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
+[Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
@@ -188,9 +192,13 @@ receiver and profile. [Receiver microphone](images/headset-microphone-mixer/rece
 The microphone picker shows the input associated with the selected USB
 device when there is exactly one compatible source. It prompts for a choice
 when the association is unavailable or ambiguous. Explicit choices remain
-visible if disconnected, and a running input stays selected during processing.
-The screenshot uses a synthetic receiver and source.
-[Automatic microphone input](images/associated-microphone/automatic-microphone.png)
+visible if disconnected and belong to the device page where they were made.
+A running input stays selected on its own device page. Another device page
+shows its own choice and offers **Restart microphone** when an available
+input can take over. Visiting that page leaves the running audio alone.
+Both screenshots use synthetic audio sources and devices.
+[Automatic microphone input](images/associated-microphone/automatic-microphone.png) ·
+[Another device while processing](images/associated-microphone/microphone-device-scope.png).
 
 ## Microphone routing
 
@@ -611,7 +619,9 @@ exact saved values, explicit request counts and the separate audio evidence.
 The Device tab reads installed versions on first visit for eligible HID
 connections. **Refresh versions** retries a read. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
-contact. A connection change invalidates the displayed result.
+contact. **Hardware revision · Device code** displays the raw hexadecimal
+value from Device Information when available. A connection change
+invalidates the displayed result.
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
 inventory and upgrade metadata. The button for that device shows
@@ -620,10 +630,10 @@ commands stay available. Cameras and audio devices can use this check without
 a HID interface. It shows available versions, an empty result, or why the
 device could not be matched. If fwupd changes the matching entry or installed
 version during the lookup, run **Check for updates** again. Select an offered
-version, review the device and both versions, then choose **Confirm firmware
-update**. Automatic device reads wait while the confirmation is visible, so
-they cannot disable the button during the click. **Back** dismisses the
-confirmation and resumes normal reads. The title bar shows **Updating
+version to open the review, even during an automatic device read. Review the
+device and both versions, then choose **Confirm firmware update** after any
+ongoing read finishes. New automatic reads wait while the review is visible.
+**Back** dismisses the confirmation and resumes normal reads. The title bar shows **Updating
 firmware** while the background service runs the operation. The service keeps
 status available during the update. Device operations and service restart wait
 until the update finishes. A verified result shows the installed version. A
@@ -731,7 +741,8 @@ grant keyboard access in **Macros** before arming a macro that contains text.
 Ending that permission stops text playback and restores its trigger buttons.
 Key-only macros can stay armed on the same device. Use **Restore
 button** in the panel or **Stop macro** in the title bar, including after
-leaving Assignments. If restoration fails, the panel offers **Retry restore**.
+leaving Assignments. A restore requested during an automatic device read runs
+when that read finishes. If restoration fails, the panel offers **Retry restore**.
 Stopping or observing a changed session clears the displayed mapping. Read the
 button again to see the restored settings. Arming lasts for the current session.
 If the original receiver slot no longer identifies the armed unit, restoration

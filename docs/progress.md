@@ -1,3 +1,34 @@
+## Rehearse the 0.50.0 upgrade
+
+The local 0.50.0 build replaced the downloaded 0.49.0 AppImage’s idle
+daemon. An explicit handoff kept the original recorder, input, saved
+profile and audio defaults, and restored the measured Robot effect on
+the new service. [Candidate checks](research/2026-12-15-0.50.0-candidate-acceptance.md).
+
+## Keep microphone input choices on their device page
+
+The Yeti page used to inherit the explicit microphone input chosen for a
+running headset session. The picker now uses the Yeti’s own automatic or
+manual choice and leaves the headset session active until Restart. X11 and
+Wayland verify the switch and restore the headset’s manual choice on return.
+[Microphone routing verification](research/2026-12-11-associated-microphone-input.md#separate-selections-for-each-gear-device).
+
+## Show the PRO X 2 hardware revision code
+
+The Device page and CLI include the raw hardware revision code alongside
+the firmware inventory. The attached receiver reported `0xFF` and
+Bootloader 0.02. Its board-revision mapping and the powered headset read
+remain open. [Readback and fixtures](research/2026-12-11-firmware-inventory.md#hardware-revision-code).
+
+## Support both advertised LIGHTSYNC Cycle variants
+
+The public 0.48.0 app hid Cycle when a zone advertised only `0x15`.
+The development build resolves `0x03` or `0x15` per zone and uses the
+matching period and brightness layout. Generated wire tests cover
+both layouts in one RAM-only RGB apply and verify readback when
+available. The X11 and Wayland fixtures also save the same Cycle
+profile across both variants. [Sources and verification](research/device-families.md#lighting-effect-availability).
+
 ## Keep the focused Catalogue model visible
 
 The published 0.48.0 AppImage let Tab move focus below the Catalogue list
@@ -478,6 +509,12 @@ read began. The confirmation stayed open without sending the install
 request. The desktop now defers automatic reads while the confirmation
 is open on the selected device. The scheduler regression verifies that a
 due read waits and resumes after dismissal.
+
+A later Wayland run lost the **Install** click before the confirmation
+opened. The version review opens during an automatic device read, and
+the confirm button waits for that read to finish. The native fixtures
+hold a camera read and verify that the review opens and the installation
+only starts after the read finishes and the user confirms.
 
 ## Keep explicit service restart approval with the queued action
 
@@ -1191,6 +1228,14 @@ microphone audio through a live buffer-size change. All public payloads
 matched the checksum manifest. The tag and build receipt identify the tested
 source. The AUR recipe is included with the downloads.
 [Release verification](research/2026-12-12-0.27.0-release-acceptance.md).
+
+## Keep button restoration available during a background read
+
+A hosted Wayland run lost a Restore button click while the app was reading
+another device. The native fixture now holds an automatic camera read while
+restoration is requested twice. The desktop queues the first request behind
+the read, then restores the button once. The service still checks the
+receiver connection before writing.
 
 ## Store profile button bindings by device
 

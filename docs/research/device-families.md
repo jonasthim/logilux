@@ -42,8 +42,8 @@ physical compatibility with every firmware version.
   Zero/unknown and complete/charging statuses are decoded per feature; a coarse
   level is displayed without a fabricated exact percentage.
 - Lighting8070/8071 enumerates zones and each effect's runtime index. Off, Static,
-  Breathing, Cycle and Wave `0x16` are encoded when every zone advertises the
-  selected effect. Destination byte `0` for `8070` and `1` for `8071` both
+  Breathing, Cycle (`0x03` and `0x15`) and Wave `0x16` are encoded when every zone
+  advertises a supported variant. Destination byte `0` for `8070` and `1` for `8071` both
   select volatile storage. Logilux verifies `8070` readback where available
   and reports command acknowledgement for `8071`.
 - Enable software control / Return control to device are explicit actions.
@@ -150,6 +150,16 @@ response fails before the first write. X11 and Wayland fixtures cover both
 selecting and saving Wave on two compatible zones and preserving an existing
 saved Wave on mixed zones. The desktop fixtures send no hardware operations.
 [Wave parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1254-L1258).
+
+The Cycle editor accepts either advertised ID per zone. The encoder prefers
+`0x03` when a zone advertises both. For `0x15` it sets full saturation and
+uses the saved period and brightness. An external G515 capture records an
+RGB Effects cluster with `0x15` as its Cycle entry. Generated responses
+exercise both layouts in one RAM-only RGB write and verify the full
+response for readable colour LEDs. X11 and Weston can save one Cycle
+setting in the mixed-variant fixture. Physical Logilux validation is
+pending. [Cycle parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1249-L1253) ·
+[G515 capability capture](https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/hardware-log.md#0x8071-rgbeffects).
 
 Wire5 prevents an old service from silently omitting receiver routing/state.
 Profile/database schema4 prevents older builds from accepting newly supported
