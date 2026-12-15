@@ -26,8 +26,21 @@ impl DeviceMonitor for Monitor {
     }
     fn drain(&mut self) -> io::Result<Vec<DeviceChange>> {
         let mut changed = Vec::new();
+        let mut events = self.0.iter();
         // Bound each drain so continuous events cannot monopolize the worker.
-        for event in self.0.iter().take(128) {
+        for _ in 0..128 {
+            // The iterator maps every null libudev reply to None. Check the
+            // thread-local errno before treating a dropped event as queue end.
+            // SAFETY: this writes the current Linux thread's errno only.
+            unsafe { *libc::__errno_location() = 0 };
+            let Some(event) = events.next() else {
+                let error = io::Error::last_os_error();
+                match error.raw_os_error() {
+                    Some(0 | libc::EAGAIN) => break,
+                    Some(libc::EINTR) => continue,
+                    _ => return Err(error),
+                }
+            };
             if matches!(
                 event.event_type(),
                 udev::EventType::Add

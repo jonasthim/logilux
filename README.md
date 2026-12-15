@@ -776,7 +776,10 @@ automatic arming off. [Profile button macro verification](docs/research/2026-12-
 Device changes wake discovery through processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
-unavailable or an event is missed. Supported camera, PRO X2 and HID++ controls
+unavailable or an event is missed. If the event socket fails, Logilux reconnects
+in the background and refreshes the device list before accepting adjustments.
+[Device-event recovery checks](docs/research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+Supported camera, PRO X2 and HID++ controls
 read automatically on connection/reconnection and refresh every30seconds while
 the app is open. The selected device goes first; reads run one at a time after
 pending user actions. Failures retry after2s and5s, then wait for a manual

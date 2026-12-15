@@ -23,3 +23,27 @@ unavailable when inventory is stale, the service is unreachable, the device
 is missing or the profile needs saving. The HID++ fixtures verify the command
 and available readback. Physical lighting and button-macro acceptance remain
 open.
+
+## Restore the device-event subscription
+
+Linux can report a lost netlink event as `ENOBUFS`. The udev iterator normally
+returns the same end-of-iteration value for this error and for an empty queue.
+The desktop checks the receive error, invalidates the previous device readings,
+and attempts to subscribe again. If subscribing fails, the same worker keeps
+polling inventory and retries the subscription at the status refresh interval.
+The next successful subscription triggers a full inventory refresh.
+[Linux netlink receive errors](https://man7.org/linux/man-pages/man7/netlink.7.html).
+
+The worker fixtures inject a startup failure and a runtime socket interruption.
+They verify that events on a recovered socket trigger discovery and that an
+event during the recovery snapshot makes the worker request a new snapshot
+before accepting adjustments. An already queued wheel adjustment is withheld,
+and a microphone Stop request completes while the inventory is stale.
+
+A separate check injected one `ENOBUFS` result at the libudev receive call
+in the native desktop. The published 0.54.0 AppImage, verified against its
+release digest, opened only the original subscription and continued polling.
+The development app opened a second subscription on both X11 and Weston
+Wayland. Each desktop verified automatic StreamCam control reads, a
+disconnect and reconnect, and preservation of unsaved settings at 940 × 640.
+The camera and service data were synthetic.
