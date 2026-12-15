@@ -386,27 +386,6 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
         names.sort();
         names
     };
-    let wait_for_suspend = || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let output = std::process::Command::new("pw-dump").output().unwrap();
-            assert!(output.status.success());
-            let nodes: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-            let sink = nodes
-                .iter()
-                .find(|node| node["info"]["props"]["node.name"].as_str() == Some(server.output()))
-                .expect("selected PipeWire sink");
-            if sink["info"]["state"] == "suspended" {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "expected the selected sink to suspend after setup, got {}",
-                sink["info"]["state"]
-            );
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    };
     let before = outputs();
     let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
     assert_eq!(active.phase, "Running");
@@ -419,7 +398,7 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
     profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
     profile = save(&client, profile);
     assert!(update(&client, &original, DEVICE_ID).is_err());
-    wait_for_suspend();
+    wait_for_sink_suspend(server.output());
     let updated = playback(update(&client, &profile, DEVICE_ID).unwrap());
     assert_eq!(updated.phase, "Running");
     assert!(updated.in_place);
@@ -427,7 +406,7 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
     assert_eq!(updated.gains[5], 6.);
     assert_eq!(updated.owner.unwrap().revision, profile.revision);
     assert_eq!(outputs(), before);
-    wait_for_suspend();
+    wait_for_sink_suspend(server.output());
     let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
     assert_eq!(outputs(), before);
@@ -633,6 +612,28 @@ exec "$root/native" "$@"
     assert_eq!(routes(), initial_routes);
 }
 
+fn wait_for_sink_suspend(name: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let output = std::process::Command::new("pw-dump").output().unwrap();
+        assert!(output.status.success());
+        let nodes: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let sink = nodes
+            .iter()
+            .find(|node| node["info"]["props"]["node.name"].as_str() == Some(name))
+            .expect("selected PipeWire sink");
+        if sink["info"]["state"] == "suspended" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected the selected sink to suspend after setup, got {}",
+            sink["info"]["state"]
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 #[test]
 #[ignore = "requires an owned private WirePlumber and the built LADSPA module"]
 fn direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper() {
@@ -730,6 +731,9 @@ exec "$root/native" "$@"
     };
     let policy = private_pid("/usr/bin/wireplumber", None);
     let original = private_pid(native, Some(server.output()));
+    if !interrupt_replacement {
+        wait_for_sink_suspend(server.output());
+    }
     if interrupt_replacement {
         fs::write(fixture.path().join("hold-next"), "").unwrap();
         assert_eq!(unsafe { libc::kill(original, libc::SIGKILL) }, 0);
@@ -756,6 +760,30 @@ exec "$root/native" "$@"
     }
     assert_eq!(unsafe { libc::kill(policy, libc::SIGSTOP) }, 0);
     let paused = ResumePolicy(policy);
+    if !interrupt_replacement {
+        // Force a read with no matching controls while this adapter cannot
+        // negotiate. An empty suspended Props reply cannot certify detachment.
+        let target = active.target.as_ref().unwrap();
+        let gains = [0.0; 10];
+        let spec = serde_json::json!({
+            "sink": target.name,
+            "serial": target.serial,
+            "graph": uuid::Uuid::new_v4(),
+            "gains": gains,
+        });
+        let verification = Command::new(native)
+            .args(["verify-eq-detached", &spec.to_string()])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&verification.stderr);
+        assert!(
+            !verification.status.success()
+                && (error.contains("WirePlumber did not release the Logilux audio graph")
+                    || error.contains("Operation timed out")),
+            "unexpected detachment reply: stdout={} stderr={error}",
+            String::from_utf8_lossy(&verification.stdout),
+        );
+    }
     if interrupt_replacement {
         fs::remove_file(fixture.path().join("hold-next")).unwrap();
         let refused = client.request(Request::Shutdown).unwrap_err();

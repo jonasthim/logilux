@@ -44,3 +44,11 @@ The routing guidance moved the surround-format menu while EQ was running.
 The saved-format and direct-surround fixtures now open the menu from its
 label and check the same saved format, restart and update requests. Both
 fixtures passed on private X11 and Weston sessions.
+
+A separate private fixture waited for a synthetic output to suspend and
+paused its WirePlumber process. The previous verifier reported `Detached`
+when the suspended adapter returned no matching controls. The revised helper
+requires a running adapter with the same running-state generation through
+the entire readback. A short silent stream wakes the original output if
+needed. The test checks that the verifier rejects the suspended read, then
+that Stop, Start and an independent recorder work after WirePlumber resumes.
