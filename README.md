@@ -335,6 +335,8 @@ On the PRO X 2 **Microphone** page, **Receiver microphone** shows the USB
 receiver's input gain and mute status. Set **Input gain** and choose
 **Apply input gain**, or use **Mute input** and **Unmute input**. These changes
 take effect across apps using that receiver and work without a profile.
+If a background device read is running, the adjustment waits for that read
+before Logilux checks the receiver and applies the change.
 If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
@@ -452,7 +454,9 @@ attempt. A disconnected output requires starting EQ on the new connection.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
 reports the timeout. After the route closes, use **Start EQ** to try again.
-If cleanup still needs attention, use **Stop EQ** to retry it.
+If cleanup still needs attention, use **Stop EQ** to retry it. When a direct
+output is suspended, Logilux temporarily wakes it with silence so it can
+verify that the previous EQ graph has been removed.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
