@@ -3,10 +3,11 @@
 {"action":"click_text","text":"No repeat"}
 {"action":"click_text","text":"Repeat count"}
 {"action":"assert_text","contains":["Unsaved macro edits"]}
+{"action":"locate_text","text":"Save macro","region":[856,744,108,40]}
 {"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
 {"action":"connect_fixture_camera"}
 {"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
-{"action":"click_text","text":"Save macro","region":[856,744,108,40]}
+{"action":"click_last_text_target"}
 {"action":"click_last_text_target"}
 {"action":"release"}
 {"action":"assert_ops","sequence":["SaveMacro"],"counts":{"SaveMacro":1,"RunMacro":0}}
