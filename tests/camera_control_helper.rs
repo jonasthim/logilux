@@ -9,7 +9,7 @@ use logilux::camera::{
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     sync::Arc,
     time::{Duration, Instant},
@@ -271,14 +271,30 @@ fn native_control_parser_rejects_bad_commands_before_device_work() {
 fn retained_app_survives_replacement() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("app");
-    fs::copy(fixture(), &path).unwrap();
+    let replacement = root.path().join("replacement");
+    // Open writable descriptors in a subprocess so concurrent test launches
+    // cannot inherit a writer for the executable this test pins.
+    let stage = |source: &Path, destination: &Path| {
+        let copy = Command::new("cp")
+            .arg(source)
+            .arg(destination)
+            .output()
+            .unwrap();
+        assert!(
+            copy.status.success(),
+            "{}",
+            String::from_utf8_lossy(&copy.stderr)
+        );
+    };
+    stage(&fixture(), &path);
+    stage(Path::new("/bin/false"), &replacement);
     let mut helper = ControlHelpers::new(&path).unwrap();
-    fs::remove_file(&path).unwrap();
-    fs::copy("/bin/false", &path).unwrap();
-    assert!(matches!(
-        helper.execute(request()).unwrap().outcome,
-        Adjustment::Verified { .. }
-    ));
+    fs::rename(replacement, &path).unwrap();
+    let outcome = helper.execute(request()).unwrap().outcome;
+    assert!(
+        matches!(outcome, Adjustment::Verified { .. }),
+        "{outcome:?}"
+    );
 }
 
 #[test]
