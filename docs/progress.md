@@ -1,9 +1,10 @@
-## Make camera switch states readable
+## Keep microphone input choices on their device page
 
-The Image page now shows **On** or **Off** for camera switches and wraps
-long driver control names. The image processing fixture checks both switch
-labels during preview and after Discard restores their original values.
-[Camera control checks](research/2026-12-12-camera-image-processing.md).
+The Yeti page used to inherit the explicit microphone input chosen for a
+running headset session. The picker now uses the Yeti’s own automatic or
+manual choice and leaves the headset session active until Restart. X11 and
+Wayland verify the switch and restore the headset’s manual choice on return.
+[Microphone routing verification](research/2026-12-11-associated-microphone-input.md#separate-selections-for-each-gear-device).
 
 ## Keep the focused Catalogue model visible
 
@@ -1628,6 +1629,13 @@ controls when the Linux driver reports them. The 21-command private X11 and
 Wayland flows each verified three edits and three readback-confirmed restores.
 The host StreamCam inventory did not expose these controls.
 [Image processing verification](research/2026-12-12-camera-image-processing.md).
+
+## Make camera switch states readable
+
+The Image page now shows **On** or **Off** for camera switches and wraps
+long driver control names. The image processing fixture checks both switch
+labels during preview and after Discard restores their original values.
+[Camera control checks](research/2026-12-12-camera-image-processing.md).
 
 ## Direct audio setup in the AppImage
 
