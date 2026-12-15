@@ -240,7 +240,8 @@ These screenshots use synthetic audio sources and devices.
 
 Direct effects depend on the live PipeWire graph and the installed audio
 component. The development build supports 16, 22.05, 24, 32, 44.1, 48,
-88.2, 96, 176.4, and 192 kHz graphs. Your regular microphone can stay
+88.2, 96, 176.4, and 192 kHz graphs. The converter keeps more high-frequency
+detail at the four rates above 48 kHz. Your regular microphone can stay
 selected in other apps when the graph supports direct effects. With direct
 effects ready, the Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear

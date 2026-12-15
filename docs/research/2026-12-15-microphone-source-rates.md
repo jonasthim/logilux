@@ -197,3 +197,41 @@ sharing one CPU and their retained recorders reported zero errors in
 `pw-top`. The setup streams recorded errors during the run. The cause of
 the earlier missed amplitude checks with several local suites running
 remains open.
+
+## Upper passband on fast graphs
+
+An isolated native stereo reference ran 2,040 guarded calls at each of
+88.2, 96, 176.4 and 192 kHz. The conversion-only case used generated impulses
+to cover every clock phase. A separate generated 20 kHz tone through the
+optimized Rust plugin confirmed the impulse measurement. The columns give
+retained amplitude as a percentage of the original.
+
+| PipeWire graph | Native reference | Previous Rust converter | Development converter |
+| --- | ---: | ---: | ---: |
+| 88.2 kHz | 99.93% | 98.06% | 99.77% |
+| 96 kHz | 99.94% | 96.94% | 99.73% |
+| 176.4 kHz | 99.93% | 83.60% | 93.84% |
+| 192 kHz | 99.93% | 81.48% | 91.94% |
+
+The exact development module also processed a 30 kHz test tone on each
+graph. Its 18 kHz alias stayed below 0.09% of the input amplitude. The alias
+rose from 0.036% to 0.085% at 176.4 kHz, and fell from 0.140% to 0.039% at
+192 kHz. Generated stereo conversion replays from 16 through 48 kHz matched
+the previous module byte for byte.
+
+The first wider filter changed the delay into the 48 kHz cleanup chain
+and increased the 176.4 kHz Broadcaster 1 waveform error in two independent
+synthetic captures. The revised design retains the 64-tap input delay at
+176.4 and 192 kHz and uses a lighter taper there. Its left and right RMS
+errors on the first 176.4 kHz capture fell from 0.001773 and 0.004585 to
+0.001578 and 0.004352. Both channels also improved in the second capture.
+The additional 96 kHz and 192 kHz captures measured small increases on
+their right channels. These are sample comparisons after latency
+alignment. Physical listening, other presets at these rates and exact
+reference conversion remain open.
+
+Private PipeWire 1.6.12 sessions replayed all four character effects, signal
+cleanup and Stop at 88.2, 96, 176.4 and 192 kHz. Each ALSA capture retained
+the same stream, the selected synthetic AUX0 input and the original default
+devices. The DSP tests also compare stereo with separately processed mono
+channels and check passband and anti-alias behavior across the tested rates.
