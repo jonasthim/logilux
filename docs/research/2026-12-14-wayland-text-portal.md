@@ -101,3 +101,27 @@ object, so this path was not exercised there. Accessibility insertion also
 needs acceptance on other toolkits and with selections or focus changes
 before it can serve as macro playback. Typing Return and inserting a line
 break are distinct operations in applications that bind actions to keys.
+
+## Browser editors on GNOME Wayland
+
+Chromium 156.0.8078.4 with renderer accessibility enabled exposed its
+focused HTML textarea as editable to AT-SPI on nested GNOME Shell 46.2.
+The object supported `Text` and omitted `EditableText`, so the probe sent
+no accessibility edit. The original DOM value and the input event count
+stayed the same.
+
+The Shell input method inserted the whole test string, including emoji and
+an embedded line break, at the caret in the same native Wayland browser.
+Chromium passed with its default options and with `--enable-wayland-ime`.
+The page reported input events with no extra keyboard event. A separate
+probe replaced a highlighted substring while retaining the surrounding
+text. Its temporary Shell handler rejected an incorrect target PID and
+refused the read-only field after focus changed. Both rejected requests
+left the page unchanged. The guard used GNOME Shell’s current input focus
+state, which is an internal API.
+[GNOME Shell 46.2 input method](https://github.com/GNOME/gnome-shell/blob/46.2/js/misc/inputMethod.js).
+
+These tests support investigating a GNOME input-method route for ordinary
+browser and GTK editors. The experimental fixture has no published macro
+endpoint. Product integration still needs session consent, focus and
+lock handling, cancellation, and native coverage on newer GNOME sessions.
