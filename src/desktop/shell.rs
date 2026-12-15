@@ -440,8 +440,10 @@ impl App {
                                 .button(
                                     RichText::new(if !self.voice_running() {
                                         "Mic starting  Stop"
-                                    } else if self.editor.snapshot.voice.in_place
-                                        && self.editor.snapshot.voice.phase == "Waiting for audio"
+                                    } else if !self.editor.snapshot.voice.in_place {
+                                        "Virtual mic  Stop"
+                                    } else if self.editor.snapshot.voice.phase
+                                        == "Waiting for audio"
                                     {
                                         "Mic ready  Stop"
                                     } else if self.editor.snapshot.voice.phase
