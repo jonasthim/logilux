@@ -914,5 +914,7 @@ cargo test --release --locked --test highpass --test native_limiter --test nativ
 
 Three additional PipeWire tests are opt-in and use synthetic sources only. No vendor executable, installer, UI bundle, encrypted depot, private research workspace or vendor artwork is distributed. Numerical preset/measurement data includes provenance. GPL-3.0-or-later; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Settings also offers **Repair device access** to reapply an installed policy
-after deferred activation, with explicit administrator authentication.
+Gear checks the installed policy on **Refresh**. Gear and Settings also
+recheck when you return to them or refocus Logilux. Settings offers
+**Repair device access** to reapply an installed policy after deferred
+activation, with explicit administrator authentication.

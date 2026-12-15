@@ -51,6 +51,14 @@ and Vintage and Broadcaster 1 limits are retained. The captures use generated
 input. Physical speech remains open.
 [Factory preset fixtures and tolerances](../tests/fixtures/native-cleanup-presets/README.md).
 
+## Refresh device access after external installation
+
+Gear and Settings recheck device policy on entry and refocus. Gear Refresh
+also reads the installed policy. The setup action checks the files again
+before asking for administrator authentication. Private X11 and Wayland
+sessions exercised a staged policy update, a later administrator override and
+read-only recovery through Settings.
+
 ## Check wheel buttons and D-pad directions
 
 The Wheel inputs panel shows held game-controller buttons and D-pad

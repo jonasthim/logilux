@@ -54,7 +54,7 @@ pub(crate) fn acquire(endpoint: &Path, boot: &str, connection: &HidConnection) -
     }
     let unavailable = |error: io::Error| {
         Error::Unavailable(format!(
-            "HID++ ownership service unavailable. Run Set up device access in Logilux and retry. {error}"
+            "HID++ ownership service unavailable. Open Settings in Logilux and use Set up device access or Repair device access, then retry. {error}"
         ))
     };
     let metadata = fs::symlink_metadata(SOCKET).map_err(unavailable)?;
