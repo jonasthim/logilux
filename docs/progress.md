@@ -4520,3 +4520,13 @@ when closed or when the user leaves the page.
 One Xbox G923 test also verifies that two matching driver layouts yield
 one sample from the connected interface.
 [Implementation and verification](research/2026-12-15-live-wheel-inputs.md).
+
+## Verify Wayland profile import after resizing
+
+The native clipboard test imports the pasted profile after resizing the
+dialog to 940×640 and then 1180×740. It identifies the painted **Import
+profile** button in the current window and verifies that the service
+receives exactly one import with the original Unicode name and settings.
+The hosted test clicked fixed coordinates after resizing and sent no import
+request.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49569456823/job/152638789160).
