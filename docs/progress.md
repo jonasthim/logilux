@@ -55,8 +55,9 @@ The published 0.48.0 app dropped Save profile clicks while a newly connected
 camera's settings read was in progress. The dock and Ctrl+S now share the same
 save guard. An in-flight automatic read permits one queued save, and its reply
 must still confirm the expected profile revision and content. Synthetic X11
-and Wayland fixtures hold a read for the dock, Ctrl+S and the
-disconnected-device card. They send each input twice and verify three
+and Wayland fixtures hold the named camera's read for the dock, Ctrl+S and
+the disconnected-device card. Other due polls complete normally. The tests
+send each input twice and verify three
 successive revisions with the requested Playback EQ values.
 
 Save and switch accepts one save during the same kind of read. The profile
