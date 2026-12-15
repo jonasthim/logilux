@@ -245,19 +245,8 @@ impl InPlaceRoute {
         cancel: &AtomicBool,
     ) -> Result<bool> {
         self.child.ensure_live()?;
-        if let Some(surround) = &self.surround {
-            let status = process::output(
-                surround_command(&self.helper, "status-surround", &surround.spec),
-                deadline.min(Instant::now() + Duration::from_millis(100)),
-                cancel,
-            )?;
-            return match status.as_slice() {
-                b"attached\n" => self.child.update_surround(gains, deadline, cancel),
-                b"ready\n" => Ok(false),
-                _ => Err(Error::Unavailable(
-                    "Direct surround policy disconnected".into(),
-                )),
-            };
+        if self.surround.is_some() {
+            return self.child.update_surround(gains, deadline, cancel);
         }
         let reply = process::output(
             command(&self.helper, "set-eq", &self.endpoint, self.instance, gains),

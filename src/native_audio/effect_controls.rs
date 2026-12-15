@@ -1586,8 +1586,12 @@ impl Session {
     }
 
     fn update_surround_curve(&mut self, gains: &[f32; 10], previous: &[f32; 10]) -> Result<bool> {
-        let deadline = Instant::now() + Duration::from_millis(450);
-        if self.request_surround_curve(gains, deadline)? {
+        // The helper owns both requests. Keep time for restoring the curve
+        // and for returning the reply before the service's update expires.
+        let deadline =
+            Instant::now() + logilux::playback::PLAYBACK_UPDATE_BUDGET - Duration::from_millis(50);
+        let draft_deadline = deadline - Duration::from_millis(150);
+        if self.request_surround_curve(gains, draft_deadline)? {
             return Ok(true);
         }
         // The stream moved during the update. Restore the last verified
