@@ -96,6 +96,11 @@ the same graph. The service reserves unresolved graphs across a restart for
 a Stop retry.
 [Startup cleanup verification](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
 
+The public 0.47.0 packages verified the service handoff on the original
+synthetic microphone. The shipped audio files match the 32 and 96 kHz Dilla
+preview tests, and the downloaded app passed the X11 and Wayland macro text
+editor fixtures. [Release verification](research/2026-12-15-0.47.0-release-acceptance.md).
+
 With every Blue VO!CE stage disabled and Character set to Off, the
 development direct microphone passes through the original samples at all
 supported graph rates. The active 44.1 kHz waveform still differs from the
