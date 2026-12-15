@@ -505,9 +505,13 @@ The card appears even without a profile, successful control read or any returned
 controls. Ordinary settings operations do not queue preview Start/Stop.
 A control read error appears in the controls pane while the preview and header
 stay in place. Retry clears the error after a successful read. Reconnecting
-retires the prior connection's error and triggers a new read.
+retires the prior connection's error and triggers a new read. When the read
+confirms a new camera connection, Image clears the old frame and closes the
+preview. The user can retry after the previous session finishes stopping.
 
 ![A generated preview stays live while a camera control read error is visible](images/camera-read-error.png)
+
+![Retry preview after the fixture reports a new camera connection](images/camera-preview-reconnected.png)
 
 When a driver enumerates a control without returning its current value,
 Image shows **Value unreadable** in that row. The count shows how many

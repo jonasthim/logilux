@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -99,6 +99,27 @@ elif args.case=='recovery':
   {'action':'assert_preview','counts':{'opens':6,'cleanups':6,'stopped':3,'active':0}},
   {'action':'assert_text','contains':['Device disconnected']},
   {'action':'assert_ops','sequence':[],'counts':{'SaveProfile':0,'ApplyDevice':0,'StartMicrophone':0,'StopMicrophone':0}},
+ ]
+elif args.case=='reconnect':
+ commands += [
+  {'action':'assert_text','contains':['Refresh controls']},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  {'action':'click_text','text':'Refresh controls','expect_read':'CameraControls'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':0,'active':1}},
+  # Change the connection returned by the controls read while keeping the Gear ID
+  # and the old synthetic capture stream alive until the desktop cancels it.
+  {'action':'camera_reconnect'},
+  {'action':'click_text','text':'Refresh controls','expect_read':'CameraControls'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_text','contains':['Camera reconnected','Retry preview'],'absent':['Stop preview']},
+  {'action':'capture','path':'preview-reconnected.png'},
+  {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls','CameraControls'],'quiet_ops':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'CameraControls':2}},
+  {'action':'click_text','text':'Retry preview'},
+  {'action':'assert_preview','counts':{'opens':2,'active':1},'minimum':{'frames':8}},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls','CameraControls','StartCameraPreview'],'counts':{'CameraControls':2,'StartCameraPreview':2,'SaveProfile':0,'ApplyDevice':0}},
  ]
 elif args.case=='late':
  commands += [

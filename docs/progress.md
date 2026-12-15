@@ -142,6 +142,13 @@ and still unmaps its local buffers. The preview clears the image and offers
 Retry. The driver fixture and generated desktop checks verify cleanup and
 the next preview. [Disconnect verification](research/2026-12-15-camera-preview-disconnect.md).
 
+A generated controls read changed the camera connection while the old
+preview kept delivering frames under the same Gear ID. The desktop now
+clears the stale image, closes that stream and waits for an explicit retry.
+X11 and Wayland also verify that refreshing controls on the same connection
+keeps its preview open.
+[Desktop preview behavior](desktop-design.md#camera-preview-0100-development).
+
 ## Verify microphone polling through inventory changes
 
 The desktop regression checks the meter's own requests while the worker
