@@ -170,7 +170,8 @@ The microphone graph calculates the draft high-pass/peaking-filter response at 4
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and
 mute status alongside voice processing. **Apply input gain** sends the selected
-level. **Mute input** and **Unmute input** act immediately. A failure clears the
+level. **Mute input** and **Unmute input** apply to the receiver. A click
+can queue behind a background device read. A failure clears the
 displayed readback and offers a refresh. A reconnect invalidates readings
 and queued edits for the previous connection. The screenshot uses a synthetic
 receiver and profile. [Receiver microphone](images/headset-microphone-mixer/receiver-microphone.png)
@@ -558,7 +559,8 @@ If the processing route fails, Headphones shows **Stopping EQ** and the
 reported failure while it releases the route. Once cleanup finishes, the
 page shows **EQ stopped after an error**, keeps the cause visible and offers
 **Start EQ** for a compatible output. If cleanup is pending, **Stop EQ**
-retries it. The Headphones page shows Start and Update confirmation with the
+retries it. Direct EQ on an idle headset verifies cleanup after the output
+wakes, so **Start EQ** stays unavailable until that check succeeds. The Headphones page shows Start and Update confirmation with the
 running revision.
 
 ![Headphones stopping after a synthetic route timeout](images/headphones-eq-stopping.png)
