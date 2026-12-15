@@ -37,3 +37,9 @@ endpoint on Stop. A separate private PipeWire 1.6.12 check retained the
 original recording stream, confirmed the meter against captured audio,
 recovered processing through a WirePlumber restart and returned to dry
 capture on Stop.
+
+The compiled service test reads the private PipeWire server version when the
+component is absent. A supported server prompts the user to load the
+component. Older servers continue to display the virtual input instructions
+without recommending a component reload. One test binary passed this check
+on private Ubuntu 22.04, Ubuntu 26.04 and Arch audio stacks.

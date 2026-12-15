@@ -219,14 +219,35 @@ enum MicrophoneRoute {
     VirtualUnsupportedClock,
 }
 
+fn private_server_has_microphone_readback() -> bool {
+    let graph = Command::new("pw-dump").output().unwrap();
+    assert!(graph.status.success());
+    let objects: Vec<serde_json::Value> = serde_json::from_slice(&graph.stdout).unwrap();
+    let core = objects
+        .iter()
+        .find(|object| object["type"] == "PipeWire:Interface:Core")
+        .expect("private PipeWire core");
+    let version = core["info"]["version"].as_str().expect("server version");
+    let version: Vec<u32> = version
+        .split('-')
+        .next()
+        .unwrap()
+        .split('.')
+        .map(|part| part.parse().expect("numeric server version"))
+        .collect();
+    matches!(version.as_slice(), [1, minor, patch] if (*minor, *patch) >= (6, 9))
+}
+
 fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: u8) {
     let direct = matches!(route, MicrophoneRoute::Direct);
-    let missing_policy = matches!(route, MicrophoneRoute::VirtualWithoutPolicy);
+    let policy_missing = matches!(route, MicrophoneRoute::VirtualWithoutPolicy);
     assert_eq!(
         std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1"),
-        !missing_policy
+        !policy_missing
     );
     private_audio();
+    // Loading the component can help only if the server can report its controls.
+    let suggest_policy_setup = policy_missing && private_server_has_microphone_readback();
     use logilux::{
         client::Client,
         model::{DeviceSettings, Profile},
@@ -349,7 +370,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
         active.applied_character,
         Some(logilux::dsp::character::CharacterVoice::Off)
     );
-    assert_eq!(active.started_without_direct_policy, missing_policy);
+    assert_eq!(active.started_without_direct_policy, suggest_policy_setup);
     let active_settings = active.settings.as_ref().unwrap();
     assert_eq!(active_settings.profile_id, original.id);
     assert_eq!(active_settings.device_id, device_id);
@@ -394,7 +415,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
         }
         let stopped = status(client.request(Request::StopMicrophone).unwrap());
         assert_eq!(stopped.phase, "Stopped");
-        assert_eq!(stopped.started_without_direct_policy, missing_policy);
+        assert_eq!(stopped.started_without_direct_policy, suggest_policy_setup);
         assert!(stopped.error.is_none());
         assert!(stopped.settings.is_none());
         assert_eq!(source_names(), before);
