@@ -4398,4 +4398,6 @@ selected Linux wheel. The service associates the input node with the
 wheel’s current USB and driver connection. It drops a sample if the
 connection or pedal mode changes during the read. The panel stops polling
 when closed or when the user leaves the page.
+One Xbox G923 test also verifies that two matching driver layouts yield
+one sample from the connected interface.
 [Implementation and verification](research/2026-12-15-live-wheel-inputs.md).

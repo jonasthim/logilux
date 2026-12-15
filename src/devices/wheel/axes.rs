@@ -4,6 +4,7 @@ use crate::{
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
@@ -214,8 +215,12 @@ fn read_with(
     let inputs = sysfs.join("class/input");
     let mut chosen = None;
     let mut denied = false;
+    let mut observed_interfaces = BTreeSet::new();
     let wheels: Vec<_> = bound_wheels(sysfs, device, connections)
         .filter(|wheel| wheel.current() && wheel.desktop_allowed())
+        // One HID interface can match more than one supported driver layout.
+        // Its absolute axes come from the same input endpoint in either case.
+        .filter(|wheel| observed_interfaces.insert(wheel.observed.path()))
         .collect();
     for wheel in &wheels {
         let pedals = pedal_state(wheel);
@@ -389,6 +394,31 @@ mod tests {
                 }],
                 pedals: Pedals::Combined,
             }
+        );
+    }
+
+    #[test]
+    fn samples_an_xbox_g923_input_once_when_two_driver_rules_match() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = super::super::tests::interface(sysfs, "hidraw1", "1-1", "C26E", "logitech-dd");
+        endpoint(sysfs, &wheel, "event2");
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let mut reads = 0;
+        let result = read_with(sysfs, &devices[0], &connections, |endpoint, codes| {
+            assert_eq!(endpoint.name, "event2");
+            assert_eq!(codes, [ABS_X, ABS_Y, ABS_Z, ABS_RZ]);
+            reads += 1;
+            Ok(vec![Some(reading(50, 0, 100))])
+        })
+        .unwrap();
+        assert_eq!(reads, 1);
+        assert_eq!(
+            result.axes,
+            [Reading {
+                axis: Axis::Steering,
+                percent: 50
+            }]
         );
     }
 
