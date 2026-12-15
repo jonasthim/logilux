@@ -4567,4 +4567,7 @@ the socket atomically. The same-protocol upgrade regression records Linux
 filesystem events and checks the replacement mode. The former code published
 the socket and then changed its permissions. A stale staging socket left by a
 stopped daemon is removed during startup.
-[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497).
+Eight concurrent clients preserved the generated profile while replacing an
+idle service started by the published 0.53.0 AppImage.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497) ·
+[AppImage upgrade evidence](research/2026-12-15-0.54.0-private-rehearsal.md#publish-the-new-service-socket-during-a-concurrent-idle-upgrade).
