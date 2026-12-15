@@ -59,6 +59,11 @@ enum ButtonMacroAction {
     Stop,
 }
 
+struct ButtonMacroReadiness {
+    inspect_and_arm: bool,
+    restore: bool,
+}
+
 impl ButtonMacroPicker {
     fn select_device(&mut self, device_id: &str, epoch: u64) {
         if self
@@ -79,10 +84,11 @@ impl ButtonMacroPicker {
         inventory: &Inventory,
         reporting: &ReportingRead,
         snapshot: &crate::protocol::Snapshot,
-        ready: bool,
+        readiness: ButtonMacroReadiness,
         has_profile: bool,
     ) -> Option<ButtonMacroAction> {
         let (device_id, epoch) = self.connection.as_ref()?;
+        let ready = readiness.inspect_and_arm;
         card()
             .show(ui, |ui| {
                 ui.label(title("Button macro", 14.));
@@ -113,7 +119,10 @@ impl ButtonMacroPicker {
                     } else {
                         "Restore buttons"
                     };
-                    if ui.add_enabled(ready, egui::Button::new(restore)).clicked() {
+                    if ui
+                        .add_enabled(readiness.restore, egui::Button::new(restore))
+                        .clicked()
+                    {
                         return Some(ButtonMacroAction::Stop);
                     }
                     if !has_profile {
@@ -123,7 +132,7 @@ impl ButtonMacroPicker {
                 if snapshot.button_restore_pending {
                     ui.label("Button restoration pending");
                     if ui
-                        .add_enabled(ready, egui::Button::new("Retry restore"))
+                        .add_enabled(readiness.restore, egui::Button::new("Retry restore"))
                         .clicked()
                     {
                         return Some(ButtonMacroAction::Stop);
@@ -391,6 +400,7 @@ impl App {
             return;
         };
         let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let restore_ready = !self.topology_pending && self.button_restore_ready();
         let reading = self.assignment_inventory.result(&device.id, epoch);
         let mut refresh = false;
         let mut inspect = None;
@@ -424,7 +434,10 @@ impl App {
                         inventory,
                         &self.assignment_reporting,
                         &self.editor.snapshot,
-                        ready,
+                        ButtonMacroReadiness {
+                            inspect_and_arm: ready,
+                            restore: restore_ready,
+                        },
                         profile_draft.is_some(),
                     );
                 }

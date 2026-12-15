@@ -1138,6 +1138,14 @@ matched the checksum manifest. The tag and build receipt identify the tested
 source. The AUR recipe is included with the downloads.
 [Release verification](research/2026-12-12-0.27.0-release-acceptance.md).
 
+## Keep button restoration available during a background read
+
+A hosted Wayland run lost a Restore button click while the app was reading
+another device. The native fixture now holds an automatic camera read while
+restoration is requested twice. The desktop queues the first request behind
+the read, then restores the button once. The service still checks the
+receiver connection before writing.
+
 ## Store profile button bindings by device
 
 The profile store can retain different macro IDs for the same HID++ control

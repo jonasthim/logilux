@@ -717,7 +717,8 @@ grant keyboard access in **Macros** before arming a macro that contains text.
 Ending that permission stops text playback and restores its trigger buttons.
 Key-only macros can stay armed on the same device. Use **Restore
 button** in the panel or **Stop macro** in the title bar, including after
-leaving Assignments. If restoration fails, the panel offers **Retry restore**.
+leaving Assignments. A restore requested during an automatic device read runs
+when that read finishes. If restoration fails, the panel offers **Retry restore**.
 Stopping or observing a changed session clears the displayed mapping. Read the
 button again to see the restored settings. Arming lasts for the current session.
 If the original receiver slot no longer identifies the armed unit, restoration

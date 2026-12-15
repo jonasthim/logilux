@@ -665,8 +665,9 @@ the macro editor and save it.
 Open **Assignments → Button macro** on a supported device. Select a button that supports temporary software reporting and a saved
 macro supported by your desktop session. Choose
 **Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
-title bar or **Restore button** in Assignments to stop and restore it. If
-restoration fails, choose **Retry restore** after resolving the device issue.
+title bar or **Restore button** in Assignments to stop and restore it. During
+an automatic device read, Logilux queues the restore. If restoration fails,
+choose **Retry restore** after resolving the device issue.
 
 The same session can be started and stopped from the CLI.
 
