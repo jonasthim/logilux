@@ -432,6 +432,35 @@ fn multiband_cleanup_matches_guarded_native_mixed_transients_across_reads() {
 }
 
 #[test]
+fn stereo_band_cleanup_matches_the_linked_native_reference() {
+    let preset = presets()
+        .iter()
+        .find(|preset| preset.name == "Classic Radio")
+        .unwrap();
+    let mut settings = disabled();
+    settings.de_popper = preset.settings.de_popper.clone();
+    settings.de_esser = preset.settings.de_esser.clone();
+    let config = VoiceConfig {
+        blue_voice: Some(settings),
+        ..VoiceConfig::default()
+    };
+    let mut samples = captured_pcm(include_bytes!(
+        "fixtures/native-cleanup-bands/classic-radio-stereo-dry.f32le"
+    ));
+    let expected = captured_pcm(include_bytes!(
+        "fixtures/native-cleanup-bands/classic-radio-stereo-bands.f32le"
+    ));
+    let mut stream = VoiceStream::for_channels(&config, 2).unwrap();
+    for read in samples.chunks_mut(157 * 2) {
+        stream.process_samples(read).unwrap();
+    }
+
+    // The Rust adapter adds 32 frames to the native band stage's delay.
+    let offset = (71_680 + 32) * 2;
+    compare_pcm(&samples[offset..], &expected, 0.00002);
+}
+
+#[test]
 fn factory_cleanup_matches_all_guarded_native_preset_captures() {
     // The delay difference is one noise input block and one block in each
     // of the gate/compressor, band cleanup and limiter adapters.

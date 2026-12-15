@@ -6,6 +6,15 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Link stereo de-popping and de-essing across channels
+
+Guarded 48 kHz reference captures showed that changing either input
+changes attenuation on the other. The Rust processor now shares each
+band's gain across channels and retains separate filter histories. The
+measured Classic Radio right-channel RMS error fell from 0.022207 to
+0.000233. All 12 factory presets improved on the two recorded channels.
+[Full stereo reference comparison](research/2026-12-15-linked-stereo-band-cleanup.md).
+
 ## Publish and verify 0.52.0
 
 All nine downloads matched their published digests. The public AppImage passed

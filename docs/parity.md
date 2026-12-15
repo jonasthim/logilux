@@ -78,6 +78,12 @@ Linux kernels verify the error and the empty inventory. Physical receiver
 behavior remains open.
 [Receiver rejection evidence](research/2026-12-12-lightspeed-pairing-reference.md#receiver-rejection-reasons).
 
+The development stereo de-popper and de-esser share each band's attenuation
+across channels. The 48 kHz reference comparison covers all 12 factory
+cleanup chains with unequal left and right signals. The largest measured
+RMS sample error after alignment was 0.000473. Physical speech remains open.
+[Linked stereo band verification](research/2026-12-15-linked-stereo-band-cleanup.md).
+
 The development service checks the live graph rate when starting effects.
 Its private service test keeps generated mono and stereo inputs at six
 matching source and graph rates, including 16 and 24 kHz, and checks a 96 kHz
