@@ -297,11 +297,12 @@ impl App {
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
-        let ready = self.connected
+        let available = self.connected
             && !self.topology_pending
-            && self.pending == 0
             && self.firmware_check_pending.is_none()
             && !self.firmware_install_active();
+        let ready = available && self.pending == 0;
+        let can_review = available && self.pending <= usize::from(self.automatic.in_flight());
         let checking = self
             .firmware_check_pending
             .as_ref()
@@ -389,7 +390,7 @@ impl App {
                                 ui.label(format!("Available {version}"));
                                 if ui
                                     .add_enabled(
-                                        ready && self.firmware_confirmation.is_none(),
+                                        can_review && self.firmware_confirmation.is_none(),
                                         egui::Button::new(format!("Install {version}")),
                                     )
                                     .clicked()

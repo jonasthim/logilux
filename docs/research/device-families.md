@@ -149,7 +149,7 @@ bytes, and the complete readback when the device supplies one. A mixed-zone
 response fails before the first write. X11 and Wayland fixtures cover both
 selecting and saving Wave on two compatible zones and preserving an existing
 saved Wave on mixed zones. The desktop fixtures send no hardware operations.
-[Wave parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1166-L1169).
+[Wave parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1254-L1258).
 
 The Cycle editor accepts either advertised ID per zone. The encoder prefers
 `0x03` when a zone advertises both. For `0x15` it sets full saturation and
@@ -158,7 +158,7 @@ RGB Effects cluster with `0x15` as its Cycle entry. Generated responses
 exercise both layouts in one RAM-only RGB write and verify the full
 response for readable colour LEDs. X11 and Weston can save one Cycle
 setting in the mixed-variant fixture. Physical Logilux validation is
-pending. [Cycle parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1161-L1165) ·
+pending. [Cycle parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1249-L1253) ·
 [G515 capability capture](https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/hardware-log.md#0x8071-rgbeffects).
 
 Wire5 prevents an old service from silently omitting receiver routing/state.

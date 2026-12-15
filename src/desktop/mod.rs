@@ -201,6 +201,11 @@ impl App {
         self.device_action_ready(device_id) && !self.editor.dirty && !self.camera_live.busy()
     }
 
+    fn button_restore_ready(&self) -> bool {
+        // The worker can queue one restore behind a read-only device poll.
+        self.connected && self.pending <= usize::from(self.automatic.in_flight())
+    }
+
     fn send(&mut self, request: Request) {
         let firmware_check = match &request {
             Request::FirmwareUpdates {

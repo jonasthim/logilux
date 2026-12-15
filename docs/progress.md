@@ -95,6 +95,14 @@ exercised Playback EQ retry and the virtual microphone status. A separate
 private check verified the direct EQ cleanup guard on a suspended output.
 [Release upgrade verification](research/2026-12-15-release-upgrade-ci.md).
 
+## Verify the published 0.49.0 release
+
+All nine downloads matched their GitHub digests. The stable workflow passed
+the native package, portable archive, AppImage and AUR recipe checks. The
+downloaded AppImage passed all four character voices and Off in Dilla on its
+original input and output at 96 kHz with generated audio.
+[Release verification](research/2026-12-15-0.49.0-release-acceptance.md).
+
 ## Verify the combined 0.47.0 candidate locally
 
 ## Exercise the 0.48.0 candidate upgrade
@@ -478,6 +486,12 @@ read began. The confirmation stayed open without sending the install
 request. The desktop now defers automatic reads while the confirmation
 is open on the selected device. The scheduler regression verifies that a
 due read waits and resumes after dismissal.
+
+A later Wayland run lost the **Install** click before the confirmation
+opened. The version review opens during an automatic device read, and
+the confirm button waits for that read to finish. The native fixtures
+hold a camera read and verify that the review opens and the installation
+only starts after the read finishes and the user confirms.
 
 ## Keep explicit service restart approval with the queued action
 
@@ -1182,6 +1196,14 @@ microphone audio through a live buffer-size change. All public payloads
 matched the checksum manifest. The tag and build receipt identify the tested
 source. The AUR recipe is included with the downloads.
 [Release verification](research/2026-12-12-0.27.0-release-acceptance.md).
+
+## Keep button restoration available during a background read
+
+A hosted Wayland run lost a Restore button click while the app was reading
+another device. The native fixture now holds an automatic camera read while
+restoration is requested twice. The desktop queues the first request behind
+the read, then restores the button once. The service still checks the
+receiver connection before writing.
 
 ## Store profile button bindings by device
 
