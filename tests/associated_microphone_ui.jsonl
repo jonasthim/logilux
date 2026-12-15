@@ -1,24 +1,35 @@
-{"action":"fixture","values":{"audio_sources":[{"name":"PRO_X_2_lookalike","description":"Cam microphone","monitor":false,"processed":false,"target":"cam"}]},"settle_seconds":0}
+{"action":"fixture","values":{"audio_sources":[{"name":"PRO_X_2_lookalike","description":"Cam microphone","monitor":false,"processed":false,"target":"cam","serial":40}]},"settle_seconds":0}
 {"action":"route","query":"pro x 2 microphone"}
 {"action":"assert_text","contains":["Choose a microphone input"],"absent":["Cam microphone"],"timeout_seconds":8}
 {"action":"assert_ops","sequence":[],"counts":{"StartMicrophone":0}}
-{"action":"fixture","values":{"audio_sources":[{"name":"PRO_X_2_lookalike","description":"Cam microphone","monitor":false,"processed":false,"target":"cam"},{"name":"qa_mic","description":"Receiver test input","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-headset","serial":41}}]},"settle_seconds":0}
+{"action":"fixture","values":{"audio_sources":[{"name":"PRO_X_2_lookalike","description":"Cam microphone","monitor":false,"processed":false,"target":"cam","serial":40},{"name":"qa_mic","description":"Receiver test input","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-headset","serial":41},"serial":41}]},"settle_seconds":0}
 {"action":"assert_text","contains":["Receiver test input"],"absent":["Cam microphone"],"timeout_seconds":8}
-{"action":"fixture","values":{"audio_sources":[{"name":"qa_mic","description":"Receiver test input","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-headset","serial":41}},{"name":"qa_mic_alt","description":"Second receiver input","monitor":false,"processed":false,"target":"qa_mic_alt","association":{"device_id":"qa-headset","serial":42}}]},"settle_seconds":0}
+{"action":"fixture","values":{"audio_sources":[{"name":"qa_mic","description":"Receiver test input","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-headset","serial":41},"serial":41},{"name":"qa_mic_alt","description":"Second receiver input","monitor":false,"processed":false,"target":"qa_mic_alt","association":{"device_id":"qa-headset","serial":42},"serial":42}]},"settle_seconds":0}
 {"action":"assert_text","contains":["Choose a microphone input"],"timeout_seconds":8}
 {"action":"click_text","text":"Choose a microphone input"}
 {"action":"click_text","text":"Second receiver input"}
 {"action":"click_text","text":"Start microphone"}
-{"action":"assert_text","contains":["Processing"]}
-{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1},"voice_start_source":"qa_mic_alt","voice_input":"qa_mic_alt"}
+{"action":"assert_text","contains":["Stop microphone"]}
+{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1},"voice_start_source":{"selected_source":"qa_mic_alt","serial":42},"voice_input":"qa_mic_alt"}
 {"action":"click_text","text":"Stop"}
 {"action":"assert_ops","sequence":["StopMicrophone"],"counts":{"StopMicrophone":1}}
-{"action":"fixture","values":{"audio_sources":[{"name":"PRO_X_2_lookalike","description":"Cam microphone","monitor":false,"processed":false,"target":"cam"},{"name":"qa_mic","description":"Receiver test input","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-headset","serial":41}},{"name":"qa_mic_alt","description":"Second receiver input","monitor":false,"processed":false,"target":"qa_mic_alt"}]},"settle_seconds":0}
-{"action":"assert_text","contains":["Second receiver input"],"timeout_seconds":8}
-{"action":"click_text","text":"Second receiver input"}
+{"action":"fixture","values":{"audio_sources":[{"name":"PRO_X_2_lookalike","description":"Cam microphone","monitor":false,"processed":false,"target":"cam","serial":40},{"name":"qa_mic","description":"Receiver test input","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-headset","serial":41},"serial":41},{"name":"qa_mic_alt","description":"Second receiver input","monitor":false,"processed":false,"target":"qa_mic_alt","serial":43}]},"settle_seconds":0}
+{"action":"assert_text","contains":["Selected input unavailable","The selected microphone changed"],"absent":["Second receiver input"],"timeout_seconds":8}
+{"action":"capture","path":"manual-microphone-unavailable.png"}
+{"action":"assert_ops","sequence":[],"counts":{"StartMicrophone":1,"RestartMicrophone":0,"StopMicrophone":1}}
+{"action":"click_text","text":"Selected input unavailable"}
 {"action":"click_text","text":"Automatic input","region":[475,201,200,34]}
 {"action":"assert_text","contains":["Receiver test input"],"timeout_seconds":8}
 {"action":"capture","path":"automatic-microphone.png"}
 {"action":"click_text","text":"Start microphone"}
 {"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone","StartMicrophone"],"counts":{"StartMicrophone":2,"StopMicrophone":1,"SaveProfile":0,"ApplyDevice":0},"voice_start_source":{"device_source":"qa_mic","serial":41},"voice_input":"qa_mic"}
+{"action":"fixture","values":{"audio_sources":[{"name":"qa_mic","description":"Camera with reused input name","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-camera","serial":45},"serial":45}]},"settle_seconds":0}
+{"action":"assert_text","contains":["Choose a microphone input","Automatic input is unavailable"],"absent":["Camera with reused input name","Restart microphone"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":[],"counts":{"RestartMicrophone":0,"StopMicrophone":1}}
+{"action":"fixture","values":{"audio_sources":[{"name":"qa_mic","description":"Receiver test input","monitor":false,"processed":false,"target":"qa_mic","association":{"device_id":"qa-headset","serial":46},"serial":46}]},"settle_seconds":0}
+{"action":"assert_text","contains":["Receiver test input","The microphone reconnected","Restart microphone"],"timeout_seconds":8}
+{"action":"capture","path":"microphone-reconnected.png"}
+{"action":"click_text","text":"Restart microphone","accent":true}
+{"action":"assert_text","contains":["Microphone restarted"],"timeout_seconds":4}
+{"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone","StartMicrophone","RestartMicrophone"],"counts":{"StartMicrophone":2,"RestartMicrophone":1,"StopMicrophone":1,"SaveProfile":0,"ApplyDevice":0},"voice_restart_source":{"device_source":"qa_mic","serial":46},"voice_input":"qa_mic"}
 {"action":"quit"}

@@ -354,6 +354,9 @@ fixture tools, then verify the source revision and both executable checksums
 after downloading the build artifact.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
+If a device disappears while an automatic read is queued, the fixture returns
+the same disconnection error as the service. Preview recovery still checks that
+unplugging closes the stream and shows the disconnected state.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.

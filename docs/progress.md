@@ -66,6 +66,15 @@ directions on the selected wheel. The check uses the driver’s current
 state and keeps the existing read-only connection checks.
 [Wheel button verification](research/2026-12-15-live-wheel-inputs.md#wheel-buttons-and-d-pad).
 
+## Preserve the automatic microphone binding on restart
+
+The service reports the selected source serial for automatically associated
+inputs. The desktop resolves the same USB device before Restart or Retry.
+A same-name source from another device is unavailable for automatic restart.
+X11 and Wayland fixtures exercise the rejected reused name and a valid
+replacement of the original source.
+[Microphone picker](desktop-design.md#microphone-routing).
+
 ## Adjust wheel centering spring strength
 
 The Device page reads the centering spring strength from the bound
@@ -2136,6 +2145,12 @@ PRO X 2 receiver from the StreamCam and playback monitors without capturing
 audio. Generated fixtures exercise duplicate receivers, lost or replaced
 nodes, and switching between automatic and explicit choices.
 [Input verification](research/2026-12-11-associated-microphone-input.md)
+
+Manual selection now keeps the selected PipeWire instance through Start and
+Restart. A private service test refuses a queued request after a same-name
+replacement and keeps an active route during a refused Restart. X11 and
+Wayland show the old input as unavailable until the user chooses again.
+[Manual selection checks](research/2026-12-11-associated-microphone-input.md#verify-a-manual-choice-by-pipewire-serial).
 
 ## PRO X 2 receiver microphone controls
 

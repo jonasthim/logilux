@@ -2,7 +2,7 @@
 {"action":"click_text","text":"LIGHTSPEED input"}
 {"action":"click_text","text":"Camera microphone"}
 {"action":"click_text","text":"Start microphone"}
-{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1},"voice_start_source":"qa_camera","voice_input":"qa_camera"}
+{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1},"voice_start_source":{"selected_source":"qa_camera","serial":51},"voice_input":"qa_camera"}
 {"action":"route","query":"yeti microphone"}
 {"action":"assert_text","contains":["Yeti USB input"],"absent":["Camera microphone"]}
 {"action":"assert_text","contains":["another device","Switch microphone settings","Restart microphone"]}
