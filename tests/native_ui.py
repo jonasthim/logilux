@@ -58,7 +58,7 @@ if os.environ.get('QA_CAMERA_MANUAL')=='1':
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
-snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 microphone_poll_peak=None
 receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
@@ -130,8 +130,8 @@ if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope
  yeti=dict(device('b58e:9e84','MICROPHONE','Yeti'),hid_path=None,status='USB audio device detected through ALSA')
  profile['devices'][yeti['id']]=copy.deepcopy(settings)
  usb_sources=[
-  {'name':'qa_camera','description':'Camera microphone','monitor':False,'processed':False,'target':'qa_camera'},
-  {'name':'qa_yeti','description':'Yeti USB input','monitor':False,'processed':False,'target':'qa_yeti',
+  {'name':'qa_camera','description':'Camera microphone','monitor':False,'processed':False,'target':'qa_camera','serial':51},
+  {'name':'qa_yeti','description':'Yeti USB input','monitor':False,'processed':False,'target':'qa_yeti','serial':52,
    'association':{'device_id':yeti['id'],'serial':52}},
  ]
  if os.environ.get('QA_MODE')=='microphone_device_scope':
@@ -481,7 +481,13 @@ def serve():
     elif op in ('StartMicrophone','RestartMicrophone'):
      data=req['request']['data'];source=data['source']
      automatic_source_serial=None
-     if isinstance(source,dict):
+     selected_source_serial=None
+     if isinstance(source,dict) and 'selected_source' in source:
+      matches=[row for row in snapshot['audio_sources'] if row['name']==source['selected_source'] and not row['monitor'] and not row['processed']]
+      assert len(matches)==1 and matches[0]['serial']==source['serial'],('Stale selected source',source,matches)
+      selected_source_serial=source['serial']
+      source=source['selected_source']
+     elif isinstance(source,dict):
       matches=[row for row in snapshot['audio_sources'] if row.get('association',{}).get('device_id')==data['device_id'] and not row['monitor'] and not row['processed']]
       assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
       automatic_source_serial=source['serial']
@@ -511,7 +517,8 @@ def serve():
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],
                                              revision=saved['revision'],update_pending=False,
-                                             automatic_source_serial=automatic_source_serial))
+                                             automatic_source_serial=automatic_source_serial,
+                                             selected_source_serial=selected_source_serial))
      result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' and protocol_version>=25 else {'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])

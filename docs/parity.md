@@ -88,6 +88,11 @@ devices. X11 and Wayland verify that the existing session remains active
 until an explicit restart switches inputs.
 [Input selection verification](research/2026-12-11-associated-microphone-input.md#separate-selections-for-each-gear-device).
 
+Manual selection is checked against the selected PipeWire object's serial.
+A private service test rejects Start and Restart when a replacement reuses
+the original name. X11 and Wayland show that the old selection is unavailable.
+[Manual selection verification](research/2026-12-11-associated-microphone-input.md#verify-a-manual-choice-by-pipewire-serial).
+
 The service client keeps a filesystem reference to the original socket while
 comparing it with the path during a connection or a failed launch. A
 replacement cannot reuse the original inode during either check.

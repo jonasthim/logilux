@@ -128,6 +128,7 @@ mod tests {
             revision: profile.revision,
             update_pending: true,
             automatic_source_serial: None,
+            selected_source_serial: None,
         });
         events
             .send(worker::Event::Reply {

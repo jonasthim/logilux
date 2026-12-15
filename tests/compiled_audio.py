@@ -52,6 +52,7 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                  'blocked_control_server_keeps_voice_stop_bounded_and_removes_native_source'],
  'linked_audio_profiles': [
     'service::tests::linked_microphone_changes_processing_without_replacing_capture_or_source',
+    'service::tests::manual_microphone_start_rejects_a_replacement_with_the_same_name',
     'service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores',
  ]}
 SUITES = tuple(EXPECTED)

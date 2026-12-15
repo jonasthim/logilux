@@ -216,8 +216,10 @@ receiver and profile. [Receiver microphone](images/headset-microphone-mixer/rece
 
 The microphone picker shows the input associated with the selected USB
 device when there is exactly one compatible source. It prompts for a choice
-when the association is unavailable or ambiguous. Explicit choices remain
-visible if disconnected and belong to the device page where they were made.
+when the association is unavailable or ambiguous. A manual choice belongs to
+its device page and follows the selected PipeWire instance. If that instance
+disappears, the picker shows **Selected input unavailable** until the user
+chooses again or selects **Automatic input**.
 Automatic selection stays bound to its USB device during processing.
 If its PipeWire input reconnects while processing is still active, the dock
 offers **Restart microphone** for the current connection. If the device has
@@ -225,6 +227,7 @@ no unique compatible input, the picker asks for a choice. Another device
 page shows its own choice. Visiting it leaves the running audio alone.
 These screenshots use synthetic audio sources and devices.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png) ·
+[Manual input unavailable](images/associated-microphone/manual-microphone-unavailable.png) ·
 [Restart after a reconnect](images/associated-microphone/microphone-reconnected.png) ·
 [Another device while processing](images/associated-microphone/microphone-device-scope.png).
 

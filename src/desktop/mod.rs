@@ -109,7 +109,7 @@ struct App {
     camera_live: camera_live::State,
     camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
-    microphone_selections: std::collections::BTreeMap<String, String>,
+    microphone_selections: std::collections::BTreeMap<String, Option<crate::audio::CaptureChoice>>,
     microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
     microphone_poll_at: Option<std::time::Instant>,
     microphone_poll_pending: bool,
@@ -869,6 +869,8 @@ impl App {
                             && (voice.input != source.name()
                                 || voice.settings.as_ref().is_some_and(|settings| {
                                     settings.automatic_source_serial != source.automatic_serial()
+                                        || settings.selected_source_serial
+                                            != source.selected_serial()
                                 }));
                         if voice.running()
                             && !wrong_input

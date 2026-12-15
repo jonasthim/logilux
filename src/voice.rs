@@ -65,6 +65,8 @@ pub struct VoiceSettingsStatus {
     pub update_pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic_source_serial: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_source_serial: Option<u64>,
 }
 
 impl VoiceStatus {

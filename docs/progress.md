@@ -2103,6 +2103,12 @@ audio. Generated fixtures exercise duplicate receivers, lost or replaced
 nodes, and switching between automatic and explicit choices.
 [Input verification](research/2026-12-11-associated-microphone-input.md)
 
+Manual selection now keeps the selected PipeWire instance through Start and
+Restart. A private service test refuses a queued request after a same-name
+replacement and keeps an active route during a refused Restart. X11 and
+Wayland show the old input as unavailable until the user chooses again.
+[Manual selection checks](research/2026-12-11-associated-microphone-input.md#verify-a-manual-choice-by-pipewire-serial).
+
 ## PRO X 2 receiver microphone controls
 
 The desktop discards old microphone replies after a reconnect and prevents

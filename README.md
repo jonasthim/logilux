@@ -449,7 +449,9 @@ An audio session can keep an older WirePlumber policy after Logilux updates.
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
 input in the list. A manual choice applies to that device page and remains
-available when you return to it. Choose **Automatic input** to clear it.
+available when you return to it while the input is connected. If PipeWire
+replaces that input, choose it again before starting or restarting processing.
+Choose **Automatic input** to use the current USB device association.
 While processing runs, automatic selection stays with its USB device. If its
 input reconnects, **Restart microphone** uses the freshly verified input.
 If the service has already stopped processing, choose **Start microphone**.

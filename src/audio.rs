@@ -8,11 +8,18 @@ pub struct CaptureAssociation {
     pub serial: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum CaptureChoice {
     Named(String),
-    Device { device_source: String, serial: u64 },
+    Device {
+        device_source: String,
+        serial: u64,
+    },
+    Selected {
+        selected_source: String,
+        serial: u64,
+    },
 }
 
 impl CaptureChoice {
@@ -22,15 +29,35 @@ impl CaptureChoice {
             | Self::Device {
                 device_source: source,
                 ..
+            }
+            | Self::Selected {
+                selected_source: source,
+                ..
             } => source,
         }
     }
 
     pub(crate) fn automatic_serial(&self) -> Option<u64> {
         match self {
-            Self::Named(_) => None,
             Self::Device { serial, .. } => Some(*serial),
+            _ => None,
         }
+    }
+
+    pub(crate) fn selected_serial(&self) -> Option<u64> {
+        match self {
+            Self::Selected { serial, .. } => Some(*serial),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn matches_source(&self, source: &AudioSource) -> bool {
+        source.name == self.name()
+            && !source.monitor
+            && !source.processed
+            && self
+                .selected_serial()
+                .is_none_or(|serial| source.serial == Some(serial))
     }
 
     pub(crate) fn verify(
@@ -45,6 +72,21 @@ impl CaptureChoice {
                 device_source,
                 serial,
             } => verify_device_source(sysfs, device_id, device_source, *serial, rows),
+            Self::Selected { .. } => {
+                let sources = parse_source_rows(rows)?;
+                let mut matching = sources.iter().filter(|source| source.name == self.name());
+                if matching
+                    .next()
+                    .is_some_and(|source| self.matches_source(source))
+                    && matching.next().is_none()
+                {
+                    Ok(())
+                } else {
+                    Err(Error::Unavailable(
+                        "The selected microphone changed. Choose the input again.".into(),
+                    ))
+                }
+            }
         }
     }
 }
@@ -69,7 +111,18 @@ pub struct AudioSource {
     pub processed: bool,
     pub target: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub association: Option<CaptureAssociation>,
+}
+#[cfg(feature = "desktop")]
+impl AudioSource {
+    pub(crate) fn manual_choice(&self) -> Option<CaptureChoice> {
+        Some(CaptureChoice::Selected {
+            selected_source: self.name.clone(),
+            serial: self.serial?,
+        })
+    }
 }
 pub fn is_processed_source(name: &str) -> bool {
     name.starts_with("logilux_microphone_") || name.starts_with("ghub_linux_microphone_")
@@ -113,6 +166,8 @@ fn parse_source_rows(rows: &[Value]) -> Result<Vec<AudioSource>> {
                 monitor,
                 processed,
                 target,
+                serial: crate::playback::links::number(&row["properties"]["object.serial"])
+                    .filter(|serial| *serial != 0),
                 association: None,
             })
         })
@@ -146,8 +201,7 @@ fn associate_capture_sources(
         {
             continue;
         }
-        if let Some(serial) = crate::playback::links::number(&row["properties"]["object.serial"])
-            .filter(|serial| *serial != 0)
+        if let Some(serial) = source.serial
             && let Some(device_id) =
                 crate::audio_device::source_owner(sysfs, devices, connections, row)
         {
