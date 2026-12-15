@@ -97,6 +97,20 @@ impl Installer {
             .is_some_and(|path| !same_contents(&bundled, &path))
     }
 
+    #[cfg(feature = "desktop")]
+    pub(crate) fn ready_to_reload(&self) -> bool {
+        self.status() == SetupStatus::Current && !self.different_native_policy()
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn registered_search_paths(&self) -> [(&'static str, PathBuf); 2] {
+        let current = self.prefix.join("share/logilux/audio/current");
+        [
+            ("XDG_DATA_DIRS", current.join("share")),
+            ("LADSPA_PATH", current.join("ladspa")),
+        ]
+    }
+
     pub fn apply(&self, install: bool) -> Result<()> {
         let mut command = Command::new("/bin/sh");
         command
