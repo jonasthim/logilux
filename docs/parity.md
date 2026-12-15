@@ -80,6 +80,11 @@ metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a
 separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
 
+Native packages offer an in-app restart of the already running WirePlumber
+user service when direct audio is unavailable. The app verifies a new running
+WirePlumber process. Starting the effect again checks direct routing.
+[Audio restart verification](research/2026-12-15-restart-audio-session.md).
+
 Switching between compatible direct microphone inputs keeps the verified
 replacement after the previous helper is reaped on timeout. Worker tests and
 a private PipeWire server cover the handoff, retained recorders and Stop.

@@ -1,5 +1,6 @@
 mod artwork;
 mod assignments;
+mod audio_session;
 mod automatic;
 mod camera;
 mod camera_live;
@@ -334,6 +335,7 @@ impl App {
             || self.steam_picker.is_open()
             || self.assignment_key_capture.is_some()
             || self.support_report.is_some()
+            || self.portable_audio.restart_confirmation
             || self.json_open
             || self.delete_profile.is_some()
             || self.delete_macro.is_some()
@@ -1413,6 +1415,8 @@ impl eframe::App for App {
         self.toast(ui.ctx());
         if self.camera_live.restoring() {
             self.camera_restore_dialog(ui.ctx());
+        } else if self.portable_audio.restart_confirmation {
+            self.audio_restart_dialog(ui.ctx());
         } else if self.support_report.is_some() {
             self.support_report_dialog(ui.ctx());
         } else if self.profile_switch.is_some() {

@@ -7,6 +7,13 @@ also checks the fallback reason before and after Stop when audio policy is
 missing or the graph rate is unsupported.
 [Candidate acceptance](research/2026-12-15-0.47.0-candidate-acceptance.md).
 
+## Restart the audio session after upgrading the direct component
+
+Added a confirmed WirePlumber restart to the in-app recovery for native
+installations. Logilux checks the current user service before and after the
+restart. Start the effect again to verify routing on the usual device.
+[Implementation and verification](research/2026-12-15-restart-audio-session.md).
+
 ## Keep direct microphone recovery visible after Stop
 
 The Microphone page remembers when its last start needed the virtual input
