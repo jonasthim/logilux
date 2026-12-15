@@ -1,6 +1,6 @@
 //! Service-owned lifetime of a verified in-place PipeWire playback graph.
 use super::{
-    EQ_POLICY, PlaybackConfig, SurroundActivity, process,
+    EQ_POLICY, PlaybackConfig, SurroundActivity, SurroundOutput, process,
     server::{Control, Pactl},
     target::OutputTarget,
 };
@@ -29,6 +29,7 @@ pub(super) struct InPlaceRoute {
 
 struct DirectSurround {
     spec: String,
+    initial_activity: SurroundActivity,
     next_observation: Instant,
 }
 
@@ -99,13 +100,7 @@ impl InPlaceRoute {
         pending: &mut Option<StereoCleanup>,
     ) -> Result<Startup> {
         if config.layout != PlaybackLayout::Stereo {
-            return Self::try_start_surround(helper, endpoint, config, deadline, cancel).map(
-                |route| {
-                    route.map_or(Startup::Unavailable, |route| {
-                        Startup::Active(Box::new(route))
-                    })
-                },
-            );
+            return Self::try_start_surround(helper, endpoint, config, deadline, cancel);
         }
         let instance = Uuid::new_v4();
         let reply = process::output(
@@ -151,11 +146,11 @@ impl InPlaceRoute {
         config: PlaybackConfig,
         deadline: Instant,
         cancel: &AtomicBool,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Startup> {
         let now = Instant::now();
         let fallback_start = deadline - Duration::from_secs(2);
         if fallback_start < now + Duration::from_millis(1600) {
-            return Ok(None);
+            return Ok(Startup::Unavailable);
         }
         let instance = Uuid::new_v4();
         let spec = json!({
@@ -173,9 +168,9 @@ impl InPlaceRoute {
             setup_end,
             cancel,
         ) {
-            Ok(reply) if reply == b"unavailable\n" => return Ok(None),
+            Ok(reply) if reply == b"unavailable\n" => return Ok(Startup::PolicyMissing),
             Ok(reply) if reply == b"inactive\n" => {}
-            Err(Error::Timeout) => return Ok(None),
+            Err(Error::Timeout) => return Ok(Startup::Unavailable),
             Err(error) => return Err(error),
             _ => return Err(Error::Protocol("Unexpected direct surround status".into())),
         }
@@ -184,7 +179,7 @@ impl InPlaceRoute {
             setup_end,
             cancel,
         ) {
-            Err(Error::Timeout) => return Ok(None),
+            Err(Error::Timeout) => return Ok(Startup::Unavailable),
             result => result?,
         };
 
@@ -198,40 +193,46 @@ impl InPlaceRoute {
         let attach_end = Instant::now() + attach_budget;
         while Instant::now() < attach_end {
             child.ensure_live()?;
-            match process::output(
+            let activity = match process::output(
                 surround_command(helper, "status-surround", &spec),
                 attach_end,
                 cancel,
             ) {
-                Ok(reply) if reply == b"attached\n" => {
-                    child.ensure_live()?;
-                    return Ok(Some(Self {
-                        endpoint,
-                        instance,
-                        helper: helper.to_owned(),
-                        child,
-                        surround: Some(DirectSurround {
-                            spec,
-                            next_observation: Instant::now() + SURROUND_OBSERVATION_INTERVAL,
-                        }),
-                        pending_stereo: None,
-                    }));
+                Ok(reply) if reply == b"attached\n" => SurroundActivity::Attached,
+                Ok(reply)
+                    if reply == b"ready\n" && config.surround_output == SurroundOutput::Headset =>
+                {
+                    SurroundActivity::WaitingForStream
                 }
                 Ok(reply) if matches!(reply.as_slice(), b"ready\n" | b"inactive\n") => {
-                    // This connection can see the policy before its receipt.
-                    // Only an attached receipt is enough to start direct playback.
+                    // Give a playing stream time to attach in the automatic
+                    // trial. A direct start also needs the lease receipt.
                     thread::sleep(
                         Duration::from_millis(50)
                             .min(attach_end.saturating_duration_since(Instant::now())),
                     );
+                    continue;
                 }
                 Err(Error::Timeout) => break,
                 Err(error) => return Err(error),
                 _ => return Err(Error::Protocol("Unexpected direct surround status".into())),
-            }
+            };
+            child.ensure_live()?;
+            return Ok(Startup::Active(Box::new(Self {
+                endpoint,
+                instance,
+                helper: helper.to_owned(),
+                child,
+                surround: Some(DirectSurround {
+                    spec,
+                    initial_activity: activity,
+                    next_observation: Instant::now() + SURROUND_OBSERVATION_INTERVAL,
+                }),
+                pending_stereo: None,
+            })));
         }
         child.release(fallback_start.min(Instant::now() + Duration::from_millis(750)))?;
-        Ok(None)
+        Ok(Startup::Unavailable)
     }
 
     pub(super) fn endpoint(&self) -> &OutputTarget {
@@ -291,7 +292,9 @@ impl InPlaceRoute {
     }
 
     pub(super) fn initial_surround_activity(&self) -> Option<SurroundActivity> {
-        self.surround.as_ref().map(|_| SurroundActivity::Attached)
+        self.surround
+            .as_ref()
+            .map(|surround| surround.initial_activity)
     }
 
     pub(super) fn stereo_helper_ended(&mut self, deadline: Instant, cancel: &AtomicBool) -> bool {
@@ -346,6 +349,7 @@ impl InPlaceRoute {
                 PlaybackConfig {
                     gains,
                     layout: PlaybackLayout::Stereo,
+                    ..Default::default()
                 },
                 deadline.min(now + Duration::from_millis(1500)),
                 cancel,

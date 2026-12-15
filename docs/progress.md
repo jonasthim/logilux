@@ -49,6 +49,19 @@ advertised mix format still discovers six or eight channels through
 **Logilux Headphones**.
 [WASAPI and generated playback checks](research/2026-12-11-spatial-playback-integration.md#windows-audio-client-under-wine).
 
+## Start direct surround before opening a player
+
+The desktop now holds a verified direct surround lease on an idle headset.
+Headphones shows **Waiting for a matching surround stream** until a player
+arrives. Private 5.1 and 7.1 sessions confirmed directional PCM through the
+same headset, an applied EQ change and cleanup with the player still running.
+A stereo player kept its link while Logilux waited, attached the surround
+player and stopped surround. A headset disconnect now verifies release
+before returning to Start, both while waiting and during playback.
+**Use Logilux Headphones** explicitly starts the existing multichannel
+export for an application that needs to discover a surround endpoint.
+[Idle-start and export checks](research/2026-12-11-spatial-playback-integration.md#start-before-opening-a-player).
+
 ## Verify an open browser call and live camera edits
 
 A local Chrome WebRTC call stayed open as Logilux started microphone

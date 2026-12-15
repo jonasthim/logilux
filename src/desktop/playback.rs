@@ -2,7 +2,9 @@ use super::*;
 use crate::{
     audio::{AudioSink, VolumeTarget},
     model::PlaybackLayout,
-    playback::{PlaybackOwner, PlaybackStatus, SurroundActivity, target::OutputTarget},
+    playback::{
+        PlaybackOwner, PlaybackStatus, SurroundActivity, SurroundOutput, target::OutputTarget,
+    },
 };
 
 #[derive(Default)]
@@ -10,6 +12,7 @@ pub(super) struct State {
     pub target: String,
     pub pending: Option<Pending>,
     pub error: Option<String>,
+    surround_export_device: Option<String>,
 }
 pub(super) enum Pending {
     Start {
@@ -18,6 +21,7 @@ pub(super) enum Pending {
         owner: PlaybackOwner,
         gains: [f32; 10],
         layout: PlaybackLayout,
+        surround_output: SurroundOutput,
     },
     Update {
         output: String,
@@ -38,6 +42,7 @@ impl Pending {
                 sink,
                 expected_output,
                 owner,
+                surround_output,
                 ..
             } => Request::StartPlaybackEq {
                 sink: sink.clone(),
@@ -45,6 +50,7 @@ impl Pending {
                 profile_id: owner.profile_id,
                 device_id: owner.device_id.clone(),
                 expected_revision: owner.revision,
+                surround_output: *surround_output,
             },
             Self::Update { owner, .. } => Request::UpdatePlaybackEq {
                 profile_id: owner.profile_id,
@@ -61,6 +67,7 @@ impl Pending {
                     sink,
                     expected_output,
                     owner,
+                    surround_output,
                     ..
                 },
                 Request::StartPlaybackEq {
@@ -69,6 +76,7 @@ impl Pending {
                     profile_id,
                     device_id,
                     expected_revision,
+                    surround_output: requested_surround_output,
                 },
             ) => {
                 sink == requested
@@ -76,6 +84,7 @@ impl Pending {
                     && owner.profile_id == *profile_id
                     && owner.device_id == *device_id
                     && owner.revision == *expected_revision
+                    && surround_output == requested_surround_output
             }
             (
                 Self::Update { owner, .. },
@@ -104,6 +113,7 @@ impl Pending {
                 sink,
                 expected_output,
                 layout,
+                surround_output,
             } => {
                 status.phase == "Running"
                     && status.error.is_none()
@@ -111,6 +121,8 @@ impl Pending {
                     && status.gains == *gains
                     && status.layout == *layout
                     && !status.output.is_empty()
+                    && (*surround_output != SurroundOutput::LogiluxHeadphones
+                        || (!status.in_place && status.output.starts_with("logilux_headphones_")))
                     && status.target.as_ref().is_some_and(|target| {
                         target.name == *sink && target.identity() == *expected_output
                     })
@@ -328,7 +340,7 @@ impl App {
         }
     }
 
-    pub(super) fn playback_output_controls(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn playback_output_controls(&mut self, ui: &mut egui::Ui, layout: PlaybackLayout) {
         let device_id = self.editor.selected_device.clone().unwrap_or_default();
         let outputs: Vec<_> = self
             .playback_outputs(&device_id)
@@ -411,6 +423,23 @@ impl App {
             );
         }
         ui.label(RichText::new(self.playback_summary()).small().color(MUTED));
+        let surround_selected = layout != PlaybackLayout::Stereo
+            && self
+                .current_device()
+                .is_some_and(|device| device.kind == "HEADSET");
+        if surround_selected && !self.playback_stop_visible() {
+            let mut export =
+                self.playback_ui.surround_export_device.as_deref() == Some(device_id.as_str());
+            if ui
+                .checkbox(&mut export, "Use Logilux Headphones")
+                .on_hover_text(
+                    "Expose a surround output for apps that discover the channel layout.",
+                )
+                .changed()
+            {
+                self.playback_ui.surround_export_device = export.then_some(device_id.clone());
+            }
+        }
         if current_output.is_some()
             && active.phase == "Running"
             && surround_wait(active.surround_activity).is_none()
@@ -543,12 +572,20 @@ impl App {
         let sink = self.playback_output_for_device(&device.id)?;
         let expected_output = identified_output(sink)
             .ok_or("The audio server did not report this output’s identity.")?;
+        let surround_output = if layout == PlaybackLayout::Stereo {
+            SurroundOutput::Automatic
+        } else if self.playback_ui.surround_export_device.as_deref() == Some(device.id.as_str()) {
+            SurroundOutput::LogiluxHeadphones
+        } else {
+            SurroundOutput::Headset
+        };
         Ok(Pending::Start {
             sink: sink.name.clone(),
             expected_output,
             owner,
             gains,
             layout,
+            surround_output,
         })
     }
     fn queue_playback(&mut self, pending: Pending) {
@@ -840,7 +877,9 @@ mod tests {
             ] {
                 a.editor.snapshot.audio = outputs;
                 let ctx = egui::Context::default();
-                let mut frame = ctx.run_ui(Default::default(), |ui| a.playback_output_controls(ui));
+                let mut frame = ctx.run_ui(Default::default(), |ui| {
+                    a.playback_output_controls(ui, PlaybackLayout::Stereo);
+                });
                 frame.textures_delta.clear();
                 let mut labels = Vec::new();
                 for shape in &frame.shapes {

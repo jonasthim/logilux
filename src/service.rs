@@ -1296,6 +1296,7 @@ impl Service {
             .map(|settings| crate::playback::PlaybackConfig {
                 gains: settings.eq,
                 layout: settings.playback_layout,
+                ..Default::default()
             })
             .unwrap_or_default();
         Ok((
@@ -2959,10 +2960,12 @@ impl Service {
                 profile_id,
                 device_id,
                 expected_revision,
+                surround_output,
             } => {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-                let (config, owner) =
+                let (mut config, owner) =
                     self.playback_settings(profile_id, &device_id, expected_revision)?;
+                config.surround_output = surround_output;
                 let previous = self.playback_status();
                 if self.playback_job.is_some() {
                     return Err(Error::Unavailable(

@@ -533,8 +533,11 @@ def serve():
       matches=[sink for sink in snapshot['audio'] if sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_')]
       assert len(matches)==1 and matches[0]['volume_target']==data['expected_output'],('Wrong or stale EQ output',data,matches)
       mode=os.environ.get('QA_MODE')
-      in_place=(mode=='in_place_playback' and layout=='Stereo') or (mode=='in_place_surround' and layout!='Stereo')
-      snapshot['playback'].update(in_place=in_place,surround_activity='Attached' if in_place and layout!='Stereo' else None,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],**data['expected_output'],'layout':'Stereo'},
+      opens_export=data.get('surround_output')=='LogiluxHeadphones'
+      direct_surround=mode=='in_place_surround' and layout!='Stereo' and not opens_export
+      in_place=(mode=='in_place_playback' and layout=='Stereo') or direct_surround
+      activity='WaitingForStream' if direct_surround else None
+      snapshot['playback'].update(in_place=in_place,surround_activity=activity,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],**data['expected_output'],'layout':'Stereo'},
                                   started_without_direct_policy=mode in ('missing_playback_policy','appimage_audio') and layout=='Stereo')
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
@@ -957,6 +960,7 @@ try:
     actual=[r for r in request_details if r['op']==expected['op']]
     assert len(actual)==expected['count'],(expected,actual)
     if 'revisions' in expected:assert [r['data']['expected_revision'] for r in actual]==expected['revisions'],actual
+    if 'surround_outputs' in expected:assert [r['data']['surround_output'] for r in actual]==expected['surround_outputs'],actual
    continue
   if action=='assert_clipboard_profile':
    data=json.loads(clipboard_text());assert data['name']==command['name'];assert data['revision']==0;assert data['persistent'] is False

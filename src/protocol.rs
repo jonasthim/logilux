@@ -335,6 +335,8 @@ pub enum Request {
         profile_id: Uuid,
         device_id: String,
         expected_revision: u64,
+        #[serde(default)]
+        surround_output: crate::playback::SurroundOutput,
     },
     UpdatePlaybackEq {
         profile_id: Uuid,

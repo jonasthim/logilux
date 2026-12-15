@@ -313,3 +313,44 @@ These checks use synthetic endpoints and an isolated Wine prefix. Windows
 games that choose their format from the advertised endpoint still need a
 multichannel endpoint. Physical listening and individual game compatibility
 remain open.
+
+### Start before opening a player
+
+The desktop can now start a direct surround lease on the regular output
+before a player exists. When WirePlumber verifies the lease and reports
+that it is ready, Headphones shows **Waiting for a matching surround stream**.
+The policy verifies the new graph before Headphones reports attachment and
+allows **Update EQ**. **Stop EQ** is available while waiting. The short
+automatic attachment trial remains available to callers that omit a route
+preference. **Use Logilux Headphones** starts the owned multichannel export
+for clients that rely on the sink's advertised channels.
+
+Private PipeWire tests use the same staged DSP module for both routes. The
+direct test starts EQ on a synthetic headset, verifies the waiting state and
+output inventory, then opens a stereo player on the same headset. The service
+stays in the waiting state through another policy observation. A matching 5.1
+or 7.1 player then delivers directional audio through the regular output.
+The stereo player keeps its original stream and sink through surround
+attachment, Stop and a switch to the export. The tests verify a
+6 dB EQ change, return to the last verified curve after the player moves to
+another output and back, and Stop with the original playback link intact.
+The separate export case chooses **Logilux Headphones** while the policy is
+loaded and verifies directional playback in both formats. The direct case also
+switches to the export while its original player is still running and checks
+that the player's link stays intact. The X11 and Weston Wayland desktop
+fixtures verify both starts and the transition from waiting to attached.
+No physical headset, application recording or user settings were used.
+
+### Reconnect the headset during direct surround
+
+With the original output waiting for 5.1 input, replacing it with a new
+PipeWire node of the same name put playback into **Failed**. The helper
+reported a disconnect and the service also treated its exit as unverified
+cleanup. The helper now verifies that its scoped policy receipt clears
+after the target disappears. The service reports the disconnect and returns
+to **Stopped** when this verification succeeds.
+
+The release fixture replaces the output once while waiting and once while
+a 5.1 stream is attached. Both disconnects return to Stopped, reject a Start
+using the removed node's serial and permit an explicit Start on the new
+serial. It uses owned synthetic PipeWire outputs.
