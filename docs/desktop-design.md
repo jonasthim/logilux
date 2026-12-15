@@ -91,9 +91,6 @@ leaves the accents dark. The illustration uses schematic lighting accents.
 The generic device illustration previews the effect on its panels.
 Save the profile and choose **Apply to device** to change the supported
 hardware settings.
-Cycle shows brightness and period when each zone advertises either supported
-Cycle variant. The editor uses one saved Cycle setting across those zones.
-Wave shows brightness and period when every zone supports the same variant.
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
 [Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
