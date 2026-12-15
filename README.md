@@ -378,6 +378,9 @@ effects on a stereo source use the mono virtual input until the session
 loads the updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
 The development build reduces CPU work when resampling stereo microphone
 effects. [Stereo conversion measurements](docs/research/2026-12-15-microphone-source-rates.md#stereo-conversion-callback-cost).
+On 88.2 to 192 kHz graphs, the development converter keeps more of the
+microphone signal near the top of the audible band.
+[High-rate conversion measurements](docs/research/2026-12-15-microphone-source-rates.md#upper-passband-on-fast-graphs).
 **Waiting for audio** means the effects are ready. Start recording on your
 usual microphone. When the page says **Microphone effects are active on your
 selected input**, PipeWire has an active recording link and Logilux has
