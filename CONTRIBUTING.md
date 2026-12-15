@@ -238,6 +238,21 @@ Three pure configuration-guard tests run in CI with
 profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
 unset so older pulse servers do not append a second runtime subdirectory.
 
+To exercise late policy loading, build the matching desktop app, audio
+helper and LADSPA module. Start a private session without the bundled audio
+component. The fixture loads one copy after recording starts, then checks
+that duplicate policy markers are rejected.
+
+```sh
+cargo build --locked --all-features -p logilux -p logilux-pipewire-dsp
+audio_build=$(realpath target/debug)
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-policy-activation -- \
+  python3 tests/microphone_policy_late_activation.py "$audio_build/logilux-audio"
+```
+
+[Policy ownership verification](docs/research/2026-12-15-wireplumber-policy-ownership.md).
+
 For Ubuntu 22.04, use the
 [isolated audio image](tests/containers/audio-ubuntu22.Containerfile). Legacy Lua
 setup requires `LOGILUX_QA_ISOLATED_CONTAINER=1`, a container marker and no mounted
@@ -475,7 +490,8 @@ directory to reduce the guest image size.
 ```sh
 cargo test --locked --all-features --lib --no-run
 python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
-  --version 0.46.0 --ipc 29 --hidpp-text-portal-test "$logilux_library_test"
+  --version "$logilux_version" --ipc "$logilux_protocol" \
+  --hidpp-text-portal-test "$logilux_library_test"
 ```
 
 This mode uses an emulated HID++ mouse and private D-Bus portal in the QEMU

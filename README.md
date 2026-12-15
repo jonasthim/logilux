@@ -386,8 +386,9 @@ after sign-out, close calls and recordings and run
 using its virtual route, choose **Stop microphone**, then **Start microphone**
 to check for direct audio again. Select your usual microphone in the calling
 or recording app. When direct audio is unavailable, select **Logilux
-Microphone** in that app to hear the processed signal. The fallback input has
-low automatic routing priority so an available regular microphone stays the
+Microphone** in that app to hear the processed signal. If more than one Logilux policy advertises the same direct audio effect, the
+development build reports a conflict. Direct audio requires one policy owner
+for that effect. The fallback input has low automatic routing priority so an available regular microphone stays the
 default under ordinary WirePlumber settings.
 
 Save, then use **Restart microphone** to hear edited settings on the current
@@ -645,8 +646,8 @@ session needs the KDE desktop portal and an installed Logilux desktop entry.
 Logilux requests keyboard access, and KDE presents its remote-control prompt.
 **Remove keyboard access** stops text playback and restores the buttons armed
 for text macros. Button assignments for macros made entirely of key steps
-stay armed. Key steps use `/dev/uinput`. On other Wayland desktops, use key
-steps.
+stay armed. KDE text-only macros use the keyboard portal. Key steps and X11
+text playback require `/dev/uinput`. On other Wayland desktops, use key steps.
 From the CLI, use `logilux macros authorize-text`, then check for `"ready"`
 with `logilux macros text-status`. Use `logilux macros revoke-text` to
 remove access.
@@ -687,8 +688,8 @@ that still fails, its playback stops and the saved macro stays available.
 Arming starts a session
 without saving a binding to the profile.
 
-Macro playback requires access to `/dev/uinput`. Physical device acceptance
-and device-selected recording remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
+Device-triggered playback also needs access to the selected HID++ interface.
+Physical device acceptance and device-selected recording remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 Under **Button macro**, choose a control and a saved macro
 and select **Add to profile draft**. Use **Save profile** to keep the change.

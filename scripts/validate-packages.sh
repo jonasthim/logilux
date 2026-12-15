@@ -187,6 +187,10 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
     --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_leases.py /usr/bin/logilux-audio --aux || microphone_status=$?
   find "$audio_qa/microphone-aux" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0
+  runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/policy-activation" \
+    -- python3 /source/tests/microphone_policy_late_activation.py /usr/bin/logilux-audio || microphone_status=$?
+  find "$audio_qa/policy-activation" -maxdepth 1 -name tests.log -exec cat {} \;
+  test "$microphone_status" -eq 0
   for graph_rate in 48000 32000 44100 96000; do
     runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-alsa-$graph_rate" \
       --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_leases.py /usr/bin/logilux-audio \

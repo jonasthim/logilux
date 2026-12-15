@@ -208,6 +208,7 @@ struct Watch {
     target: Option<(u32, u32)>,
     policy: Option<(u32, u32, u64)>,
     retirement_policy: Option<(u32, u32, u64)>,
+    policy_conflict: bool,
     retirement_key: Option<CString>,
     retirement_confirmed: bool,
     settings: Option<(u32, u32, u64)>,
@@ -421,6 +422,7 @@ fn connect_effect(
             core_cookie: None,
             policy: None,
             retirement_policy: None,
+            policy_conflict: false,
             retirement_key: retirement.map(|token| {
                 CString::new(format!("logilux.mic.retired.{}", token.simple())).unwrap()
             }),
@@ -1210,13 +1212,18 @@ impl Session {
         Ok(client)
     }
 
+    fn check_error(&mut self) -> Result<()> {
+        if self.state.policy_conflict {
+            return Err(unavailable("Multiple Logilux audio policies are active"));
+        }
+        self.state.error.take().map_or(Ok(()), Err)
+    }
+
     fn sync(&mut self) -> Result<()> {
         let seq = unsafe { ffi::barrier(self.core)? };
         ffi::checked(seq)?;
         loop {
-            if let Some(error) = self.state.error.take() {
-                return Err(error);
-            }
+            self.check_error()?;
             if self.state.done == Some(seq) {
                 return Ok(());
             }
@@ -1536,18 +1543,13 @@ impl Session {
 
     fn iterate(&mut self) -> Result<()> {
         ffi::checked(unsafe { ffi::iterate(self.loop_)? })?;
-        if let Some(error) = self.state.error.take() {
-            return Err(error);
-        }
-        Ok(())
+        self.check_error()
     }
 
     fn hold_lease(&mut self, mut input: impl FnMut(&mut Self) -> Result<bool>) -> Result<()> {
         let mut receipt_missing_since = None;
         loop {
-            if let Some(error) = self.state.error.take() {
-                return Err(error);
-            }
+            self.check_error()?;
             if matches!(self.state.effect.kind, Kind::Microphone(_)) {
                 self.watch_capture_links();
             }
@@ -1865,13 +1867,21 @@ unsafe extern "C" fn global(
             && let Some(serial) = serial(&values)
         {
             let name = values.get("metadata.name").and_then(|v| v.as_str());
-            if name == Some(state.effect.kind.marker()) {
-                state.policy = Some((id, version, serial));
-            } else if name == Some(MICROPHONE_RETIREMENT_MARKER) {
-                state.retirement_policy = Some((id, version, serial));
-            } else if name == Some("settings") && matches!(state.effect.kind, Kind::Microphone(_)) {
-                state.settings = Some((id, version, serial));
-            }
+            let microphone = matches!(state.effect.kind, Kind::Microphone(_));
+            let identity = (id, version, serial);
+            let marker = match name {
+                Some(name) if name == state.effect.kind.marker() => &mut state.policy,
+                Some(MICROPHONE_RETIREMENT_MARKER) if microphone => &mut state.retirement_policy,
+                Some("settings") if microphone => {
+                    state.settings = Some(identity);
+                    return;
+                }
+                _ => return,
+            };
+            // A lease must never resume on a session that saw two policy owners.
+            state.policy_conflict |= marker
+                .replace(identity)
+                .is_some_and(|seen| seen != identity);
         }
         return;
     }

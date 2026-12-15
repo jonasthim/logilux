@@ -1,3 +1,12 @@
+## Verify the combined 0.47.0 candidate locally
+
+Private X11 and KDE Wayland clients verified text playback. KDE stopped a
+macro during its delay when keyboard access ended. A private upgrade from
+0.46.0 preserved the profile and a retained recording. The combined fixture
+also checks the fallback reason before and after Stop when audio policy is
+missing or the graph rate is unsupported.
+[Candidate acceptance](research/2026-12-15-0.47.0-candidate-acceptance.md).
+
 ## Keep direct microphone recovery visible after Stop
 
 The Microphone page remembers when its last start needed the virtual input
@@ -127,6 +136,17 @@ or tied RMS error among six positions at both 44.1 and 48 kHz. Full-chain
 waveform agreement and physical speech remain open.
 [Alignment and EQ-order measurements](research/2026-12-13-microphone-capture-formats.md#conversion-delay-and-eq-order).
 
+## Compare Wayland text macro delivery on KDE and GNOME
+
+The isolated KDE keyboard portal granted one session and delivered text, a
+euro sign, an emoji and Return to a focused GTK field. Dismissing a later
+prompt left the field intact. GNOME 50.1 granted keyboard access and accepted
+the keysym calls. Two runs dropped the initial letter and emoji. A complete
+Shift press and release restored the initial letter, while the emoji still
+produced zero events. These were isolated keyboard probes. Physical desktop
+acceptance remains open.
+[Wayland portal verification](research/2026-12-14-wayland-text-portal.md).
+
 ## Keep the direct microphone dry when all effects are off
 
 At graph rates that need conversion, the old direct plugin still reshaped
@@ -236,6 +256,15 @@ match, the update notification still reports native policy precedence.
 Isolated X11 and Wayland flows verified the warning with a synthetic older
 policy. The ordinary update and removal flow passed with a matching policy.
 [Settings screenshot](images/appimage-audio-setup/settings-direct-audio.png).
+
+## Verify late audio policy loading and detect duplicate owners
+
+A separate WirePlumber profile loaded the existing Logilux policy while a
+private recording was open. The recorder measured Robot on the same input
+and returned to dry audio after Stop. Loading a second copy reproduced
+ambiguous policy metadata. The audio helper now reports the conflict instead
+of accepting the last marker it saw.
+[Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
 
 ## Detect stale AppImage audio setup
 
