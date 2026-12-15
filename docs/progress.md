@@ -5,6 +5,13 @@ its mic test played Giant, Chipmunk, Robot, Radio and Off. The private
 PipeWire graph ran at 192 kHz and used a generated source.
 [Dilla signal and routing verification](research/2026-12-15-microphone-source-rates.md#dilla-on-a-192-khz-graph).
 
+A private upgrade from the downloaded 0.50.0 AppImage to the 0.52.0
+candidate replaced the idle service automatically. A separate busy service
+kept processing through the initial upgrade refusal. The original recorder
+stayed connected through Stop and service replacement. The saved profile,
+device and defaults were preserved across protocol 29 to 30. Robot resumed
+on the original input and returned to dry audio after Stop.
+
 ## Keep microphone setup buffers moving during control checks
 
 The temporary input setup stream now returns buffers on PipeWire's audio
