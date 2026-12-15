@@ -6,9 +6,9 @@
 {"action":"assert_text","contains":["Checking"],"absent":["Available 1.43"],"timeout_seconds":3}
 {"action":"capture","path":"firmware-checking.png"}
 {"action":"release"}
-{"action":"assert_text","contains":["Installed 1.42","Available 1.43","Available 1.44"],"timeout_seconds":3}
 {"action":"move","x":931,"y":743}
 {"action":"scroll","count":3}
+{"action":"assert_text","contains":["Installed 1.42","Available 1.43","Available 1.44"],"timeout_seconds":3}
 {"action":"capture","path":"firmware-updates.png"}
 {"action":"fail","ops":["FirmwareUpdates"]}
 {"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
