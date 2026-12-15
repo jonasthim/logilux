@@ -83,6 +83,7 @@ effect appear in the editor. **Draft preview** uses the colour, brightness
 and period while editing. Breathing changes intensity, Cycle changes the
 accent colour together, and Wave moves colour across the illustration. Off
 leaves the accents dark. The illustration uses schematic lighting accents.
+The generic device illustration previews the effect on its panels.
 Save the profile and choose **Apply to device** to change the supported
 hardware settings.
 The preview gets shorter at the minimum window width to keep the controls in

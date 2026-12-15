@@ -18,10 +18,16 @@ fn svg(kind: &str) -> &'static str {
     }
 }
 fn raster(kind: &str, accent: Option<&str>) -> egui::ColorImage {
-    let source = accent.map_or_else(
-        || Cow::Borrowed(svg(kind)),
-        |paint| Cow::Owned(svg(kind).replace("#D2F65A", paint)),
-    );
+    let source = svg(kind);
+    let source = match accent {
+        Some(paint) if source.contains("#D2F65A") => Cow::Owned(source.replace("#D2F65A", paint)),
+        // The generic catalogue outline has no LED paths. Its panels serve
+        // as schematic accents on the Lighting page.
+        Some(paint) => {
+            Cow::Owned(source.replacen("fill=\"none\"", &format!("fill=\"{paint}\""), 1))
+        }
+        None => Cow::Borrowed(source),
+    };
     egui_extras::image::load_svg_bytes_with_size(
         source.as_bytes(),
         egui::SizeHint::Width(800),
@@ -245,17 +251,16 @@ pub(super) fn paint(ui: &egui::Ui, kind: &str, rect: Rect) {
 mod tests {
     use super::*;
     #[test]
-    fn lighting_mask_preserves_the_mouse_and_keyboard_accents() {
-        for kind in ["MOUSE", "KEYBOARD"] {
-            let default = raster(kind, None);
+    fn lighting_mask_includes_device_accents_and_generic_panels() {
+        for kind in ["MOUSE", "KEYBOARD", "HID_DEVICE"] {
+            let lit = raster(kind, Some("#D2F65A"));
             let base = raster(kind, Some("none"));
             let mask = accent_mask(kind);
             assert!(
-                default
-                    .pixels()
+                lit.pixels()
                     .iter()
                     .zip(mask.pixels())
-                    .any(|(&default, &mask)| default == ACCENT && mask == Color32::WHITE),
+                    .any(|(&lit, &mask)| lit == ACCENT && mask == Color32::WHITE),
                 "{kind} lost its accent mask"
             );
             assert!(
@@ -264,9 +269,10 @@ mod tests {
             );
             assert!(
                 mask.pixels().iter().filter(|pixel| pixel.a() != 0).count()
-                    < mask.pixels().len() / 20
+                    < mask.pixels().len() / 2
             );
         }
+        assert!(!raster("HID_DEVICE", None).pixels().contains(&ACCENT));
     }
 
     #[test]
