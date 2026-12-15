@@ -167,7 +167,8 @@ The microphone graph calculates the draft high-pass/peaking-filter response at 4
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and
 mute status alongside voice processing. **Apply input gain** sends the selected
-level. **Mute input** and **Unmute input** act immediately. A failure clears the
+level. **Mute input** and **Unmute input** apply to the receiver. A click
+can queue behind a background device read. A failure clears the
 displayed readback and offers a refresh. A reconnect invalidates readings
 and queued edits for the previous connection. The screenshot uses a synthetic
 receiver and profile. [Receiver microphone](images/headset-microphone-mixer/receiver-microphone.png)

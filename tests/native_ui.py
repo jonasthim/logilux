@@ -679,6 +679,10 @@ try:
     assert '.set_minimized(' in (qa/'ui-fixture.log').read_text(),'No native Wayland minimize request'
     capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
    continue
+  if action=='connect_fixture_camera':
+   assert all(entry['id']!='qa-background-camera' for entry in snapshot['devices'])
+   snapshot['devices']=[*snapshot['devices'],dict(camera,id='qa-background-camera',name='Background fixture camera')]
+   continue
   if action=='camera_reconnect':camera_generation+=1;continue
   if action=='assert_camera_writes':
    assert camera_writes==command['count'],('Unexpected camera writes',camera_writes,command)

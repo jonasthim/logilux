@@ -15,6 +15,14 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
+## Queue receiver gain changes during device refresh
+
+A hosted Wayland run lost an Apply input gain click when an automatic device
+read started. A fixture reproduced the overlap by holding a camera read.
+The receiver controls now queue one adjustment behind the read and check the
+connection before writing. X11 and Wayland verify the resulting gain and
+reject a second click while the adjustment is queued.
+
 ## Exercise the 0.49.0 candidate locally
 
 The published 0.48.0 AppImage binary handed off to the local 0.49.0 build

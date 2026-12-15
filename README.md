@@ -335,6 +335,8 @@ On the PRO X 2 **Microphone** page, **Receiver microphone** shows the USB
 receiver's input gain and mute status. Set **Input gain** and choose
 **Apply input gain**, or use **Mute input** and **Unmute input**. These changes
 take effect across apps using that receiver and work without a profile.
+If a background device read is running, the adjustment waits for that read
+before Logilux checks the receiver and applies the change.
 If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
