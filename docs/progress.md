@@ -3,7 +3,9 @@
 Catalogue results, details and filters use readable names such as Racing
 wheel and Charging pad. The BRIO 4K Stream Edition's documented product name
 finds its existing `046d:086b` entry. Search and keyboard navigation passed
-on private X11 and Weston Wayland displays. The Openbox fixture also verified
+on private X11 and Weston Wayland displays. Both shared USB identity fixtures
+selected the Camera filter and followed the ambiguous controller's Catalogue
+link without sending any hardware writes. The Openbox fixture also verified
 the type filter and independent detail scrolling at 940 × 640.
 [Catalogue screenshots](images/catalogue-viewport/catalogue-tall.png).
 
