@@ -466,6 +466,10 @@ LOGILUX_UI_BACKEND=wayland LOGILUX_UI_BINARY="$PWD/target/release/logilux" \
   python3 tests/native_ui.py < tests/profile_save_background_ui.jsonl
 ```
 
+For the macro editor, use `tests/macro_save_background_ui.jsonl` with the same
+commands and dedicated output directories. It checks the stored repeat mode
+and replays the save inputs while the read is held to check deduplication.
+
 The macro recording fixture sends synthetic keyboard events to a private
 window. It checks cancel, a modifier chord, timed steps and the exact saved
 sequence. Repeat with `LOGILUX_UI_BACKEND=wayland` for Weston.

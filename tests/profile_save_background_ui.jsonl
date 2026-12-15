@@ -23,7 +23,7 @@
 {"action":"hold","ops":["AutomaticReadDevice"]}
 {"action":"connect_fixture_camera","id":"qa-disconnected-card-camera"}
 {"action":"assert_auto_reads","minimum":{"qa-disconnected-card-camera":1},"timeout":5}
-{"action":"click_text","text":"Save profile","region":[240,42,700,400]}
+{"action":"click_text","text":"Save profile","region":[322,157,110,46]}
 {"action":"click_last_text_target"}
 {"action":"release"}
 {"action":"assert_playback","phase":"Stopped","requests":[{"op":"SaveProfile","count":3,"revisions":[1,2,3]}]}

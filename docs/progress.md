@@ -15,7 +15,7 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
-## Keep profile saves available during automatic reads
+## Keep profile and macro saves available during automatic reads
 
 The published 0.48.0 app dropped Save profile clicks while a newly connected
 camera's settings read was in progress. The dock and Ctrl+S now share the same
@@ -24,6 +24,10 @@ must still confirm the expected profile revision and content. Synthetic X11
 and Wayland fixtures hold a read for the dock, Ctrl+S and the
 disconnected-device card. They send each input twice and verify three
 successive revisions with the requested Playback EQ values.
+
+The published build also dropped Save macro during the same overlap. Native
+fixtures verify that Save macro and Ctrl+S each save one revision and preserve
+the recorded steps while changing the repeat mode.
 
 ## Queue receiver gain changes during device refresh
 
