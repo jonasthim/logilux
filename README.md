@@ -419,9 +419,12 @@ An audio session can keep an older WirePlumber policy after Logilux updates.
 
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
-input in the list. You can choose a different microphone explicitly, and
-return to **Automatic input** at any time. While processing runs, automatic
-selection keeps the active input. [Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
+input in the list. A manual choice applies to that device page and remains
+available when you return to it. Choose **Automatic input** to clear it.
+While processing runs, automatic selection keeps the active input on its
+own device page. Opening another device shows that device’s input. Choose
+**Restart microphone** to switch processing to it.
+[Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
 
 If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
 of the desktop session and sign back in. Logilux can then clear the stale FIFO.

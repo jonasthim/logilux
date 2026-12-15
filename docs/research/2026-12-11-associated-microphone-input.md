@@ -29,3 +29,14 @@ The private X11 and Wayland flows each passed 24 commands. They cover
 misleading source names, ambiguous device inputs, explicit source activation,
 and returning to automatic selection. The character voice, input switching,
 and microphone restart flows also passed with generated audio server state.
+
+## Separate selections for each Gear device
+
+A synthetic PRO X 2 session used an explicitly selected camera microphone.
+Opening the Yeti page used to display the camera input there as well. The
+development desktop keeps explicit choices per Gear device. On the Yeti
+page, Automatic input resolves the Yeti’s own associated input and offers
+Restart. Navigation does not send an audio request. Explicit Restart uses
+the verified Yeti association, and returning to the headset retains its
+camera choice. X11 and Weston Wayland fixtures exercise both pages. No
+physical recording ran during this test.

@@ -109,14 +109,19 @@ if os.environ.get('QA_MODE')=='shared_usb_identity':
  uncertain=dict(device('046d:c272','UNKNOWN','Test Controller'),
   model_id='',capabilities=[],status='Shared USB ID; exact model unconfirmed')
  snapshot.update(devices=[uncertain,confirmed])
-if os.environ.get('QA_MODE')=='usb_audio_discovery':
+if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope'):
  yeti=dict(device('b58e:9e84','MICROPHONE','Yeti'),hid_path=None,status='USB audio device detected through ALSA')
  profile['devices'][yeti['id']]=copy.deepcopy(settings)
- snapshot.update(devices=[yeti,camera],audio_sources=[
+ usb_sources=[
   {'name':'qa_camera','description':'Camera microphone','monitor':False,'processed':False,'target':'qa_camera'},
   {'name':'qa_yeti','description':'Yeti USB input','monitor':False,'processed':False,'target':'qa_yeti',
    'association':{'device_id':yeti['id'],'serial':52}},
- ])
+ ]
+ if os.environ.get('QA_MODE')=='microphone_device_scope':
+  snapshot['devices']=[headset,yeti]
+  snapshot['audio_sources'].extend(usb_sources)
+ else:
+  snapshot.update(devices=[yeti,camera],audio_sources=usb_sources)
 if os.environ.get('QA_MODE')=='gnome_setup':
  snapshot.update(application_detection='unavailable')
 if os.environ.get('QA_MODE')=='camera_profile':
@@ -435,7 +440,7 @@ def serve():
       assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
       source=source['device_source']
      mode=os.environ.get('QA_MODE')
-     in_place=mode=='in_place_microphone'
+     in_place=mode in ('in_place_microphone', 'microphone_device_scope')
      saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      if protocol_version>=27:
       assert saved['revision']==data['expected_revision'],('Unsaved/stale microphone revision',data,saved['revision'])
@@ -745,9 +750,10 @@ try:
    if 'volume_requests' in command:
     actual=[row['data'] for row in request_details if row['op']=='SetAudioVolume']
     assert actual==command['volume_requests'],actual
-   if 'voice_start_source' in command:
-    last_start=[row['data']['source'] for row in request_details if row['op']=='StartMicrophone'][-1]
-    assert last_start==command['voice_start_source'],(last_start,command['voice_start_source'])
+   for assertion, operation in [('voice_start_source','StartMicrophone'),('voice_restart_source','RestartMicrophone')]:
+    if assertion in command:
+     source=[row['data']['source'] for row in request_details if row['op']==operation][-1]
+     assert source==command[assertion],(source,command[assertion])
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
