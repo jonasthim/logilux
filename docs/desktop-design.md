@@ -394,6 +394,7 @@ Microphone   [Equalizer] [Signal cleanup] [Character]
 [Processing] [Input]                  [Start] [Stop]
 
 Character voice
+Robot is applied
 [Off / Natural voice, existing cleanup stays]
 [Giant / Lower pitch]  [Chipmunk / Higher]
 [Robot / Metallic]     [Radio / Narrow voice band]
@@ -403,8 +404,14 @@ Save and restart to hear the selected voice.
 Left-align names and short sound descriptions, with restrained selected-state
 accent and visible keyboard focus. Use current card/spacing tokens and compact
 rows, without new imagery or animation. Show extra delay on pitch presets so
-users can choose knowingly. Controls change the existing draft; saved changes
-use the existing restart workflow and global Processing bypass.
+users can choose knowingly. Controls change the existing draft. The Character
+heading shows the effect reported by the running service, including when a
+different card is selected in the draft. It updates after the service accepts a
+replacement. It hides while the recording connection is uncertain and after
+Stop. Processing bypass reports Character Off. Saved changes use the existing
+restart workflow.
+
+![Robot is applied while Chipmunk is selected in the saved profile](images/character-applied-voice.png)
 
 Character native acceptance covers all choices, persisted payloads, unchanged
 cleanup/bypass, explicit restarts and global Stop. Selecting a factory voice

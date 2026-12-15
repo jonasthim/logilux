@@ -15,9 +15,12 @@
 {"action":"assert_microphone_polling","active":false}
 {"action":"route","query":"pro x 2 microphone"}
 {"action":"assert_text","timeout_seconds":6,"contains":["peak 0.637"]}
+{"action":"click_text","text":"Character"}
+{"action":"assert_text","timeout_seconds":6,"contains":["Character voice is off"]}
 {"action":"microphone_activity","active":null}
-{"action":"assert_text","timeout_seconds":6,"contains":["Checking the microphone effects and recording connection.","Activity unknown"],"absent":["Microphone effects are active","49152 frames","peak 0.482"]}
+{"action":"assert_text","timeout_seconds":6,"contains":["Checking the microphone effects and recording connection.","Activity unknown"],"absent":["Character voice is off","Microphone effects are active","49152 frames","peak 0.482"]}
 {"action":"assert_text","timeout_seconds":4,"contains":["unknown","Stop"],"absent":["live"],"region":[755,3,220,41]}
+{"action":"click_text","text":"Equalizer"}
 {"action":"capture","path":"microphone-activity-unknown.png"}
 {"action":"click_text","text":"Stop microphone"}
 {"action":"assert_text","contains":["Start microphone"],"absent":["peak 0.637","49152 frames"]}

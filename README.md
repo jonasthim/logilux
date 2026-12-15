@@ -393,8 +393,10 @@ if your headset is already the default input. **Bypassed** means apps receive
 the dry signal. In the development build, turning off every Blue VO!CE stage
 and setting Character to **Off** also passes the original samples through on
 the direct microphone at any supported graph rate. After picking a different character voice, use
-**Save profile**, then **Restart microphone**. The calling app’s output can
-stay on its existing playback device.
+**Save profile**, then **Restart microphone**. While processing is running,
+the Character tab shows the effect applied to the microphone. This line
+keeps showing the current effect as you edit and save the next choice.
+The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
 the PipeWire filters.

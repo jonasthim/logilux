@@ -323,6 +323,16 @@ X11 and Weston fixtures tab forward to BRIO 505 and backward to BRIO 4K
 STREAM. Both activate the focused row with Enter, and the details change
 only on activation. [Catalogue screenshot](images/catalogue-keyboard-focus.png).
 
+## Show the applied character voice while editing a profile
+
+The Character tab shows the effect accepted by the running microphone
+service. Edits and saves keep the previous status until a restart or
+linked-profile update commits. Bypass reports Off. Stop and uncertain
+connection status hide the label. The Character and direct-microphone
+fixtures passed 118 commands on X11 and 118 on Weston Wayland. Private
+PipeWire service tests verified accepted and rejected changes on the regular
+and virtual routes. [Character tab and synthetic screenshot](desktop-design.md#character-voice-control-design).
+
 ## Identify the virtual microphone in the title bar
 
 The microphone stop control shows **Virtual mic** while processing goes
