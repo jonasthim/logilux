@@ -90,7 +90,9 @@ destination after the service has saved the source draft.
 
 The published build also dropped Save macro during the same overlap. Native
 fixtures verify that Save macro and Ctrl+S each save one revision and preserve
-the recorded steps while changing the repeat mode.
+the recorded steps while changing the repeat mode. The Save macro fixture
+reads the label in the footer during the held camera request. A hosted run's
+full-window OCR exceeded the fixture's reply deadline.
 
 ## Keep the package EQ test streams active through clock changes
 
