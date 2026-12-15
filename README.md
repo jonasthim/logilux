@@ -637,6 +637,7 @@ A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
 **Retry preview**. If Logilux reports that the camera is busy when opening it
 or starting capture, close the other app using it and choose **Retry preview**.
+Press Enter or Space when the preview control has focus to retry or stop capture.
 Automatic camera modes
 can make manual controls inactive. Turn the automatic mode off and its confirmed
 readback unlocks manual controls; Save/Apply is not needed for this preview.

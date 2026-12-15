@@ -536,9 +536,11 @@ Start begins one owned session. Starting and Live expose Stop; Stopping disables
 another Start until the worker has joined. Off/Error exposes Start/Retry.
 The preview shows the same busy message if the driver denies opening the
 camera, negotiating its format, allocating buffers or starting capture.
-Close the other app using the camera and choose **Retry preview**.
+Close the other app using the camera and choose **Retry preview**. The preview
+control keeps its visible keyboard focus as it changes between Start, Retry and
+Stop. Enter and Space activate the current action.
 
-![Busy preview with Retry preview on a synthetic StreamCam](images/camera-preview-busy.png)
+![Keyboard focus on Retry preview after a synthetic StreamCam reports busy](images/camera-preview-busy.png)
 
 Each new attempt uses a new UUID and generation. Only a complete validated latest RGB
 frame reaches an egui texture; errors, Stop and navigation clear it. Subscription

@@ -47,3 +47,12 @@ helper sent an error packet with the retry instruction before any frame
 when its factory reported a busy open. The 38-command generated preview
 recovery flow passed on X11 and Wayland with six leases closed on each.
 No camera hardware was opened for these added checks.
+
+## Keyboard retry
+
+With the busy-camera candidate before the focus change, pressing Enter
+after the error did not send a second preview request in either private
+desktop session. The preview action now keeps keyboard focus through
+Start, Retry and Stop. The generated recovery flow retried with Enter.
+The core flow stopped a live preview with Space. Recovery, core and
+compact controls passed all 95 commands on each of X11 and Wayland.

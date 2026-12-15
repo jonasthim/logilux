@@ -5,6 +5,8 @@ to open, rejects a format change, refuses to allocate buffers or refuses to
 start streaming. Scripted driver checks verify that a denied allocation
 leaves no buffers for Logilux to release, while a denied stream start
 releases its own buffers before restoring the original format and interval.
+The preview button also keeps keyboard focus through startup, failure and
+retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
 
 ## Measure character voices in an open Firefox recording

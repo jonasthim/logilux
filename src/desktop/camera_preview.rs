@@ -57,23 +57,29 @@ impl State {
             ui.label(title("Camera preview", 16.));
             ui.with_layout(
                 egui::Layout::right_to_left(egui::Align::Center),
-                |ui| match self.client.phase() {
-                    Phase::Starting | Phase::Live => {
-                        if ui.button("Stop preview").clicked() {
-                            self.stop();
-                        }
-                    }
-                    Phase::Stopping => {
-                        ui.add_enabled(false, egui::Button::new("Stopping…"));
-                    }
-                    Phase::Off | Phase::Error => {
-                        let text =
-                            if self.client.phase() == Phase::Error || self.local_error.is_some() {
+                |ui| {
+                    let phase = self.client.phase();
+                    let (enabled, button) = match phase {
+                        Phase::Starting | Phase::Live => (true, egui::Button::new("Stop preview")),
+                        Phase::Stopping => (false, egui::Button::new("Stopping…")),
+                        Phase::Off | Phase::Error => {
+                            let text = if phase == Phase::Error || self.local_error.is_some() {
                                 "Retry preview"
                             } else {
                                 "Start preview"
                             };
-                        if ui.add_enabled(eligible, widgets::primary(text)).clicked() {
+                            (eligible, widgets::primary(text))
+                        }
+                    };
+                    let action = ui.add_enabled(enabled, button);
+                    if !action.clicked() {
+                        return;
+                    }
+                    // One widget keeps keyboard focus when capture changes its action.
+                    action.request_focus();
+                    match phase {
+                        Phase::Starting | Phase::Live => self.stop(),
+                        Phase::Off | Phase::Error => {
                             self.clear_image();
                             self.connection = None;
                             let ctx = ui.ctx().clone();
@@ -83,6 +89,7 @@ impl State {
                                 .err()
                                 .map(|error| error.to_string());
                         }
+                        Phase::Stopping => {}
                     }
                 },
             );
