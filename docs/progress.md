@@ -8,6 +8,14 @@ installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
+## Gate release upgrades against the preceding public build
+
+Release QA now verifies the preceding portable archive before using its app
+and audio helper. The Arch check replaces an idle daemon after unlinking its
+executable and verifies an active microphone handoff with the same retained
+recorder. Local verification passed from public 0.46.0 to the 0.47.0 preview.
+[Package upgrade verification](research/2026-12-15-release-upgrade-ci.md).
+
 ## Wait for service cleanup before relaunching
 
 The stable 0.46.0 candidate failed during the Arch microphone verification

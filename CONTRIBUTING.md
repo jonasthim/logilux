@@ -206,6 +206,23 @@ python3 tests/private_audio.py --out target/private-playback -- cargo test --loc
 python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
 ```
 
+To run the upgrade check against a previous public build, set
+`candidate_version` to the version under test and `audio_build` to the build
+output directory containing the app, helper and LADSPA module.
+
+```sh
+python3 scripts/stage-release-baseline.py jonasthim/logilux "$candidate_version" target/release-upgrade-baseline
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-release-upgrade --wireplumber-eq-leases -- \
+  python3 tests/microphone_release_handoff.py target/release-upgrade-baseline/logilux \
+  "$audio_build/logilux" --check-idle-upgrade
+```
+
+The fixture checks the default profile values against the earlier build. Use
+`--expected-profile-schema NEW` to allow a specific schema number change.
+The fixture keeps every other saved value and verifies the unchanged recorder
+and routes. See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
+
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
 integration targets in the guarded Ubuntu 22.04 container, after compilation and
