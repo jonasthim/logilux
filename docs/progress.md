@@ -1,3 +1,13 @@
+## Measure character voices in an open Firefox recording
+
+Firefox 162.0 kept the original default microphone and the same recording
+open while Logilux restarted its processing with all four character voices
+and Off. The measured PCM confirmed each effect. The isolated test used
+generated audio and the checksum-verified AppImage from the exact 0.54.0
+package preview. The DEB, RPM, portable archive and AppImage also carried the
+same app, helper and DSP binaries. Physical speech remains open.
+[Firefox microphone verification](research/2026-12-15-firefox-microphone-recording.md).
+
 ## Verify the default input and output after an audio restart
 
 When the previous devices reappear, Logilux checks whether they are still
@@ -14,6 +24,16 @@ band's gain across channels and retains separate filter histories. The
 measured Classic Radio right-channel RMS error fell from 0.022207 to
 0.000233. All 12 factory presets improved on the two recorded channels.
 [Full stereo reference comparison](research/2026-12-15-linked-stereo-band-cleanup.md).
+
+## Keep the upgrade action when a service becomes busy
+
+The client rechecks the verified older service when it declines an automatic
+idle shutdown. A late camera adjustment now produces the regular upgrade
+notice with an explicit restart action and keeps the original service
+running. A private socket test reproduces the transition after both idle
+inspections and verifies that a separate refusal from an idle service still
+reports its original error. Synthetic X11 and Weston Wayland flows showed the
+camera adjustment and returned to Gear after the explicit restart.
 
 ## Publish and verify 0.52.0
 

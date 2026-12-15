@@ -362,7 +362,8 @@ fn stop_old(state: &Path, inspection: &Inspection, forced: bool, deadline: Insta
     if !forced && !current.idle() {
         return Err(Error::Upgrade(Box::new(current.notice())));
     }
-    let operation = if !forced && matches!(current.kind, Kind::Modern(_)) {
+    let require_idle = !forced && matches!(current.kind, Kind::Modern(_));
+    let operation = if require_idle {
         Request::ShutdownIfIdle
     } else {
         Request::Shutdown
@@ -371,10 +372,20 @@ fn stop_old(state: &Path, inspection: &Inspection, forced: bool, deadline: Insta
     if reply.version != 1 {
         return Err(Error::Protocol("Unexpected shutdown protocol".into()));
     }
-    reply.result.map_err(|e| Error::Remote {
-        kind: e.kind,
-        message: e.message,
-    })?;
+    if let Err(error) = reply.result {
+        // Work can start after inspection but before the daemon checks ShutdownIfIdle.
+        if require_idle
+            && let Ok(updated) = inspect(path, Some(&inspection.peer), deadline)
+            && !updated.matching()
+            && !updated.idle()
+        {
+            return Err(Error::Upgrade(Box::new(updated.notice())));
+        }
+        return Err(Error::Remote {
+            kind: error.kind,
+            message: error.message,
+        });
+    }
     // The old instance removes its public socket before releasing service.lock.
     // Do not mistake the missing socket alone for completed shutdown.
     let instance = io::private_lock(&state.join("service.lock"))?;
