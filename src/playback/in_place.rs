@@ -24,6 +24,35 @@ pub(super) struct InPlaceRoute {
     helper: PathBuf,
     child: process::AudioHelper,
     surround: Option<String>,
+    pending_stereo: Option<StereoCleanup>,
+}
+
+pub(crate) struct StereoCleanup {
+    endpoint: OutputTarget,
+    instance: Uuid,
+    helper: PathBuf,
+}
+
+impl StereoCleanup {
+    pub(crate) fn verify(&self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+        let reply = process::output(
+            command(
+                &self.helper,
+                "verify-eq-detached",
+                &self.endpoint,
+                self.instance,
+                [0.; 10],
+            ),
+            deadline,
+            cancel,
+        )?;
+        if reply != b"Detached\n" {
+            return Err(Error::Protocol(
+                "Unexpected stereo EQ detachment reply".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub(super) enum Startup {
@@ -60,6 +89,7 @@ impl InPlaceRoute {
         config: PlaybackConfig,
         deadline: Instant,
         cancel: &AtomicBool,
+        pending: &mut Option<StereoCleanup>,
     ) -> Result<Startup> {
         if config.layout != PlaybackLayout::Stereo {
             return Self::try_start_surround(helper, endpoint, config, deadline, cancel).map(
@@ -86,18 +116,25 @@ impl InPlaceRoute {
                 ));
             }
         }
+        *pending = Some(StereoCleanup {
+            endpoint: endpoint.clone(),
+            instance,
+            helper: helper.to_owned(),
+        });
         let mut child = process::AudioHelper::spawn(
             command(helper, "start-eq", &endpoint, instance, config.gains),
             deadline,
             cancel,
         )?;
         child.wait_ready(deadline, cancel)?;
+        *pending = None;
         Ok(Startup::Active(Box::new(Self {
             endpoint,
             instance,
             helper: helper.to_owned(),
             child,
             surround: None,
+            pending_stereo: None,
         })))
     }
 
@@ -167,6 +204,7 @@ impl InPlaceRoute {
                         helper: helper.to_owned(),
                         child,
                         surround: Some(spec),
+                        pending_stereo: None,
                     }));
                 }
                 Ok(reply) if matches!(reply.as_slice(), b"ready\n" | b"inactive\n") => {
@@ -253,6 +291,7 @@ impl InPlaceRoute {
     pub(super) fn restore_stereo(&mut self, gains: [f32; 10], cancel: &AtomicBool) -> Result<()> {
         const RETRY_INTERVAL: Duration = Duration::from_millis(100);
         let deadline = Instant::now() + Duration::from_secs(4);
+        self.pending_stereo = self.stereo_cleanup();
         self.child.stop()?;
         loop {
             let now = Instant::now();
@@ -263,6 +302,20 @@ impl InPlaceRoute {
             )?;
             // Names can be reused after a reconnect. Only restore the observed sink.
             self.endpoint.require_current(&inventory)?;
+            if let Some(cleanup) = &self.pending_stereo {
+                match cleanup.verify(deadline.min(now + Duration::from_millis(800)), cancel) {
+                    Ok(()) => self.pending_stereo = None,
+                    Err(_)
+                        if !cancel.load(Ordering::Acquire)
+                            && deadline.saturating_duration_since(Instant::now())
+                                > RETRY_INTERVAL =>
+                    {
+                        thread::sleep(RETRY_INTERVAL);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
             let error = match Self::try_start(
                 &self.helper,
                 self.endpoint.clone(),
@@ -272,6 +325,7 @@ impl InPlaceRoute {
                 },
                 deadline.min(now + Duration::from_millis(1500)),
                 cancel,
+                &mut self.pending_stereo,
             ) {
                 Ok(Startup::Active(replacement)) => {
                     *self = *replacement;
@@ -297,8 +351,30 @@ impl InPlaceRoute {
         }
     }
 
+    pub(super) fn stereo_cleanup(&self) -> Option<StereoCleanup> {
+        self.surround.is_none().then(|| StereoCleanup {
+            endpoint: self.endpoint.clone(),
+            instance: self.instance,
+            helper: self.helper.clone(),
+        })
+    }
+
+    pub(super) fn take_stereo_cleanup(&mut self) -> Option<StereoCleanup> {
+        self.pending_stereo.take()
+    }
+
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
-        self.child.release(deadline)
+        let release = self.child.release(deadline);
+        if release.is_err() && self.pending_stereo.is_none() {
+            self.pending_stereo = self.stereo_cleanup();
+        }
+        if let Some(cleanup) = &self.pending_stereo {
+            cleanup.verify(deadline, &AtomicBool::new(false))?;
+            self.pending_stereo = None;
+            Ok(())
+        } else {
+            release
+        }
     }
 }
 
@@ -358,6 +434,7 @@ esac
                 },
                 Instant::now() + Duration::from_secs(5),
                 &AtomicBool::new(false),
+                &mut None,
             )
             .expect("an inactive receipt is allowed within the attachment deadline");
             assert!(directory.path().join("checked").exists());
@@ -418,6 +495,7 @@ esac
                 },
                 Instant::now() + Duration::from_secs(5),
                 &AtomicBool::new(false),
+                &mut None,
             );
             assert!(directory.path().join("started").exists());
             assert_eq!(directory.path().join("released").exists(), release_succeeds);

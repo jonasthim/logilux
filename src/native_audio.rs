@@ -50,7 +50,7 @@ pub fn run() -> Result<()> {
     }
     let usage = || {
         Error::Protocol(
-            "Usage: logilux-audio playback|capture|source|{probe,set,start}-{eq,mic}|start-mic-handoff|verify-mic-detached|{start,status}-surround SPEC_JSON (internal helper)"
+            "Usage: logilux-audio playback|capture|source|{probe,set,start}-{eq,mic}|verify-eq-detached|start-mic-handoff|verify-mic-detached|{start,status}-surround SPEC_JSON (internal helper)"
                 .into(),
         )
     };
@@ -61,6 +61,7 @@ pub fn run() -> Result<()> {
                 | "capture"
                 | "source"
                 | "probe-eq"
+                | "verify-eq-detached"
                 | "set-eq"
                 | "start-eq"
                 | "probe-mic"
@@ -89,6 +90,9 @@ pub fn run() -> Result<()> {
     }
     if args[0] == "probe-eq" {
         return effect_controls::probe(serde_json::from_str(&args[1])?);
+    }
+    if args[0] == "verify-eq-detached" {
+        return effect_controls::verify_stereo_detached(serde_json::from_str(&args[1])?);
     }
     if args[0] == "probe-mic" {
         return effect_controls::probe_microphone(serde_json::from_str(&args[1])?);

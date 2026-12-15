@@ -74,7 +74,10 @@ class CompiledGate(unittest.TestCase):
         self.assertIn('Use --in-place with the private WirePlumber policy', without_policy.stderr)
         result = self.run_stub(None, in_place=True, policy=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.count('"suite":'), 2)
+        receipts = [json.loads(line) for line in result.stdout.splitlines()
+                    if line.startswith('{"suite":')]
+        self.assertCountEqual([row['suite'] for row in receipts],
+                              ['playback_route', 'playback_service', 'voice_route'])
 
     def test_stereo_recovery_uses_its_own_policy_case(self):
         fallback = self.run_stub(None, stereo_recovery=True)

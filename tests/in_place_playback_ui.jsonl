@@ -19,6 +19,12 @@
 {"action":"assert_text","timeout_seconds":8,"contains":["Stopping EQ","Playback output check timed out"],"absent":["EQ failed","EQ is active on your selected output.","Playback EQ running"]}
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"headphones-eq-stopping.png"}
+{"action":"playback_cleanup_finished"}
+{"action":"assert_text","timeout_seconds":8,"contains":["EQ stopped after an error","Playback output check timed out"],"absent":["Stop EQ","Stop to retry cleanup"]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"headphones-eq-stopped-error.png"}
+{"action":"click_text","text":"Start EQ","hold_before_release":0.08}
+{"action":"assert_playback","phase":"Running","layout":"Stereo"}
 {"action":"click_text","text":"Stop EQ","hold_before_release":0.08}
 {"action":"assert_playback","phase":"Stopped"}
 {"action":"quit"}

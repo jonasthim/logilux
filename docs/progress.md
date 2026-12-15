@@ -24,6 +24,14 @@ original input and output at 32 and 96 kHz. The public app passed the macro
 text editor fixture on X11 and Wayland. The AUR recipe staged from the
 published archive. [Release verification](research/2026-12-15-0.47.0-release-acceptance.md).
 
+## Retry playback EQ after the old route closes
+
+Playback EQ keeps the failure visible after cleanup and offers Start on a
+compatible output. Direct and virtual PipeWire tests replace the output
+with another object of the same name and verify a deliberate restart on
+the new object. A failed cleanup still needs Stop.
+[Verification](research/2026-12-15-playback-eq-retry.md).
+
 ## Verify the combined 0.47.0 candidate locally
 
 ## Exercise the 0.48.0 candidate upgrade
