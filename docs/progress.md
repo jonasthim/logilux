@@ -4748,3 +4748,13 @@ AppImage kept an open Chrome call on the same regular microphone through all
 four character voices and Off, with generated audio. Generated UVC video also
 verified brightness updates, stale-write rejection and preview cleanup.
 [0.54.0 release acceptance](research/2026-12-15-0.54.0-release-acceptance.md).
+
+## Run audio and device settings checks in parallel
+
+The previous audio and application job took 21 minutes from start to
+completion in a representative GitHub run. Native audio and profile editing
+now share a verified build artifact with a separate device settings and
+application profile job. A local workflow comparison confirmed all 14
+original test steps, the same artifact verification and failure diagnostics
+in both jobs, and a `linux` check that requires success from each job.
+[Previous job timings](https://github.com/jonasthim/logilux/actions/runs/49633812634).

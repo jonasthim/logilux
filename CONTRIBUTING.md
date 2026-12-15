@@ -356,9 +356,11 @@ The release workflow reports each distro and the AppImage administrator test
 as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
 job installs the compiler, CMake, NASM and development headers. The desktop,
-device, audio and camera workflow jobs install the runtime libraries and
+device, audio, settings and camera jobs install the runtime libraries and
 fixture tools, then verify the source revision and both executable checksums
-after downloading the build artifact.
+after downloading the build artifact. Audio and profile editing run in
+parallel with device settings and application profiles. The `linux` check
+requires both jobs to pass.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
 If a device disappears while an automatic read is queued, the fixture returns
