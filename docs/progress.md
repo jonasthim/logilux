@@ -1,3 +1,11 @@
+## Keep microphone input choices on their device page
+
+The Yeti page used to inherit the explicit microphone input chosen for a
+running headset session. The picker now uses the Yeti’s own automatic or
+manual choice and leaves the headset session active until Restart. X11 and
+Wayland verify the switch and restore the headset’s manual choice on return.
+[Microphone routing verification](research/2026-12-11-associated-microphone-input.md#separate-selections-for-each-gear-device).
+
 ## Keep the focused Catalogue model visible
 
 The published 0.48.0 AppImage let Tab move focus below the Catalogue list
