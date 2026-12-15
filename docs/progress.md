@@ -180,6 +180,13 @@ produced zero events. These were isolated keyboard probes. Physical desktop
 acceptance remains open.
 [Wayland portal verification](research/2026-12-14-wayland-text-portal.md).
 
+A follow-up on GNOME Shell 46.2 and 50.1 delivered the complete Unicode
+string and line break to a focused GTK 4 editor using its default input
+method. The same editor's buffer stayed empty with GTK's simple input
+method on both versions. These isolated probes left released GNOME macro
+playback support unchanged.
+[GNOME input-method follow-up](research/2026-12-14-wayland-text-portal.md#gnome-input-method-follow-up).
+
 ## Keep the direct microphone dry when all effects are off
 
 At graph rates that need conversion, the old direct plugin still reshaped
