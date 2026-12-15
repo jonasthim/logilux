@@ -29,6 +29,11 @@ for the exact successful save response. Failures, conflicts, removed destination
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
 Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
+Save profile in the dock and on the disconnected-device card shares its
+eligibility check with Ctrl+S.
+An automatic device read lets one save queue from the dock, card or switch
+dialog. The dock shows an unsaved draft and the dialog shows a pending save
+until the service confirms the submitted revision and content.
 
 Explicit successful reads replace hardware observations and their timestamps.
 Failed reads, observed disconnection or changed USB/HID identity retire cached
@@ -277,7 +282,8 @@ versions and compositor-specific limits.
 ## Save confirmation quality iteration
 
 Profile and macro saves require exact persisted content and next-revision
-confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Deleting
+confirmation. Save macro and Ctrl+S share a guard that can queue one dirty
+macro draft behind an automatic read. Deleting
 an assigned macro reports a saved profile that still uses it. The user can
 remove the assignment and save the profile before trying again. Clean
 shortcuts do not write. The existing controls and layout are retained; native

@@ -211,6 +211,9 @@ validation errors, revision conflicts and service failures keep the draft open.
 A save is confirmed only when its returned content and next revision match the
 submitted profile. Missing or altered confirmations keep the edits open.
 If newer edits arrive during the save, those edits also remain open.
+**Save profile**, Ctrl+S and **Save and switch** accept one save while
+automatic device settings are being read. The save runs as soon as the
+read finishes.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity
@@ -602,10 +605,11 @@ and [service acceptance](docs/research/2026-12-09-camera-preview-service-accepta
 A physical StreamCam restored its 15 fps baseline after Stop or a client
 close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
-Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
-write. Discard waits while operations are pending, so it cannot restore an old
-base underneath a save. A macro is marked saved only after its content and next revision are
-confirmed; failures and newer edits remain open.
+**Save macro** and Ctrl+S can queue one save behind an automatic device
+settings read.
+Discard waits for pending operations so it uses the latest saved version.
+A macro is marked saved after the service confirms its content and next
+revision. Failures and newer edits leave the draft open.
 
 Logilux ships its own active-desktop-session access policy for Logitech HID and
 camera controls and uinput macro playback. Solaar is not required. AppImage users
