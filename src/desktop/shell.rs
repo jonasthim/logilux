@@ -70,6 +70,7 @@ impl App {
             button_macro_picker: Default::default(),
             headset_mic: Default::default(),
             headset_mic_gain: None,
+            wheel_inputs: Default::default(),
             wheel_range_draft: None,
             wheel_pedal_draft: None,
             automatic: Default::default(),

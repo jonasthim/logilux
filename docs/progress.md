@@ -1,3 +1,42 @@
+## Confirm audio devices after a session restart
+
+Logilux checks for the previous microphone and output after systemd
+reports the new process. A session with a dummy output or missing
+microphone shows a recovery notice instead of prompting the user to
+start effects. [Audio restart recovery](research/2026-12-15-audio-restart-device-recovery.md).
+
+## Publish and verify 0.51.0
+
+All nine downloads matched their published digests. A private upgrade
+rehearsal used the downloaded AppImage and the local 0.52.0 candidate.
+It kept the recorder and audio defaults through the handoff. The Arch
+recipe is available from the release.
+[0.51.0 acceptance](research/2026-12-15-0.51.0-release-acceptance.md).
+
+## Keep KWin focus profiles tied to the observed process
+
+The foreground monitor keeps the process directory from KWin's focus
+event. A generated process replacement verified that a reused ID cannot
+change the executable or Steam profile associated with an older focus
+observation. Private KWin and X11 profile checks passed.
+[Process identity verification](research/2026-12-11-steam-profile-links.md#keeping-a-kwin-focus-observation-tied-to-one-process).
+
+## Preserve the other wheel setting after Apply
+
+The Device page keeps a pending pedal mode when a range change completes,
+and keeps a pending range after a pedal-mode change. Both controls still
+require a matching connection and original driver value. Generated X11
+and Wayland desktop checks exercise both Apply orders.
+[Wheel draft verification](research/2026-12-11-wheel-pedal-modes.md#keeping-edits-to-both-wheel-controls).
+
+## Release camera preview buffers after device removal
+
+A simulated V4L2 disconnect reproduced a preview cleanup failure with
+`ENODEV`. The capture owner now stops issuing ioctls to the removed device
+and still unmaps its local buffers. The preview clears the image and offers
+Retry. The driver fixture and generated desktop checks verify cleanup and
+the next preview. [Disconnect verification](research/2026-12-15-camera-preview-disconnect.md).
+
 ## Verify microphone polling through inventory changes
 
 The desktop regression checks the meter's own requests while the worker
@@ -25,6 +64,20 @@ The 0.51.0 package preview AppImage passed the same rehearsal after its
 downloaded checksums were verified. The artifact records the pull request's
 test merge commit. The stable publication retry builds from `main`.
 [0.51.0 package preview](https://github.com/jonasthim/logilux/actions/runs/49512951417).
+
+## Verify firmware confirmation during a pending device read
+
+The hosted X11 fixture reached its held-reply timeout while locating the
+firmware controls. The revised test locates both buttons on the rendered UI
+before it holds the reply. It opens the confirmation and presses Confirm while
+the read is pending, then verifies that no install request was sent. The
+revised 76-command fixture passed on X11 and Wayland with generated device
+and firmware data. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49538114664/job/152524682508).
+
+The profile switch fixture now locates **Save and switch** before holding
+the background read. It captures the pending dialog during the hold and
+checks the captured text after releasing the read. The duplicate click and
+single-save assertion still run. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49542028326/job/152538815331).
 
 ## Keep microphone setup buffers moving during control checks
 
@@ -4342,3 +4395,15 @@ same Ubuntu-built test executable and audio helper passed all nine on Ubuntu
 22.04 (PipeWire 0.3.48) and Arch (PipeWire 1.6.12), including output
 replacement, persistent server stalls and bounded Stop. The test sessions
 kept their original audio defaults.
+
+
+## Live wheel inputs
+
+The Device page can check steering and individual pedal travel on the
+selected Linux wheel. The service associates the input node with the
+wheel’s current USB and driver connection. It drops a sample if the
+connection or pedal mode changes during the read. The panel stops polling
+when closed or when the user leaves the page.
+One Xbox G923 test also verifies that two matching driver layouts yield
+one sample from the connected interface.
+[Implementation and verification](research/2026-12-15-live-wheel-inputs.md).

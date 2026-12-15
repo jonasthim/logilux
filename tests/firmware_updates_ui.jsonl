@@ -28,14 +28,19 @@
 {"action":"capture","path":"camera-updates.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":5,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"assert_text","contains":["Install 2.0"],"timeout_seconds":3}
+{"action":"click_text","text":"Install 2.0","hold_before_release":0.08,"remember_as":"firmware_review"}
+{"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"],"timeout_seconds":3}
+{"action":"locate_text","text":"Confirm firmware update","remember_as":"firmware_confirm"}
+{"action":"click_text","text":"Back","region":[341,648,62,41],"hold_before_release":0.08}
+{"action":"assert_text","contains":["Install 2.0"],"absent":["Confirm firmware update"],"timeout_seconds":3}
 {"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
 {"action":"connect_fixture_camera"}
 {"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
-{"action":"click_text","text":"Install 2.0","hold_before_release":0.08}
-{"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"],"timeout_seconds":3}
-{"action":"click_text","text":"Confirm firmware update","hold_before_release":0.08}
+{"action":"click_last_text_target","target":"firmware_review","hold_before_release":0.08}
+{"action":"click_last_text_target","target":"firmware_confirm","hold_before_release":0.08}
 {"action":"assert_ops","sequence":[],"counts":{"InstallFirmware":0}}
 {"action":"release"}
+{"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"],"timeout_seconds":3}
 {"action":"capture","path":"camera-firmware-confirm.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"InstallFirmware":0}}
 {"action":"click_text","text":"Back","region":[341,648,62,41],"hold_before_release":0.08}

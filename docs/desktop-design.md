@@ -141,6 +141,17 @@ updates after the driver confirms the request. The extended pedal option
 appears when the driver exposes the corresponding interface.
 [Synthetic pedal mode](images/wheel-pedal-modes/wheel-pedal-mode-confirmed.png)
 
+Each Apply keeps the other control's draft while the same connection and
+driver reading remain valid. Applying a pedal mode can leave a new range
+staged with its **Apply range** button still available.
+[Confirmed pedal mode with a staged steering range](images/wheel-pedal-modes/wheel-independent-drafts.png).
+
+Expand **Wheel inputs** to view the current steering and pedal travel. The
+meters refresh while the panel is visible. The accelerator, brake and clutch
+appear when the driver reports separate axes. In combined mode, the panel
+shows steering and prompts the user to select separate axes to test each pedal.
+[Synthetic live inputs](images/wheel-inputs/wheel-inputs-live.png)
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft. The wheel's live reading stays visible while you edit and
 save. **Apply saved settings** sends the saved revision. Application-linked
@@ -245,14 +256,18 @@ current rate. **Stop microphone** ends either route from the same controls.
 
 For native packages, **Restart audio session…** is available from the
 missing component message. The confirmation explains that the running audio
-session can be interrupted. A successful restart prompts the user to start
-the effect again and check direct routing. The AppImage opens Settings so
+session can be interrupted. After restarting, Logilux waits for the
+previous audio devices before prompting the user to start the effect and
+check direct routing. If it cannot confirm the devices are available, the
+notice directs the user to sound settings. The AppImage opens Settings so
 the user can check or update the staged files before restarting.
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png) ·
 [Reload instructions after stopping the synthetic microphone](images/in-place-microphone/microphone-policy-stopped.png)
 
 ![Audio restart confirmation in the synthetic microphone fixture](images/in-place-microphone/restart-audio-session.png)
+
+[Audio restart with a delayed microphone in the synthetic fixture](images/in-place-microphone/audio-restart-devices-pending.png)
 
 [Synthetic AppImage microphone fallback with the Settings shortcut](images/in-place-microphone/appimage-microphone-direct-setup.png)
 
@@ -498,6 +513,14 @@ and choose **Retry preview**. The next attempt records the new connection.
 ![Preview Retry after reconnecting a synthetic StreamCam](images/camera-preview-reconnected.png)
 
 [Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
+When a running preview loses its capture device, the disconnect error clears
+the image. Reconnect the camera and use **Retry preview** if Image is still
+open, or open Image and choose **Start preview** again.
+
+![Retry after disconnecting a generated webcam preview](images/camera-preview-disconnected.png)
+
+[Disconnect recovery verification](research/2026-12-15-camera-preview-disconnect.md).
 
 Starting preview picks a rate from the Linux driver's advertised intervals
 for the negotiated format. Drivers without interval enumeration use their

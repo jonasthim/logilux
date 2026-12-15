@@ -34,7 +34,8 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. Stereo playback EQ keeps the bands the running sample rate can represent. Higher bands keep their saved values and take effect when the rate supports them. In the development build, playback EQ shows the reason for a route failure while it stops and releases the route.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
-- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
+- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. Each Apply keeps the other setting's draft while its driver reading stays the same. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
+- Expand **Wheel inputs** on the Device page to watch steering travel and separate pedal levels. The Linux driver must expose the wheel as a readable game controller. On a wheel with combined pedals enabled, select separate axes when testing each pedal. [Wheel input checks](docs/research/2026-12-15-live-wheel-inputs.md)
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
 - Record timed shortcuts in the Macro editor, edit their steps and play saved macros with cancellable Linux key-code playback. Audio output volume controls are also available.
 
@@ -91,6 +92,11 @@ while preview is starting, refresh devices and choose **Retry preview** to open
 a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
+If the camera disconnects during preview, reconnect it and start preview
+again. The development build releases its preview buffers when the old
+capture device disappears.
+[Disconnect recovery tests](docs/research/2026-12-15-camera-preview-disconnect.md).
+
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
 [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)
@@ -120,7 +126,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.47.0 download verification](docs/research/2026-12-15-0.47.0-release-acceptance.md#stable-publication-and-downloads)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.51.0 download verification](docs/research/2026-12-15-0.51.0-release-acceptance.md#stable-publication-and-downloads)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -199,8 +205,9 @@ to match this AppImage. **Update direct audio setup** replaces those files.
 When they match, choose **Restart audio session…** to reload the user
 configuration and restart PipeWire and WirePlumber, including PipeWire’s
 PulseAudio service if it is running. Close calls and recordings before
-confirming. The next time you start an effect, Logilux checks whether
-it can use your regular device. Sign out and back in if your desktop cannot
+confirming. Logilux waits for the previous audio devices to become visible
+and directs you to sound settings if it cannot confirm their return. The
+next effect start checks whether it can use your regular device. Sign out and back in if your desktop cannot
 reload the component this way. **Remove setup** removes the files and takes
 effect after signing out and back in. If Settings reports a different system-installed audio policy,
 install a native Logilux package that matches the AppImage before signing
@@ -247,6 +254,8 @@ fallback for unlinked apps. **Persistent profile** takes priority over
 application links. Keep each link unique. Ambiguous links and unavailable
 detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
+On KDE Wayland, if the focused process exits before the next focus event,
+Logilux uses the fallback until KWin reports the new window.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
 settings passed readback. If a hardware request times out, Logilux can try the
@@ -398,8 +407,9 @@ during setup.
 On a native installation, choose **Restart audio session…** when Logilux
 reports that direct audio was unavailable. Close calls and recordings first.
 Confirming reloads WirePlumber's installed policy and may briefly interrupt
-playback. On desktops without a systemd user WirePlumber service, sign out and
-back in to load it. If Logilux was using its virtual route, choose **Stop
+playback. Logilux checks for the previous input and output before reporting
+that the devices are back. On desktops without a systemd user WirePlumber
+service, sign out and back in to load it. If Logilux was using its virtual route, choose **Stop
 microphone**, then **Start microphone** to check for direct audio again. Select your usual microphone in the calling
 or recording app. When the title bar shows **Virtual mic**, select **Logilux
 Microphone** in that app to hear the processed signal. If more than one Logilux policy advertises the same direct audio effect, the

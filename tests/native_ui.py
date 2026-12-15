@@ -91,17 +91,26 @@ if os.environ.get('QA_MODE')=='lighting_effects':
   {'index':index,'location':index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
   g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
   g920['id']:{'range_degrees':900,'pedal_mode':None},
  })
- if os.environ.get('QA_MODE') in ('wheel_range','wheel_range_profile'):
+ if os.environ.get('QA_MODE') in ('wheel_range','wheel_range_profile','wheel_pedals'):
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
+ if os.environ.get('QA_MODE')=='wheel_inputs':
+  snapshot['wheels'][g29['id']]['pedal_mode']='separate'
+  snapshot['wheel_input_fixture']={
+   g29['id']:{'pedals':'Separate','axes':[
+    {'axis':'Steering','percent':50},{'axis':'Accelerator','percent':0},
+    {'axis':'Brake','percent':56},{'axis':'Clutch','percent':0},
+   ]},
+   g920['id']:{'pedals':'Separate','axes':[{'axis':'Steering','percent':47}]},
+  }
 if os.environ.get('QA_MODE')=='wheel_driver_coverage':
  g923=device('046d:c266','STEERING_WHEEL','G923 PlayStation')
  rs50=dict(device('046d:c272','STEERING_WHEEL','RS50 DRIVE'),id='qa-rs50',
@@ -352,6 +361,11 @@ def serve():
      snapshot['button_restore_pending']=False
      assignment_mapping['flags']=0
      result={'Message':'Fixture button restored'}
+    elif op=='WheelAxes':
+     assert os.environ.get('QA_MODE')=='wheel_inputs'
+     target=req['request']['data'];assert target['connection_epoch']>0
+     sample=snapshot['wheel_input_fixture'][target['device_id']]
+     result={'WheelAxes':{'device_id':target['device_id'],'sample':sample}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
@@ -362,7 +376,9 @@ def serve():
       wheel['range_degrees']=change['degrees']
      else:
       assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']
-      assert change['expected_mode']==wheel['pedal_mode'] and change['mode']=='accelerator_clutch'
+      assert change['expected_mode']==wheel['pedal_mode']
+      next_mode={'accelerator_brake':'accelerator_clutch','accelerator_clutch':'separate'}
+      assert change['mode']==next_mode[wheel['pedal_mode']]
       wheel['pedal_mode']=change['mode']
      result={'WheelSettings':{'device_id':target['device_id'],'settings':wheel}}
     elif op=='HeadsetMic':
@@ -642,6 +658,7 @@ try:
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected','lighting_effects':'1 devices detected','dpi_steps':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
+ saved_text_targets={}
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   commands_processed+=1
@@ -659,7 +676,8 @@ try:
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
   if action=='preview_fixture':
-   assert command['mode'] in ('normal','error','busy','replaced','delay','stall');preview.mode=command['mode'];continue
+   assert command['mode'] in ('normal','error','busy','replaced','disconnected','delay','stall')
+   preview.mode=command['mode'];continue
   if action=='assert_preview':
    until=time.monotonic()+command.get('timeout',5)
    while True:
@@ -762,6 +780,11 @@ try:
    assert not any(op in requests for op in ['ApplyDevice','SetHostControl','StartMicrophone','RestartMicrophone','RunMacro']),requests
    continue
   if action=='assert_ops':
+   if quiet_for:=command.get('quiet_for'):
+    assert 0<quiet_for<=2
+    before={op:requests.count(op) for op in command['quiet_ops']}
+    time.sleep(quiet_for)
+    assert before=={op:requests.count(op) for op in before},(before,requests)
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
    if 'volume_requests' in command:
     actual=[row['data'] for row in request_details if row['op']=='SetAudioVolume']
@@ -964,8 +987,16 @@ try:
   elif action=='click_last_text_target':
    # Reuse an actually OCR-located button without another slow OCR roundtrip.
    # The caller proves the action by its resulting state and exact RPC counts.
-   assert last_text_target is not None,'No previously observed text target'
-   motion(*last_text_target);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   target=saved_text_targets[command['target']] if 'target' in command else last_text_target
+   assert target is not None,'No previously observed text target'
+   hold_seconds=float(command.get('hold_before_release',0))
+   assert 0<=hold_seconds<=1
+   motion(*target)
+   xtst.XTestFakeButtonEvent(display,1,1,0)
+   if hold_seconds:
+    x11.XFlush(display)
+    time.sleep(hold_seconds)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='move':
    motion(command['x'],command['y']);x11.XFlush(display)
   elif action=='drag':
@@ -975,7 +1006,7 @@ try:
    for step in range(1,steps+1):
     motion(round(x+(end_x-x)*step/steps),round(y+(end_y-y)*step/steps));x11.XFlush(display);time.sleep(.025)
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
-  elif action in ('click_text','drag_from_text'):
+  elif action in ('locate_text','click_text','drag_from_text'):
    capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
    crop=[];offset_x=offset_y=0
    if command.get('region') is not None:
@@ -1006,6 +1037,10 @@ try:
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
    dx,dy=command.get('offset',[0,0]);x+=int(dx);y+=int(dy)
    last_text_target=(x,y)
+   if 'remember_as' in command:
+    saved_text_targets[command['remember_as']]=last_text_target
+   if action=='locate_text':
+    continue
    expect_read=command.get('expect_read')
    request_start=len(requests)
    if expect_read is not None:

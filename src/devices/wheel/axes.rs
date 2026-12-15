@@ -1,0 +1,477 @@
+use super::{BoundWheel, Connections, Device, PedalMode, attribute, bound_wheels, decimal};
+use crate::{
+    devices::observation::Directory,
+    error::{Error, Result},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Axis {
+    Steering,
+    Accelerator,
+    Brake,
+    Clutch,
+}
+
+impl Axis {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Steering => "Steering",
+            Self::Accelerator => "Accelerator",
+            Self::Brake => "Brake",
+            Self::Clutch => "Clutch",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reading {
+    pub axis: Axis,
+    pub percent: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pedals {
+    Separate,
+    Combined,
+    UnknownMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sample {
+    pub axes: Vec<Reading>,
+    pub pedals: Pedals,
+}
+
+const ABS_X: u8 = 0;
+const ABS_Y: u8 = 1;
+const ABS_Z: u8 = 2;
+const ABS_RX: u8 = 3;
+const ABS_RY: u8 = 4;
+const ABS_RZ: u8 = 5;
+
+#[repr(C)]
+struct AbsInfo {
+    value: i32,
+    minimum: i32,
+    maximum: i32,
+    fuzz: i32,
+    flat: i32,
+    resolution: i32,
+}
+
+impl AbsInfo {
+    fn percent(&self, inverted: bool) -> Option<u8> {
+        let span = i64::from(self.maximum) - i64::from(self.minimum);
+        if span <= 0 {
+            return None;
+        }
+        let offset =
+            i64::from(self.value.clamp(self.minimum, self.maximum)) - i64::from(self.minimum);
+        let travel = if inverted { span - offset } else { offset };
+        Some(((travel * 100 + span / 2) / span) as u8)
+    }
+}
+
+fn read_axis(device: &File, code: u8) -> io::Result<Option<AbsInfo>> {
+    use std::os::fd::AsRawFd;
+    let request = rustix::ioctl::opcode::read::<AbsInfo>(b'E', 0x40 + code);
+    let mut reading = std::mem::MaybeUninit::<AbsInfo>::uninit();
+    // EVIOCGABS writes one complete input_absinfo on success. We only pass
+    // fixed absolute-axis codes and never consume the input event queue.
+    let result = unsafe { libc::ioctl(device.as_raw_fd(), request as _, reading.as_mut_ptr()) };
+    if result >= 0 {
+        return Ok(Some(unsafe { reading.assume_init() }));
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::EINVAL) {
+        Ok(None)
+    } else {
+        Err(error)
+    }
+}
+
+struct Endpoint {
+    class: PathBuf,
+    directory: Directory,
+    name: String,
+    major_minor: (u32, u32),
+}
+
+impl Endpoint {
+    fn find(class: PathBuf, wheel: &BoundWheel<'_>) -> Option<Self> {
+        let name = class.file_name()?.to_str()?.to_owned();
+        let ordinal = name.strip_prefix("event")?;
+        if ordinal.is_empty() || !ordinal.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let path = class.canonicalize().ok()?;
+        let relative = path
+            .strip_prefix(wheel.observed.path().join("input"))
+            .ok()?;
+        if relative.components().count() != 2 || path.file_name()? != name.as_str() {
+            return None;
+        }
+        let directory = Directory::read(path)?;
+        let major_minor = Self::number(&directory)?;
+        Some(Self {
+            class,
+            directory,
+            name,
+            major_minor,
+        })
+    }
+
+    fn number(directory: &Directory) -> Option<(u32, u32)> {
+        let dev = fs::read_to_string(directory.path().join("dev")).ok()?;
+        let (major, minor) = dev.trim().split_once(':')?;
+        Some((major.parse().ok()?, minor.parse().ok()?))
+    }
+
+    fn current(&self) -> bool {
+        self.class.canonicalize().ok().as_deref() == Some(self.directory.path())
+            && Directory::read(self.directory.path().to_owned()).as_ref() == Some(&self.directory)
+            && Self::number(&self.directory) == Some(self.major_minor)
+    }
+
+    fn sample(&self, codes: &[u8]) -> io::Result<Vec<Option<AbsInfo>>> {
+        let path = Path::new("/dev/input").join(&self.name);
+        let matches = |metadata: &fs::Metadata| {
+            let device = metadata.rdev();
+            metadata.file_type().is_char_device()
+                && (libc::major(device), libc::minor(device)) == self.major_minor
+        };
+        if !matches(&fs::symlink_metadata(&path)?) || !self.current() {
+            return Err(io::Error::from_raw_os_error(libc::ENODEV));
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(&path)?;
+        if !matches(&file.metadata()?) || !self.current() {
+            return Err(io::Error::from_raw_os_error(libc::ENODEV));
+        }
+        codes.iter().map(|&code| read_axis(&file, code)).collect()
+    }
+}
+
+struct Layout {
+    pedals: [u8; 3],
+    inverted: bool,
+}
+
+impl Layout {
+    fn for_device(device: &Device) -> Option<Self> {
+        let (pedals, inverted) = match device.usb_id.as_str() {
+            "046d:c24f" | "046d:c266" => ([ABS_Z, ABS_RZ, ABS_Y], true),
+            "046d:c262" | "046d:c26e" => ([ABS_Y, ABS_Z, ABS_RZ], true),
+            "046d:c268" | "046d:c272" | "046d:c276" => ([ABS_RX, ABS_RY, ABS_RZ], false),
+            _ => return None,
+        };
+        Some(Self { pedals, inverted })
+    }
+}
+
+fn pedal_state(wheel: &BoundWheel<'_>) -> Pedals {
+    if !wheel.driver.pedal_modes {
+        return Pedals::Separate;
+    }
+    let mode = attribute(&wheel.observed.path().join(super::PEDAL_ATTRIBUTE), false)
+        .ok()
+        .and_then(|file| decimal(&file))
+        .and_then(PedalMode::from_driver);
+    match mode {
+        Some(PedalMode::Separate) => Pedals::Separate,
+        Some(_) => Pedals::Combined,
+        None => Pedals::UnknownMode,
+    }
+}
+
+pub(crate) fn read(
+    sysfs: &Path,
+    devices: &[Device],
+    connections: &Connections,
+    id: &str,
+) -> Result<Sample> {
+    let device = devices
+        .iter()
+        .find(|device| device.id == id)
+        .ok_or_else(changed)?;
+    read_with(sysfs, device, connections, Endpoint::sample)
+}
+
+fn read_with(
+    sysfs: &Path,
+    device: &Device,
+    connections: &Connections,
+    mut sample: impl FnMut(&Endpoint, &[u8]) -> io::Result<Vec<Option<AbsInfo>>>,
+) -> Result<Sample> {
+    let layout = Layout::for_device(device).ok_or_else(unavailable)?;
+    let inputs = sysfs.join("class/input");
+    let mut chosen = None;
+    let mut denied = false;
+    let mut observed_interfaces = BTreeSet::new();
+    let wheels: Vec<_> = bound_wheels(sysfs, device, connections)
+        .filter(|wheel| wheel.current() && wheel.desktop_allowed())
+        // One HID interface can match more than one supported driver layout.
+        // Its absolute axes come from the same input endpoint in either case.
+        .filter(|wheel| observed_interfaces.insert(wheel.observed.path()))
+        .collect();
+    for wheel in &wheels {
+        let pedals = pedal_state(wheel);
+        let all_codes = [ABS_X, layout.pedals[0], layout.pedals[1], layout.pedals[2]];
+        let codes = if pedals == Pedals::Separate {
+            &all_codes[..]
+        } else {
+            &all_codes[..1]
+        };
+        let Ok(entries) = fs::read_dir(&inputs) else {
+            continue;
+        };
+        for endpoint in entries
+            .flatten()
+            .filter_map(|entry| Endpoint::find(entry.path(), wheel))
+        {
+            let values = match sample(&endpoint, codes) {
+                Ok(values) => values,
+                Err(error) => {
+                    denied |= error.kind() == io::ErrorKind::PermissionDenied;
+                    continue;
+                }
+            };
+            let axes: Vec<_> = [Axis::Steering, Axis::Accelerator, Axis::Brake, Axis::Clutch]
+                .into_iter()
+                .zip(values)
+                .filter_map(|(axis, value)| {
+                    Some(Reading {
+                        axis,
+                        percent: value?.percent(axis != Axis::Steering && layout.inverted)?,
+                    })
+                })
+                .collect();
+            if axes
+                .first()
+                .is_none_or(|reading| reading.axis != Axis::Steering)
+            {
+                continue;
+            }
+            if !wheel.current() || !endpoint.current() || pedal_state(wheel) != pedals {
+                return Err(changed());
+            }
+            if chosen
+                .replace((wheel, endpoint, Sample { axes, pedals }))
+                .is_some()
+            {
+                return Err(Error::Unavailable(
+                    "More than one wheel input matches this connection.".into(),
+                ));
+            }
+        }
+    }
+    let Some((wheel, endpoint, sample)) = chosen else {
+        return Err(if denied {
+            Error::Unavailable(
+                "This desktop session lacks permission to read the wheel input.".into(),
+            )
+        } else {
+            unavailable()
+        });
+    };
+    if !endpoint.current()
+        || !wheel.current()
+        || !wheel.desktop_allowed()
+        || pedal_state(wheel) != sample.pedals
+    {
+        return Err(changed());
+    }
+    Ok(sample)
+}
+
+fn changed() -> Error {
+    Error::HidDeviceChanged(
+        "The wheel input changed while reading. Waiting for the current connection.",
+    )
+}
+
+fn unavailable() -> Error {
+    Error::Unavailable("Live wheel inputs are unavailable from the Linux driver.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn endpoint(sysfs: &Path, parent: &Path, name: &str) -> PathBuf {
+        let path = parent.join("input/input0").join(name);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("dev"), "13:64\n").unwrap();
+        let class = sysfs.join("class/input");
+        fs::create_dir_all(&class).unwrap();
+        symlink(&path, class.join(name)).unwrap();
+        path
+    }
+
+    fn reading(value: i32, minimum: i32, maximum: i32) -> AbsInfo {
+        AbsInfo {
+            value,
+            minimum,
+            maximum,
+            fuzz: 0,
+            flat: 0,
+            resolution: 0,
+        }
+    }
+
+    #[test]
+    fn reads_only_the_selected_wheel_and_honors_the_current_pedal_mode() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = super::super::tests::interface(sysfs, "hidraw1", "1-1", "C24F", "logitech");
+        let identical = super::super::tests::interface(sysfs, "hidraw2", "1-2", "C24F", "logitech");
+        endpoint(sysfs, &identical, "event1");
+        endpoint(sysfs, &wheel, "event2");
+        endpoint(sysfs, &sysfs.join("devices/other"), "event3");
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let selected = devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-1"))
+            .unwrap();
+
+        fs::write(wheel.join(super::super::PEDAL_ATTRIBUTE), "0\n").unwrap();
+        let separate = read_with(sysfs, selected, &connections, |endpoint, codes| {
+            assert_eq!(endpoint.name, "event2");
+            assert_eq!(codes, [ABS_X, ABS_Z, ABS_RZ, ABS_Y]);
+            Ok(vec![
+                Some(reading(0, -100, 100)),
+                Some(reading(255, 0, 255)),
+                Some(reading(0, 0, 255)),
+                Some(reading(128, 0, 255)),
+            ])
+        })
+        .unwrap();
+        assert_eq!(separate.pedals, Pedals::Separate);
+        assert_eq!(
+            separate.axes,
+            [
+                Reading {
+                    axis: Axis::Steering,
+                    percent: 50
+                },
+                Reading {
+                    axis: Axis::Accelerator,
+                    percent: 0
+                },
+                Reading {
+                    axis: Axis::Brake,
+                    percent: 100
+                },
+                Reading {
+                    axis: Axis::Clutch,
+                    percent: 50
+                },
+            ]
+        );
+
+        fs::write(wheel.join(super::super::PEDAL_ATTRIBUTE), "2\n").unwrap();
+        let combined = read_with(sysfs, selected, &connections, |endpoint, codes| {
+            assert_eq!(endpoint.name, "event2");
+            assert_eq!(codes, [ABS_X]);
+            Ok(vec![Some(reading(75, 0, 100))])
+        })
+        .unwrap();
+        assert_eq!(
+            combined,
+            Sample {
+                axes: vec![Reading {
+                    axis: Axis::Steering,
+                    percent: 75
+                }],
+                pedals: Pedals::Combined,
+            }
+        );
+    }
+
+    #[test]
+    fn samples_an_xbox_g923_input_once_when_two_driver_rules_match() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = super::super::tests::interface(sysfs, "hidraw1", "1-1", "C26E", "logitech-dd");
+        endpoint(sysfs, &wheel, "event2");
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let mut reads = 0;
+        let result = read_with(sysfs, &devices[0], &connections, |endpoint, codes| {
+            assert_eq!(endpoint.name, "event2");
+            assert_eq!(codes, [ABS_X, ABS_Y, ABS_Z, ABS_RZ]);
+            reads += 1;
+            Ok(vec![Some(reading(50, 0, 100))])
+        })
+        .unwrap();
+        assert_eq!(reads, 1);
+        assert_eq!(
+            result.axes,
+            [Reading {
+                axis: Axis::Steering,
+                percent: 50
+            }]
+        );
+    }
+
+    #[test]
+    fn rejects_replaced_and_ambiguous_event_nodes_and_reports_missing_access() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = super::super::tests::interface(
+            sysfs,
+            "hidraw1",
+            "1-1",
+            "C262",
+            "logitech-hidpp-device",
+        );
+        let event = endpoint(sysfs, &wheel, "event2");
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let selected = &devices[0];
+        let denied = read_with(sysfs, selected, &connections, |_, _| {
+            Err(io::Error::from_raw_os_error(libc::EACCES))
+        })
+        .unwrap_err();
+        assert!(denied.to_string().contains("permission"));
+
+        let replaced = read_with(sysfs, selected, &connections, |_, codes| {
+            assert_eq!(codes, [ABS_X, ABS_Y, ABS_Z, ABS_RZ]);
+            fs::rename(&event, event.with_extension("former")).unwrap();
+            fs::create_dir(&event).unwrap();
+            fs::write(event.join("dev"), "13:64\n").unwrap();
+            Ok(vec![Some(reading(100, 0, 100))])
+        });
+        assert!(matches!(replaced, Err(Error::HidDeviceChanged(_))));
+
+        endpoint(sysfs, &wheel, "event7");
+        let ambiguous = read_with(sysfs, selected, &connections, |_, _| {
+            Ok(vec![Some(reading(100, 0, 100))])
+        })
+        .unwrap_err();
+        assert!(ambiguous.to_string().contains("More than one"));
+    }
+
+    #[test]
+    fn handles_full_integer_bounds_and_reports_zero_span_as_unavailable() {
+        assert_eq!(
+            reading(i32::MIN, i32::MIN, i32::MAX).percent(false),
+            Some(0)
+        );
+        assert_eq!(
+            reading(i32::MIN, i32::MIN, i32::MAX).percent(true),
+            Some(100)
+        );
+        assert_eq!(reading(0, i32::MIN, i32::MAX).percent(false), Some(50));
+        assert_eq!(reading(140, 0, 100).percent(false), Some(100));
+        assert_eq!(reading(0, 0, 0).percent(false), None);
+        assert_eq!(std::mem::size_of::<AbsInfo>(), 24);
+    }
+}

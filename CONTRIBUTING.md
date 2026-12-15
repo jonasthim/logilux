@@ -1151,8 +1151,12 @@ versions must unload the exact owned modules and preserve unrelated exports.
 For fwupd update discovery, run `cargo test --locked --lib devices::firmware::updates`.
 The native fixture in `tests/firmware_updates_ui.jsonl` checks the update list,
 permission errors, ambiguous matches and device-bound installation confirmation.
-It simulates a staged flash, a verified result and a lost installation reply. Use `QA_MODE=firmware_updates` with
-`tests/native_ui.py` and an isolated display, as in the firmware commands below.
+It locates the review and confirmation buttons before holding a background
+device read, then verifies that reviewing the update does not let confirmation
+send an install request while the read is pending. It also simulates a staged
+flash, a verified result and a lost installation reply. Use
+`QA_MODE=firmware_updates` with `tests/native_ui.py` and an isolated display,
+as in the firmware commands below.
 Run `python3 tests/firmware_updates_concurrency.py target/debug/logilux` after
 building to test rechecks on a private D-Bus service and generated USB records.
 This fixture needs Bubblewrap, a D-Bus session runner and Python D-Bus and

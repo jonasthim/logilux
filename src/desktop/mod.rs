@@ -135,6 +135,7 @@ struct App {
     button_macro_picker: assignments::ButtonMacroPicker,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
+    wheel_inputs: device_controls::WheelInputs,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
     topology_pending: bool,
@@ -420,8 +421,36 @@ impl App {
                 self.camera_editing.pending = false;
             } else if matches!(request, Some(Request::FirmwareUpdates { .. })) {
                 self.firmware_check_pending = None;
+            } else if matches!(request, Some(Request::WheelAxes { .. })) {
+                self.wheel_inputs.pending = false;
             } else if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
+            }
+            if let Some(Request::WheelAxes {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let sample = match &result {
+                        Ok(Response::WheelAxes {
+                            device_id: returned,
+                            sample,
+                        }) if returned == device_id => Ok(sample.clone()),
+                        Ok(_) => Err("The input sample did not match this wheel.".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    let now = std::time::Instant::now();
+                    let delay = if sample.is_ok() { 250 } else { 1000 };
+                    self.wheel_inputs.next = Some(now + std::time::Duration::from_millis(delay));
+                    self.wheel_inputs.sampled_at = Some(now);
+                    self.wheel_inputs
+                        .reading
+                        .complete(device_id, *connection_epoch, sample);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
             }
             if let Some(Request::FirmwareVersions {
                 device_id,
@@ -652,8 +681,11 @@ impl App {
                 }
             }
             if let Some(Request::AdjustWheel { device_id, change }) = &request {
-                self.wheel_range_draft = None;
-                self.wheel_pedal_draft = None;
+                use crate::devices::wheel::Adjustment;
+                match change {
+                    Adjustment::Range(_) => self.wheel_range_draft = None,
+                    Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
+                }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
                     if let Response::WheelSettings {
@@ -670,12 +702,10 @@ impl App {
                             .wheels
                             .insert(device_id.clone(), *settings);
                         let confirmation = match change {
-                            crate::devices::wheel::Adjustment::Range(_) => {
+                            Adjustment::Range(_) => {
                                 format!("Driver reported {}°", settings.range_degrees)
                             }
-                            crate::devices::wheel::Adjustment::Pedals(_) => {
-                                "Driver confirmed pedal mode.".into()
-                            }
+                            Adjustment::Pedals(_) => "Driver confirmed pedal mode.".into(),
                         };
                         self.notice = Some((confirmation, false));
                     } else {
@@ -907,6 +937,7 @@ impl App {
                         | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
+                        | Response::WheelAxes { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }
                         | Response::AssignmentReporting { .. } => {}

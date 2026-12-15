@@ -396,6 +396,7 @@ fn run_worker<M: DeviceMonitor>(
                         | Request::AssignmentControls { .. }
                         | Request::AssignmentReporting { .. }
                         | Request::HeadsetMic { .. }
+                        | Request::WheelAxes { .. }
                         | Request::CameraControls { .. }
                         | Request::AutomaticReadDevice { .. }
                 )
