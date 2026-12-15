@@ -32,4 +32,10 @@
 {"action":"assert_text","contains":["Settings","Direct audio setup","Set up direct audio"],"absent":["Remove setup"]}
 {"action":"assert_playback","phase":"Running","layout":"Stereo","output":"logilux_headphones_fixture","voice_phase":"Processing"}
 {"action":"assert_ops","sequence":["StartMicrophone","StartPlaybackEq"],"counts":{"StartMicrophone":1,"StopMicrophone":0,"RestartMicrophone":0,"StartPlaybackEq":1,"StopPlaybackEq":0,"UpdatePlaybackEq":0,"ApplyDevice":0,"SaveProfile":0,"Shutdown":0}}
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"click_text","text":"Stop microphone"}
+{"action":"assert_text","contains":["At the last start, direct audio was unavailable.","Open direct audio setup","Start the microphone again to use your usual input."],"absent":["Select Logilux Microphone"]}
+{"action":"click_text","text":"Open direct audio setup"}
+{"action":"assert_text","contains":["Settings","Direct audio setup","Set up direct audio"]}
+{"action":"assert_ops","sequence":["StartMicrophone","StartPlaybackEq","StopMicrophone"],"counts":{"StartMicrophone":1,"StopMicrophone":1,"RestartMicrophone":0,"StartPlaybackEq":1,"StopPlaybackEq":0,"UpdatePlaybackEq":0,"ApplyDevice":0,"SaveProfile":0,"Shutdown":0}}
 {"action":"quit"}
