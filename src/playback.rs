@@ -14,7 +14,7 @@ pub mod target;
 mod transfer;
 pub(crate) use in_place::StereoCleanup;
 pub(crate) use job::FollowProfile;
-pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, recover_orphans};
+pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, SurroundActivity, recover_orphans};
 pub use spatial::SurroundStream;
 
 #[derive(Clone, Copy, Default)]

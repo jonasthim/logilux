@@ -122,6 +122,28 @@ cargo build --locked --release -p logilux-pipewire-dsp
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/service-direct-surround --wireplumber-eq-leases -- cargo --config profile.test.package.logilux.opt-level=3 test --locked --no-default-features --test playback_service saved_surround_formats -- --ignored --test-threads=1
 ```
 
+### Surround activity after a stream moves
+
+The worker checks the attachment receipt for the selected sink, layout and
+lease. A ready lease without an attached stream reports **Waiting for a
+matching surround stream**. A temporarily missing or unconfirmed receipt
+reports **Checking the surround connection…**. The user can save a profile
+or stop playback in either state. When a matching stream returns, the page
+shows the verified attachment and offers updates again.
+
+The private 5.1 and 7.1 service fixture moves the original player to a
+second output and verifies the waiting state through the Logilux service
+socket. An update made while the stream is away preserves the last verified
+revision. The same player returns and resumes the verified curve. Stop
+clears the activity report and preserves the output inventory. A separate
+export test verifies that the waiting status belongs to direct playback.
+The X11 and Weston Wayland desktop fixture checks the waiting and checking
+messages, Stop availability, and Update after the stream returns. The first
+local run missed the waiting receipt after a 7.1 move. The whole service
+fixture passed on retry, and the direct case passed four more runs in isolated
+PipeWire sessions. Physical listening and broader player compatibility remain
+open.
+
 ### Recovering from a late surround helper
 
 The service gives the direct surround helper a bounded trial before it starts

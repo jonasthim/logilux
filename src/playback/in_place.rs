@@ -1,6 +1,6 @@
 //! Service-owned lifetime of a verified in-place PipeWire playback graph.
 use super::{
-    EQ_POLICY, PlaybackConfig, process,
+    EQ_POLICY, PlaybackConfig, SurroundActivity, process,
     server::{Control, Pactl},
     target::OutputTarget,
 };
@@ -23,9 +23,16 @@ pub(super) struct InPlaceRoute {
     instance: Uuid,
     helper: PathBuf,
     child: process::AudioHelper,
-    surround: Option<String>,
+    surround: Option<DirectSurround>,
     pending_stereo: Option<StereoCleanup>,
 }
+
+struct DirectSurround {
+    spec: String,
+    next_observation: Instant,
+}
+
+const SURROUND_OBSERVATION_INTERVAL: Duration = Duration::from_millis(750);
 
 pub(crate) struct StereoCleanup {
     endpoint: OutputTarget,
@@ -203,7 +210,10 @@ impl InPlaceRoute {
                         instance,
                         helper: helper.to_owned(),
                         child,
-                        surround: Some(spec),
+                        surround: Some(DirectSurround {
+                            spec,
+                            next_observation: Instant::now() + SURROUND_OBSERVATION_INTERVAL,
+                        }),
                         pending_stereo: None,
                     }));
                 }
@@ -235,9 +245,9 @@ impl InPlaceRoute {
         cancel: &AtomicBool,
     ) -> Result<bool> {
         self.child.ensure_live()?;
-        if let Some(spec) = &self.surround {
+        if let Some(surround) = &self.surround {
             let status = process::output(
-                surround_command(&self.helper, "status-surround", spec),
+                surround_command(&self.helper, "status-surround", &surround.spec),
                 deadline.min(Instant::now() + Duration::from_millis(100)),
                 cancel,
             )?;
@@ -264,10 +274,38 @@ impl InPlaceRoute {
         Ok(true)
     }
 
-    pub(super) fn tick(&mut self) -> Result<()> {
+    pub(super) fn tick(&mut self, cancel: &AtomicBool) -> Result<Option<SurroundActivity>> {
         self.child.ensure_live()?;
+        let now = Instant::now();
+        if let Some(surround) = &mut self.surround
+            && now >= surround.next_observation
+        {
+            surround.next_observation = now + SURROUND_OBSERVATION_INTERVAL;
+            let reply = process::output(
+                surround_command(&self.helper, "status-surround", &surround.spec),
+                now + Duration::from_millis(150),
+                cancel,
+            );
+            // A missing receipt is distinct from a policy that has confirmed
+            // it is ready but has no compatible stream attached.
+            let activity = match reply {
+                Ok(reply) => match reply.as_slice() {
+                    b"attached\n" => SurroundActivity::Attached,
+                    b"ready\n" => SurroundActivity::WaitingForStream,
+                    b"inactive\n" | b"unavailable\n" => SurroundActivity::Checking,
+                    _ => return Err(Error::Protocol("Unexpected direct surround status".into())),
+                },
+                Err(Error::Timeout | Error::Unavailable(_)) => SurroundActivity::Checking,
+                Err(error) => return Err(error),
+            };
+            return Ok(Some(activity));
+        }
         thread::sleep(Duration::from_millis(10));
-        Ok(())
+        Ok(None)
+    }
+
+    pub(super) fn initial_surround_activity(&self) -> Option<SurroundActivity> {
+        self.surround.as_ref().map(|_| SurroundActivity::Attached)
     }
 
     pub(super) fn stereo_helper_ended(&mut self, deadline: Instant, cancel: &AtomicBool) -> bool {

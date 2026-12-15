@@ -435,6 +435,15 @@ home. Settings now identifies missing or different staged payloads and
 offers an update. It also identifies a different native policy in standard
 system locations. [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
 
+## Show when the selected output loses its surround stream
+
+The direct route now rechecks WirePlumber’s attachment receipt. Headphones
+shows when a compatible stream is missing or the receipt cannot be checked.
+The saved profile remains editable and Stop stays available. A private
+service check moves the original 5.1 and 7.1 streams to another output and
+back, verifying that the last applied gains return on the same stream.
+[Direct surround activity checks](research/2026-12-11-spatial-playback-integration.md#surround-activity-after-a-stream-moves).
+
 ## Allow time for the direct surround receipt
 
 The helper can acknowledge its lease while a separate PipeWire connection

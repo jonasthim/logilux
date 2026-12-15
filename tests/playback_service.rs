@@ -3,7 +3,7 @@ use logilux::{
     client::Client,
     error::Error,
     model::{DeviceSettings, Profile},
-    playback::PlaybackStatus,
+    playback::{PlaybackStatus, SurroundActivity},
     protocol::{Request, Response, Snapshot},
     service::Service,
 };
@@ -1496,7 +1496,10 @@ exec "$folder/real-helper" "$@"
         assert_eq!(active.in_place, direct, "{active:?}");
         if direct {
             assert_eq!(active.output, server.output());
+            assert_eq!(active.surround_activity, Some(SurroundActivity::Attached));
             assert_eq!(outputs(), before);
+        } else {
+            assert_eq!(active.surround_activity, None);
         }
 
         let measure = |after, boost: Option<f64>| {
@@ -1579,12 +1582,37 @@ exec "$folder/real-helper" "$@"
                     if metadata.contains(&prefix) {
                         break;
                     }
-                    assert!(Instant::now() < deadline, "Expected {state}: {metadata}");
+                    if Instant::now() >= deadline {
+                        let inputs = Command::new("pactl")
+                            .args(["--format=json", "list", "sink-inputs"])
+                            .output()
+                            .unwrap();
+                        panic!(
+                            "Expected {state}: {metadata}\nPlayback stream routes: {}",
+                            String::from_utf8_lossy(&inputs.stdout)
+                        );
+                    }
                     std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            let wait_for_activity = |expected| {
+                let deadline = Instant::now() + Duration::from_secs(3);
+                loop {
+                    let status = snapshot(&client).playback;
+                    assert_eq!(status.phase, "Running", "{status:?}");
+                    if status.surround_activity == Some(expected) {
+                        return;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "Expected surround activity {expected:?}; got {status:?}"
+                    );
+                    std::thread::sleep(Duration::from_millis(25));
                 }
             };
             move_stream("logilux_qa_baseline");
             wait_for_receipt("ready");
+            wait_for_activity(SurroundActivity::WaitingForStream);
             profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
             profile = save(&client, profile);
             assert!(
@@ -1599,6 +1627,7 @@ exec "$folder/real-helper" "$@"
             assert_eq!(waiting.owner.unwrap().revision + 1, profile.revision);
             move_stream(server.output());
             wait_for_receipt("attached");
+            wait_for_activity(SurroundActivity::Attached);
             assert_eq!(Some(wait_for_stream()), original_stream);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
             measure(after, Some(initial_level));
@@ -1616,6 +1645,7 @@ exec "$folder/real-helper" "$@"
         assert_eq!(snapshot(&client).playback.layout, layout);
         let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
         assert!(stopped.error.is_none());
+        assert_eq!(stopped.surround_activity, None);
         assert_eq!(outputs(), before);
         if direct {
             assert_eq!(Some(wait_for_stream()), original_stream);
