@@ -332,8 +332,11 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 
 The fixture checks the default profile values against the earlier build. Use
 `--expected-profile-schema NEW` to allow a specific schema number change.
-The fixture keeps every other saved value and verifies the unchanged recorder
-and routes. See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
+The fixture replaces the older app and audio helper at the same private
+installation path while the recorder runs. It verifies the old daemon's
+deleted executable, continued processing until explicit Stop, and takeover by
+the new executable while keeping the recorder, routes and other saved values.
+See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
 
 ## Keep documentation current
 
