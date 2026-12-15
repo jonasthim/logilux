@@ -590,7 +590,9 @@ mod tests {
                 .map(|sample| sample.to_bits())
                 .collect::<Vec<_>>()
         };
-        for rate in [16000, 24000, 32000, 44100, 48000, 88200, 96000] {
+        for rate in [
+            16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000,
+        ] {
             let mut mono = original[0].clone();
             render_at_rate(VOICE_ID, rate, 157, &mut voice_controls(&config), &mut mono);
             let mut stereo = original.clone();
@@ -705,7 +707,15 @@ mod tests {
             bypass: true,
             ..config.clone()
         };
-        for (rate, period) in [(16000, 16.0), (24000, 24.0), (44100, 60.0), (88200, 120.0)] {
+        for (rate, period) in [
+            (16000, 16.0),
+            (22050, 30.0),
+            (24000, 24.0),
+            (44100, 60.0),
+            (88200, 120.0),
+            (176400, 240.0),
+            (192000, 240.0),
+        ] {
             let phase = |index: usize| std::f64::consts::TAU * index as f64 / period;
             let original: Vec<_> = (0..rate as usize / 2)
                 .map(|index| (phase(index).sin() * 0.1) as f32)
@@ -727,7 +737,7 @@ mod tests {
                 &mut irregular,
             );
             assert_eq!(single, irregular, "{rate} Hz");
-            if rate == 88200 {
+            if rate > 48000 {
                 let mut one_frame = original.clone();
                 render_at_rate(
                     VOICE_ID,
@@ -776,7 +786,9 @@ mod tests {
             ..VoiceConfig::default()
         };
         let tones = [(375.0, 0.75), (1650.0, 0.05)];
-        for rate in [16000, 24000, 32000, 44100, 48000, 88200, 96000] {
+        for rate in [
+            16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000,
+        ] {
             let phase =
                 |hz: f64, frame: usize| std::f64::consts::TAU * hz * frame as f64 / rate as f64;
             let mut channels = tones.map(|(hz, level)| {

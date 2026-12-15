@@ -19,7 +19,7 @@ from microphone_release_handoff import spectrum, wait_for
 PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (
     Path(__file__).resolve().parents[1] / "src/protocol.rs"
 ).read_text(), re.M)[1])
-RECOVERY_GRAPH_RATES = (88200, 32000, 24000, 16000)
+RECOVERY_GRAPH_RATES = (88200, 176400, 192000, 32000, 24000, 22050, 16000)
 UNSUPPORTED_RATE = 12000
 
 

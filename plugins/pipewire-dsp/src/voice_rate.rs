@@ -8,8 +8,8 @@ const TAPS: usize = 64;
 const BLOCK: usize = 128;
 // A 16 kHz graph produces the most native frames per block.
 const NATIVE_BLOCK: usize = (BLOCK * 48_000).div_ceil(16_000);
-// At 88.2 kHz the two frame-count roundings can leave two graph frames pending.
-const MAX_PENDING_FRAMES: usize = 2;
+// At 176.4 kHz the two frame-count roundings can leave four graph frames pending.
+const MAX_PENDING_FRAMES: usize = 4;
 
 struct Resampler {
     input_rate: usize,
@@ -154,11 +154,14 @@ mod tests {
         }
         for (graph_rate, passband, stopband) in [
             (16000, 6_000.0, 11_000.0),
+            (22050, 8_000.0, 14_500.0),
             (24000, 8_000.0, 14_500.0),
             (32000, 12_000.0, 19_000.0),
             (44100, 12_000.0, 23_000.0),
             (88200, 12_000.0, 31_000.0),
             (96000, 12_000.0, 31_000.0),
+            (176400, 12_000.0, 38_000.0),
+            (192000, 12_000.0, 38_000.0),
         ] {
             let (graph, native) = direct_microphone_rate_ratio(graph_rate).unwrap();
             let (rate, from, to) = if graph_rate < 48000 {

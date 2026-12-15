@@ -82,3 +82,51 @@ The native capture with input samples has SHA-256
 `1b91b861637f59d3e25d366179beada628ac529d7bf28cec616e9cd8cdfbaba0`.
 Sixteen separate 44.1 and 48 kHz LADSPA replays were bit-identical before
 and after the change. Physical speech and waveform equivalence remain open.
+
+### Conversion and combined cleanup
+
+A conversion-only impulse run averaged all 147 phases of the 88.2 kHz
+conversion clock. The reference impulse peak arrived 528 frames after the
+input, and Logilux’s arrived after 91 frames. Passband phase added −0.387
+and +0.381 frames respectively. At 22 kHz the two-way converter retained
+0.777 of the input amplitude in the reference and 0.520 in Logilux. Both
+were within 0.003 of unity at 6 kHz.
+
+Using the offset predicted by those impulses and the known 48 kHz adapter
+delays, the conversion-only rich stereo replay had 0.00030 left and
+0.00020 right RMS error. The same signal through the full Broadcaster 1
+preset measured 0.00589 and 0.00724. Omitting EQ on both sides lowered the
+errors to 0.00111 and 0.00167. Omitting the band cleanup stage lowered them
+to 0.00204 and 0.00180. The source of the combined-stage difference remains
+open.
+
+| 88.2 kHz stereo reference capture | Guarded calls | SHA-256 |
+| --- | ---: | --- |
+| Conversion impulses | 576 | `e2ac9924527b8942ee0e9f7c80e1a20613ba40d8c18b6c96fd890e32bf7f5e04` |
+| Individually enabled stages and full preset | 1,728 | `0cc9d476b02e4672a20a184f6d811d7192fc20956ecd4604a59908201ab665b1` |
+| Individual stage omitted and full preset | 1,536 | `cf45cd4f944e2feca3e75e456901f47204938356653c97a9ddb6f0c2f64c433f` |
+
+## 22.05, 176.4 and 192 kHz graphs
+
+The same native configuration validator accepts matching input and output
+rates from 22,050 to 192,000 Hz. Guarded runs with Broadcaster 1 completed
+768 calls per stereo rate at 22.05, 176.4 and 192 kHz. The development
+PipeWire route converts these standard graph rates to 48 kHz and back.
+At 176.4 kHz it can keep up to four graph frames pending across a conversion
+boundary. Its dry path preserves sample words.
+
+Private graph checks verified the actual 22.05, 176.4 and 192 kHz clocks
+during rate changes and preserved the original recorder, input and defaults.
+The service exercised Start, saved-profile Restart and Stop with mono and
+stereo sources at all three rates. Separate ALSA PipeWire runs at 176.4 and
+192 kHz verified all four character voices, both band-cleanup controls
+and Stop through the same recorder. The first runs of the two highest rates
+alongside the other local suites missed tone-amplitude checks. Both passed
+with the same assertions when run one at a time, as in the Arch package
+workflow. Performance under competing load and physical inputs remains open.
+
+| Stereo reference rate | Reported native delay, frames | SHA-256 |
+| --- | ---: | --- |
+| 22.05 kHz | 763 | `c186df6a5dd6e2cb466aaa25365a5c9340d5b5d41859a7025316a150396e48ce` |
+| 176.4 kHz | 5,812 | `6d8f6bc2309708188d5d4a4ad5d9a59507f07ef5ef1911a84d350cf737d573ec` |
+| 192 kHz | 6,326 | `a797e2a1c2dbdeb21ec1d473872f96d6670cf7438322acf3e0d69118682a525b` |

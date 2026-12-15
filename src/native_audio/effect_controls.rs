@@ -850,8 +850,7 @@ fn verify_detached(
     Ok(())
 }
 
-const UNSUPPORTED_MICROPHONE_CLOCK: &str =
-    "Direct microphone effects require a 16, 24, 32, 44.1, 48, 88.2, or 96 kHz PipeWire graph";
+const UNSUPPORTED_MICROPHONE_CLOCK: &str = "Direct microphone effects require a supported PipeWire graph rate (16, 22.05, 24, 32, 44.1, 48, 88.2, 96, 176.4, or 192 kHz)";
 const MICROPHONE_RETIREMENT_MARKER: &str = "logilux-in-place-mic-retirement-v1";
 const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
 const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";

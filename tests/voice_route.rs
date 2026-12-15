@@ -160,12 +160,15 @@ struct Daemon {
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
     for (graph_rate, source_rate) in [
         (16000, 16000),
+        (22050, 22050),
         (24000, 24000),
         (32000, 32000),
         (44100, 44100),
         (48000, 48000),
         (88200, 88200),
         (96000, 96000),
+        (176400, 176400),
+        (192000, 192000),
         (48000, 96000),
     ] {
         let _clock = PrivateGraphRate::set(graph_rate);
