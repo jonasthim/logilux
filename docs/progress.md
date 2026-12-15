@@ -1,3 +1,12 @@
+## Restore automatic discovery after the device-event socket stops
+
+The desktop retries the udev subscription and keeps periodic discovery
+available between attempts. A kernel event queue overflow invalidates the
+cached readings and requires a fresh inventory. The worker fixture exercises
+both startup failure and runtime recovery. It also checks that a second USB
+event invalidates an in-flight recovery snapshot and that Stop still works.
+[Device-event recovery evidence](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+
 ## Measure character voices in an open Firefox recording
 
 Firefox 162.0 kept the original default microphone and the same recording
@@ -7,6 +16,16 @@ generated audio and the checksum-verified AppImage from the exact 0.54.0
 package preview. The DEB, RPM, portable archive and AppImage also carried the
 same app, helper and DSP binaries. Physical speech remains open.
 [Firefox microphone verification](research/2026-12-15-firefox-microphone-recording.md).
+
+## Keep more of the microphone's upper passband on fast graphs
+
+The converter now retains roughly 92–100% of a 20 kHz test tone on 88.2,
+96, 176.4 and 192 kHz graphs. A first design changed the timing of the
+input to the cleanup stages and increased waveform error in both 176.4 kHz
+full-preset comparisons. The revised design keeps the input filter delay
+at 176.4 and 192 kHz. The isolated 30 kHz tone produced less than 0.09%
+alias at 18 kHz on each of the four graphs.
+[Conversion and full-preset measurements](research/2026-12-15-microphone-source-rates.md#upper-passband-on-fast-graphs).
 
 ## Keep 5.1 side-channel playback on the regular output
 
