@@ -80,6 +80,11 @@ metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a
 separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
 
+The service client keeps a filesystem reference to the original socket while
+comparing it with the path during a connection or a failed launch. A
+replacement cannot reuse the original inode during either check.
+[Service socket verification](research/2026-12-15-service-socket-replacement.md).
+
 Native packages offer an in-app restart of the already running WirePlumber
 user service when direct audio is unavailable. The app verifies a new running
 WirePlumber process. Starting the effect again checks direct routing.
