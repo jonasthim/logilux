@@ -18,7 +18,15 @@ pub use editing::{ButtonLayer, GShiftAction, ShiftEdit};
 pub(crate) use editing::{G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
 pub use writing::WriteOutcome;
 
-pub(crate) const WRITE_BUDGET: Duration = Duration::from_secs(5);
+const WRITE_PREPARE: Duration = Duration::from_secs(8);
+// Eighteen write requests, thirty-two verification reads and the identity
+// check can each need the full HID++ reply timeout. Keep that time available
+// before Begin even if planning was slow.
+const WRITE_FINISH: Duration = Duration::from_secs(24);
+// A kernel USB send already in progress can outlast the transport deadline.
+pub(crate) const WRITE_BUDGET: Duration = WRITE_PREPARE
+    .saturating_add(WRITE_FINISH)
+    .saturating_add(Duration::from_secs(5));
 
 const READ_SIZE: usize = 16;
 const DIRECTORY: u16 = 0;
@@ -226,7 +234,7 @@ pub(crate) fn read(
 }
 
 pub(crate) struct WriteStart<F> {
-    pub(crate) deadline: Instant,
+    pub(crate) started_at: Instant,
     pub(crate) reserve: F,
 }
 
@@ -234,6 +242,7 @@ pub(crate) struct WriteObservation {
     pub(crate) approval: uuid::Uuid,
     connection: super::observation::Hid,
     address: registry::HidppAddress,
+    usb: super::video::UsbInstance,
     backup: Backup,
 }
 
@@ -241,13 +250,13 @@ impl WriteObservation {
     pub(crate) fn new(connections: &Connections, device: &Device, backup: &Backup) -> Option<Self> {
         let address = device.hidpp.as_ref()?;
         let connection = connections.observed_hid(device)?;
+        let usb = connection.usb_instance()?;
         if device.model_id != writing::MODEL
             || device.usb_id != writing::USB
             || address.index != 0xff
             || address.parent_id.is_some()
             || address.bluetooth
             || !address.reports.long
-            || connection.usb_path().is_none()
             || backup.profile_format != writing::FORMAT_7[1]
             || usize::from(backup.sector_size) != writing::SECTOR_SIZE
             || !backup.profiles.iter().any(|profile| {
@@ -264,6 +273,7 @@ impl WriteObservation {
             approval: uuid::Uuid::new_v4(),
             connection: connection.clone(),
             address: address.clone(),
+            usb,
             backup: backup.clone(),
         })
     }
@@ -273,8 +283,8 @@ impl WriteObservation {
             && device.hidpp.as_ref() == Some(&self.address)
     }
 
-    pub(crate) fn connection(&self) -> &super::HidConnection {
-        &self.connection
+    pub(crate) fn usb_instance(&self) -> super::video::UsbInstance {
+        self.usb
     }
 
     pub(crate) fn write(
@@ -288,24 +298,39 @@ impl WriteObservation {
     ) -> Result<WriteOutcome> {
         let stale =
             || Error::Unavailable("Read onboard profiles again before applying this draft.".into());
-        if !self.matches(connections, device) || !connections.owns_hid(sysfs, device) {
+        let same_usb = || {
+            self.connection
+                .usb_instance()
+                .is_some_and(|usb| usb.same_enumeration(self.usb))
+        };
+        if !self.matches(connections, device) || !connections.owns_hid(sysfs, device) || !same_usb()
+        {
             return Err(stale());
         }
         let edits = editing::validate_write_edits(edits)?;
+        let prepare_deadline = start.started_at + WRITE_PREPARE;
         let mut client =
-            registry::open_current_verified(sysfs, connections, device, start.deadline)?;
+            registry::open_current_verified(sysfs, connections, device, prepare_deadline)?;
         writing::write_spare_profile(
             &mut client,
             &self.backup,
             slot,
             &edits,
             |client| {
-                if !connections.owns_hid(sysfs, device) {
+                if !connections.owns_hid(sysfs, device) || !same_usb() {
                     return Err(stale());
                 }
                 registry::verify_identity(client, &self.address)
             },
-            start.reserve,
+            |client| {
+                writing::reserve_flash_window(client, prepare_deadline, || {
+                    (start.reserve)()?;
+                    if !connections.owns_hid(sysfs, device) || !same_usb() {
+                        return Err(stale());
+                    }
+                    Ok(())
+                })
+            },
         )
     }
 }

@@ -64,7 +64,7 @@ fn mapping_recovery_key(device: &str, control: u16) -> String {
 #[derive(serde::Deserialize, serde::Serialize)]
 pub(crate) struct OnboardWriteRecord {
     pub(crate) boot_id: String,
-    pub(crate) connection: crate::devices::HidConnection,
+    pub(crate) usb: crate::devices::video::UsbInstance,
 }
 
 pub struct Store {

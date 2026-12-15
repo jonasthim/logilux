@@ -6,7 +6,9 @@ use super::{
         G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftAction, GShiftEdits,
     },
     read_hidpp,
-    writing::{FORMAT_7, MODEL, SECTOR_SIZE, USB, WriteOutcome, write_spare_profile},
+    writing::{
+        FORMAT_7, MODEL, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_spare_profile,
+    },
 };
 use crate::{
     devices::{hidpp::ReportSupport, transport::Transport},
@@ -204,7 +206,7 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
             verified += 1;
             Ok(())
         },
-        || Ok(()),
+        |_| Ok(()),
     )
     .unwrap();
     assert_eq!(apply, WriteOutcome::Verified);
@@ -224,13 +226,13 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
         [1]
     );
     assert_eq!(
-        write_spare_profile(&mut client, &updated, 2, &edit, |_| Ok(()), || Ok(())).unwrap(),
+        write_spare_profile(&mut client, &updated, 2, &edit, |_| Ok(()), |_| Ok(())).unwrap(),
         WriteOutcome::Unchanged,
     );
     assert_eq!(client.transport.frames.len(), 18);
     let restore = restore_trigger();
     assert_eq!(
-        write_spare_profile(&mut client, &updated, 2, &restore, |_| Ok(()), || Ok(())).unwrap(),
+        write_spare_profile(&mut client, &updated, 2, &restore, |_| Ok(()), |_| Ok(())).unwrap(),
         WriteOutcome::Verified,
     );
     assert_eq!(client.transport.frames.len(), 36);
@@ -290,7 +292,7 @@ fn flash_is_untouched_if_the_target_or_connection_does_not_match() {
                 }
                 Ok(())
             },
-            || Ok(()),
+            |_| Ok(()),
         );
         let expectation = match case {
             Guard::EnabledSlot => "disabled onboard profile",
@@ -309,6 +311,22 @@ fn flash_is_untouched_if_the_target_or_connection_does_not_match() {
 }
 
 #[test]
+fn expired_preparation_sends_no_flash_requests() {
+    let (mut client, backup) = session();
+    let expired = std::time::Instant::now();
+    let result = write_spare_profile(
+        &mut client,
+        &backup,
+        2,
+        &alternate_action("Left click"),
+        |_| Ok(()),
+        |client| reserve_flash_window(client, expired, || panic!("must not reserve")),
+    );
+    assert!(matches!(result, Err(Error::Timeout)));
+    assert!(client.transport.frames.is_empty());
+}
+
+#[test]
 fn the_connection_must_still_match_after_commit() {
     let (mut client, backup) = session();
     let mut verified = false;
@@ -323,7 +341,7 @@ fn the_connection_must_still_match_after_commit() {
             }
             Ok(())
         },
-        || Ok(()),
+        |_| Ok(()),
     );
     assert!(
         result
@@ -353,7 +371,7 @@ fn an_uncertain_flash_write_never_retries_or_reports_success() {
             2,
             &alternate_action("Left click"),
             |_| Ok(()),
-            || Ok(()),
+            |_| Ok(()),
         );
         assert!(
             result
@@ -452,7 +470,7 @@ fn replay_through_guest_hidraw() {
             2,
             &move_trigger(),
             |_| verify_fixture(),
-            || Ok(()),
+            |_| Ok(()),
         )
         .unwrap(),
         WriteOutcome::Verified,
@@ -469,7 +487,7 @@ fn replay_through_guest_hidraw() {
             2,
             &restore_trigger(),
             |_| { verify_fixture() },
-            || Ok(())
+            |_| Ok(())
         )
         .unwrap(),
         WriteOutcome::Verified,
@@ -513,6 +531,8 @@ fn verify_service_on_guest_hidraw(
     fs::create_dir_all(&interface).unwrap();
     fs::write(usb.join("idVendor"), b"046d\n").unwrap();
     fs::write(usb.join("idProduct"), b"c09b\n").unwrap();
+    fs::write(usb.join("busnum"), b"1\n").unwrap();
+    fs::write(usb.join("devnum"), b"2\n").unwrap();
     fs::copy(uevent, interface.join("uevent")).unwrap();
     fs::copy(
         uevent.with_file_name("report_descriptor"),
@@ -637,20 +657,54 @@ fn verify_service_on_guest_hidraw(
     stop.store(true, Ordering::Release);
     worker.join().unwrap();
     let (stop, worker) = start_service();
-    let reply = client
-        .request(Request::OnboardProfiles {
-            device_id: device.id.clone(),
-            connection_epoch: 1,
-        })
-        .unwrap();
-    assert!(matches!(reply, Response::OnboardProfiles {
-        backup, approval: None, write_pending: true, ..
-    } if backup == original));
+    let assert_read_only = || {
+        let reply = client
+            .request(Request::OnboardProfiles {
+                device_id: device.id.clone(),
+                connection_epoch: 1,
+            })
+            .unwrap();
+        assert!(matches!(reply, Response::OnboardProfiles {
+            backup, approval: None, write_pending: true, ..
+        } if backup == original));
+    };
+    assert_read_only();
+
+    // Replacing a HID child does not end the parent USB enumeration.
+    let rebound = usb.join("1-1:1.1/0003:046D:C09B.0002");
+    fs::create_dir_all(&rebound).unwrap();
+    for file in ["uevent", "report_descriptor"] {
+        fs::copy(interface.join(file), rebound.join(file)).unwrap();
+    }
+    fs::remove_file(incoming.join("device")).unwrap();
+    symlink(&rebound, incoming.join("device")).unwrap();
+    assert_read_only();
+    fs::remove_file(usb.join("devnum")).unwrap();
+    assert_read_only();
     let refused = apply(approval, 2, move_trigger()).unwrap_err();
     assert!(
         refused.to_string().contains("Reconnect the mouse"),
         "{refused}"
     );
+
+    // A replacement USB parent can issue a fresh approval from a verified read.
+    let retired_usb = usb.with_file_name("retired-mouse");
+    fs::rename(&usb, &retired_usb).unwrap();
+    fs::create_dir_all(&rebound).unwrap();
+    for file in ["idVendor", "idProduct", "busnum"] {
+        fs::copy(retired_usb.join(file), usb.join(file)).unwrap();
+    }
+    fs::write(usb.join("devnum"), b"3\n").unwrap();
+    for file in ["uevent", "report_descriptor"] {
+        fs::copy(
+            retired_usb
+                .join(rebound.strip_prefix(&usb).unwrap())
+                .join(file),
+            rebound.join(file),
+        )
+        .unwrap();
+    }
+    assert_eq!(read().0, original);
 
     stop.store(true, Ordering::Release);
     worker.join().unwrap();

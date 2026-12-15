@@ -1940,7 +1940,10 @@ impl Service {
             return Ok(false);
         };
         Ok(record.boot_id == boot_id()?
-            && connections.observed_hid(device) == Some(&record.connection))
+            && connections
+                .observed_hid(device)
+                .and_then(|hid| hid.usb_instance())
+                .is_none_or(|usb| usb.same_enumeration(record.usb)))
     }
 
     fn dispatch(&mut self, request: Request) -> Result<Response> {
@@ -2553,13 +2556,13 @@ impl Service {
                     slot,
                     edits,
                     crate::devices::onboard::WriteStart {
-                        deadline: now + budget,
+                        started_at: now,
                         reserve: || {
                             self.store.record_onboard_write(
                                 &device_id,
                                 &crate::store::OnboardWriteRecord {
                                     boot_id: boot_id()?,
-                                    connection: write.connection().clone(),
+                                    usb: write.usb_instance(),
                                 },
                             )?;
                             Ok(())

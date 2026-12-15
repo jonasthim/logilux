@@ -79,6 +79,12 @@ impl Hid {
         self.usb.as_ref().map(|u| u.path.as_path())
     }
 
+    pub(crate) fn usb_instance(&self) -> Option<super::video::UsbInstance> {
+        let parent = self.usb.as_ref()?;
+        let instance = super::video::UsbInstance::read(parent.path()).ok()?;
+        (Directory::read(parent.path.clone()).as_ref() == Some(parent)).then_some(instance)
+    }
+
     pub(super) fn usb_identity(&self) -> Option<[u64; 4]> {
         let usb = self.usb.as_ref()?;
         Some([self.directory.dev, self.directory.ino, usb.dev, usb.ino])

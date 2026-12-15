@@ -1,9 +1,12 @@
 //! Verified sector replacement for wired PRO X Superlight 2 onboard profiles.
 use super::{
-    Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, check_crc, current_profile,
+    Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, WRITE_FINISH, check_crc,
+    current_profile,
     editing::{GShiftEdits, decode_sector},
     read_sector,
 };
+use std::time::Instant;
+
 use crate::{
     devices::transport::Transport,
     error::{Error, Result},
@@ -28,13 +31,30 @@ pub(super) fn known_geometry(header: &[u8]) -> bool {
     header.get(..10) == Some(&FORMAT_7[..10])
 }
 
+pub(super) fn reserve_flash_window<T: Transport>(
+    client: &mut Hidpp<T>,
+    prepare_deadline: Instant,
+    reserve: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let require_time = || {
+        (Instant::now() < prepare_deadline)
+            .then_some(())
+            .ok_or(Error::Timeout)
+    };
+    require_time()?;
+    reserve()?;
+    require_time()?;
+    client.set_operation_deadline(Some(prepare_deadline + WRITE_FINISH));
+    Ok(())
+}
+
 pub(super) fn write_spare_profile<T: Transport>(
     client: &mut Hidpp<T>,
     backup: &Backup,
     slot: u8,
     actions: &GShiftEdits,
     mut verify_connection: impl FnMut(&mut Hidpp<T>) -> Result<()>,
-    reserve: impl FnOnce() -> Result<()>,
+    reserve: impl FnOnce(&mut Hidpp<T>) -> Result<()>,
 ) -> Result<WriteOutcome> {
     let unsupported = || Error::Unavailable("Expected a wired format-7 PRO X Superlight 2.".into());
     let stale =
@@ -111,7 +131,7 @@ pub(super) fn write_spare_profile<T: Transport>(
     };
     let [high, low] = sector.to_be_bytes();
     let [size_high, size_low] = geometry.size.to_be_bytes();
-    reserve()?;
+    reserve(client)?;
     client
         .request(
             feature.index,

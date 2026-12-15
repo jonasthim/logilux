@@ -149,12 +149,15 @@ confirmation. Cancel leaves the draft in the editor. Other layouts can still
 be read, and editable layouts retain draft export.
 
 The service compares the live directory, selected slot, connection and
-whole target sector before Begin. It verifies the complete edited sector and
+whole target sector before Begin. If those checks use up the preparation
+window, the service returns without sending Begin. A separate window gives
+the write and readback time to finish. It verifies the complete edited sector and
 unchanged directory after Commit. A draft matching the stored records sends
 no writes. The app does not change the selected slot or the onboard directory.
 Before Begin the service persists a pending record in the local state database.
-An unconfirmed write withholds new approvals for the same USB connection even
-if the daemon restarts. Reconnect and obtain a new checksum-verified backup
+An unconfirmed write withholds new approvals for the same physical USB
+enumeration, even if the daemon restarts or the HID interface is rebound.
+Unplug and reconnect the mouse, then obtain a new checksum-verified backup
 before another attempt. The record protects attempts using this service state.
 Keep other tools idle during the write.
 
@@ -166,7 +169,10 @@ service changed a disabled profile, read the whole sector back, rejected a
 replayed approval and restored the original backup. After the emulator
 withheld the Begin reply, a new service process with the same database
 allowed a verified backup and rejected a second write on that connection.
-Each guest saw exactly 73 write reports across the low-level and service
+Replacing the HID child or hiding the USB device address kept the gate
+closed. Replacing the USB parent allowed a fresh approval from a verified
+read. The Rust fixture checked that expired preparation sends no flash
+requests. Each guest saw exactly 73 write reports across the low-level and service
 checks, including one unanswered Begin. Physical flash and the resulting
 button behavior still require acceptance on the supported mouse.
 

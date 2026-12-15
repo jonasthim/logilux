@@ -23,6 +23,9 @@ impl Client {
         let timeout = HOST_CONTROL_BUDGET
             + match &request {
                 Request::SetHostControl { .. } => HOST_CONTROL_BUDGET + Duration::from_secs(2),
+                Request::ApplyOnboardGShift { .. } => {
+                    crate::devices::onboard::WRITE_BUDGET + Duration::from_secs(1)
+                }
                 _ => APPLY_DEVICE_WINDOW + Duration::from_secs(1),
             };
         self.request_until(request, Instant::now() + timeout)

@@ -5,8 +5,9 @@ a wired format-7 PRO X Superlight 2. The normal service checks the whole
 sector before and after the write. Synthetic X11 and Wayland fixtures verify
 Cancel and the exact confirmed request. An isolated guest checked the write,
 readback, approval replay and exact restoration through hidraw on three
-Linux kernels. All three kept the device available for backups and refused a new write after a lost
-Begin reply and a service restart. Physical write acceptance is pending. [Onboard write evidence](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service).
+Linux kernels. A lost Begin reply still allows verified backups after a
+daemon restart. The write gate survives HID rebinds, and expired preparation
+sends no flash requests. Physical write acceptance is pending. [Onboard write evidence](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service).
 
 ## Identify the virtual microphone in the title bar
 
