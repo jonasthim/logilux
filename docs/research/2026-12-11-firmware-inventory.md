@@ -74,6 +74,10 @@ Bootloader 0.02. The field value `0xFF` has no verified board-revision
 mapping. The headset was powered off during this read. Generated X11 and
 Wayland desktop fixtures exercise display, refresh and failure recovery
 without sending settings changes.
+The firmware update fixture scrolls past the installed inventory before
+checking the offered versions. The same hosted executable passed all 63
+update steps on X11 and Weston Wayland with the hardware code visible.
+[Synthetic firmware offers](../images/firmware-inventory/updates.png).
 
 ## Linux update discovery
 
