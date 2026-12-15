@@ -347,6 +347,8 @@ limits. Document new releases in a new versioned note; published notes remain a
 record of that release. A docs-only follow-up is not the normal completion path.
 
 Release packaging and publishing are described in [the release guide](docs/releases/README.md).
+The release workflow reports each distro and the AppImage administrator test
+as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
 job installs the compiler, CMake, NASM and development headers. The desktop,
 device, audio and camera workflow jobs install the runtime libraries and

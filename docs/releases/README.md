@@ -12,10 +12,14 @@ units allow 30 seconds for shutdown so a lighting request can finish its
 bounded recovery before the service exits.
 The installed package checks run `logilux --version`. The AppImage check
 compares the executable version with the release version.
-The package build and validation job has a 60-minute limit. The first
-0.51.0 publication attempt reached the previous 45-minute limit during
-Ubuntu dependency downloads, after the compiled audio checks had passed.
-[0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
+The build job has a 60-minute limit. Ubuntu 22.04, Ubuntu 24.04, Fedora,
+Arch and the AppImage administrator test run as independent 30-minute jobs.
+Each checks the same package and fixture archive and uses the exact build
+source revision. A failing target leaves the others running so CI reports
+each result. The workflow stages the final release artifact after all five
+checks pass. The first 0.51.0 publication attempt reached the old combined
+job limit during Ubuntu dependency downloads, after compiled audio checks
+had passed. [0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
 The Arch audio rehearsal checks that recovery keeps an unresolved microphone
 record while its PipeWire server is alive and clears it after that server exits.
 A separate Arch fixture exercises late policy loading with an active generated
@@ -50,9 +54,12 @@ Preflight lets manual runs and pull-request previews proceed without looking
 up a release. Publication requires a successful build, and the AUR job also
 requires successful GitHub publication.
 The release workflow pins Node.js 24 versions of the cache and artifact
-actions. The package build uploads its files as an archived workflow
-artifact. The publication jobs download that artifact before publishing
-to GitHub or AUR. [GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
+actions. The build uploads `logilux-package-validation` with the packages,
+compiled fixtures and upgrade baseline. The package matrix verifies its
+checksum and the release file checksums before running. After validation,
+the staging job uploads `logilux-release`. GitHub publication reads that
+artifact, and the AUR job reads the published recipe.
+[GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
 Pull requests affecting packaging or direct microphone routing build and
 install packages and exercise the GUI with synthetic devices and private IPC.
 The preview also checks microphone routing and recovery with generated audio.
@@ -194,6 +201,10 @@ python3 tests/build_appimage_runtime_fixture.py --tool target/appimage-tools/app
 cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
 scripts/validate-packages.sh dist/local-check
 ```
+
+Run one target locally with `LOGILUX_PACKAGE_QA_TARGET=ubuntu:24.04` before
+the last command. The target names match the workflow matrix. The default
+runs all five checks in sequence.
 
 The AppImage fixtures limit the size of one extracted file without filling the
 filesystem. A short write must report the affected file, return an error

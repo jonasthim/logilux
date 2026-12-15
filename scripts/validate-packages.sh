@@ -2,6 +2,11 @@
 # Install only in disposable containers, never on the runner/host.
 set -euo pipefail
 engine=${CONTAINER_ENGINE:-docker}
+check=${LOGILUX_PACKAGE_QA_TARGET:-all}
+case "$check" in
+  all|ubuntu:22.04|ubuntu:24.04|fedora:latest|archlinux:base|appimage-admin) ;;
+  *) printf 'Unknown package QA target: %s\n' "$check" >&2; exit 2 ;;
+esac
 source_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 assets=$(realpath "${1:?release directory required}")
 baseline_mount=()
@@ -33,6 +38,7 @@ run_check() {
 }
 
 for image in ubuntu:22.04 ubuntu:24.04; do
+  [[ "$check" == all || "$check" == "$image" ]] || continue
   run_check "$image" <<'LOGILUX_UBUNTU_QA'
     export DEBIAN_FRONTEND=noninteractive
     # Ubuntu container images exclude docs globally; retain our license notices.
@@ -101,7 +107,8 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     python3 /source/tests/device_access_portable.py /packages/Logilux.AppDir/usr/bin/logilux
 LOGILUX_UBUNTU_QA
 done
-run_check fedora:latest <<'LOGILUX_FEDORA_QA'
+if [[ "$check" == all || "$check" == fedora:latest ]]; then
+  run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   # The minimal Fedora image excludes %doc by default; exercise our full payload.
   dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
@@ -132,7 +139,9 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   test ! -e /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
   test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
 LOGILUX_FEDORA_QA
-run_check archlinux:base <<'LOGILUX_ARCH_QA'
+fi
+if [[ "$check" == all || "$check" == archlinux:base ]]; then
+  run_check archlinux:base <<'LOGILUX_ARCH_QA'
   pacman -Syu --noconfirm --needed base-devel
   useradd -m builder
   mkdir /work
@@ -234,9 +243,11 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   test ! -e /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf
   test ! -e /usr/share/wireplumber/scripts/logilux/eq-leases.lua
 LOGILUX_ARCH_QA
+fi
 # Successful administrator path uses an inert authenticator only in this fresh
 # container; no setuid fixture is installed on the runner or in release packages.
-run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
+if [[ "$check" == all || "$check" == appimage-admin ]]; then
+  run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
   export DEBIAN_FRONTEND=noninteractive
   source /source/scripts/ubuntu-qa-packages.sh
   refresh_ubuntu_package_index
@@ -244,3 +255,4 @@ run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
   useradd -m qa
   python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec
 LOGILUX_ADMIN_QA
+fi
