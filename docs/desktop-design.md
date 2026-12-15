@@ -31,8 +31,9 @@ Save controls and navigation shortcuts are guarded while the dialog is waiting.
 Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
 Save profile in the dock and on the disconnected-device card shares its
 eligibility check with Ctrl+S.
-An automatic device read lets one save queue. The dock continues to show the
-draft as unsaved until the service confirms the submitted revision and content.
+An automatic device read lets one save queue from the dock, card or switch
+dialog. The dock shows an unsaved draft and the dialog shows a pending save
+until the service confirms the submitted revision and content.
 
 Explicit successful reads replace hardware observations and their timestamps.
 Failed reads, observed disconnection or changed USB/HID identity retire cached

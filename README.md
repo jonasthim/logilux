@@ -211,8 +211,9 @@ validation errors, revision conflicts and service failures keep the draft open.
 A save is confirmed only when its returned content and next revision match the
 submitted profile. Missing or altered confirmations keep the edits open.
 If newer edits arrive during the save, those edits also remain open.
-**Save profile** and Ctrl+S accept one save while automatic device settings
-are being read. The save runs as soon as the read finishes.
+**Save profile**, Ctrl+S and **Save and switch** accept one save while
+automatic device settings are being read. The save runs as soon as the
+read finishes.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity

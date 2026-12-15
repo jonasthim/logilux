@@ -42,6 +42,10 @@ and Wayland fixtures hold a read for the dock, Ctrl+S and the
 disconnected-device card. They send each input twice and verify three
 successive revisions with the requested Playback EQ values.
 
+Save and switch accepts one save during the same kind of read. The profile
+switch fixture verifies that the dialog waits for confirmation and opens the
+destination after the service has saved the source draft.
+
 The published build also dropped Save macro during the same overlap. Native
 fixtures verify that Save macro and Ctrl+S each save one revision and preserve
 the recorded steps while changing the repeat mode.
