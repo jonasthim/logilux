@@ -146,6 +146,10 @@ producer previously kept streaming after that USB instance changed if the
 desktop never read the camera controls. The worker now stops and reaps that
 producer after it confirms a replacement. The test verifies that missing
 inventory alone leaves capture active and that retry opens the new instance.
+The kernel UVC guest also verified capture, disconnect, retry, and
+restoring 15 fps after a 30 fps preview. It independently reproduced
+the worker change while the V4L2 driver continued delivering frames.
+[Kernel UVC verification](research/2026-12-15-camera-kernel-uvc.md).
 
 ## Verify microphone polling through inventory changes
 
