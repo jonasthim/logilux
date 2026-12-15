@@ -158,14 +158,20 @@ struct Daemon {
 #[test]
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
-    for channels in [1, 2] {
-        verify_microphone_service_route(true, 48000, channels);
+    for (graph_rate, source_rate) in [
+        (32000, 32000),
+        (44100, 44100),
+        (48000, 48000),
+        (96000, 96000),
+        (48000, 96000),
+    ] {
+        let _clock = PrivateGraphRate::set(graph_rate);
+        for channels in [1, 2] {
+            verify_microphone_service_route(MicrophoneRoute::Direct, source_rate, channels);
+        }
     }
-    // Use a private server clock so the 44.1 kHz DSP is actually instantiated.
-    let _clock = PrivateGraphRate::set(44100);
-    for channels in [1, 2] {
-        verify_microphone_service_route(true, 44100, channels);
-    }
+    let _clock = PrivateGraphRate::set(24000);
+    verify_microphone_service_route(MicrophoneRoute::VirtualUnsupportedClock, 48000, 1);
 }
 
 struct PrivateGraphRate;
@@ -197,13 +203,22 @@ impl Drop for PrivateGraphRate {
 #[test]
 #[ignore = "requires tests/private_audio.py without the direct audio component"]
 fn service_explains_virtual_microphone_when_direct_policy_is_missing() {
-    verify_microphone_service_route(false, 48000, 1);
+    verify_microphone_service_route(MicrophoneRoute::VirtualWithoutPolicy, 48000, 1);
 }
 
-fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
+#[derive(Clone, Copy)]
+enum MicrophoneRoute {
+    Direct,
+    VirtualWithoutPolicy,
+    VirtualUnsupportedClock,
+}
+
+fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: u8) {
+    let direct = matches!(route, MicrophoneRoute::Direct);
+    let missing_policy = matches!(route, MicrophoneRoute::VirtualWithoutPolicy);
     assert_eq!(
         std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1"),
-        direct
+        !missing_policy
     );
     private_audio();
     use logilux::{
@@ -318,9 +333,12 @@ fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
             })
             .unwrap(),
     );
-    assert_eq!(active.in_place, direct);
+    assert_eq!(
+        active.in_place, direct,
+        "{rate} Hz, {channels} channels: {active:?}"
+    );
     assert!(active.effects_bypassed);
-    assert_eq!(active.started_without_direct_policy, !direct);
+    assert_eq!(active.started_without_direct_policy, missing_policy);
     let active_settings = active.settings.as_ref().unwrap();
     assert_eq!(active_settings.profile_id, original.id);
     assert_eq!(active_settings.device_id, device_id);
@@ -364,7 +382,7 @@ fn verify_microphone_service_route(direct: bool, rate: u32, channels: u8) {
         }
         let stopped = status(client.request(Request::StopMicrophone).unwrap());
         assert_eq!(stopped.phase, "Stopped");
-        assert!(stopped.started_without_direct_policy);
+        assert_eq!(stopped.started_without_direct_policy, missing_policy);
         assert!(stopped.error.is_none());
         assert!(stopped.settings.is_none());
         assert_eq!(source_names(), before);

@@ -343,7 +343,9 @@ On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
 WirePlumber component loaded, compatible PipeWire inputs run EQ, signal cleanup
 and character voices on the microphone already selected in your apps.
-Logilux 0.38.0 supports 32, 44.1, 48, and 96 kHz graphs. Stereo cleanup
+Logilux supports 32, 44.1, 48, and 96 kHz graphs. The development build
+uses the live PipeWire graph rate to check whether effects can run on your
+usual microphone, even when the device advertises a different rate. Stereo cleanup
 links the gate, compressor and limiter across both channels. If the current audio session still has an older WirePlumber
 component, stereo effects use the virtual input until the session loads the
 updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).

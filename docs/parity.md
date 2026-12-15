@@ -70,6 +70,11 @@ Linux kernels verify the error and the empty inventory. Physical receiver
 behavior remains open.
 [Receiver rejection evidence](research/2026-12-12-lightspeed-pairing-reference.md#receiver-rejection-reasons).
 
+The development service checks the live graph rate when starting effects.
+Its private service test keeps generated mono and stereo inputs at all four
+advertised rates on the original device, including a 96 kHz input on a 48 kHz
+graph. [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
+
 The development audio helper reports a policy conflict if separate PipeWire
 metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a

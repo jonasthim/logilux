@@ -26,3 +26,8 @@ late loading. Normal installations still use the packaged component and the
 existing audio-session reload procedure. Physical acceptance and an automatic
 single-owner startup path remain open.
 [Run the private fixture](../../CONTRIBUTING.md#test-a-change).
+
+After the source-rate fix merged, the combined build passed the direct
+microphone rate test and the live duplicate-owner fixture. The latter
+kept the recorder, source and defaults, then restored dry audio when the
+lease closed.
