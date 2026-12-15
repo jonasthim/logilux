@@ -215,6 +215,7 @@ struct Watch {
     policy: Option<(u32, u32, u64)>,
     retirement_policy: Option<(u32, u32, u64)>,
     policy_conflict: bool,
+    microphone_policy_lost: bool,
     retirement_key: Option<CString>,
     retirement_confirmed: bool,
     settings: Option<(u32, u32, u64)>,
@@ -447,6 +448,7 @@ fn connect_effect(
             policy: None,
             retirement_policy: None,
             policy_conflict: false,
+            microphone_policy_lost: false,
             retirement_key: retirement.map(|token| {
                 CString::new(format!("logilux.mic.retired.{}", token.simple())).unwrap()
             }),
@@ -739,6 +741,11 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         Kind::Microphone(_) => {
             let generation = session.wait_for_graph_clock()?;
             session.verify_values(&effect.expected)?;
+            if session.state.microphone_policy_lost {
+                return Err(unavailable(
+                    "WirePlumber changed while starting microphone effects",
+                ));
+            }
             if session.state.microphone_clock.generation != clock_generation
                 || session.running_graph_generation() != Some(generation)
             {
@@ -1369,6 +1376,9 @@ impl Session {
         clock_generation: u64,
         running_generation: u64,
     ) -> Result<u8> {
+        if self.state.microphone_policy_lost {
+            return Ok(b'2');
+        }
         self.deadline = Instant::now() + Duration::from_millis(250);
         self.watch_metadata(self.state.settings)?;
         let attached = match self.read_curve() {
@@ -1378,7 +1388,8 @@ impl Session {
         };
         // A suspended source can omit its controls and stop delivering clock
         // samples. Check the actual driver whenever the source is running.
-        if !self.microphone_clock_supported()
+        if self.state.microphone_policy_lost
+            || !self.microphone_clock_supported()
             || self.state.microphone_clock.generation != clock_generation
             || (self.state.playing
                 && (!attached || self.running_graph_generation() != Some(running_generation)))
@@ -1397,7 +1408,7 @@ impl Session {
         running_generation: u64,
     ) -> Result<u8> {
         self.deadline = Instant::now() + Duration::from_millis(650);
-        if !self.verify_microphone_clock()? {
+        if self.state.microphone_policy_lost || !self.verify_microphone_clock()? {
             return Ok(b'2');
         }
         let _warmup = self.wait_for_graph("The replacement microphone graph is unavailable")?;
@@ -1416,7 +1427,8 @@ impl Session {
             let links = selected_links(&self.state);
             self.watch_capture_links();
             self.verify_values(&self.state.effect.expected.clone())?;
-            if !self.state.playing
+            if self.state.microphone_policy_lost
+                || !self.state.playing
                 || self.state.playing_generation != playing_generation
                 || self.state.microphone_clock.generation != clock_generation
                 || self.running_graph_generation() != Some(running_generation)
@@ -2003,8 +2015,16 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     if state.policy.is_some_and(|(policy, _, _)| policy == id) {
         state.policy = None;
         state.receipt = None;
-        if state.lease && state.receipt_key.is_none() {
-            state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
+        if state.lease {
+            match state.effect.kind {
+                // Report this interruption through the activity query. The
+                // worker retires the old graph before reopening the same input.
+                Kind::Microphone(_) => state.microphone_policy_lost = true,
+                Kind::Playback => {
+                    state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
+                }
+                Kind::Surround { .. } => {}
+            }
         }
     }
     if state
@@ -2013,6 +2033,7 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     {
         state.retirement_policy = None;
         state.retirement_confirmed = false;
+        state.microphone_policy_lost |= state.lease;
     }
     if state
         .settings
