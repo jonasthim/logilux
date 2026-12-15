@@ -510,6 +510,7 @@ do
     lease = {
       owner = owner, sink = serial, name = name, instance = instance,
       layout = layout, positions = layouts[layout], curve = curve,
+      confirmed_revision = curve.revision,
     }
     lease.controls = curve_controls(lease)
     if not save() then
@@ -543,13 +544,14 @@ do
         end
       end
     end
-    local attached, verified = false, true
+    local eligible, attached, verified = false, false, true
     for node in streams:iterate { type = "node" } do
       local serial = node.properties["object.serial"]
       local destination = destinations[node["bound-id"]]
       local enabled = target_id and destination == target_id
           and supports_format(node, lease.positions)
       local graph_matches, curve_matches = false, false
+      if enabled then eligible = true end
       if enabled and applied[serial] == lease.instance then
         graph_matches, curve_matches = graph_readback(node, lease.controls)
       end
@@ -594,8 +596,12 @@ do
     end
     if lease then
       local gains_verified = attached and verified
+      if gains_verified then lease.confirmed_revision = lease.curve.revision end
+      -- With no eligible streams and no graph left to remove, acknowledge
+      -- the requested revision as ready. It still has no audio readback.
+      local no_graph = not eligible and not next(applied)
       report_attachment(gains_verified and "attached" or "ready",
-          gains_verified and lease.curve.revision or receipt.revision)
+          no_graph and lease.curve.revision or lease.confirmed_revision)
     elseif receipt and not next(applied) then
       report_attachment(nil)
       receipt = nil

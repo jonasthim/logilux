@@ -599,6 +599,17 @@ a compatible stream uses the multichannel export and displays the existing
 virtual-output guidance. Both routes use the same format, profile, Update
 and Stop controls.
 
+Headphones shows **Waiting for a matching surround stream** if the stream
+leaves the selected output. **Checking the surround connection…** appears if
+Logilux temporarily cannot verify the policy’s receipt. While waiting or
+checking, the selected output stays pinned and **Stop EQ** stays available.
+Save can still record profile edits. **Update EQ** becomes available when a
+matching stream returns and the graph is verified. If the stream moves
+mid-update, the page keeps the last verified running revision and leaves the
+saved curve available for another Update.
+
+![Synthetic Headphones waiting for a matching surround stream](images/in-place-playback/surround-waiting.png)
+
 Native CI runs the surround lifecycle on X11 and Weston Wayland. The direct
 5.1 fixture checks that a saved EQ update keeps the selected output and
 advances the running profile revision before Stop. The export fixture covers
