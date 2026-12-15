@@ -44,7 +44,8 @@ The desktop now holds a verified direct surround lease on an idle headset.
 Headphones shows **Waiting for a matching surround stream** until a player
 arrives. Private 5.1 and 7.1 sessions confirmed directional PCM through the
 same headset, an applied EQ change and cleanup with the player still running.
-**Use Logilux Headphones** explicitly starts the existing multichannel export
+A stereo player kept its link while Logilux waited, attached the surround
+player and stopped surround. **Use Logilux Headphones** explicitly starts the existing multichannel export
 for an application that needs to discover a surround endpoint.
 [Idle-start and export checks](research/2026-12-11-spatial-playback-integration.md#start-before-opening-a-player).
 

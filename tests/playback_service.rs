@@ -1548,6 +1548,33 @@ exec "$folder/real-helper" "$@"
             .unwrap_or_else(|| panic!("Missing fixture sink {name}"))
     };
     let associated_sink = direct.then(|| sink_index(server.output()));
+    let find_stream = |stream_name: &str| {
+        let result = Command::new("pactl")
+            .args(["--format=json", "list", "sink-inputs"])
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let entries: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
+        entries.iter().find_map(|entry| {
+            (entry["properties"]["media.name"] == stream_name)
+                .then(|| (entry["index"].clone(), entry["sink"].clone()))
+        })
+    };
+    let wait_for_headset_stream = |stream_name: &str| {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some((index, sink)) = find_stream(stream_name)
+                && sink.as_u64() == associated_sink
+            {
+                return (index, sink);
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Generated playback did not reach the associated headset sink"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
     let mut profile = Profile::new("Surround playback").unwrap();
     let mut settings = DeviceSettings {
         playback_layout: PlaybackLayout::Surround51,
@@ -1621,6 +1648,38 @@ exec "$folder/real-helper" "$@"
                 "started\nreleased\nexport\n"
             );
         }
+        let stereo = before_stream.then(|| {
+            let name = format!("logilux-qa-stereo-{}", uuid::Uuid::new_v4().simple());
+            let player = AudioChild(
+                Command::new("pacat")
+                    .args([
+                        "--raw",
+                        "--format=float32le",
+                        "--rate=48000",
+                        "--channels=2",
+                        "--channel-map=front-left,front-right",
+                        &format!("--stream-name={name}"),
+                        &format!("--device={}", server.output()),
+                    ])
+                    .stdin(fs::File::open("/dev/zero").unwrap())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+            let original = wait_for_headset_stream(&name);
+            // Give the worker a full surround observation while only stereo plays.
+            std::thread::sleep(Duration::from_millis(1250));
+            let state = snapshot(&client).playback;
+            assert_eq!(
+                state.surround_activity,
+                Some(SurroundActivity::WaitingForStream)
+            );
+            assert!(state.in_place);
+            assert_eq!(find_stream(&name), Some(original.clone()));
+            assert_eq!(outputs(), before);
+            (player, name, original)
+        });
         let destination = early_route
             .as_ref()
             .map_or_else(|| server.output(), |active| active.output.as_str());
@@ -1692,33 +1751,8 @@ exec "$folder/real-helper" "$@"
                 .spawn()
                 .unwrap(),
         );
-        let stream_route = || {
-            let result = Command::new("pactl")
-                .args(["--format=json", "list", "sink-inputs"])
-                .output()
-                .unwrap();
-            assert!(result.status.success());
-            let entries: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
-            entries.iter().find_map(|entry| {
-                (entry["properties"]["media.name"] == stream_name)
-                    .then(|| (entry["index"].clone(), entry["sink"].clone()))
-            })
-        };
-        let wait_for_stream = || {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            loop {
-                if let Some((index, sink)) = stream_route()
-                    && sink.as_u64() == associated_sink
-                {
-                    return (index, sink);
-                }
-                assert!(
-                    Instant::now() < deadline,
-                    "Generated playback did not reach the associated headset sink"
-                );
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        };
+        let stream_route = || find_stream(&stream_name);
+        let wait_for_stream = || wait_for_headset_stream(&stream_name);
         let original_stream = direct.then(wait_for_stream);
         let active = if before_stream {
             let expected = early_route.unwrap();
@@ -2088,6 +2122,9 @@ exec "$folder/real-helper" "$@"
             assert!(stopped.error.is_none());
             assert_eq!(outputs(), before);
             assert_default_output();
+        }
+        if let Some((_player, name, original)) = stereo {
+            assert_eq!(find_stream(&name), Some(original));
         }
     }
 }

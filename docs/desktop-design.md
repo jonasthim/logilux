@@ -676,8 +676,9 @@ selection accepts streams with side or rear surround channels.
 ![Surround output choice with a synthetic headset](images/spatial-playback/headphones-surround-output.png)
 
 Headphones shows **Waiting for a matching surround stream** before the first
-stream arrives or after it leaves the selected output. **Checking the surround connection…** appears if
-Logilux temporarily cannot verify the policy’s receipt. While waiting or
+stream arrives or after it leaves the selected output. A stereo stream can
+stay on that output while Headphones waits. **Checking the surround connection…**
+appears if Logilux temporarily cannot verify the policy’s receipt. While waiting or
 checking, the selected output stays pinned and **Stop EQ** stays available.
 Save can still record profile edits. **Update EQ** becomes available when a
 matching stream returns and the graph is verified. If the stream moves

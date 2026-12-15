@@ -327,8 +327,11 @@ for clients that rely on the sink's advertised channels.
 
 Private PipeWire tests use the same staged DSP module for both routes. The
 direct test starts EQ on a synthetic headset, verifies the waiting state and
-unchanged output inventory, and then opens a 5.1 or 7.1 player. Both layouts
-deliver directional audio through the regular output. The tests verify a
+output inventory, then opens a stereo player on the same headset. The service
+stays in the waiting state through another policy observation. A matching 5.1
+or 7.1 player then delivers directional audio through the regular output.
+The stereo player keeps its original stream and sink through surround
+attachment, Stop and a switch to the export. The tests verify a
 6 dB EQ change, return to the last verified curve after the player moves to
 another output and back, and Stop with the original playback link intact.
 The separate export case chooses **Logilux Headphones** while the policy is
