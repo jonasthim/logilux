@@ -845,7 +845,13 @@ impl App {
                                 } else if microphone && self.microphone_changes_pending() {
                                     "Saved · restart to hear changes".into()
                                 } else if microphone && self.microphone_restart_needed() {
-                                    "Input changed · restart microphone".into()
+                                    if device.as_ref().is_some_and(|device| {
+                                        self.microphone_owned_by_another_device(&device.id)
+                                    }) {
+                                        "Switch microphone settings".into()
+                                    } else {
+                                        "Input changed · restart microphone".into()
+                                    }
                                 } else {
                                     format!(
                                         "Saved to {}{}",
