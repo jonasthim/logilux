@@ -1,3 +1,13 @@
+## Test all 12 factory microphone presets against the captured signal
+
+Each preset now runs through the production Rust microphone stream with the
+bundled 48 kHz mono reference and 157-frame reads. The largest RMS error was
+0.00017429 for Bass Boost and the largest peak error was 0.00239056 for High
+Voice - Soft. The focused AM recovery windows and the existing tighter Warm
+and Vintage and Broadcaster 1 limits are retained. The captures use generated
+input. Physical speech remains open.
+[Factory preset fixtures and tolerances](../tests/fixtures/native-cleanup-presets/README.md).
+
 ## Check wheel buttons and D-pad directions
 
 The Wheel inputs panel shows held game-controller buttons and D-pad

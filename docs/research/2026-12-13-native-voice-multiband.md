@@ -199,3 +199,17 @@ history is preserved. The first window failed on the previous build at
 0.04833 peak error. The revised build measured window RMS errors of
 0.000279, 0.0000355 and 0.00000942. Physical speech remains open.
 [AM fixture](../../tests/fixtures/native-cleanup-presets/README.md#am-factory-recovery).
+
+## Replay all factory presets in the microphone test suite
+
+The bundled fixtures now retain the complete left-channel output of all 12
+cases from the original guarded factory run. The two existing full captures
+and three AM windows matched the corresponding words in that run. The test
+replays the dry signal through the production Rust microphone stream using the
+factory loader, including the AM adjustment, and 157-frame reads. It compares
+245,408 aligned samples per preset. Bass Boost had the largest RMS error at
+0.00017429, and High Voice - Soft had the largest peak error at 0.00239056.
+The AM test still checks its three recovery windows separately. These checks
+cover the generated 48 kHz mono input. Full-chain stereo, physical speech and
+the response to live changes remain open.
+[Fixture checksums, tolerances and commands](../../tests/fixtures/native-cleanup-presets/README.md).
