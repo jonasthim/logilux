@@ -301,6 +301,7 @@ impl App {
             let mut remove = None;
             let mut move_up = None;
             for (i, step) in d.steps.iter_mut().enumerate() {
+                let text_id = ui.make_persistent_id(("macro_text", d.id, i));
                 ui.push_id(i, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(mono(format!("{:02}", i + 1), 11.5));
@@ -318,8 +319,14 @@ impl App {
                                 ui.add(egui::DragValue::new(ms).range(0..=60000).suffix(" ms"));
                             }
                             MacroStep::Text(text) => {
-                                ui.label("Text (layout support pending)");
-                                ui.text_edit_singleline(text);
+                                ui.label("Text");
+                                ui.add(
+                                    egui::TextEdit::multiline(text)
+                                        .id(text_id)
+                                        .desired_width(260.)
+                                        .desired_rows(2)
+                                        .hint_text("Text to type"),
+                                );
                             }
                         }
                         if i > 0 && ui.small_button("↑").clicked() {
@@ -352,6 +359,9 @@ impl App {
                 }
                 if ui.button("+ Delay").clicked() {
                     d.steps.push(MacroStep::Delay(100));
+                }
+                if ui.button("+ Text").clicked() {
+                    d.steps.push(MacroStep::Text(String::new()));
                 }
             });
             ui.label(

@@ -120,7 +120,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.44.0 download verification](docs/research/2026-12-14-0.44.0-release-acceptance.md)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.46.0 download verification](docs/research/2026-12-15-0.46.0-release-acceptance.md#stable-publication-and-downloads)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -631,6 +631,15 @@ If Logilux still has keyboard focus when the countdown ends, the start cancels.
 macro and clears the queued start. The `logilux macros run UUID` command starts
 playback immediately and is intended for use when the target has focus.
 
+Use **+ Text** in the macro editor to add a text step. On an X11 desktop,
+text steps type using the active keyboard layout, including Shift, AltGr,
+tabs and line breaks. Release modifier keys before
+playback and place key releases before any **Text** step. The service checks
+that the active X11 keyboard and the virtual macro keyboard agree on each
+keystroke before sending input. The playback status reports the first
+character that needs a different mapping.
+Wayland currently supports key steps. [X11 text playback verification](docs/research/2026-12-14-x11-text-macros.md).
+
 To delete a macro that a saved profile references, remove its assignments and
 save the affected profiles first.
 
@@ -638,7 +647,7 @@ For a macro that repeats while its trigger is held, choose **While held** in
 the macro editor and save it.
 
 Open **Assignments → Button macro** on a supported device. Select a button that supports temporary software reporting and a saved
-key-based macro. Choose
+macro supported by your desktop session. Choose
 **Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
 title bar or **Restore button** in Assignments to stop and restore it. If
 restoration fails, choose **Retry restore** after resolving the device issue.
@@ -665,9 +674,8 @@ that still fails, its playback stops and the saved macro stays available.
 Arming starts a session
 without saving a binding to the profile.
 
-Macro playback requires access to `/dev/uinput`. Physical device acceptance,
-device-selected recording and text/layout
-conversion remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
+Macro playback requires access to `/dev/uinput`. Physical device acceptance
+and device-selected recording remain open. [Button macro verification](docs/research/2026-12-12-hidpp-hidraw-acceptance.md).
 
 Under **Button macro**, choose a control and a saved macro
 and select **Add to profile draft**. Use **Save profile** to keep the change.

@@ -282,7 +282,19 @@ A changed revision, profile, or connection cancels the queued start. The
 service checks the saved revision before opening an input device.
 ![Macro playback countdown](images/macro-playback-focus/countdown.png)
 
-[Macro countdown verification](research/2026-12-12-macro-playback-focus.md).
+Use **+ Text** in the steps card to add a multiline text field. On X11
+the same countdown applies to a saved macro with **Text** steps.
+The macro editor explains near the playback controls when the session
+cannot play text or when a text step follows a key that is still held. The
+daemon checks the active X11 layout against the virtual macro keyboard and
+reports the first character with a differing or unavailable keystroke.
+Native Wayland still
+supports recorded key steps.
+
+![A saved macro with a multiline text step on X11](images/macro-text-x11.png)
+
+[Macro countdown verification](research/2026-12-12-macro-playback-focus.md) ·
+[X11 text verification](research/2026-12-14-x11-text-macros.md).
 
 ## Character voice control design
 

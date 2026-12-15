@@ -16,6 +16,15 @@ old service lock without a socket reproduced the same startup failure. The
 startup path now waits for the lock or connects to an instance that becomes
 available during that wait. A private CLI test verifies the restart window.
 
+## Verify the published 0.46.0 release
+
+All nine downloads matched their published digests. The public AppImage
+replaced the old 0.45.0 service and preserved the generated profile. Private
+verification confirmed the microphone handoff and signed firmware installation,
+including recovery when the firmware reply is lost. Dilla passed on its
+original input and output at 48 and 96 kHz. The public AUR recipe passed
+staging. [Release verification](research/2026-12-15-0.46.0-release-acceptance.md).
+
 ## Verify the published 0.45.0 release
 
 All nine downloads matched their published digests. The public AppImage
@@ -1347,6 +1356,22 @@ The native onboard-profile and assignment fixtures now confirm that the UI
 observed the empty inventory before reconnecting the simulated mouse.
 This covers invalidation after a real connection change even when no
 poll lands during the fixture's initial wait.
+
+## Verify text keystrokes on the X11 macro keyboard
+
+Before typing, Logilux checks the active X11 layout against the keyboard
+that will send the events. An isolated Xorg guest with a German active
+layout and US English on the virtual keyboard received no partial input.
+After restoring German on the output, the same saved text played through
+the same virtual device. A Rust regression test covers AltGr remapped to
+the ISO key. [X11 text verification](research/2026-12-14-x11-text-macros.md).
+
+## Type text in macros on X11
+
+Logilux reads the active XKB group and lock state before typing a saved text
+step. A private Xorg guest delivered Shift, AltGr and Return to a focused
+client and refused an unmapped character without typing a prefix. Native
+Wayland text remains open. [Test and limits](research/2026-12-14-x11-text-macros.md).
 
 ## Verify manual macro playback with Linux uinput
 
