@@ -13,6 +13,16 @@ the private upgrade test against the 0.53.0 candidate, with the original
 recorder and sound defaults preserved.
 [0.52.0 release acceptance](research/2026-12-15-0.52.0-release-acceptance.md).
 
+## Keep screenshot recognition outside held service replies
+
+Firmware and camera tests save the pending screen and read its text after
+releasing the simulated reply. Tests for saving profiles and macros,
+restoring a button and applying headset microphone gain locate the action
+before holding an automatic device read. Each still checks request counts
+and verifies the expected saved or device state. All six scenarios passed on
+both X11 and Wayland, with 408 fixture commands across both backends.
+[Native fixture procedure](../CONTRIBUTING.md#test-a-change).
+
 ## Identify the wheel in driver confirmations
 
 Wheel Apply confirmations name the device whose setting changed. The hosted

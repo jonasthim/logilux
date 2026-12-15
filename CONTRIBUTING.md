@@ -355,6 +355,12 @@ For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.
 
+When an IPC reply is deliberately held, locate buttons before the hold with
+`locate_text` and use `click_last_text_target` while the reply is pending.
+To verify pending text, use `capture` before `release` and
+`assert_capture_text` afterward. Keep the request and write assertions so
+a slow text recognition run cannot consume the app's reply deadline.
+
 For Headphones, build the desktop binary and run the checked-in
 scenario after installing those QA tools:
 
