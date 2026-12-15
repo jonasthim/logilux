@@ -6,6 +6,11 @@ The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar
 
 Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Hardware Apply waits for a current device and a completed inventory refresh. The same device check covers lighting control mode changes. [Device refresh checks](research/2026-12-13-device-action-hotplug.md). Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart retains the exported input. The desktop checks that the worker reports an active session on the requested input and confirms the requested profile, device and saved revision before clearing the pending changes. A different input or an unsuccessful replacement leaves the saved changes available for retry. Automatic input keeps the requested source after a mismatch. A successful Start clears an earlier Start error. The service reports pending microphone settings for the running profile and device, so the same Restart action appears after reopening the window. Another profile can be edited and saved while the current session runs. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture. An automatic device read keeps Restart available and the restart runs when the read finishes.
 
+When a USB event subscription is interrupted, the desktop invalidates the device
+readings and continues periodic discovery. A new subscription triggers a fresh
+inventory read. Device adjustments wait for that inventory, while playback Stop
+stays available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
 node and recorder; a failed replacement leaves current processing intact. The
@@ -235,7 +240,8 @@ These screenshots use synthetic audio sources and devices.
 
 Direct effects depend on the live PipeWire graph and the installed audio
 component. The development build supports 16, 22.05, 24, 32, 44.1, 48,
-88.2, 96, 176.4, and 192 kHz graphs. Your regular microphone can stay
+88.2, 96, 176.4, and 192 kHz graphs. The converter keeps more high-frequency
+detail at the four rates above 48 kHz. Your regular microphone can stay
 selected in other apps when the graph supports direct effects. With direct
 effects ready, the Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
