@@ -3,7 +3,9 @@
 The local 0.50.0 build replaced the downloaded 0.49.0 AppImage’s idle
 daemon. An explicit handoff kept the original recorder, input, saved
 profile and audio defaults, and restored the measured Robot effect on
-the new service. [Candidate checks](research/2026-12-15-0.50.0-candidate-acceptance.md).
+the new service. Dilla's generated 96 kHz microphone test verified all four
+voices and Off on its original input and output with the 0.50.0 candidate.
+[Candidate checks](research/2026-12-15-0.50.0-candidate-acceptance.md).
 
 ## Keep microphone input choices on their device page
 
