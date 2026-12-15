@@ -438,7 +438,7 @@ def serve():
      assert req['request']['data']=={'id':demo_macro['id'],'expected_revision':demo_macro['revision']}
      snapshot['macro_status']='Macro running';result={'Snapshot':snapshot}
     elif op=='StopMicrophone':
-     snapshot['voice'].update(phase='',settings=None)
+     snapshot['voice'].update(phase='',settings=None,in_place_meter=False,frames=0,peak=0.)
      voice_baseline=None
      result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
@@ -468,7 +468,7 @@ def serve():
         phase='Waiting for audio'
       snapshot['voice'].update(phase=phase,input=source,output=source if in_place else 'Logilux Microphone',
                                effects_bypassed=voice_baseline['bypass'] or empty_effects,
-                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
+                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,in_place_meter=False,
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],
                                              revision=saved['revision'],update_pending=False))
@@ -811,6 +811,8 @@ try:
   if action=='microphone_activity':
    assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio','Activity unknown')
    snapshot['voice']['phase']={True:'Processing',False:'Waiting for audio',None:'Activity unknown'}[command['active']]
+   peak=command.get('peak') if command['active'] else None
+   snapshot['voice'].update(in_place_meter=peak is not None,peak=peak or 0.,frames=49152 if peak is not None else 0)
    continue
   if action=='assert_voice_preset':
    presets=json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text())

@@ -569,6 +569,16 @@ A direct input disconnect reports which endpoint was lost. A synthetic
 replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
 
+## Show the processed level on the regular microphone
+
+The existing level readout takes its peak from the PipeWire effects graph.
+Logilux shows the level while a recorder uses the regular input, including in
+bypass. Each recovered graph receives a fresh meter, and Stop clears the
+readout. The private graph test compares the reading with the original
+recorder’s PCM and checks a live limiter change. Older DSP modules continue
+processing with the readout hidden.
+[Direct microphone level verification](research/2026-12-15-direct-microphone-level.md).
+
 ## Recover from a brief microphone graph interruption
 
 A brief incompatible rate used to stop the microphone worker even if the

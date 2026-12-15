@@ -387,9 +387,6 @@ impl App {
                             }
                         });
                 });
-                if running && !status.in_place {
-                    widgets::meter(ui, status.peak);
-                }
                 let phase = match status.phase.as_str() {
                     "" => "Stopped",
                     "Processing" if status.effects_bypassed => "Bypassed",
@@ -430,11 +427,14 @@ impl App {
                     self.stop_voice();
                 }
             });
-            if running && !status.in_place {
-                ui.label(mono(
-                    format!("{} frames · peak {:.3}", status.frames, status.peak),
-                    10.5,
-                ));
+            if running && (!status.in_place || status.in_place_meter) {
+                ui.horizontal(|ui| {
+                    widgets::meter(ui, status.peak);
+                    ui.label(mono(
+                        format!("{} frames · peak {:.3}", status.frames, status.peak),
+                        10.5,
+                    ));
+                });
             }
             if let Some(profile) = status.followed_profile.as_ref().filter(|_| running) {
                 let name = self
