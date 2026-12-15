@@ -49,7 +49,10 @@ The development decoder skips a mismatched frame within its input bounds
 before decompressing or allocating pixel output. The engine returns the
 buffer to the driver and waits under the same deadline. A sustained
 mismatch uses the existing consecutive-discard limit. Invalid negotiated
-formats and resource failures still end capture.
+formats and resource failures still end capture. The capture test queues
+a frame wider than the input limit ahead of a valid frame. It verifies
+that capture requeues the oversized buffer once and reports the dimension
+limit without dequeuing the valid frame.
 
 The local build passed all 1,119 enabled workspace tests, including 50
 capture, decoder, helper and frame tests. Strict Clippy passed.

@@ -1,7 +1,9 @@
 use logilux::{
     camera::{
         capture::{CaptureEngine, Dequeued, StreamIo},
-        decode::{ColorEncoding, ColorRange, MAX_INPUT_BYTES, PixelFormat, VideoFormat},
+        decode::{
+            ColorEncoding, ColorRange, MAX_INPUT_AXIS, MAX_INPUT_BYTES, PixelFormat, VideoFormat,
+        },
     },
     error::{Error, Result},
 };
@@ -78,6 +80,25 @@ impl Script {
         let payload: Arc<[u8]> = bytes.into();
         self.1 = [payload.clone(), payload];
         self
+    }
+    fn with_alternate_jpeg(mut self, width: u32) -> (Self, Dequeued) {
+        let mut alternate = Vec::new();
+        let pixels = vec![64; width as usize * 8 * 3];
+        image::codecs::jpeg::JpegEncoder::new(&mut alternate)
+            .encode(&pixels, width, 8, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let frame = Dequeued {
+            index: 1,
+            bytes_used: alternate.len(),
+            error: false,
+        };
+        let mut good = self.1[0].to_vec();
+        let length = good.len().max(alternate.len());
+        good.resize(length, 0);
+        alternate.resize(length, 0);
+        self.1 = [good.into(), alternate.into()];
+        self.0.lock().unwrap().length = length;
+        (self, frame)
     }
     fn event(&self, event: String) -> Result<()> {
         let mut s = self.0.lock().unwrap();
@@ -254,26 +275,11 @@ fn sustained_jpeg_dimension_mismatches_exhaust_the_discard_limit() {
 
 #[test]
 fn jpeg_at_the_old_resolution_does_not_end_preview() {
-    let mut io = Script::new().with_mjpeg();
-    let mut stale = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new(&mut stale)
-        .encode(&[64; 16 * 8 * 3], 16, 8, image::ExtendedColorType::Rgb8)
-        .unwrap();
-    let stale_len = stale.len();
-    let mut good = io.1[0].to_vec();
-    let length = good.len().max(stale_len);
-    good.resize(length, 0);
-    stale.resize(length, 0);
-    io.1 = [good.into(), stale.into()];
-    io.0.lock().unwrap().length = length;
+    let (io, stale) = Script::new().with_mjpeg().with_alternate_jpeg(16);
     let mut engine = start(io.clone()).unwrap();
 
     let first = engine.next_frame(deadline()).unwrap().unwrap();
-    io.0.lock().unwrap().frames.push_back(Dequeued {
-        index: 1,
-        bytes_used: stale_len,
-        error: false,
-    });
+    io.0.lock().unwrap().frames.push_back(stale);
     let second = engine.next_frame(deadline()).unwrap().unwrap();
     assert_eq!((second.width, second.height), (8, 8));
     assert_eq!(first.rgb, second.rgb);
@@ -284,6 +290,26 @@ fn jpeg_at_the_old_resolution_does_not_end_preview() {
             &["next", "read:1", "queue:1", "next", "read:0", "queue:0"].map(str::to_owned)
         )
     );
+}
+
+#[test]
+fn jpeg_beyond_the_axis_limit_ends_capture_without_trying_the_next_buffer() {
+    let (io, oversized) = Script::new()
+        .with_mjpeg()
+        .with_alternate_jpeg(MAX_INPUT_AXIS + 1);
+    io.0.lock().unwrap().frames.push_back(oversized);
+    let mut engine = start(io.clone()).unwrap();
+
+    let error = engine.next_frame(deadline()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("dimensions exceed preview input limits"),
+        "{error}"
+    );
+    let events = io.events();
+    assert_eq!(events.iter().filter(|event| *event == "next").count(), 1);
+    assert!(events.ends_with(&["next", "read:1", "queue:1"].map(str::to_owned)));
 }
 
 #[test]
