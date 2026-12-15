@@ -2,6 +2,7 @@
 """Verify a microphone upgrade between Logilux builds with a retained recorder."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import itertools
 import json
 import os
@@ -11,6 +12,7 @@ import socket
 import struct
 import subprocess
 import tempfile
+from threading import Barrier
 import time
 
 from in_place_audio import capture_command, command, endpoints, node_record, running_client
@@ -94,10 +96,22 @@ def verify_idle_replacement(old, new, root, profile_schemas, expected_profile_sc
         install_pair(new, installed)
         assert os.readlink(original) == f'{executable} (deleted)'
         assert service_peer(service) == old_peer
-        [loaded] = json.loads(cli('profiles', 'list'))
-        assert loaded == expected_profile_after_upgrade(profile, profile_schemas, expected_profile_schema)
-        assert service_peer(service) != old_peer
+        client_count = 8
+        ready = Barrier(client_count)
+
+        def reload_profiles(_):
+            ready.wait(timeout=5)
+            return json.loads(cli('profiles', 'list')), service_peer(service)
+
+        with ThreadPoolExecutor(max_workers=client_count) as clients:
+            outcomes = list(clients.map(reload_profiles, range(client_count)))
+        expected = [expected_profile_after_upgrade(profile, profile_schemas, expected_profile_schema)]
+        assert all(profiles == expected for profiles, _ in outcomes), outcomes
+        new_peer = service_peer(service)
+        assert new_peer != old_peer
+        assert {peer for _, peer in outcomes} == {new_peer}, outcomes
         wait_for(lambda: not original.exists(), 'Old executable remains live after idle upgrade')
+        return client_count
     finally:
         if service.is_socket():
             cli('stop')
@@ -108,8 +122,10 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
     runtime = Path(os.environ['PIPEWIRE_RUNTIME_DIR'])
     assert runtime.parent.name.startswith('logilux-audio-qa-')
     assert os.environ['LOGILUX_PRIVATE_AUDIO'] == os.environ['LOGILUX_PRIVATE_EQ_LEASES'] == '1'
+    idle_clients = 0
     if check_idle_upgrade:
-        verify_idle_replacement(old, new, runtime.parent, profile_schemas, expected_profile_schema)
+        idle_clients = verify_idle_replacement(
+            old, new, runtime.parent, profile_schemas, expected_profile_schema)
     installed = runtime.parent / 'active-installed'
     installed.mkdir()
     install_pair(old, installed)
@@ -269,7 +285,7 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                                       new_schema=profiles_after[0]['schema_version'],
                                       route='direct' if after['in_place'] else 'virtual',
                                       retained_recorder=stream_serial, idle_replaced=check_idle_upgrade,
-                                      active_executable_replaced=True,
+                                      idle_clients=idle_clients, active_executable_replaced=True,
                                       old_service_pid=first_peer[0], new_service_pid=next_peer[0],
                                       socket_inode_reused=socket_inode_reused,
                                       source=source_serial, defaults_unchanged=True, levels=levels)))
