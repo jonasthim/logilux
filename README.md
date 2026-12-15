@@ -528,7 +528,9 @@ the saved revision. While using the regular headset output for surround, keep
 compatible audio playing through it when you choose **Update EQ**. If the stream
 ends or changes outputs, Headphones shows **Waiting for a matching surround
 stream**. Stereo streams keep their normal routing while Logilux waits.
-The last confirmed curve resumes when a matching stream returns.
+The last confirmed curve resumes when a matching stream returns. If the
+headset output disconnects, Logilux closes its surround route once release is
+verified. Reconnect the headset and choose **Start EQ**.
 If WirePlumber restarts during direct 5.1 or 7.1 playback, Logilux reconnects
 to the same output when the policy and matching stream return during recovery.
 If the stream moves during **Update EQ**, the saved edit stays available to

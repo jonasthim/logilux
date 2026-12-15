@@ -211,6 +211,7 @@ struct Watch {
     core_cookie: Option<u32>,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
+    target_removed: bool,
     policy: Option<(u32, u32, u64)>,
     retirement_policy: Option<(u32, u32, u64)>,
     policy_conflict: bool,
@@ -441,6 +442,7 @@ fn connect_effect(
             effect,
             controls,
             target: None,
+            target_removed: false,
             core_cookie: None,
             policy: None,
             retirement_policy: None,
@@ -555,12 +557,21 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
     let mut input = SurroundInput::new(confirmed)?;
-    session.hold_lease(|session| input.request(session))?;
+    let disconnected = match session.hold_lease(|session| input.request(session)) {
+        Ok(()) => false,
+        Err(error) if session.state.target_removed => {
+            eprintln!("{error}");
+            true
+        }
+        Err(error) => return Err(error),
+    };
 
-    // Listen before ending ownership so Stop can verify that the policy clears
-    // an acknowledged lease, even if the metadata subscription is asynchronous.
     let mut detached = connect(effect, false)?;
-    detached.wait_for_receipt(true)?;
+    // A normal Stop listens before releasing the lease. A disappearing output
+    // can already have cleared its receipt. Verify absence in both cases.
+    if !disconnected {
+        detached.wait_for_receipt(true)?;
+    }
     drop(session);
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.wait_for_receipt(false)
@@ -1986,6 +1997,7 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     state.capture_links.remove(&id);
     state.setup_capture_nodes.remove(&id);
     if state.target.is_some_and(|(target, _)| target == id) {
+        state.target_removed = true;
         state.error = Some(state.effect.kind.disconnected());
     }
     if state.policy.is_some_and(|(policy, _, _)| policy == id) {

@@ -340,3 +340,17 @@ switches to the export while its original player is still running and checks
 that the player's link stays intact. The X11 and Weston Wayland desktop
 fixtures verify both starts and the transition from waiting to attached.
 No physical headset, application recording or user settings were used.
+
+### Reconnect the headset during direct surround
+
+With the original output waiting for 5.1 input, replacing it with a new
+PipeWire node of the same name put playback into **Failed**. The helper
+reported a disconnect and the service also treated its exit as unverified
+cleanup. The helper now verifies that its scoped policy receipt clears
+after the target disappears. The service reports the disconnect and returns
+to **Stopped** when this verification succeeds.
+
+The release fixture replaces the output once while waiting and once while
+a 5.1 stream is attached. Both disconnects return to Stopped, reject a Start
+using the removed node's serial and permit an explicit Start on the new
+serial. It uses owned synthetic PipeWire outputs.

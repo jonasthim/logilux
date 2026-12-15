@@ -71,6 +71,7 @@ EXPECTED_IN_PLACE = {
         'direct_surround_retains_its_curve_after_graph_rate_changes',
         'direct_surround_accepts_51_side_channels_on_the_original_output',
         'direct_surround_can_start_before_a_player_opens_the_headset',
+        'direct_surround_releases_a_replaced_output_and_allows_restart',
     ],
     'voice_route': ['service_applies_saved_microphone_profiles_on_the_original_input'],
 }

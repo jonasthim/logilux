@@ -1381,6 +1381,124 @@ fn direct_surround_can_start_before_a_player_opens_the_headset() {
 }
 
 #[test]
+#[ignore = "requires tests/private_audio.py; replaces only an owned synthetic output"]
+fn direct_surround_releases_a_replaced_output_and_allows_restart() {
+    use std::{
+        process::{Command, Stdio},
+        time::{Duration, Instant},
+    };
+
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let mut server = RunningService::start();
+    let client = server.client();
+    let mut profile = Profile::new("Reconnect during surround playback").unwrap();
+    profile.devices.insert(
+        DEVICE_ID.into(),
+        DeviceSettings {
+            playback_layout: PlaybackLayout::Surround51,
+            ..Default::default()
+        },
+    );
+    let profile = save(&client, profile);
+    let output = server.output().to_owned();
+    let start_waiting = || {
+        let status = playback(
+            start_on(
+                &client,
+                &profile,
+                DEVICE_ID,
+                &output,
+                SurroundOutput::Headset,
+            )
+            .unwrap(),
+        );
+        assert!(status.in_place);
+        assert_eq!(
+            status.surround_activity,
+            Some(SurroundActivity::WaitingForStream)
+        );
+        status.target.unwrap()
+    };
+    let mut previous = start_waiting();
+    for attach in [false, true] {
+        let player = attach.then(|| {
+            let player = AudioChild(
+                Command::new("pacat")
+                    .args([
+                        "--raw",
+                        "--format=float32le",
+                        "--rate=48000",
+                        "--channels=6",
+                        "--channel-map=front-left,front-right,front-center,lfe,rear-left,rear-right",
+                        &format!("--device={output}"),
+                    ])
+                    .stdin(fs::File::open("/dev/zero").unwrap())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let active = snapshot(&client).playback;
+                if active.surround_activity == Some(SurroundActivity::Attached) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "{active:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            player
+        });
+        server.platform.as_mut().unwrap().replace_output();
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let ended = loop {
+            let active = snapshot(&client).playback;
+            if matches!(active.phase.as_str(), "Stopped" | "Failed") {
+                break active;
+            }
+            assert!(Instant::now() < deadline, "{active:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(ended.phase, "Stopped", "{ended:?}");
+        assert_eq!(ended.surround_activity, None);
+        assert!(
+            ended
+                .error
+                .as_deref()
+                .is_some_and(|message| message.contains("disconnected")),
+            "{ended:?}"
+        );
+
+        let stale = start_observed(
+            &client,
+            &profile,
+            DEVICE_ID,
+            &output,
+            VolumeTarget {
+                index: previous.index,
+                serial: Some(previous.serial),
+            },
+            SurroundOutput::Headset,
+        )
+        .unwrap_err();
+        assert!(
+            stale.to_string().contains("selected audio output changed"),
+            "{stale}"
+        );
+        drop(player);
+        let replacement = start_waiting();
+        assert_eq!(replacement.name, previous.name);
+        assert_ne!(replacement.serial, previous.serial);
+        previous = replacement;
+    }
+    let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
+    assert!(stopped.error.is_none(), "{stopped:?}");
+}
+
+#[test]
 #[ignore = "requires an owned private WirePlumber restart"]
 fn direct_surround_51_recovers_the_last_applied_curve_after_policy_restart() {
     verify_surround_formats(SurroundStart::PolicyRestart(PlaybackLayout::Surround51));

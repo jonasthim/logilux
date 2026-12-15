@@ -683,7 +683,9 @@ checking, the selected output stays pinned and **Stop EQ** stays available.
 Save can still record profile edits. **Update EQ** becomes available when a
 matching stream returns and the graph is verified. If the stream moves
 mid-update, the page keeps the last verified running revision and leaves the
-saved curve available for another Update.
+saved curve available for another Update. If the pinned headset output
+disappears, Headphones shows the disconnect. Verified release returns
+the controls to **Start EQ** so a reconnected output can be selected.
 
 ![Synthetic Headphones waiting for a matching surround stream](images/in-place-playback/surround-waiting.png)
 
