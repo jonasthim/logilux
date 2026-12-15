@@ -82,3 +82,22 @@ GNOME sessions without a host clipboard or user data. The released macro
 transport is unchanged. GNOME macro playback still needs a path that can
 handle an application without a compositor text-input context and report
 unsupported targets before sending partial text.
+
+## Accessibility text insertion
+
+A separate test used AT-SPI `EditableText.InsertText` with a GTK 4 editor
+using its simple input method. It identified the editor's process and
+required exactly one focused, editable text object before calling the
+method. The private X11 session and a native Wayland client on nested
+GNOME Shell 46.2 both inserted the complete Unicode string and line break
+at character offset 7, after an existing non-ASCII prefix. In X11 the
+fixture clipboard text remained the same. In the nested GNOME run the
+original clipboard content provider stayed attached. Moving focus to a
+read-only text object left both buffers as expected and sent no edit.
+[AT-SPI InsertText](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/method.EditableText.insert_text.html).
+
+The headless GNOME Shell 50.1 fixture never reported a focused editable
+object, so this path was not exercised there. Accessibility insertion also
+needs acceptance on other toolkits and with selections or focus changes
+before it can serve as macro playback. Typing Return and inserting a line
+break are distinct operations in applications that bind actions to keys.
