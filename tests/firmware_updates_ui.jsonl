@@ -28,7 +28,7 @@
 {"action":"capture","path":"camera-updates.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":5,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"assert_text","contains":["Install 2.0"],"timeout_seconds":3}
-{"action":"hold","ops":["AutomaticReadDevice"]}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
 {"action":"connect_fixture_camera"}
 {"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
 {"action":"click_text","text":"Install 2.0","hold_before_release":0.08}

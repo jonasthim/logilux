@@ -27,7 +27,7 @@
 {"action":"capture","path":"button-recovery-pending.png"}
 {"action":"click_text","text":"Read trigger button","region":[342,410,148,36],"expect_read":"AssignmentReporting"}
 {"action":"fail","ops":[]}
-{"action":"hold","ops":["AutomaticReadDevice"]}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
 {"action":"connect_fixture_camera"}
 {"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
 {"action":"click_text","text":"Restore button"}
