@@ -888,7 +888,7 @@ mod tests {
         ] {
             assert_eq!(descriptor.port_count as usize, channels + 2);
             assert!(unsafe { (descriptor.instantiate)(descriptor, 32000) }.is_null());
-            for rate in [44_100, 48_000, 88_200, 96_000] {
+            for rate in [44_100, 48_000, 88_200, 96_000, 176_400, 192_000] {
                 let mut planar: Vec<_> = (0..channels)
                     .map(|channel| {
                         (0..FRAMES)

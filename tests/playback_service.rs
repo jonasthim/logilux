@@ -2083,7 +2083,7 @@ exec "$folder/real-helper" "$@"
             if let Some(clock) = &clock {
                 profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
                 profile = save(&client, profile);
-                for rate in [96000, 44100, 88200, 48000] {
+                for rate in [176400, 192000, 96000, 44100, 88200, 48000] {
                     assert!(clock.set(&rate.to_string()).success());
                     let deadline = Instant::now() + Duration::from_secs(3);
                     loop {

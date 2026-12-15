@@ -354,3 +354,28 @@ The release fixture replaces the output once while waiting and once while
 a 5.1 stream is attached. Both disconnects return to Stopped, reject a Start
 using the removed node's serial and permit an explicit Start on the new
 serial. It uses owned synthetic PipeWire outputs.
+
+### Direct surround at 176.4 and 192 kHz
+
+Both surround descriptors from the 0.56.0 package candidate refused
+176.4 and 192 kHz. The development module accepts these rates and uses
+the existing filter conversion and centered LFE path. The filter-bank
+tests confirm magnitude and arrival time at both rates, and the module
+tests include both layouts with aliased stereo buffers.
+
+A private PipeWire session retained the same 7.1 player and output while
+switching from 48 to 176.4, 192, 96, 44.1, 88.2 and back to 48 kHz. Each
+negotiated rate measured directional audio and the previously applied
+6 dB EQ band while a saved 9 dB draft stayed pending. The same service
+then applied the new curve. Fixed-clock checks at both new rates also
+verified direct 5.1 and 7.1 PCM, EQ and cleanup. The private sessions
+preserved the audio defaults and used generated signals.
+
+On the test host, the optimized 7.1 module at 192 kHz took 256 µs of
+thread CPU time at the 99th percentile for 128-frame callbacks, within
+the 667 µs block period. For 256 frames it took 516 µs within a 1,333 µs
+period. These timings cover the renderer callback on one host. The
+samples matched across 128- and 256-frame callbacks for both layouts
+at both new rates. At 44.1, 48, 88.2 and 96 kHz, the replay produced
+byte-identical PCM to the 0.56.0 package module. Physical listening
+and individual game compatibility remain open.
