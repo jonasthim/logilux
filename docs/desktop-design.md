@@ -84,8 +84,13 @@ when Logilux reports that the first account owns the connection.
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
-effect appear in the editor. The device illustration shows the colour and
-brightness for Static and Breathing. Off, Cycle and Wave use neutral artwork.
+effect appear in the editor. **Draft preview** uses the colour, brightness
+and period while editing. Breathing changes intensity, Cycle changes the
+accent colour together, and Wave moves colour across the illustration. Off
+leaves the accents dark. The illustration uses schematic lighting accents.
+The generic device illustration previews the effect on its panels.
+Save the profile and choose **Apply to device** to change the supported
+hardware settings.
 Cycle shows brightness and period when each zone advertises either supported
 Cycle variant. The editor uses one saved Cycle setting across those zones.
 Wave shows brightness and period when every zone supports the same variant.
