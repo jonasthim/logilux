@@ -6,9 +6,9 @@
 {"action":"assert_text","contains":["Checking"],"absent":["Available 1.43"],"timeout_seconds":3}
 {"action":"capture","path":"firmware-checking.png"}
 {"action":"release"}
-{"action":"assert_text","contains":["Installed 1.42","Available 1.43","Available 1.44"],"timeout_seconds":3}
 {"action":"move","x":931,"y":743}
 {"action":"scroll","count":3}
+{"action":"assert_text","contains":["Installed 1.42","Available 1.43","Available 1.44"],"timeout_seconds":3}
 {"action":"capture","path":"firmware-updates.png"}
 {"action":"fail","ops":["FirmwareUpdates"]}
 {"action":"click_text","text":"Check for updates","hold_before_release":0.08,"expect_read":"FirmwareUpdates"}
@@ -28,13 +28,21 @@
 {"action":"capture","path":"camera-updates.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"FirmwareUpdates":5,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"assert_text","contains":["Install 2.0"],"timeout_seconds":3}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
 {"action":"click_text","text":"Install 2.0","hold_before_release":0.08}
 {"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"],"timeout_seconds":3}
+{"action":"click_text","text":"Confirm firmware update","hold_before_release":0.08}
+{"action":"assert_ops","sequence":[],"counts":{"InstallFirmware":0}}
+{"action":"release"}
 {"action":"capture","path":"camera-firmware-confirm.png"}
 {"action":"assert_ops","sequence":["FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates","FirmwareUpdates"],"counts":{"InstallFirmware":0}}
 {"action":"click_text","text":"Back","region":[341,648,62,41],"hold_before_release":0.08}
 {"action":"assert_text","contains":["Install 2.0"],"absent":["Confirm firmware update"],"timeout_seconds":3}
 {"action":"click_text","text":"Install 2.0","hold_before_release":0.08}
+{"action":"assert_text","contains":["Update Fixture BRIO 4K Stream from 1.0 to 2.0","Confirm firmware update"],"timeout_seconds":3}
+{"action":"assert_ops","sequence":[],"counts":{"InstallFirmware":0}}
 {"action":"click_text","text":"Confirm firmware update","hold_before_release":0.08}
 {"action":"assert_text","contains":["Installing firmware 2.0","Updating firmware","Keep the device connected"],"absent":["Confirm firmware update","installed and verified"],"timeout_seconds":3}
 {"action":"firmware_install_phase","value":"check_again"}
