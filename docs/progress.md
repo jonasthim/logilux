@@ -1,3 +1,11 @@
+## Adjust wheel centering spring strength
+
+The Device page reads the centering spring strength from the bound
+Linux driver. Explicit Apply verifies the selected wheel, unchanged
+starting value, and the driver's readback. The app preserves any
+steering range and pedal-mode drafts.
+[Centering spring support](research/2026-12-15-wheel-centering-spring.md).
+
 ## Confirm audio devices after a session restart
 
 Logilux checks for the previous microphone and output after systemd

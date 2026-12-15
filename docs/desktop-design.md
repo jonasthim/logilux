@@ -152,6 +152,13 @@ appear when the driver reports separate axes. In combined mode, the panel
 shows steering and prompts the user to select separate axes to test each pedal.
 [Synthetic live inputs](images/wheel-inputs/wheel-inputs-live.png)
 
+For drivers that expose centering, the Device page shows the current spring
+strength. **New spring strength** edits a draft. **Apply spring strength**
+writes that setting and updates the current value after the driver confirms
+it. A driver that allows reads only shows the value without an editor.
+[Synthetic centering spring](images/wheel-centering-spring/wheel-centering-spring.png)
+
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft. The wheel's live reading stays visible while you edit and
 save. **Apply saved settings** sends the saved revision. Application-linked

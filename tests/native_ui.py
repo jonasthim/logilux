@@ -91,7 +91,7 @@ if os.environ.get('QA_MODE')=='lighting_effects':
   {'index':index,'location':index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
@@ -102,6 +102,8 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
+ if os.environ.get('QA_MODE')=='wheel_centering':
+  snapshot['wheels'][g29['id']]['centering_spring']={'connection':[1,2,3,4,5,8],'strength':16384}
  if os.environ.get('QA_MODE')=='wheel_inputs':
   snapshot['wheels'][g29['id']]['pedal_mode']='separate'
   snapshot['wheel_input_fixture']={
@@ -374,6 +376,13 @@ def serve():
       assert change['connection']==wheel['range_control']['connection']
       assert change['expected_degrees']==wheel['range_degrees'] and change['degrees']==720
       wheel['range_degrees']=change['degrees']
+     elif kind=='CenteringSpring':
+      assert os.environ.get('QA_MODE')=='wheel_centering'
+      spring=wheel['centering_spring']
+      assert change['connection']==spring['connection']
+      assert change['expected_strength']==spring['strength']
+      assert change['strength']=={16384:32768,32768:0}[spring['strength']]
+      spring['strength']=change['strength']
      else:
       assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']
       assert change['expected_mode']==wheel['pedal_mode']

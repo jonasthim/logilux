@@ -711,10 +711,103 @@ impl App {
                 .color(MUTED),
         );
         ui.separator();
+        let spring = self
+            .editor
+            .snapshot
+            .wheels
+            .get(&device.id)
+            .and_then(|wheel| wheel.centering_spring);
+        if ready && let Some(spring) = spring {
+            self.wheel_centering_editor(ui, &device.id, spring);
+            ui.separator();
+        } else {
+            self.wheel_centering_draft = None;
+        }
         egui::CollapsingHeader::new("Wheel inputs")
             .id_salt(&device.id)
             .show(ui, |ui| self.wheel_input_panel(ui, device));
         ui.separator();
+    }
+
+    fn wheel_centering_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        spring: crate::devices::wheel::CenteringSpring,
+    ) {
+        use crate::devices::wheel::{Adjustment, CenteringSpring, CenteringSpringChange};
+
+        ui.label(format!(
+            "Centering spring: {}%",
+            CenteringSpring::percent(spring.strength)
+        ));
+        let Some(connection) = spring.connection else {
+            self.wheel_centering_draft = None;
+            ui.label(
+                RichText::new("Read-only centering spring access.")
+                    .small()
+                    .color(MUTED),
+            );
+            return;
+        };
+        if self
+            .wheel_centering_draft
+            .as_ref()
+            .is_none_or(|(id, change)| {
+                id != device_id
+                    || change.connection != connection
+                    || change.expected_strength != spring.strength
+            })
+        {
+            self.wheel_centering_draft = Some((
+                device_id.into(),
+                CenteringSpringChange {
+                    connection,
+                    expected_strength: spring.strength,
+                    strength: spring.strength,
+                },
+            ));
+        }
+        let (_, change) = self
+            .wheel_centering_draft
+            .as_mut()
+            .expect("centering draft was populated");
+        let mut percent = CenteringSpring::percent(change.strength);
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("New spring strength");
+                if ui
+                    .add_enabled(
+                        self.pending == 0,
+                        egui::DragValue::new(&mut percent)
+                            .range(0..=100)
+                            .suffix("%"),
+                    )
+                    .changed()
+                {
+                    change.strength = spring.strength_for_percent(percent);
+                }
+                ui.add_enabled(
+                    self.pending == 0 && change.strength != spring.strength,
+                    egui::Button::new("Apply spring strength"),
+                )
+                .clicked()
+            })
+            .inner;
+        ui.label(
+            RichText::new(
+                "Pulls the wheel toward center. 0% turns it off. A game can change this setting.",
+            )
+            .small()
+            .color(MUTED),
+        );
+        if submit {
+            let change = *change;
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::CenteringSpring(change),
+            });
+        }
     }
 
     fn wheel_input_panel(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
