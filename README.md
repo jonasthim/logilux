@@ -35,7 +35,8 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. Stereo playback EQ keeps the bands the running sample rate can represent. Higher bands keep their saved values and take effect when the rate supports them. In the development build, playback EQ shows the reason for a route failure while it stops and releases the route.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
 - Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. Each Apply keeps the other setting's draft while its driver reading stays the same. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
-- Expand **Wheel inputs** on the Device page to watch steering travel and separate pedal levels. The Linux driver must expose the wheel as a readable game controller. On a wheel with combined pedals enabled, select separate axes when testing each pedal. [Wheel input checks](docs/research/2026-12-15-live-wheel-inputs.md)
+- Expand **Wheel inputs** on the Device page to watch steering travel and separate pedal levels. Hold a wheel button or D-pad direction to check it in the same panel. The Linux driver must expose the wheel as a readable game controller. On a wheel with combined pedals enabled, select separate axes when testing each pedal. [Wheel input checks](docs/research/2026-12-15-live-wheel-inputs.md)
+- When the wheel driver exposes centering, change **Centering spring** on the Device page and choose **Apply spring strength**. The driver confirmation names the wheel that changed. A setting of 0% disables the spring. Games can adjust it through the Linux force feedback interface. [Centering spring support](docs/research/2026-12-15-wheel-centering-spring.md)
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
 - Record timed shortcuts in the Macro editor, edit their steps and play saved macros with cancellable Linux key-code playback. Audio output volume controls are also available.
 
@@ -43,7 +44,9 @@ Noise reduction shares its transform tables across microphone channels and
 sessions. The 48 kHz benchmark measured lower processing time with identical
 PCM output. [Processing measurements](docs/research/2026-12-13-noise-fft-performance.md).
 
-The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Complete Blue VO!CE equivalence remains open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Regression tests compare the full cleanup chain for all 12 factory presets against generated 48 kHz mono reference recordings. Physical speech and complete Blue VO!CE equivalence remain open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) · [Factory preset tests](tests/fixtures/native-cleanup-presets/README.md).
+
+Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -205,9 +208,10 @@ to match this AppImage. **Update direct audio setup** replaces those files.
 When they match, choose **Restart audio session…** to reload the user
 configuration and restart PipeWire and WirePlumber, including PipeWire’s
 PulseAudio service if it is running. Close calls and recordings before
-confirming. Logilux waits for the previous audio devices to become visible
-and directs you to sound settings if it cannot confirm their return. The
-next effect start checks whether it can use your regular device. Sign out and back in if your desktop cannot
+confirming. Logilux waits for the previous audio devices and checks the
+default input and output. If a device is missing or the default selection
+changed, Logilux directs you to sound settings. The next effect start checks
+whether it can use your regular device. Sign out and back in if your desktop cannot
 reload the component this way. **Remove setup** removes the files and takes
 effect after signing out and back in. If Settings reports a different system-installed audio policy,
 install a native Logilux package that matches the AppImage before signing
@@ -407,8 +411,8 @@ during setup.
 On a native installation, choose **Restart audio session…** when Logilux
 reports that direct audio was unavailable. Close calls and recordings first.
 Confirming reloads WirePlumber's installed policy and may briefly interrupt
-playback. Logilux checks for the previous input and output before reporting
-that the devices are back. On desktops without a systemd user WirePlumber
+playback. Logilux checks whether the previous devices returned and whether
+the default input or output changed. On desktops without a systemd user WirePlumber
 service, sign out and back in to load it. If Logilux was using its virtual route, choose **Stop
 microphone**, then **Start microphone** to check for direct audio again. Select your usual microphone in the calling
 or recording app. When the title bar shows **Virtual mic**, select **Logilux
@@ -446,10 +450,14 @@ An audio session can keep an older WirePlumber policy after Logilux updates.
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
 input in the list. A manual choice applies to that device page and remains
-available when you return to it. Choose **Automatic input** to clear it.
-While processing runs, automatic selection keeps the active input on its
-own device page. Opening another device shows that device’s input. Choose
-**Restart microphone** to switch processing to it.
+available when you return to it while the input is connected. If PipeWire
+replaces that input, choose it again before starting or restarting processing.
+Choose **Automatic input** to use the current USB device association.
+While processing runs, automatic selection stays with its USB device. If its
+input reconnects, **Restart microphone** uses the freshly verified input.
+If the service has already stopped processing, choose **Start microphone**.
+Opening another device shows that device’s input. Choose **Restart microphone**
+to switch processing to it.
 [Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
 
 If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
@@ -480,7 +488,9 @@ setup card in Settings while the current EQ session continues. Use **Restart
 audio session…** once the files match, then start EQ again.
 If WirePlumber restarts during direct stereo playback, Logilux tries to
 restore the last applied curve on the same output. **Stop EQ** cancels the
-attempt. A disconnected output requires starting EQ on the new connection.
+attempt. If your headset reconnects and the output changes, stop the old EQ
+session and choose **Start EQ** on the current output. A queued Start checks
+that the selected output is still the one shown when you clicked.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
 reports the timeout. After the route closes, use **Start EQ** to try again.
@@ -563,7 +573,10 @@ additional. See the [preset notes](assets/bluevoice/README.md).
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 
-![Camera read recovery](docs/images/v0.8.4/camera-read-failed-940.png)
+Image shows a failed control read beside **Retry camera read**. You can keep a
+running preview open while retrying the controls.
+
+![A synthetic camera with live preview and a control read error](docs/images/camera-read-error.png)
 
 Logitech USB webcams are discovered through Linux video interfaces as well as HID.
 This includes the catalogue's BRIO 4K Stream Edition (`046d:086b`), even when it
@@ -604,7 +617,9 @@ Frames stay in memory; preview does not record or save images. Navigation and
 preview subscription are synchronized, so a delayed start cannot authorize
 capture during a page change. Leaving Image,
 disconnecting the selected device, minimizing with the title-bar button or closing
-the window stops preview. A reported hidden/minimized viewport also stops it;
+the window stops preview. A confirmed camera reconnect clears the old preview
+and offers **Retry preview**, including when Gear still shows the same camera.
+A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
 **Retry preview**. If the camera is busy, close the other app using it and
 retry. Automatic camera modes
@@ -770,6 +785,8 @@ commands before issuing the restart to the service you reviewed. Gear shows
 any required device access setup after the upgrade. A newer service asks you
 to reopen the newer app.
 The app checks both package and protocol versions before using the service.
+The development service makes its socket visible after its private permissions
+are set, so a connection arriving during startup can wait for it to be ready.
 Interrupted upgrade transactions restore the old listener on the next launch.
 AppImages launch their daemon through the original AppImage, giving it a separate
 extraction lifetime. If startup times out after the replacement has opened its
@@ -790,7 +807,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-The current source uses database and profile schema 11 and service protocol 29. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database and profile schema 11 and service protocol 32. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -907,5 +924,7 @@ cargo test --release --locked --test highpass --test native_limiter --test nativ
 
 Three additional PipeWire tests are opt-in and use synthetic sources only. No vendor executable, installer, UI bundle, encrypted depot, private research workspace or vendor artwork is distributed. Numerical preset/measurement data includes provenance. GPL-3.0-or-later; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Settings also offers **Repair device access** to reapply an installed policy
-after deferred activation, with explicit administrator authentication.
+Gear checks the installed policy on **Refresh**. Gear and Settings also
+recheck when you return to them or refocus Logilux. Settings offers
+**Repair device access** to reapply an installed policy after deferred
+activation, with explicit administrator authentication.

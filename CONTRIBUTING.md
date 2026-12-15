@@ -332,8 +332,11 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 
 The fixture checks the default profile values against the earlier build. Use
 `--expected-profile-schema NEW` to allow a specific schema number change.
-The fixture keeps every other saved value and verifies the unchanged recorder
-and routes. See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
+The fixture replaces the older app and audio helper at the same private
+installation path while the recorder runs. It verifies the old daemon's
+deleted executable, continued processing until explicit Stop, and takeover by
+the new executable while keeping the recorder, routes and other saved values.
+See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
 
 ## Keep documentation current
 
@@ -344,6 +347,8 @@ limits. Document new releases in a new versioned note; published notes remain a
 record of that release. A docs-only follow-up is not the normal completion path.
 
 Release packaging and publishing are described in [the release guide](docs/releases/README.md).
+The release workflow reports each distro and the AppImage administrator test
+as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
 job installs the compiler, CMake, NASM and development headers. The desktop,
 device, audio and camera workflow jobs install the runtime libraries and
@@ -351,9 +356,18 @@ fixture tools, then verify the source revision and both executable checksums
 after downloading the build artifact.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
+If a device disappears while an automatic read is queued, the fixture returns
+the same disconnection error as the service. Preview recovery still checks that
+unplugging closes the stream and shows the disconnected state.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.
+
+When an IPC reply is deliberately held, locate buttons before the hold with
+`locate_text` and use `click_last_text_target` while the reply is pending.
+To verify pending text, use `capture` before `release` and
+`assert_capture_text` afterward. Keep the request and write assertions so
+a slow text recognition run cannot consume the app's reply deadline.
 
 For Headphones, build the desktop binary and run the checked-in
 scenario after installing those QA tools:

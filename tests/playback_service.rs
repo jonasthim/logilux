@@ -1,5 +1,6 @@
 //! Saved-profile playback contract through the actual private socket and database.
 use logilux::{
+    audio::VolumeTarget,
     client::Client,
     error::Error,
     model::{DeviceSettings, Profile},
@@ -131,8 +132,26 @@ fn playback(response: Response) -> PlaybackStatus {
     status
 }
 fn start(client: &Client, profile: &Profile, device: &str, sink: &str) -> Result<Response, Error> {
+    let expected_output = (std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref() == Ok("1"))
+        .then(|| logilux::audio::sinks().unwrap())
+        .and_then(|sinks| sinks.into_iter().find(|entry| entry.name == sink))
+        .and_then(|entry| entry.volume_target)
+        .unwrap_or(VolumeTarget {
+            index: 0,
+            serial: None,
+        });
+    start_observed(client, profile, device, sink, expected_output)
+}
+fn start_observed(
+    client: &Client,
+    profile: &Profile,
+    device: &str,
+    sink: &str,
+    expected_output: VolumeTarget,
+) -> Result<Response, Error> {
     client.request(Request::StartPlaybackEq {
         sink: sink.into(),
+        expected_output,
         profile_id: profile.id,
         device_id: device.into(),
         expected_revision: profile.revision,
@@ -177,6 +196,41 @@ fn a_connected_device_rejects_an_unassociated_output_before_allocating_audio() {
     assert_eq!(active.target.as_ref().unwrap().name, server.output());
     playback(client.request(Request::StopPlaybackEq).unwrap());
 }
+#[test]
+#[ignore = "requires tests/private_audio.py; replaces only an owned synthetic output"]
+fn queued_start_rejects_a_replacement_with_the_same_output_name() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let mut server = RunningService::start();
+    let client = server.client();
+    let profile = save(&client, Profile::new("Reconnect").unwrap());
+    let identity = |client: &Client, name: &str| {
+        snapshot(client)
+            .audio
+            .into_iter()
+            .find(|sink| sink.name == name && sink.device_id.as_deref() == Some(DEVICE_ID))
+            .and_then(|sink| sink.volume_target)
+            .expect("associated output identity")
+    };
+    let original = identity(&client, server.output());
+    server.platform.as_mut().unwrap().replace_output();
+    let replacement = identity(&client, server.output());
+    assert_ne!(original.serial, replacement.serial);
+
+    let stale = start_observed(&client, &profile, DEVICE_ID, server.output(), original);
+    let error = stale.unwrap_err().to_string();
+    assert!(error.contains("selected audio output changed"), "{error}");
+    let status = snapshot(&client).playback;
+    assert_eq!(status.phase, "Stopped");
+    assert!(status.owner.is_none() && status.output.is_empty());
+
+    let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    let current = active.target.as_ref().unwrap();
+    assert_eq!(current.name, server.output());
+    assert_eq!(Some(current.serial), replacement.serial);
+    playback(client.request(Request::StopPlaybackEq).unwrap());
+}
+
 #[test]
 fn stale_and_deleted_profiles_reject_before_start_or_update_allocates_audio() {
     let _serial = SERIAL.lock().unwrap();
@@ -811,7 +865,23 @@ exec "$root/native" "$@"
     }
     let pending = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(pending.phase, "Failed", "{pending:?}");
-    assert!(start(&client, &profile, DEVICE_ID, server.output()).is_err());
+    // The desktop already observed this output before WirePlumber was paused.
+    let target = active.target.as_ref().unwrap();
+    let blocked = start_observed(
+        &client,
+        &profile,
+        DEVICE_ID,
+        &target.name,
+        VolumeTarget {
+            index: target.index,
+            serial: Some(target.serial),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        blocked.to_string().contains("to finish cleanup"),
+        "{blocked}"
+    );
     assert!(client.request(Request::ShutdownIfIdle).is_err());
     let refused = client.request(Request::Shutdown).unwrap_err();
     assert!(

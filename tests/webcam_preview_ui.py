@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -100,6 +100,27 @@ elif args.case=='recovery':
   {'action':'assert_text','contains':['Device disconnected']},
   {'action':'assert_ops','sequence':[],'counts':{'SaveProfile':0,'ApplyDevice':0,'StartMicrophone':0,'StopMicrophone':0}},
  ]
+elif args.case=='reconnect':
+ commands += [
+  {'action':'assert_text','contains':['Refresh controls']},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  {'action':'click_text','text':'Refresh controls','expect_read':'CameraControls'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':0,'active':1}},
+  # Change the connection returned by the controls read while keeping the Gear ID
+  # and the old synthetic capture stream alive until the desktop cancels it.
+  {'action':'camera_reconnect'},
+  {'action':'click_text','text':'Refresh controls','expect_read':'CameraControls'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_text','contains':['Camera reconnected','Retry preview'],'absent':['Stop preview']},
+  {'action':'capture','path':'preview-reconnected.png'},
+  {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls','CameraControls'],'quiet_ops':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'CameraControls':2}},
+  {'action':'click_text','text':'Retry preview'},
+  {'action':'assert_preview','counts':{'opens':2,'active':1},'minimum':{'frames':8}},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls','CameraControls','StartCameraPreview'],'counts':{'CameraControls':2,'StartCameraPreview':2,'SaveProfile':0,'ApplyDevice':0}},
+ ]
 elif args.case=='late':
  commands += [
   {'action':'hold','ops':['StartCameraPreview']},
@@ -136,7 +157,7 @@ elif args.case=='no-profile':
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1},'minimum':{'frames':3}},
   {'action':'capture','path':'preview-no-profile.png'},
-  {'action':'click_text','text':'Stop preview'},
+  {'action':'click_text','text':'Stop preview','region':[500,135,118,46]},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
  ]
@@ -163,13 +184,19 @@ elif args.case=='unread':
   {'action':'resize','width':940,'height':640},
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1}},
-  {'action':'capture','path':'preview-unread.png'},
   # Exhaust the real bounded automatic retries before asserting a manual read.
   # Keep automatic reads failing, so clearing the manual fault cannot race one.
   {'action':'assert_auto_reads','counts':{'qa-camera':3,'qa-headset':3},'timeout':12},
+  {'action':'assert_text','contains':['Camera controls unavailable','Stop preview']},
+  {'action':'assert_text','region':[342,417,552,32],
+   'contains':['permission denied reading this device']},
+  {'action':'capture','path':'preview-unread.png'},
   {'action':'fail','ops':['AutomaticReadDevice']},
-  {'action':'click_text','text':'Retry camera read','region':[405,126,185,44]},
+  {'action':'click_text','text':'Retry camera read','region':[405,65,185,52]},
   {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls'],'counts':{'CameraControls':1,'SaveProfile':0,'ApplyDevice':0}},
+  {'action':'assert_text','contains':['17 controls read','Stop preview'],
+   'absent':['Camera controls unavailable','permission denied reading this device']},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':0,'active':1}},
   {'action':'click_text','text':'Stop preview'},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'camera_fixture','empty':True},

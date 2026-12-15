@@ -1,3 +1,6 @@
+mod buttons;
+pub use buttons::Button;
+
 use super::{BoundWheel, Connections, Device, PedalMode, attribute, bound_wheels, decimal};
 use crate::{
     devices::observation::Directory,
@@ -46,6 +49,8 @@ pub enum Pedals {
 pub struct Sample {
     pub axes: Vec<Reading>,
     pub pedals: Pedals,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buttons: Option<Vec<Button>>,
 }
 
 const ABS_X: u8 = 0;
@@ -96,6 +101,11 @@ fn read_axis(device: &File, code: u8) -> io::Result<Option<AbsInfo>> {
     }
 }
 
+struct InputState {
+    axes: Vec<Option<AbsInfo>>,
+    buttons: Option<Vec<Button>>,
+}
+
 struct Endpoint {
     class: PathBuf,
     directory: Directory,
@@ -139,7 +149,7 @@ impl Endpoint {
             && Self::number(&self.directory) == Some(self.major_minor)
     }
 
-    fn sample(&self, codes: &[u8]) -> io::Result<Vec<Option<AbsInfo>>> {
+    fn sample(&self, codes: &[u8]) -> io::Result<InputState> {
         let path = Path::new("/dev/input").join(&self.name);
         let matches = |metadata: &fs::Metadata| {
             let device = metadata.rdev();
@@ -156,7 +166,16 @@ impl Endpoint {
         if !matches(&file.metadata()?) || !self.current() {
             return Err(io::Error::from_raw_os_error(libc::ENODEV));
         }
-        codes.iter().map(|&code| read_axis(&file, code)).collect()
+        let axes: Vec<_> = codes
+            .iter()
+            .map(|&code| read_axis(&file, code))
+            .collect::<io::Result<_>>()?;
+        let buttons = axes
+            .first()
+            .and_then(Option::as_ref)
+            .filter(|axis| axis.minimum < axis.maximum)
+            .and_then(|_| buttons::read(&file));
+        Ok(InputState { axes, buttons })
     }
 }
 
@@ -209,7 +228,7 @@ fn read_with(
     sysfs: &Path,
     device: &Device,
     connections: &Connections,
-    mut sample: impl FnMut(&Endpoint, &[u8]) -> io::Result<Vec<Option<AbsInfo>>>,
+    mut sample: impl FnMut(&Endpoint, &[u8]) -> io::Result<InputState>,
 ) -> Result<Sample> {
     let layout = Layout::for_device(device).ok_or_else(unavailable)?;
     let inputs = sysfs.join("class/input");
@@ -237,7 +256,10 @@ fn read_with(
             .flatten()
             .filter_map(|entry| Endpoint::find(entry.path(), wheel))
         {
-            let values = match sample(&endpoint, codes) {
+            let InputState {
+                axes: values,
+                buttons,
+            } = match sample(&endpoint, codes) {
                 Ok(values) => values,
                 Err(error) => {
                     denied |= error.kind() == io::ErrorKind::PermissionDenied;
@@ -264,7 +286,15 @@ fn read_with(
                 return Err(changed());
             }
             if chosen
-                .replace((wheel, endpoint, Sample { axes, pedals }))
+                .replace((
+                    wheel,
+                    endpoint,
+                    Sample {
+                        axes,
+                        pedals,
+                        buttons,
+                    },
+                ))
                 .is_some()
             {
                 return Err(Error::Unavailable(
@@ -307,6 +337,13 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
+    fn axes_only(axes: Vec<Option<AbsInfo>>) -> io::Result<InputState> {
+        Ok(InputState {
+            axes,
+            buttons: None,
+        })
+    }
+
     fn endpoint(sysfs: &Path, parent: &Path, name: &str) -> PathBuf {
         let path = parent.join("input/input0").join(name);
         fs::create_dir_all(&path).unwrap();
@@ -347,7 +384,7 @@ mod tests {
         let separate = read_with(sysfs, selected, &connections, |endpoint, codes| {
             assert_eq!(endpoint.name, "event2");
             assert_eq!(codes, [ABS_X, ABS_Z, ABS_RZ, ABS_Y]);
-            Ok(vec![
+            axes_only(vec![
                 Some(reading(0, -100, 100)),
                 Some(reading(255, 0, 255)),
                 Some(reading(0, 0, 255)),
@@ -382,7 +419,7 @@ mod tests {
         let combined = read_with(sysfs, selected, &connections, |endpoint, codes| {
             assert_eq!(endpoint.name, "event2");
             assert_eq!(codes, [ABS_X]);
-            Ok(vec![Some(reading(75, 0, 100))])
+            axes_only(vec![Some(reading(75, 0, 100))])
         })
         .unwrap();
         assert_eq!(
@@ -393,6 +430,7 @@ mod tests {
                     percent: 75
                 }],
                 pedals: Pedals::Combined,
+                buttons: None,
             }
         );
     }
@@ -409,10 +447,14 @@ mod tests {
             assert_eq!(endpoint.name, "event2");
             assert_eq!(codes, [ABS_X, ABS_Y, ABS_Z, ABS_RZ]);
             reads += 1;
-            Ok(vec![Some(reading(50, 0, 100))])
+            Ok(InputState {
+                axes: vec![Some(reading(50, 0, 100))],
+                buttons: Some(vec![Button::Number(2), Button::Left]),
+            })
         })
         .unwrap();
         assert_eq!(reads, 1);
+        assert_eq!(result.buttons, Some(vec![Button::Number(2), Button::Left]));
         assert_eq!(
             result.axes,
             [Reading {
@@ -447,13 +489,13 @@ mod tests {
             fs::rename(&event, event.with_extension("former")).unwrap();
             fs::create_dir(&event).unwrap();
             fs::write(event.join("dev"), "13:64\n").unwrap();
-            Ok(vec![Some(reading(100, 0, 100))])
+            axes_only(vec![Some(reading(100, 0, 100))])
         });
         assert!(matches!(replaced, Err(Error::HidDeviceChanged(_))));
 
         endpoint(sysfs, &wheel, "event7");
         let ambiguous = read_with(sysfs, selected, &connections, |_, _| {
-            Ok(vec![Some(reading(100, 0, 100))])
+            axes_only(vec![Some(reading(100, 0, 100))])
         })
         .unwrap_err();
         assert!(ambiguous.to_string().contains("More than one"));

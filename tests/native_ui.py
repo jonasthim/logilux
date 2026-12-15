@@ -58,7 +58,7 @@ if os.environ.get('QA_CAMERA_MANUAL')=='1':
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
-snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 microphone_poll_peak=None
 receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
@@ -91,7 +91,7 @@ if os.environ.get('QA_MODE')=='lighting_effects':
   {'index':index,'location':index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
@@ -102,10 +102,12 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
+ if os.environ.get('QA_MODE')=='wheel_centering':
+  snapshot['wheels'][g29['id']]['centering_spring']={'connection':[1,2,3,4,5,8],'strength':16384}
  if os.environ.get('QA_MODE')=='wheel_inputs':
   snapshot['wheels'][g29['id']]['pedal_mode']='separate'
   snapshot['wheel_input_fixture']={
-   g29['id']:{'pedals':'Separate','axes':[
+   g29['id']:{'pedals':'Separate','buttons':[],'axes':[
     {'axis':'Steering','percent':50},{'axis':'Accelerator','percent':0},
     {'axis':'Brake','percent':56},{'axis':'Clutch','percent':0},
    ]},
@@ -128,8 +130,8 @@ if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope
  yeti=dict(device('b58e:9e84','MICROPHONE','Yeti'),hid_path=None,status='USB audio device detected through ALSA')
  profile['devices'][yeti['id']]=copy.deepcopy(settings)
  usb_sources=[
-  {'name':'qa_camera','description':'Camera microphone','monitor':False,'processed':False,'target':'qa_camera'},
-  {'name':'qa_yeti','description':'Yeti USB input','monitor':False,'processed':False,'target':'qa_yeti',
+  {'name':'qa_camera','description':'Camera microphone','monitor':False,'processed':False,'target':'qa_camera','serial':51},
+  {'name':'qa_yeti','description':'Yeti USB input','monitor':False,'processed':False,'target':'qa_yeti','serial':52,
    'association':{'device_id':yeti['id'],'serial':52}},
  ]
  if os.environ.get('QA_MODE')=='microphone_device_scope':
@@ -210,6 +212,7 @@ def serve():
   try:c,_=listener.accept()
   except socket.timeout:continue
   with c:
+   op='read request'
    try:
     line=c.makefile('r').readline()
     if not line:continue
@@ -249,7 +252,12 @@ def serve():
      sink['volume']=data['percent']
      result={'Snapshot':snapshot}
     elif op=='AutomaticReadDevice':
-     target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
+     device_id=req['request']['data']['device_id']
+     target=next((d for d in snapshot['devices'] if d['id']==device_id),None)
+     if target is None:
+      error={'kind':'Unavailable','message':'Device is disconnected or its receiver identity changed'}
+      reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
+      c.sendall(json.dumps(reply).encode()+b'\n');continue
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':camera_connection(),'controls':controls}}
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
@@ -374,6 +382,13 @@ def serve():
       assert change['connection']==wheel['range_control']['connection']
       assert change['expected_degrees']==wheel['range_degrees'] and change['degrees']==720
       wheel['range_degrees']=change['degrees']
+     elif kind=='CenteringSpring':
+      assert os.environ.get('QA_MODE')=='wheel_centering'
+      spring=wheel['centering_spring']
+      assert change['connection']==spring['connection']
+      assert change['expected_strength']==spring['strength']
+      assert change['strength']=={16384:32768,32768:0}[spring['strength']]
+      spring['strength']=change['strength']
      else:
       assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']
       assert change['expected_mode']==wheel['pedal_mode']
@@ -465,9 +480,17 @@ def serve():
      result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
      data=req['request']['data'];source=data['source']
-     if isinstance(source,dict):
+     automatic_source_serial=None
+     selected_source_serial=None
+     if isinstance(source,dict) and 'selected_source' in source:
+      matches=[row for row in snapshot['audio_sources'] if row['name']==source['selected_source'] and not row['monitor'] and not row['processed']]
+      assert len(matches)==1 and matches[0]['serial']==source['serial'],('Stale selected source',source,matches)
+      selected_source_serial=source['serial']
+      source=source['selected_source']
+     elif isinstance(source,dict):
       matches=[row for row in snapshot['audio_sources'] if row.get('association',{}).get('device_id')==data['device_id'] and not row['monitor'] and not row['processed']]
       assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
+      automatic_source_serial=source['serial']
       source=source['device_source']
      mode=os.environ.get('QA_MODE')
      in_place=mode in ('in_place_microphone', 'microphone_device_scope')
@@ -493,7 +516,9 @@ def serve():
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,in_place_meter=False,
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],
-                                             revision=saved['revision'],update_pending=False))
+                                             revision=saved['revision'],update_pending=False,
+                                             automatic_source_serial=automatic_source_serial,
+                                             selected_source_serial=selected_source_serial))
      result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' and protocol_version>=25 else {'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
@@ -504,10 +529,11 @@ def serve():
      layout=device_settings.get('playback_layout','Stereo')
      if op=='StartPlaybackEq':
       assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
-      assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
+      matches=[sink for sink in snapshot['audio'] if sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_')]
+      assert len(matches)==1 and matches[0]['volume_target']==data['expected_output'],('Wrong or stale EQ output',data,matches)
       mode=os.environ.get('QA_MODE')
       in_place=(mode=='in_place_playback' and layout=='Stereo') or (mode=='in_place_surround' and layout!='Stereo')
-      snapshot['playback'].update(in_place=in_place,surround_activity='Attached' if in_place and layout!='Stereo' else None,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'},
+      snapshot['playback'].update(in_place=in_place,surround_activity='Attached' if in_place and layout!='Stereo' else None,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],**data['expected_output'],'layout':'Stereo'},
                                   started_without_direct_policy=mode in ('missing_playback_policy','appimage_audio') and layout=='Stereo')
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
@@ -520,7 +546,7 @@ def serve():
    except (BrokenPipeError,ConnectionResetError) as e:
     if op=='StartCameraPreview':preview.increment('cancelled_replies')
     else:errors.append(str(e))
-   except Exception as e:errors.append(str(e))
+   except Exception as e:errors.append(f'{op}: {e!r}')
 session=app=log=None;completed=False;commands_processed=0
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
 def cleanup():

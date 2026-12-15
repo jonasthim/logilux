@@ -8,6 +8,7 @@ use crate::{
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::{self, File, OpenOptions, TryLockError},
+    io,
     os::unix::{
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -41,6 +42,8 @@ const PROFILE_BUTTON_DISCOVERY_BUDGET: Duration = Duration::from_millis(1200);
 struct VoiceBinding {
     profile: crate::voice::VoiceProfile,
     device_id: String,
+    automatic_source_serial: Option<u64>,
+    selected_source_serial: Option<u64>,
 }
 
 struct HeadsetBattery {
@@ -121,6 +124,41 @@ fn private_state_directory(state: &Path) -> Result<()> {
         builder.recursive(true).mode(0o700).create(state)?;
     }
     Ok(())
+}
+
+fn publish_service_listener(socket: &Path) -> Result<UnixListener> {
+    // Keep the staging name shorter than service.sock for long state paths.
+    // The instance lock is held for staging, publication and cleanup.
+    let staging = socket.with_file_name(".sock-new");
+    match fs::symlink_metadata(&staging) {
+        Ok(metadata)
+            if metadata.file_type().is_socket()
+                && metadata.uid() == rustix::process::geteuid().as_raw() =>
+        {
+            fs::remove_file(&staging)?;
+        }
+        Ok(_) => {
+            return Err(Error::Unavailable(
+                "Service socket staging path is occupied by another file".into(),
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    // Publishing the bound path before chmod lets clients observe the
+    // initial permissions and reject a daemon that is still starting.
+    let listener = UnixListener::bind(&staging)?;
+    let publish = || -> Result<()> {
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        crate::client::upgrade::rename_no_replace(&staging, socket)
+    };
+    if let Err(error) = publish() {
+        let _ = fs::remove_file(staging);
+        return Err(error);
+    }
+    Ok(listener)
 }
 
 /// The standalone firmware command holds the service's hardware reservation
@@ -305,22 +343,20 @@ impl Service {
             .err()
             .map(|error| error.to_string());
         fs::set_permissions(state.join("profiles.db"), fs::Permissions::from_mode(0o600))?;
-        let listener = UnixListener::bind(&socket)?;
-        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-        listener.set_nonblocking(true)?;
         let previews = crate::camera::preview::PreviewSessions::new_with_sysfs(
             camera_helper.as_ref(),
             &sysfs,
         )?;
+        let camera_controls =
+            crate::camera::control_helper::ControlHelpers::new(camera_helper.as_ref())?;
+        let listener = publish_service_listener(&socket)?;
         let mut service = Self {
             listener,
             audio_helper: audio_helper.into(),
             sysfs,
             previews,
             camera_inventory: Box::new(move || crate::devices::discover(&camera_sysfs)),
-            camera_controls: crate::camera::control_helper::ControlHelpers::new(
-                camera_helper.as_ref(),
-            )?,
+            camera_controls,
             control_inventory: Box::new(move || crate::devices::discover(&control_sysfs)),
             shutdown_requested: false,
             _lock: lock,
@@ -1154,6 +1190,8 @@ impl Service {
                 device_id: binding.device_id.clone(),
                 revision: binding.profile.revision,
                 update_pending,
+                automatic_source_serial: binding.automatic_source_serial,
+                selected_source_serial: binding.selected_source_serial,
             });
         }
     }
@@ -2872,6 +2910,8 @@ impl Service {
                         revision: expected_revision,
                     },
                     device_id,
+                    automatic_source_serial: source.automatic_serial(),
+                    selected_source_serial: source.selected_serial(),
                 });
             }
             Request::RestartMicrophone {
@@ -2896,27 +2936,23 @@ impl Service {
                     source.verify(&self.sysfs, &device_id, rows)
                 })?;
                 self.last_voice_status = job.status();
-                let mut status = self.last_voice_status.clone();
-                if status.running() {
-                    status.settings = Some(crate::voice::VoiceSettingsStatus {
-                        profile_id,
-                        device_id: device_id.clone(),
-                        revision: expected_revision,
-                        update_pending: false,
-                    });
-                }
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
                         revision: expected_revision,
                     },
                     device_id,
+                    automatic_source_serial: source.automatic_serial(),
+                    selected_source_serial: source.selected_serial(),
                 });
+                let mut status = self.last_voice_status.clone();
+                self.describe_voice_settings(&mut status, None);
                 return Ok(Response::MicrophoneRestarted(status));
             }
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
                 sink,
+                expected_output,
                 profile_id,
                 device_id,
                 expected_revision,
@@ -2960,6 +2996,11 @@ impl Service {
                 let inventory =
                     crate::audio::pactl_until(&["--format=json", "list", "sinks"], preflight_end)?;
                 let target = crate::playback::target::OutputTarget::from_pactl(&inventory, &sink)?;
+                if target.identity() != expected_output {
+                    return Err(Error::Unavailable(
+                        "The selected audio output changed. Review the current output and try again.".into(),
+                    ));
+                }
                 let rows: Vec<serde_json::Value> = serde_json::from_slice(&inventory)?;
                 let selected = rows
                     .iter()
@@ -4633,6 +4674,116 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(runtime)
             .unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
+    fn manual_microphone_start_rejects_a_replacement_with_the_same_name() {
+        use crate::audio::{CaptureChoice, pactl, sources};
+        use crate::model::{DeviceSettings, Profile};
+
+        let root = private_sound_server();
+        let helper =
+            fs::canonicalize(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap()).unwrap();
+        let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
+        let device = "fixture-microphone";
+        let mut profile = Profile::new("Manual microphone").unwrap();
+        profile
+            .devices
+            .insert(device.into(), DeviceSettings::default());
+        let profile = service.store.save_profile(&profile, 0).unwrap();
+
+        let module = |args: &[&str]| {
+            String::from_utf8(pactl(args).unwrap())
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        let bus = module(&[
+            "load-module",
+            "module-null-sink",
+            "sink_name=manual_test_bus",
+            "channels=1",
+            "channel_map=mono",
+        ]);
+        let source_name = "manual_test_input";
+        let load_source = || {
+            module(&[
+                "load-module",
+                "module-remap-source",
+                "master=manual_test_bus.monitor",
+                "source_name=manual_test_input",
+                "channels=1",
+                "channel_map=mono",
+                "master_channel_map=mono",
+            ])
+        };
+        let selection = || {
+            let source = sources()
+                .unwrap()
+                .into_iter()
+                .find(|source| source.name == source_name)
+                .unwrap();
+            assert!(!source.monitor && !source.processed);
+            CaptureChoice::Selected {
+                selected_source: source.name,
+                serial: source.serial.unwrap(),
+            }
+        };
+        let original = load_source();
+        let stale = selection();
+        pactl(&["unload-module", &original]).unwrap();
+        let replacement = load_source();
+        let current = selection();
+        assert_ne!(stale, current);
+        let start = |source| Request::StartMicrophone {
+            source,
+            profile_id: profile.id,
+            device_id: device.into(),
+            expected_revision: profile.revision,
+        };
+        let error = service.dispatch(start(stale.clone())).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("The selected microphone changed"),
+            "{error}"
+        );
+        assert!(service.voice_job.is_none());
+        assert!(!sources().unwrap().iter().any(|source| source.processed));
+
+        service.dispatch(start(current.clone())).unwrap();
+        let active = service.microphone_status().unwrap();
+        assert!(active.running(), "{active:?}");
+        assert_eq!(
+            active.settings.unwrap().selected_source_serial,
+            current.selected_serial()
+        );
+        let error = service
+            .dispatch(Request::RestartMicrophone {
+                source: stale,
+                profile_id: profile.id,
+                device_id: device.into(),
+                expected_revision: profile.revision,
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("The selected microphone changed"),
+            "{error}"
+        );
+        let retained = service.microphone_status().unwrap();
+        assert!(retained.running(), "{retained:?}");
+        assert_eq!(retained.output, active.output);
+        assert_eq!(
+            retained.settings.unwrap().selected_source_serial,
+            current.selected_serial()
+        );
+
+        service.dispatch(Request::StopMicrophone).unwrap();
+        pactl(&["unload-module", &replacement]).unwrap();
+        pactl(&["unload-module", &bus]).unwrap();
     }
 
     #[test]

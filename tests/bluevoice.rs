@@ -432,41 +432,98 @@ fn multiband_cleanup_matches_guarded_native_mixed_transients_across_reads() {
 }
 
 #[test]
-fn complete_cleanup_matches_two_guarded_native_preset_captures() {
+fn factory_cleanup_matches_all_guarded_native_preset_captures() {
     // The delay difference is one noise input block and one block in each
     // of the gate/compressor, band cleanup and limiter adapters.
     const ADAPTER_FRAMES: usize = 256 + 3 * 32;
     let input = captured_pcm(include_bytes!("fixtures/native-cleanup-presets/dry.f32le"));
-    for (name, native) in [
+    let captures = [
         (
             "Warm and Vintage",
             include_bytes!("fixtures/native-cleanup-presets/warm.f32le"),
         ),
         (
+            "Low Voice - Loud",
+            include_bytes!("fixtures/native-cleanup-presets/low-loud.f32le"),
+        ),
+        (
+            "Low Voice - Soft",
+            include_bytes!("fixtures/native-cleanup-presets/low-soft.f32le"),
+        ),
+        (
+            "High Voice - Soft",
+            include_bytes!("fixtures/native-cleanup-presets/high-soft.f32le"),
+        ),
+        (
+            "High Voice - Loud",
+            include_bytes!("fixtures/native-cleanup-presets/high-loud.f32le"),
+        ),
+        (
+            "FM",
+            include_bytes!("fixtures/native-cleanup-presets/fm.f32le"),
+        ),
+        (
+            "Crisp and Warm",
+            include_bytes!("fixtures/native-cleanup-presets/crisp-and-warm.f32le"),
+        ),
+        (
+            "Classic Radio",
+            include_bytes!("fixtures/native-cleanup-presets/classic-radio.f32le"),
+        ),
+        (
+            "Broadcaster 2",
+            include_bytes!("fixtures/native-cleanup-presets/broadcaster-2.f32le"),
+        ),
+        (
             "Broadcaster 1",
             include_bytes!("fixtures/native-cleanup-presets/broadcaster.f32le"),
         ),
-    ] {
-        let settings = &presets()
+        (
+            "Bass Boost",
+            include_bytes!("fixtures/native-cleanup-presets/bass-boost.f32le"),
+        ),
+        (
+            "AM",
+            include_bytes!("fixtures/native-cleanup-presets/am.f32le"),
+        ),
+    ];
+    assert_eq!(presets().len(), captures.len());
+    for (name, native) in captures {
+        let preset = presets()
             .iter()
             .find(|preset| preset.name == name)
-            .unwrap()
-            .settings;
-        let output = run(settings, input.clone());
+            .unwrap_or_else(|| panic!("No factory preset named {name}"));
+        let config = VoiceConfig {
+            blue_voice: Some(preset.settings.clone()),
+            ..VoiceConfig::default()
+        };
+        let mut output = input.clone();
+        let mut stream = VoiceStream::new(&config).unwrap();
+        for read in output.chunks_mut(157) {
+            stream.process_samples(read).unwrap();
+        }
         let expected = captured_pcm(native);
+        assert_eq!(output.len(), expected.len());
         let output = &output[ADAPTER_FRAMES..];
         let expected = &expected[..expected.len() - ADAPTER_FRAMES];
-        compare_pcm(output, expected, 0.0022);
-
-        let error_energy = output
-            .iter()
-            .zip(expected)
-            .map(|(&actual, &reference)| (f64::from(actual) - f64::from(reference)).powi(2))
-            .sum::<f64>();
-        let error_rms = (error_energy / expected.len() as f64).sqrt();
+        let mut squared_error = 0.0;
+        let mut peak_error = 0.0_f64;
+        for (&actual, &reference) in output.iter().zip(expected) {
+            let difference = (f64::from(actual) - f64::from(reference)).abs();
+            assert!(difference.is_finite(), "{name} output must be finite");
+            squared_error += difference * difference;
+            peak_error = peak_error.max(difference);
+        }
+        let rms_error = (squared_error / expected.len() as f64).sqrt();
+        let (rms_limit, peak_limit) = match name {
+            "Warm and Vintage" | "Broadcaster 1" => (0.00015, 0.0022),
+            "AM" => (0.00008, 0.0022),
+            _ => (0.00022, 0.003),
+        };
+        eprintln!("{name}: RMS error {rms_error:.8}, peak error {peak_error:.8}");
         assert!(
-            error_rms < 0.00015,
-            "{name} RMS error {error_rms} exceeded the captured reference range"
+            rms_error < rms_limit && peak_error <= peak_limit,
+            "{name}: expected RMS below {rms_limit} and peak at most {peak_limit}"
         );
     }
 }
@@ -486,13 +543,9 @@ fn factory_am_voice_matches_captured_noise_recovery() {
     for read in output.chunks_mut(157) {
         stream.process_samples(read).unwrap();
     }
-    let reference = captured_pcm(include_bytes!(
-        "fixtures/native-cleanup-presets/am-windows.f32le"
-    ));
-    let (windows, remainder) = reference.as_chunks::<WINDOW>();
-    assert_eq!(windows.len(), 3);
-    assert!(remainder.is_empty());
-    for (offset, expected) in [24_576, 49_152, 196_608].into_iter().zip(windows) {
+    let reference = captured_pcm(include_bytes!("fixtures/native-cleanup-presets/am.f32le"));
+    for offset in [24_576, 49_152, 196_608] {
+        let expected = &reference[offset..offset + WINDOW];
         let start = offset + ADAPTER_FRAMES;
         let actual = &output[start..start + WINDOW];
         compare_pcm(actual, expected, 0.0022);

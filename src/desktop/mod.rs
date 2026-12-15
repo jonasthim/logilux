@@ -109,7 +109,7 @@ struct App {
     camera_live: camera_live::State,
     camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
-    microphone_selections: std::collections::BTreeMap<String, String>,
+    microphone_selections: std::collections::BTreeMap<String, Option<crate::audio::CaptureChoice>>,
     microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
     microphone_poll_at: Option<std::time::Instant>,
     microphone_poll_pending: bool,
@@ -138,6 +138,7 @@ struct App {
     wheel_inputs: device_controls::WheelInputs,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
+    wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
     topology_pending: bool,
     device_access: device_access::Setup,
     portable_audio: portable_audio::Setup,
@@ -685,6 +686,7 @@ impl App {
                 match change {
                     Adjustment::Range(_) => self.wheel_range_draft = None,
                     Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
+                    Adjustment::CenteringSpring(_) => self.wheel_centering_draft = None,
                 }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
@@ -696,6 +698,12 @@ impl App {
                         && !self.topology_pending
                         && previous.is_some_and(|settings| change.matches_before(settings))
                         && change.matches_after(*settings)
+                        && let Some(device) = self
+                            .editor
+                            .snapshot
+                            .devices
+                            .iter()
+                            .find(|device| &device.id == device_id)
                     {
                         self.editor
                             .snapshot
@@ -705,9 +713,12 @@ impl App {
                             Adjustment::Range(_) => {
                                 format!("Driver reported {}°", settings.range_degrees)
                             }
-                            Adjustment::Pedals(_) => "Driver confirmed pedal mode.".into(),
+                            Adjustment::Pedals(_) => "Driver confirmed pedal mode".into(),
+                            Adjustment::CenteringSpring(_) => {
+                                "Driver confirmed centering spring strength".into()
+                            }
                         };
-                        self.notice = Some((confirmation, false));
+                        self.notice = Some((format!("{confirmation} on {}.", device.name), false));
                     } else {
                         self.notice = Some((
                             "Wheel confirmation could not be matched. Refresh wheel.".into(),
@@ -854,7 +865,13 @@ impl App {
                         && let Some(voice) = microphone_reply
                     {
                         self.mic_start_pending = false;
-                        let wrong_input = voice.running() && voice.input != source.name();
+                        let wrong_input = voice.running()
+                            && (voice.input != source.name()
+                                || voice.settings.as_ref().is_some_and(|settings| {
+                                    settings.automatic_source_serial != source.automatic_serial()
+                                        || settings.selected_source_serial
+                                            != source.selected_serial()
+                                }));
                         if voice.running()
                             && !wrong_input
                             && voice.settings.as_ref().is_none_or(|settings| {
@@ -1355,7 +1372,7 @@ impl eframe::App for App {
             macro_recording::clipboard_shortcuts(ui.ctx());
         }
         self.reconcile_camera_preview(ui.ctx());
-        self.poll_device_access();
+        self.poll_device_access(ui.ctx().input(|input| input.focused));
         self.poll_portable_audio(ui.ctx());
         if let Some(d) = self
             .editor

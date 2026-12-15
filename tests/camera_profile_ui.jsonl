@@ -1,8 +1,9 @@
 {"action":"hold","ops":["CameraEditing"]}
 {"action":"route","query":"streamcam image"}
-{"action":"assert_text","contains":["Waiting for linked camera settings to release"]}
+{"action":"capture","path":"camera-editing-wait.png"}
 {"action":"assert_ops","sequence":["CameraEditing"],"counts":{"SetCameraControl":0}}
 {"action":"release"}
+{"action":"assert_capture_text","contains":["Waiting for linked camera settings to release"],"path":"camera-editing-wait.png"}
 {"action":"wait","seconds":0.8}
 {"action":"assert_text","contains":["Brightness"],"absent":["Waiting for linked camera settings to release"]}
 {"action":"drag_from_text","text":"Brightness","offset":[120,0],"drag_by":[100,0]}

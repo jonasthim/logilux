@@ -1,9 +1,102 @@
+## Verify the default input and output after an audio restart
+
+When the previous devices reappear, Logilux checks whether they are still
+the default input and output. A changed selection points the user to sound
+settings. If the last inventory query times out, Logilux keeps the result
+of its last complete check.
+[Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
+
+## Publish and verify 0.52.0
+
+All nine downloads matched their published digests. The public AppImage passed
+the private upgrade test against the 0.53.0 candidate, with the original
+recorder and sound defaults preserved.
+[0.52.0 release acceptance](research/2026-12-15-0.52.0-release-acceptance.md).
+
+## Keep screenshot recognition outside held service replies
+
+Firmware and camera tests save the pending screen and read its text after
+releasing the simulated reply. Tests for saving profiles and macros,
+restoring a button and applying headset microphone gain locate the action
+before holding an automatic device read. Each still checks request counts
+and verifies the expected saved or device state. All six scenarios passed on
+both X11 and Wayland, with 408 fixture commands across both backends.
+[Native fixture procedure](../CONTRIBUTING.md#test-a-change).
+
+## Identify the wheel in driver confirmations
+
+Wheel Apply confirmations name the device whose setting changed. The hosted
+centering spring test mistook the previous wheel's confirmation for a spring
+control on the G920. The test now checks the confirmed wheel name and the
+absence of the spring settings and Apply control on the G920.
+[Centering spring evidence](research/2026-12-15-wheel-centering-spring.md) ·
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49538293213/job/152525580225).
+
+## Keep camera read errors with the controls
+
+The Image page displays the last failed read in the camera controls pane.
+Retry can recover controls during an active preview. Connection changes retire
+the old error, including failures before the first successful read.
+Private X11 and Wayland tests verified retry while the same generated preview
+remained active, and Rust tests covered both inventory and hot-plug reconnects.
+[Image page and generated example](desktop-design.md#camera-preview-0100-development).
+
+## Test all 12 factory microphone presets against the captured signal
+
+Each preset now runs through the production Rust microphone stream with the
+bundled 48 kHz mono reference and 157-frame reads. The largest RMS error was
+0.00017429 for Bass Boost and the largest peak error was 0.00239056 for High
+Voice - Soft. The focused AM recovery windows and the existing tighter Warm
+and Vintage and Broadcaster 1 limits are retained. The captures use generated
+input. Physical speech remains open.
+[Factory preset fixtures and tolerances](../tests/fixtures/native-cleanup-presets/README.md).
+
+## Refresh device access after external installation
+
+Gear and Settings recheck device policy on entry and refocus. Gear Refresh
+also reads the installed policy. The setup action checks the files again
+before asking for administrator authentication. Private X11 and Wayland
+sessions exercised a staged policy update, a later administrator override and
+read-only recovery through Settings.
+
+## Check wheel buttons and D-pad directions
+
+The Wheel inputs panel shows held game-controller buttons and D-pad
+directions on the selected wheel. The check uses the driver’s current
+state and keeps the existing read-only connection checks.
+[Wheel button verification](research/2026-12-15-live-wheel-inputs.md#wheel-buttons-and-d-pad).
+
+## Preserve the automatic microphone binding on restart
+
+The service reports the selected source serial for automatically associated
+inputs. The desktop resolves the same USB device before Restart or Retry.
+A same-name source from another device is unavailable for automatic restart.
+X11 and Wayland fixtures exercise the rejected reused name and a valid
+replacement of the original source.
+[Microphone picker](desktop-design.md#microphone-routing).
+
+## Adjust wheel centering spring strength
+
+The Device page reads the centering spring strength from the bound
+Linux driver. Explicit Apply verifies the selected wheel, unchanged
+starting value, and the driver's readback. The app preserves any
+steering range and pedal-mode drafts.
+[Centering spring support](research/2026-12-15-wheel-centering-spring.md).
+
 ## Confirm audio devices after a session restart
 
 Logilux checks for the previous microphone and output after systemd
 reports the new process. A session with a dummy output or missing
 microphone shows a recovery notice instead of prompting the user to
 start effects. [Audio restart recovery](research/2026-12-15-audio-restart-device-recovery.md).
+
+## Test package replacement during an active recording
+
+The upgrade fixture replaces the app and audio helper at the same installed
+path while the old daemon processes audio. The public 0.52.0 AppImage and
+0.53.0 build passed against the combined 0.54.0 candidate with the same
+synthetic recorder, profile and audio defaults.
+[Upgrade test evidence](research/2026-12-15-release-upgrade-ci.md#replace-the-installed-executable-during-an-active-recording).
 
 ## Publish and verify 0.51.0
 
@@ -12,6 +105,18 @@ rehearsal used the downloaded AppImage and the local 0.52.0 candidate.
 It kept the recorder and audio defaults through the handoff. The Arch
 recipe is available from the release.
 [0.51.0 acceptance](research/2026-12-15-0.51.0-release-acceptance.md).
+
+## Bind playback EQ to the observed output
+
+Start checks the PipeWire output identity shown in Headphones before
+allocating playback. If a replacement uses the same name, the running
+session shows its original output as unavailable. A private PipeWire
+test replaced the actual output under the same name, verified the stale
+Start was refused and started EQ on the fresh identity.
+The private cleanup test queues Start with the identity it observed before
+pausing WirePlumber. It verifies the service's cleanup refusal while the
+microphone stays active.
+[Headphones reconnect behavior](desktop-design.md#headphones-09-candidate).
 
 ## Keep KWin focus profiles tied to the observed process
 
@@ -36,6 +141,16 @@ A simulated V4L2 disconnect reproduced a preview cleanup failure with
 and still unmaps its local buffers. The preview clears the image and offers
 Retry. The driver fixture and generated desktop checks verify cleanup and
 the next preview. [Disconnect verification](research/2026-12-15-camera-preview-disconnect.md).
+
+A generated controls read changed the camera connection while the old
+preview kept delivering frames under the same Gear ID. The desktop now
+clears the stale image, closes that stream and waits for an explicit retry.
+X11 and Wayland also verify that refreshing controls on the same connection
+keeps its preview open. A reconnect during an in-flight live adjustment
+leaves the replacement camera untouched until a fresh control read. Native
+X11 and Wayland tests verify that later edits can be restored while preview
+is stopped, then manually reopen and close the new stream.
+[Desktop preview behavior](desktop-design.md#camera-preview-0100-development).
 
 ## Verify microphone polling through inventory changes
 
@@ -307,6 +422,31 @@ installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
+## Give each package validation target its own release job
+
+The package workflow archives the exact candidate and compiled test fixtures
+once. Separate Ubuntu 22.04, Ubuntu 24.04, Fedora, Arch and AppImage
+administrator jobs verify the archive and release file digests before running
+their existing checks. A failure leaves the other jobs running for diagnosis.
+All five must pass before the workflow stages the public release artifact.
+The local archive rehearsal preserved all nine 0.53.0 files and fixture
+permissions, and both unpack steps rejected a damaged archive. The Fedora
+target installed the published RPM, ran the GUI fixture and removed the
+package in a disposable container.
+The first hosted matrix passed Fedora, Arch and AppImage administrator
+checks. Both Ubuntu runners reached the runtime tests and found the fixture
+manifest missing. The build now includes the entire fixture directory.
+The repaired archive passed all 12 runtime fixture checks locally using the
+verified 0.53.0 AppImage runtime.
+[Release procedure](releases/README.md).
+
+## Verify the published 0.53.0 downloads and active upgrade
+
+All nine downloads match their published digests. The released AppImage passed
+idle and active same-path upgrades to the local 0.54.0 candidate, keeping a
+generated recorder connected while the old processor stopped and the new
+processor started. [Release acceptance](research/2026-12-15-0.53.0-release-acceptance.md).
+
 ## Gate release upgrades against the preceding public build
 
 Release QA now verifies the preceding portable archive before using its app
@@ -341,6 +481,14 @@ emulated LIGHTSPEED pairing and unpairing. The public AppImage also passed
 Dilla’s generated microphone test at 48 and 96 kHz on the original input and
 output. The AUR recipe staged from its public archive. The hosted AUR registry upload was skipped.
 [Release verification](research/2026-12-14-0.45.0-release-acceptance.md).
+
+## Rehearse the combined 0.54.0 upgrade and Dilla microphone
+
+The public 0.53.0 AppImage passed idle and active installed-path upgrades to
+the combined local 0.54.0 candidate. Dilla kept its original capture stream
+and playback route through Start, all four character voices and Off on a
+generated 192 kHz PipeWire graph.
+[Private rehearsal](research/2026-12-15-0.54.0-private-rehearsal.md).
 
 ## Verify the published 0.44.0 packages and Arch audio upgrade
 
@@ -2053,6 +2201,12 @@ audio. Generated fixtures exercise duplicate receivers, lost or replaced
 nodes, and switching between automatic and explicit choices.
 [Input verification](research/2026-12-11-associated-microphone-input.md)
 
+Manual selection now keeps the selected PipeWire instance through Start and
+Restart. A private service test refuses a queued request after a same-name
+replacement and keeps an active route during a refused Restart. X11 and
+Wayland show the old input as unavailable until the user chooses again.
+[Manual selection checks](research/2026-12-11-associated-microphone-input.md#verify-a-manual-choice-by-pipewire-serial).
+
 ## PRO X 2 receiver microphone controls
 
 The desktop discards old microphone replies after a reconnect and prevents
@@ -3259,6 +3413,16 @@ installer-owned access policy is being incorporated before release. See the
 [installer design](superpowers/specs/2026-12-08-device-access-design.md) and
 [acceptance](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
 
+## Verify Wayland profile import after resizing
+
+The native clipboard test imports the pasted profile after resizing the
+dialog to 940×640 and then 1180×740. It identifies the painted **Import
+profile** button in the current window and verifies that the service
+receives exactly one import with the original Unicode name and settings.
+The hosted test clicked fixed coordinates after resizing and sent no import
+request.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49569456823/job/152638789160).
+
 ## Native resizing candidate
 
 The old frameless window ignored an actual east-edge drag. Eight native hit
@@ -4407,3 +4571,16 @@ when closed or when the user leaves the page.
 One Xbox G923 test also verifies that two matching driver layouts yield
 one sample from the connected interface.
 [Implementation and verification](research/2026-12-15-live-wheel-inputs.md).
+## Publish the service socket after it is ready
+
+The package run caught an upgrade attempt that saw the replacement socket
+between bind and permission setup. Logilux now binds under a staging name
+while holding the instance lock, sets the private permissions and publishes
+the socket atomically. The same-protocol upgrade regression records Linux
+filesystem events and checks the replacement mode. The former code published
+the socket and then changed its permissions. A stale staging socket left by a
+stopped daemon is removed during startup.
+Eight concurrent clients preserved the generated profile while replacing an
+idle service started by the published 0.53.0 AppImage.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497) ·
+[AppImage upgrade evidence](research/2026-12-15-0.54.0-private-rehearsal.md#publish-the-new-service-socket-during-a-concurrent-idle-upgrade).

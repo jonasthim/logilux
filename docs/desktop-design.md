@@ -152,6 +152,20 @@ appear when the driver reports separate axes. In combined mode, the panel
 shows steering and prompts the user to select separate axes to test each pedal.
 [Synthetic live inputs](images/wheel-inputs/wheel-inputs-live.png)
 
+Hold a wheel button or D-pad direction to check its live state. The panel
+shows the held controls and clears them after release. Button numbers
+follow the driver’s advertised game-controller order.
+[Synthetic wheel button check](images/wheel-inputs/wheel-buttons-held.png)
+
+
+For drivers that expose centering, the Device page shows the current spring
+strength. **New spring strength** edits a draft. **Apply spring strength**
+writes that setting and updates the current value after the driver confirms
+it. Wheel confirmations name the device whose setting changed. A driver that
+allows reads only shows the value without an editor.
+[Synthetic centering spring](images/wheel-centering-spring/wheel-centering-spring.png)
+
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft. The wheel's live reading stays visible while you edit and
 save. **Apply saved settings** sends the saved revision. Application-linked
@@ -202,13 +216,19 @@ receiver and profile. [Receiver microphone](images/headset-microphone-mixer/rece
 
 The microphone picker shows the input associated with the selected USB
 device when there is exactly one compatible source. It prompts for a choice
-when the association is unavailable or ambiguous. Explicit choices remain
-visible if disconnected and belong to the device page where they were made.
-A running input stays selected on its own device page. Another device page
-shows its own choice and offers **Restart microphone** when an available
-input can take over. Visiting that page leaves the running audio alone.
-Both screenshots use synthetic audio sources and devices.
+when the association is unavailable or ambiguous. A manual choice belongs to
+its device page and follows the selected PipeWire instance. If that instance
+disappears, the picker shows **Selected input unavailable** until the user
+chooses again or selects **Automatic input**.
+Automatic selection stays bound to its USB device during processing.
+If its PipeWire input reconnects while processing is still active, the dock
+offers **Restart microphone** for the current connection. If the device has
+no unique compatible input, the picker asks for a choice. Another device
+page shows its own choice. Visiting it leaves the running audio alone.
+These screenshots use synthetic audio sources and devices.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png) ·
+[Manual input unavailable](images/associated-microphone/manual-microphone-unavailable.png) ·
+[Restart after a reconnect](images/associated-microphone/microphone-reconnected.png) ·
 [Another device while processing](images/associated-microphone/microphone-device-scope.png).
 
 ## Microphone routing
@@ -256,16 +276,19 @@ current rate. **Stop microphone** ends either route from the same controls.
 
 For native packages, **Restart audio session…** is available from the
 missing component message. The confirmation explains that the running audio
-session can be interrupted. After restarting, Logilux waits for the
-previous audio devices before prompting the user to start the effect and
-check direct routing. If it cannot confirm the devices are available, the
-notice directs the user to sound settings. The AppImage opens Settings so
-the user can check or update the staged files before restarting.
+session can be interrupted. After restarting, Logilux checks the previous
+devices and their default selection before prompting the user to start the
+effect and check direct routing. The notice directs the user to sound
+settings if a device is missing or the default selection changed. The
+AppImage opens Settings so the user can check or update the staged files
+before restarting.
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png) ·
 [Reload instructions after stopping the synthetic microphone](images/in-place-microphone/microphone-policy-stopped.png)
 
 ![Audio restart confirmation in the synthetic microphone fixture](images/in-place-microphone/restart-audio-session.png)
+
+![Sound settings notice after a synthetic change of the default audio input](images/in-place-microphone/audio-default-changed.png)
 
 [Audio restart with a delayed microphone in the synthetic fixture](images/in-place-microphone/audio-restart-devices-pending.png)
 
@@ -480,6 +503,15 @@ camera controls. With a profile selected, Image keeps the save dock present so
 the first edit does not shift a slider during a drag.
 The card appears even without a profile, successful control read or any returned
 controls. Ordinary settings operations do not queue preview Start/Stop.
+A control read error appears in the controls pane while the preview and header
+stay in place. Retry clears the error after a successful read. Reconnecting
+retires the prior connection's error and triggers a new read. When the read
+confirms a new camera connection, Image clears the old frame and closes the
+preview. The user can retry after the previous session finishes stopping.
+
+![A generated preview stays live while a camera control read error is visible](images/camera-read-error.png)
+
+![Retry preview after the fixture reports a new camera connection](images/camera-preview-controls-reconnect.png)
 
 When a driver enumerates a control without returning its current value,
 Image shows **Value unreadable** in that row. The count shows how many
@@ -886,8 +918,15 @@ intact. Success refreshes inventory and automatic getters; it never applies
 profile settings or restarts audio. Administrative masks are shown with their
 path for review. The GUI and session service stay unprivileged.
 
+Opening or refocusing Gear or Settings refreshes the installed policy status.
+Gear's **Refresh** checks policy along with devices. **Set up device access**
+checks again before asking for authentication so a package installed in the
+meantime clears the setup prompt. **Repair device access** remains available
+for reapplying a current policy.
+
 Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
-[Settings at 940×640](images/v0.8.4/device-access-settings-940.png).
+[Settings at 940×640](images/v0.8.4/device-access-settings-940.png) ·
+[Settings after refreshing an installed policy](images/device-access-current.png).
 
 Settings also offers **Repair device access** to reapply an installed policy
 after deferred activation, with explicit administrator authentication. A missing HID++ ownership socket
@@ -1029,17 +1068,15 @@ unique/multiple/missing/unsupported output selection and saved-revision EQ/Stop.
 No user image, hardware state or physical audio is used.
 
 
-While EQ is Running or Stopping, the output label remains attached to its pinned
-target. If that target disappears, its name is marked unavailable; a replacement
-output cannot appear as the running destination. Stopped selection still chooses
-the only compatible output automatically or asks among multiple own outputs.
-USB HID discovery keys include serial and port. Discovery retains transient HID
-and USB directory identity with the same observed uevent; audio preflight rejects
-an endpoint whose identity changed while audio inventory was collected. These
-observations are neither profile data nor IPC fields.
+While EQ is running, recovering or stopping, the output label uses the
+original PipeWire identity. If the headset reconnects under the same name,
+the old output shows as unavailable and **Stop EQ** stays accessible.
+**Start EQ** asks the service to verify the identity shown when you clicked.
+Stopped selection still chooses the only compatible output automatically
+or asks you to choose among the device's outputs. The service also
+rechecks the selected USB device's association before startup.
 
-
-![Synthetic pinned output after it disappears](images/v0.14.0/headphones-pinned-unavailable.png)
+![Synthetic playback output after a same-name reconnect](images/headphones-output-reconnected.png)
 
 The synthetic Running snapshot above represents the interval before the next
 worker status arrives. It identifies the original target as unavailable and
