@@ -141,6 +141,11 @@ updates after the driver confirms the request. The extended pedal option
 appears when the driver exposes the corresponding interface.
 [Synthetic pedal mode](images/wheel-pedal-modes/wheel-pedal-mode-confirmed.png)
 
+Each Apply keeps the other control's draft while the same connection and
+driver reading remain valid. Applying a pedal mode can leave a new range
+staged with its **Apply range** button still available.
+[Confirmed pedal mode with a staged steering range](images/wheel-pedal-modes/wheel-independent-drafts.png).
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft. The wheel's live reading stays visible while you edit and
 save. **Apply saved settings** sends the saved revision. Application-linked

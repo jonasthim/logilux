@@ -643,8 +643,11 @@ impl App {
                 }
             }
             if let Some(Request::AdjustWheel { device_id, change }) = &request {
-                self.wheel_range_draft = None;
-                self.wheel_pedal_draft = None;
+                use crate::devices::wheel::Adjustment;
+                match change {
+                    Adjustment::Range(_) => self.wheel_range_draft = None,
+                    Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
+                }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
                     if let Response::WheelSettings {
@@ -661,12 +664,10 @@ impl App {
                             .wheels
                             .insert(device_id.clone(), *settings);
                         let confirmation = match change {
-                            crate::devices::wheel::Adjustment::Range(_) => {
+                            Adjustment::Range(_) => {
                                 format!("Driver reported {}°", settings.range_degrees)
                             }
-                            crate::devices::wheel::Adjustment::Pedals(_) => {
-                                "Driver confirmed pedal mode.".into()
-                            }
+                            Adjustment::Pedals(_) => "Driver confirmed pedal mode.".into(),
                         };
                         self.notice = Some((confirmation, false));
                     } else {
