@@ -15,6 +15,16 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
+## Exercise the 0.49.0 candidate locally
+
+The published 0.48.0 AppImage binary handed off to the local 0.49.0 build
+in an isolated PipeWire session. The idle service was replaced, and a
+separate active upgrade retained the original recorder and direct input.
+An ALSA PipeWire client measured Giant, Chipmunk, Robot and Radio at 48 and
+96 kHz on a generated microphone. The native X11 and Wayland fixtures also
+exercised Playback EQ retry and the virtual microphone status.
+[Release upgrade verification](research/2026-12-15-release-upgrade-ci.md).
+
 ## Verify the combined 0.47.0 candidate locally
 
 ## Exercise the 0.48.0 candidate upgrade
