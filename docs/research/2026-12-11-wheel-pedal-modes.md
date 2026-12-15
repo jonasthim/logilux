@@ -33,3 +33,19 @@ the new mode after one Apply. The range and readback fixtures also passed.
 The eight desktop runs exercised 110 commands. The Rust suite passed 792
 tests with all features and 607 with default features disabled. Physical
 wheel and pedal-axis acceptance remains open.
+
+## Keeping edits to both wheel controls
+
+With a generated G29, applying accelerator and clutch mode previously
+reset a staged 720° range to the driver's last reading of 540°. The
+development app keeps the range draft when the driver still reports the
+same connection and steering baseline. Applying the range also keeps a
+pending pedal mode when that control's original reading and connection
+still match.
+
+The private X11 and Weston Wayland fixture stages both settings, applies
+pedal mode, stages another pedal mode, applies the range, and then applies
+the remaining pedal edit. It verifies all three driver requests in order
+and confirms that staging sends no command. The fixtures use a synthetic
+driver and private display.
+[Pedal confirmation and pending range](../images/wheel-pedal-modes/wheel-independent-drafts.png).

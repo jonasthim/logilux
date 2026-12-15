@@ -1,3 +1,11 @@
+## Preserve the other wheel setting after Apply
+
+The Device page keeps a pending pedal mode when a range change completes,
+and keeps a pending range after a pedal-mode change. Both controls still
+require a matching connection and original driver value. Generated X11
+and Wayland desktop checks exercise both Apply orders.
+[Wheel draft verification](research/2026-12-11-wheel-pedal-modes.md#keeping-edits-to-both-wheel-controls).
+
 ## Release camera preview buffers after device removal
 
 A simulated V4L2 disconnect reproduced a preview cleanup failure with

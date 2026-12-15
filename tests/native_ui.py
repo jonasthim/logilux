@@ -98,7 +98,7 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
   g920['id']:{'range_degrees':900,'pedal_mode':None},
  })
- if os.environ.get('QA_MODE') in ('wheel_range','wheel_range_profile'):
+ if os.environ.get('QA_MODE') in ('wheel_range','wheel_range_profile','wheel_pedals'):
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
@@ -362,7 +362,9 @@ def serve():
       wheel['range_degrees']=change['degrees']
      else:
       assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']
-      assert change['expected_mode']==wheel['pedal_mode'] and change['mode']=='accelerator_clutch'
+      assert change['expected_mode']==wheel['pedal_mode']
+      next_mode={'accelerator_brake':'accelerator_clutch','accelerator_clutch':'separate'}
+      assert change['mode']==next_mode[wheel['pedal_mode']]
       wheel['pedal_mode']=change['mode']
      result={'WheelSettings':{'device_id':target['device_id'],'settings':wheel}}
     elif op=='HeadsetMic':
