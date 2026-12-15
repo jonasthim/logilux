@@ -2,6 +2,8 @@
 
 An open-source Logitech device manager for Linux, written in Rust.
 
+[Product website](https://logilux.thim.dev/)
+
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
 ![Logilux Headphones](docs/images/v0.14.0/headphones-wide.png)
