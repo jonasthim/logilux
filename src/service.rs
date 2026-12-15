@@ -187,6 +187,7 @@ pub struct Service {
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     device_registry: crate::devices::registry::DeviceRegistry,
+    onboard_writes: BTreeMap<String, crate::devices::onboard::WriteObservation>,
     firmware_check: Option<PendingFirmwareCheck>,
     firmware_install: firmware::InstallController,
     replies: VecDeque<ReplyFrame>,
@@ -335,6 +336,7 @@ impl Service {
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             device_registry: Default::default(),
+            onboard_writes: BTreeMap::new(),
             firmware_check: None,
             firmware_install: Default::default(),
             replies: VecDeque::new(),
@@ -1929,6 +1931,18 @@ impl Service {
                     .is_some_and(|(_, job)| !job.is_finished()),
         }
     }
+    fn onboard_write_pending(
+        &self,
+        device: &crate::devices::Device,
+        connections: &crate::devices::Connections,
+    ) -> Result<bool> {
+        let Some(record) = self.store.pending_onboard_write(&device.id)? else {
+            return Ok(false);
+        };
+        Ok(record.boot_id == boot_id()?
+            && connections.observed_hid(device) == Some(&record.connection))
+    }
+
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         self.dispatch_until(request, None)
     }
@@ -1953,6 +1967,7 @@ impl Service {
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
+            | Request::ApplyOnboardGShift { device_id, .. }
             | Request::AssignmentControls { device_id, .. }
             | Request::AssignmentReporting { device_id, .. }
             | Request::ApplyDevice { device_id, .. }
@@ -2483,8 +2498,82 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let backup = crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
-                return Ok(Response::OnboardProfiles { device_id, backup });
+                self.onboard_writes.retain(|id, observation| {
+                    id != &device_id
+                        && physical.iter().any(|device| {
+                            &device.id == id && observation.matches(&connections, device)
+                        })
+                });
+                let (backup, write) =
+                    crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
+                let write_pending = self.onboard_write_pending(&device, &connections)?;
+                let mut approval = None;
+                if !write_pending && let Some(write) = write {
+                    approval = Some(write.approval);
+                    self.onboard_writes.insert(device_id.clone(), write);
+                }
+                return Ok(Response::OnboardProfiles {
+                    device_id,
+                    backup,
+                    approval,
+                    write_pending,
+                });
+            }
+            Request::ApplyOnboardGShift {
+                device_id,
+                approval,
+                slot,
+                edits,
+                ..
+            } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                if self.onboard_write_pending(&device, &connections)? {
+                    return Err(Error::Unavailable(
+                        "Reconnect the mouse before writing another onboard draft.".into(),
+                    ));
+                }
+                let current = self.onboard_writes.get(&device_id).is_some_and(|write| {
+                    write.approval == approval && write.matches(&connections, &device)
+                });
+                if !current {
+                    return Err(Error::Unavailable(
+                        "Read onboard profiles again before applying this draft.".into(),
+                    ));
+                }
+                let now = Instant::now();
+                let budget = crate::devices::onboard::WRITE_BUDGET;
+                check_device_command_window(client_deadline, now, budget)?;
+                let write = self.onboard_writes.remove(&device_id).unwrap();
+                let outcome = write.write(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    slot,
+                    edits,
+                    crate::devices::onboard::WriteStart {
+                        deadline: now + budget,
+                        reserve: || {
+                            self.store.record_onboard_write(
+                                &device_id,
+                                &crate::store::OnboardWriteRecord {
+                                    boot_id: boot_id()?,
+                                    connection: write.connection().clone(),
+                                },
+                            )?;
+                            Ok(())
+                        },
+                    },
+                )?;
+                if outcome == crate::devices::onboard::WriteOutcome::Verified {
+                    self.store.clear_onboard_write(&device_id)?;
+                }
+                return Ok(Response::OnboardGShiftApplied {
+                    device_id,
+                    slot,
+                    outcome,
+                });
             }
             Request::AssignmentControls { device_id, .. } => {
                 let (physical, connections) =

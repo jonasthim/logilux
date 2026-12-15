@@ -63,6 +63,7 @@ impl App {
             pairing_cancel_pending: None,
             onboard: Default::default(),
             onboard_shift_draft: None,
+            onboard_confirmation: None,
             assignment_inventory: Default::default(),
             assignment_reporting: Default::default(),
             button_macro_picker: Default::default(),
@@ -190,6 +191,7 @@ impl App {
     pub(super) fn navigate(&mut self, destination: Destination) {
         self.pairing_confirmation = None;
         self.firmware_confirmation = None;
+        self.onboard_confirmation = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {

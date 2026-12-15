@@ -33,6 +33,20 @@ pub(super) struct PairingConfirmation {
     slot: Option<u8>,
 }
 
+#[derive(Clone)]
+pub(super) struct OnboardRead {
+    pub backup: crate::devices::onboard::Backup,
+    pub approval: Option<uuid::Uuid>,
+    pub needs_read: bool,
+    pub write_pending: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct OnboardConfirmation {
+    slot: u8,
+    approval: uuid::Uuid,
+}
+
 pub(super) struct GShiftDraft {
     device_id: String,
     epoch: u64,
@@ -877,6 +891,7 @@ impl App {
         }
         let ready = self.connected && !self.topology_pending && self.pending == 0;
         let mut read = false;
+        let mut apply = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Onboard memory", 14.));
             read = ui
@@ -890,19 +905,25 @@ impl App {
                 .is_some_and(|draft| draft.device_id != device.id)
         {
             self.onboard_shift_draft = None;
+            self.onboard_confirmation = None;
         }
         match self
             .onboard
             .result(&device.id, epoch)
             .filter(|_| self.connected && !self.topology_pending)
         {
-            Some(Ok(backup)) => {
+            Some(Ok(readback)) => {
+                let backup = &readback.backup;
                 let count = backup.profiles.len();
                 let noun = if count == 1 { "profile" } else { "profiles" };
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(format!(
-                        "{count} onboard {noun} read and checksums verified"
-                    ));
+                    if readback.needs_read {
+                        ui.label("Last verified backup. Read onboard profiles to check the mouse.");
+                    } else {
+                        ui.label(format!(
+                            "{count} onboard {noun} read and checksums verified"
+                        ));
+                    }
                     if ui
                         .add_enabled(ready && !read, egui::Button::new("Copy backup JSON"))
                         .clicked()
@@ -919,6 +940,12 @@ impl App {
                         ui.label(format!("Selected onboard profile at read: {slot}"));
                     }
                 });
+                if readback.write_pending {
+                    ui.colored_label(
+                        CAUTION,
+                        "Reconnect the mouse before writing another onboard draft.",
+                    );
+                }
                 if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
                     ui.collapsing("G-SHIFT bindings", |ui| {
                         for profile in &backup.profiles {
@@ -1025,6 +1052,72 @@ impl App {
                                     }
                                     discard = ui.button("Discard G-SHIFT draft").clicked();
                                 });
+                                let approval = readback.approval.filter(|_| {
+                                    profile.flag == 0
+                                        && backup
+                                            .selected_slot
+                                            .is_some_and(|active| active != profile.slot)
+                                        && !draft.edits.is_empty()
+                                });
+                                if let Some(approval) = approval {
+                                    let confirmation = OnboardConfirmation {
+                                        slot: profile.slot,
+                                        approval,
+                                    };
+                                    if self.onboard_confirmation == Some(confirmation) {
+                                        ui.label(format!(
+                                            "Write draft to disabled onboard profile {} on {}?",
+                                            profile.slot, device.name
+                                        ));
+                                        ui.horizontal_wrapped(|ui| {
+                                            if ui
+                                                .add_enabled(
+                                                    ready && !read,
+                                                    widgets::primary("Write G-SHIFT to mouse"),
+                                                )
+                                                .clicked()
+                                            {
+                                                let edits = draft
+                                                    .edits
+                                                    .iter()
+                                                    .map(|(&(layer, button), &action)| {
+                                                        crate::devices::onboard::ShiftEdit {
+                                                            layer,
+                                                            button,
+                                                            action,
+                                                        }
+                                                    })
+                                                    .collect();
+                                                let mut previous = readback.clone();
+                                                previous.approval = None;
+                                                previous.needs_read = true;
+                                                apply = Some((
+                                                    previous,
+                                                    Request::ApplyOnboardGShift {
+                                                        device_id: device.id.clone(),
+                                                        connection_epoch: epoch,
+                                                        approval,
+                                                        slot: profile.slot,
+                                                        edits,
+                                                    },
+                                                ));
+                                            }
+                                            if ui.button("Cancel write").clicked() {
+                                                self.onboard_confirmation = None;
+                                            }
+                                        });
+                                    } else if ui
+                                        .add_enabled(
+                                            ready && !read,
+                                            egui::Button::new("Apply G-SHIFT draft"),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.onboard_confirmation = Some(confirmation);
+                                    }
+                                } else {
+                                    self.onboard_confirmation = None;
+                                }
                             }
                             egui::Grid::new(("onboard_shift_actions", profile.slot))
                                 .min_col_width(0.)
@@ -1055,13 +1148,19 @@ impl App {
                                             ui.monospace(&raw);
                                         }
                                         if let Some(draft) = draft.as_deref_mut() {
-                                            draft.edit_row(ui, index as u8 + 1, action);
+                                            ui.add_enabled_ui(
+                                                ready && self.onboard_confirmation.is_none(),
+                                                |ui| {
+                                                    draft.edit_row(ui, index as u8 + 1, action);
+                                                },
+                                            );
                                         }
                                         ui.end_row();
                                     }
                                 });
                             if discard {
                                 self.onboard_shift_draft = None;
+                                self.onboard_confirmation = None;
                             }
                         }
                     });
@@ -1075,6 +1174,11 @@ impl App {
             }
         }
         ui.separator();
+        if let Some((previous, request)) = apply.filter(|_| self.onboard_shift_draft.is_some()) {
+            self.onboard_confirmation = None;
+            self.onboard.complete(&device.id, epoch, Ok(previous));
+            self.send(request);
+        }
         if read {
             self.send(Request::OnboardProfiles {
                 device_id: device.id.clone(),

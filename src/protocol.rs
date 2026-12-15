@@ -252,6 +252,13 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    ApplyOnboardGShift {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+        slot: u8,
+        edits: Vec<crate::devices::onboard::ShiftEdit>,
+    },
     AssignmentControls {
         device_id: String,
         connection_epoch: u64,
@@ -430,6 +437,15 @@ pub enum Response {
     OnboardProfiles {
         device_id: String,
         backup: crate::devices::onboard::Backup,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        write_pending: bool,
+    },
+    OnboardGShiftApplied {
+        device_id: String,
+        slot: u8,
+        outcome: crate::devices::onboard::WriteOutcome,
     },
     AssignmentControls {
         device_id: String,
@@ -503,6 +519,7 @@ impl WireRequest {
         let needed = match self.request {
             Request::SetHostControl { .. } => HOST_CONTROL_WINDOW,
             Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
+            Request::ApplyOnboardGShift { .. } => crate::devices::onboard::WRITE_BUDGET,
             _ => Duration::ZERO,
         };
         let Some(deadline) = self.deadline_monotonic_ns else {
