@@ -1358,7 +1358,7 @@ exec "$folder/real-helper" "$@"
         assert!(result.status.success(), "{result:?}");
         assert_eq!(result.stdout, b"logilux_qa_baseline\n");
     };
-    let associated_sink = direct.then(|| {
+    let sink_index = |name: &str| {
         let result = Command::new("pactl")
             .args(["--format=json", "list", "sinks"])
             .output()
@@ -1367,10 +1367,11 @@ exec "$folder/real-helper" "$@"
         let sinks: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
         sinks
             .iter()
-            .find(|sink| sink["name"] == server.output())
+            .find(|sink| sink["name"] == name)
             .and_then(|sink| sink["index"].as_u64())
-            .expect("Associated headset sink")
-    });
+            .unwrap_or_else(|| panic!("Missing fixture sink {name}"))
+    };
+    let associated_sink = direct.then(|| sink_index(server.output()));
     let mut profile = Profile::new("Surround playback").unwrap();
     let mut settings = DeviceSettings {
         playback_layout: PlaybackLayout::Surround51,
@@ -1465,21 +1466,25 @@ exec "$folder/real-helper" "$@"
                 .spawn()
                 .unwrap(),
         );
+        let stream_route = || {
+            let result = Command::new("pactl")
+                .args(["--format=json", "list", "sink-inputs"])
+                .output()
+                .unwrap();
+            assert!(result.status.success());
+            let entries: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
+            entries.iter().find_map(|entry| {
+                (entry["properties"]["media.name"] == stream_name)
+                    .then(|| (entry["index"].clone(), entry["sink"].clone()))
+            })
+        };
         let wait_for_stream = || {
             let deadline = Instant::now() + Duration::from_secs(2);
             loop {
-                let result = Command::new("pactl")
-                    .args(["--format=json", "list", "sink-inputs"])
-                    .output()
-                    .unwrap();
-                assert!(result.status.success());
-                let entries: Vec<serde_json::Value> =
-                    serde_json::from_slice(&result.stdout).unwrap();
-                if let Some(entry) = entries.iter().find(|entry| {
-                    entry["properties"]["media.name"] == stream_name
-                        && entry["sink"].as_u64() == associated_sink
-                }) {
-                    return (entry["index"].clone(), entry["sink"].clone());
+                if let Some((index, sink)) = stream_route()
+                    && sink.as_u64() == associated_sink
+                {
+                    return (index, sink);
                 }
                 assert!(
                     Instant::now() < deadline,
@@ -1563,11 +1568,33 @@ exec "$folder/real-helper" "$@"
 
             let stream_index = original_stream.as_ref().unwrap().0.to_string();
             let move_stream = |destination| {
-                let result = Command::new("pactl")
-                    .args(["move-sink-input", &stream_index, destination])
-                    .output()
-                    .unwrap();
-                assert!(result.status.success(), "{result:?}");
+                let expected_sink = sink_index(destination);
+                let original_index = &original_stream.as_ref().unwrap().0;
+                let deadline = Instant::now() + Duration::from_secs(2);
+                loop {
+                    let result = Command::new("pactl")
+                        .args(["move-sink-input", &stream_index, destination])
+                        .output()
+                        .unwrap();
+                    assert!(result.status.success(), "{result:?}");
+                    // A successful Pulse request can leave WirePlumber's
+                    // route unchanged. Verify the move before testing the lease.
+                    let attempt = deadline.min(Instant::now() + Duration::from_millis(200));
+                    while Instant::now() < attempt {
+                        if let Some((index, sink)) = stream_route()
+                            && &index == original_index
+                            && sink.as_u64() == Some(expected_sink)
+                        {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(15));
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "The original player did not move to {destination}; observed {:?}",
+                        stream_route()
+                    );
+                }
             };
             let wait_for_receipt = |state: &str| {
                 let deadline = Instant::now() + Duration::from_secs(2);

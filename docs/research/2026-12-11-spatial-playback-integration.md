@@ -138,11 +138,12 @@ revision. The same player returns and resumes the verified curve. Stop
 clears the activity report and preserves the output inventory. A separate
 export test verifies that the waiting status belongs to direct playback.
 The X11 and Weston Wayland desktop fixture checks the waiting and checking
-messages, Stop availability, and Update after the stream returns. The first
-local run missed the waiting receipt after a 7.1 move. The whole service
-fixture passed on retry, and the direct case passed four more runs in isolated
-PipeWire sessions. Physical listening and broader player compatibility remain
-open.
+messages, Stop availability, and Update after the stream returns. During
+repeated tests, the Pulse move sometimes returned success while the original
+stream stayed linked to the headset. The fixture now checks the actual route
+on the same stream before checking the policy receipt. If the route is
+unchanged, it retries the move within two seconds. Physical listening and
+broader player compatibility remain open.
 
 ### Recovering from a late surround helper
 
