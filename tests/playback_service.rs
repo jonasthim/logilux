@@ -1297,7 +1297,7 @@ fn verify_surround_formats(mode: SurroundStart) {
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
     let direct = matches!(mode, SurroundStart::Direct);
-    let late_helper = matches!(mode, SurroundStart::LateHelper).then(|| {
+    let wrap_helper = |script: &str| {
         let directory = tempfile::tempdir().unwrap();
         let helper = directory.path().join("helper");
         std::os::unix::fs::symlink(
@@ -1305,8 +1305,12 @@ fn verify_surround_formats(mode: SurroundStart) {
             directory.path().join("real-helper"),
         )
         .unwrap();
-        fs::write(
-            &helper,
+        fs::write(&helper, script).unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        directory
+    };
+    let late_helper = matches!(mode, SurroundStart::LateHelper).then(|| {
+        wrap_helper(
             r#"#!/bin/sh
 set -eu
 folder=${0%/*}
@@ -1328,14 +1332,26 @@ esac
 exec "$folder/real-helper" "$@"
 "#,
         )
-        .unwrap();
-        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
-        directory
+    });
+    let status_helper = direct.then(|| {
+        wrap_helper(
+            r#"#!/bin/sh
+set -eu
+folder=${0%/*}
+if [ "$1" = status-surround ] && [ -f "$folder/observation" ]; then
+    case "$(cat "$folder/observation")" in
+        missing) printf 'inactive\n'; exit 0 ;;
+        timeout) exec sleep 1 ;;
+    esac
+fi
+exec "$folder/real-helper" "$@"
+"#,
+        )
     });
     // Both surround periods exceed an 8 KiB pipe even at 1024 frames.
     let _quantum = ForcedQuantum;
     assert!(ForcedQuantum::set("2048").success());
-    let server = match &late_helper {
+    let server = match late_helper.as_ref().or(status_helper.as_ref()) {
         Some(directory) => RunningService::start_with_helper(&directory.path().join("helper")),
         None => RunningService::start(),
     };
@@ -1413,7 +1429,7 @@ exec "$folder/real-helper" "$@"
         let frequencies = [if direct { 1000.0 } else { 600.0 }, 1100.0, 1700.0, 2400.0];
         let count = positions.split(',').count();
         let data = server.state.path().join("surround.f32");
-        let frames: Vec<_> = (0..48000 * if direct { 8 } else { 4 })
+        let frames: Vec<_> = (0..48000 * if direct { 12 } else { 4 })
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
                     let sample = if channel < 4 {
@@ -1559,7 +1575,7 @@ exec "$folder/real-helper" "$@"
             profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
             profile = save(&client, profile);
             let applied = playback(update(&client, &profile, DEVICE_ID).unwrap());
-            assert_eq!(applied.owner.unwrap().revision, profile.revision);
+            assert_eq!(applied.owner.as_ref().unwrap().revision, profile.revision);
             assert_eq!(applied.gains[5], 6.);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
             measure(after, Some(initial_level));
@@ -1637,6 +1653,24 @@ exec "$folder/real-helper" "$@"
                     std::thread::sleep(Duration::from_millis(25));
                 }
             };
+            if layout == PlaybackLayout::Surround51 {
+                let observation = status_helper.as_ref().unwrap().path().join("observation");
+                for injected in ["missing", "timeout"] {
+                    fs::write(&observation, injected).unwrap();
+                    wait_for_activity(SurroundActivity::Checking);
+                    let checking = snapshot(&client).playback;
+                    assert!(checking.error.is_none(), "{checking:?}");
+                    assert_eq!(checking.gains, applied.gains);
+                    assert_eq!(checking.owner, applied.owner);
+                    assert_eq!(Some(wait_for_stream()), original_stream);
+                    fs::remove_file(&observation).unwrap();
+                    wait_for_activity(SurroundActivity::Attached);
+                    let resumed = snapshot(&client).playback;
+                    assert_eq!(resumed.gains, applied.gains);
+                    assert_eq!(resumed.owner, applied.owner);
+                    assert_eq!(outputs(), before);
+                }
+            }
             move_stream("logilux_qa_baseline");
             wait_for_receipt("ready");
             wait_for_activity(SurroundActivity::WaitingForStream);

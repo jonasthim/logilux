@@ -134,8 +134,11 @@ shows the verified attachment and offers updates again.
 The private 5.1 and 7.1 service fixture moves the original player to a
 second output and verifies the waiting state through the Logilux service
 socket. An update made while the stream is away preserves the last verified
-revision. The same player returns and resumes the verified curve. Stop
-clears the activity report and preserves the output inventory. A separate
+revision. The same player returns and resumes the verified curve. A scripted status
+helper also returns a missing receipt and times out on separate observations.
+Both cases enter **Checking** and return to **Attached** with the same
+player, verified gains and saved revision. Stop clears the activity report
+and preserves the output inventory. A separate
 export test verifies that the waiting status belongs to direct playback.
 The X11 and Weston Wayland desktop fixture checks the waiting and checking
 messages, Stop availability, and Update after the stream returns. During
