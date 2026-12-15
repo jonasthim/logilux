@@ -1,0 +1,29 @@
+{"action":"route","query":"catalogue"}
+{"action":"resize","width":940,"height":640}
+{"action":"click_text","text":"Search models,","region":[96,150,360,29]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"key","keys":["Tab"]}
+{"action":"capture","path":"catalogue-keyboard-focus.png"}
+{"action":"assert_capture_text","path":"catalogue-keyboard-focus.png","contains":["BRIO 505"]}
+{"action":"assert_capture_text","path":"catalogue-keyboard-focus.png","region":[640,420,262,30],"contains":["BRIO 4K STREAM"]}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","region":[640,420,262,30],"contains":["BRIO 505"]}
+{"action":"key","keys":["Shift_L","Tab"]}
+{"action":"key","keys":["Shift_L","Tab"]}
+{"action":"key","keys":["Shift_L","Tab"]}
+{"action":"key","keys":["Shift_L","Tab"]}
+{"action":"key","keys":["Shift_L","Tab"]}
+{"action":"key","keys":["Shift_L","Tab"]}
+{"action":"key","keys":["Shift_L","Tab"]}
+{"action":"assert_text","contains":["BRIO 4K STREAM"]}
+{"action":"assert_text","region":[640,420,262,30],"contains":["BRIO 505"]}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","region":[640,420,262,30],"contains":["BRIO 4K STREAM"]}
+{"action":"quit"}
