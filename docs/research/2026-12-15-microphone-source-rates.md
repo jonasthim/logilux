@@ -131,6 +131,25 @@ workflow. Performance under competing load and physical inputs remains open.
 | 176.4 kHz | 5,812 | `6d8f6bc2309708188d5d4a4ad5d9a59507f07ef5ef1911a84d350cf737d573ec` |
 | 192 kHz | 6,326 | `a797e2a1c2dbdeb21ec1d473872f96d6670cf7438322acf3e0d69118682a525b` |
 
+### ALSA measurement stimulus
+
+In a 176.4 kHz run, the recorded 12 kHz tone jumped about 2.1 radians
+within a measurement window while the fixture's `pw-cat` error count rose
+from 2 to 6. The de-popper check measured a 0.706 gain for that tone.
+Shorter windows on either side of the discontinuity retained the tone's
+amplitude. Generating the PCM file at the graph rate still produced
+player errors.
+
+The ALSA measurement now generates the same three tones with PipeWire's
+built-in oscillators and mixer. All original assertions passed in three
+runs each at 176.4 and 192 kHz and in runs at 32, 44.1, 48 and 88.2 kHz.
+The retained recorder, endpoints and defaults were preserved. PipeWire
+still reported some errors on the fixture nodes, so these runs establish
+repeatable measurements within the tested conditions. The recovery tests
+keep the file-backed fixture. The oscillator depends on a monitor link and
+stopped supplying PCM in a private WirePlumber restart trial.
+[PipeWire filter chain](https://docs.pipewire.org/page_module_filter_chain.html).
+
 ## Stereo conversion callback cost
 
 The development converter mirrors its stereo history so a filter window is

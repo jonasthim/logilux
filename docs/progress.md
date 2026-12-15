@@ -1,3 +1,15 @@
+## Keep microphone setup buffers moving during control checks
+
+The temporary input setup stream now returns buffers on PipeWire's audio
+thread. Isolated 176.4 and 192 kHz runs verified zero setup-stream errors
+with the helper's control poll delayed. The 192 kHz recorder stayed
+connected through handoff, processing and Stop.
+[Setup-stream verification](research/2026-12-13-direct-microphone-activity.md#setup-buffers-during-a-slow-control-check).
+
+The ALSA measurement generates its stimulus at the PipeWire graph clock.
+The original assertions passed at 32, 44.1, 48, 88.2, 176.4 and 192 kHz.
+[Stimulus diagnosis and verification](research/2026-12-15-microphone-source-rates.md#alsa-measurement-stimulus).
+
 ## Reduce CPU use during stereo microphone conversion
 
 The stereo converter reads each filter coefficient once for the frame. The

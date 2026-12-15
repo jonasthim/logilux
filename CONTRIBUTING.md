@@ -443,7 +443,10 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
 ```
 
 Pass `--aux` after the helper path to exercise the one-channel AUX0 profile
-reported by the PRO X 2 receiver.
+reported by the PRO X 2 receiver. To use the PipeWire ALSA PCM with tones
+generated at the graph clock, omit `--expect-wireplumber-restart` and pass
+`--alsa --aux --graph-rate 192000` after the helper path.
+[ALSA measurement evidence](docs/research/2026-12-15-microphone-source-rates.md#alsa-measurement-stimulus).
 
 #### Microphone endpoint recovery
 

@@ -1728,8 +1728,8 @@ impl Drop for Session {
 /// A short negotiation stream supplies silence or recycles incoming buffers
 /// until PipeWire exposes the controls on the selected adapter.
 struct WarmupStream {
-    stream: Box<*mut pw::pw_stream>,
-    hook: Box<spa::spa_hook>,
+    stream: *mut pw::pw_stream,
+    _hook: Box<spa::spa_hook>,
     _events: Box<pw::pw_stream_events>,
 }
 
@@ -1764,20 +1764,26 @@ impl WarmupStream {
             ("node.dont-move", "true".into()),
             ("node.follow-default-target", "false".into()),
         ];
+        let mut flags = pw::pw_stream_flags_PW_STREAM_FLAG_AUTOCONNECT
+            | pw::pw_stream_flags_PW_STREAM_FLAG_MAP_BUFFERS
+            | pw::pw_stream_flags_PW_STREAM_FLAG_DONT_RECONNECT;
         if matches!(kind, Kind::Microphone(_)) {
             properties.push(("node.name", MICROPHONE_SETUP_NODE.into()));
+            // Discard only recycles PipeWire buffers. Let the data loop do
+            // that work even while the control loop is checking the graph.
+            flags |= pw::pw_stream_flags_PW_STREAM_FLAG_RT_PROCESS;
         }
         let mut properties = Properties::new(&properties)?;
         let stream = unsafe { pw::pw_stream_new(core, name.as_ptr(), properties.take()) };
         if stream.is_null() {
             return Err(unavailable("Cannot prepare the selected PipeWire device"));
         }
-        let mut playback = Self {
-            stream: Box::new(stream),
-            hook: Box::new(unsafe { zeroed() }),
+        let mut warmup = Self {
+            stream,
+            _hook: Box::new(unsafe { zeroed() }),
             _events: Box::new(unsafe { zeroed() }),
         };
-        playback._events.process = Some(process);
+        warmup._events.process = Some(process);
         let mut format: spa::spa_audio_info_raw = unsafe { zeroed() };
         format.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         format.rate = 48000;
@@ -1787,12 +1793,7 @@ impl WarmupStream {
         let mut storage = [0u64; 64];
         let mut builder = unsafe { zeroed() };
         unsafe {
-            pw::pw_stream_add_listener(
-                stream,
-                &mut *playback.hook,
-                &*playback._events,
-                (&mut *playback.stream as *mut *mut pw::pw_stream).cast(),
-            );
+            pw::pw_stream_add_listener(stream, &mut *warmup._hook, &*warmup._events, stream.cast());
             spa::spa_pod_builder_init(&mut builder, storage.as_mut_ptr().cast(), 512);
             let format = spa::spa_format_audio_raw_build(
                 &mut builder,
@@ -1807,28 +1808,27 @@ impl WarmupStream {
                 stream,
                 direction,
                 u32::MAX,
-                pw::pw_stream_flags_PW_STREAM_FLAG_AUTOCONNECT
-                    | pw::pw_stream_flags_PW_STREAM_FLAG_MAP_BUFFERS
-                    | pw::pw_stream_flags_PW_STREAM_FLAG_DONT_RECONNECT,
+                flags,
                 [format.cast_const()].as_mut_ptr(),
                 1,
             ))?;
         }
-        Ok(playback)
+        Ok(warmup)
     }
 }
 
 impl Drop for WarmupStream {
     fn drop(&mut self) {
         unsafe {
-            ffi::remove_hook(&mut self.hook);
-            pw::pw_stream_destroy(*self.stream);
+            // PipeWire disconnects the stream and removes the listener while
+            // its hook and callbacks are still alive.
+            pw::pw_stream_destroy(self.stream);
         }
     }
 }
 
 unsafe extern "C" fn silence(data: *mut c_void) {
-    let stream = unsafe { *data.cast::<*mut pw::pw_stream>() };
+    let stream = data.cast::<pw::pw_stream>();
     let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
     if buffer.is_null() {
         return;
@@ -1854,7 +1854,7 @@ unsafe extern "C" fn silence(data: *mut c_void) {
 }
 
 unsafe extern "C" fn discard(data: *mut c_void) {
-    let stream = unsafe { *data.cast::<*mut pw::pw_stream>() };
+    let stream = data.cast::<pw::pw_stream>();
     let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
     if !buffer.is_null() {
         unsafe { pw::pw_stream_queue_buffer(stream, buffer) };
