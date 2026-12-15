@@ -553,8 +553,9 @@ frame reaches an egui texture; errors, Stop and navigation clear it. Subscriptio
 waits until a route/snapshot change and its preview reconciliation finish, so a
 delayed response cannot start capture midway through navigation. The device
 name and preview status identify the current session. A transient truncated
-MJPEG or YUYV frame leaves the current image visible until a valid frame
-arrives. Sustained damage reaches the existing Error and Retry state.
+frame or an MJPEG frame at an old resolution leaves the current image visible
+until a valid frame arrives. Sustained frame loss reaches the existing Error
+and Retry state.
 [Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
 
 Start also records the current USB connection. If the camera reconnects before
@@ -1124,8 +1125,8 @@ keeps the existing playback path. The headset's optional 5.1 and 7.1
 formats expose matching channels on Logilux Headphones and render them
 to the same selected physical stereo output. The running format is
 shown with the active profile revision. A compatible stream can stay on
-the selected headset when the PipeWire graph runs at 44.1, 48, 88.2 or 96 kHz.
-After a clock change, the direct surround status
+the selected headset at PipeWire graph rates of 44.1, 48, 88.2, 96, 176.4
+or 192 kHz. After a clock change, the direct surround status
 follows the new graph's attachment and gain readback. A saved format
 change asks the user to stop and start playback. Saved equalizer changes can still update a running stream
 in the same format.

@@ -1,3 +1,12 @@
+## Publish and verify 0.56.0
+
+All five package targets passed. The nine public downloads matched their
+published digests and the AppImage passed normal FUSE launch and cleanup.
+The stable executables retained an active recording through a 0.55.0
+service upgrade and recovered 720p preview after incomplete MJPEG frames on
+two disposable CachyOS guests.
+[0.56.0 release acceptance](research/2026-12-15-0.56.0-release-acceptance.md).
+
 ## Verify microphone meter samples and onboard profile refreshes
 
 The private microphone fixture now generates its next sample in response to a
@@ -52,6 +61,16 @@ full-preset comparisons. The revised design keeps the input filter delay
 at 176.4 and 192 kHz. The isolated 30 kHz tone produced less than 0.09%
 alias at 18 kHz on each of the four graphs.
 [Conversion and full-preset measurements](research/2026-12-15-microphone-source-rates.md#upper-passband-on-fast-graphs).
+
+## Keep direct surround on the regular output at 176.4 and 192 kHz
+
+The development module accepts 176.4 and 192 kHz and converts the same
+binaural filters during setup. In private PipeWire, a generated 7.1 stream
+kept its original output and last applied EQ curve while switching through
+both rates. Generated 5.1 and 7.1 streams also measured directional playback
+and EQ changes at each fixed rate. The four earlier rates produced
+byte-identical PCM in the module replay.
+[High-rate surround measurements](research/2026-12-11-spatial-playback-integration.md#direct-surround-at-1764-and-192-khz).
 
 ## Keep 5.1 side-channel playback on the regular output
 
@@ -1181,6 +1200,15 @@ frame, requeues the buffer and waits within the original deadline. The
 private camera helper fixture checks damaged JPEGs at startup, during live
 capture and through exhaustion and cleanup.
 [Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
+
+## Keep webcam preview running when a camera returns an old frame size
+
+Logilux 0.56.0 stopped a 720p preview when a generated UVC camera delivered a
+complete frame at 320 × 240. The development helper requeues bounded MJPEG
+frames with mismatched dimensions and waits for the next valid frame under
+the existing deadline and discard limit.
+[MJPEG resolution mismatch](research/2026-12-13-camera-payload-recovery.md#recover-after-an-mjpeg-resolution-mismatch).
+
 ## Use the measured de-popper and de-esser in microphone processing
 
 The shared 4:1 multiband stage uses narrower detection filters, wider gain
