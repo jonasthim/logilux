@@ -160,7 +160,9 @@ WirePlumber now acknowledges the latest requested revision as ready. An
 attached receipt still requires gain readback from the playing graph. If an
 update receives a ready receipt for its own revision, the helper restores the
 last verified gains and waits for the restoration receipt before deferring
-the update. An unconfirmed restoration still reports a route failure.
+the update. The helper uses its own attachment receipt and reserves 150 ms
+for restoration within the service’s 600 ms update budget. An unconfirmed
+restoration still reports a route failure.
 
 The private test verified that the direct session kept the earlier saved
 revision, then measured that curve after the same player returned. It

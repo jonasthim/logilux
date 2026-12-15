@@ -1,6 +1,6 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
-    PlaybackConfig,
+    PLAYBACK_UPDATE_BUDGET, PlaybackConfig,
     in_place::{InPlaceRoute, Startup, StereoCleanup},
     processor::StereoEqStream,
     resources::RouteDirectory,
@@ -262,7 +262,7 @@ fn apply_update(
         }
         Route::InPlace(route) => {
             let mut failed = None;
-            command.execute_bounded(Duration::from_millis(600), |(gains, change), deadline| {
+            command.execute_bounded(PLAYBACK_UPDATE_BUDGET, |(gains, change), deadline| {
                 validate_update(&shared.status(), shared, &change)?;
                 if !route
                     .update(gains, deadline, &shared.cancel)
