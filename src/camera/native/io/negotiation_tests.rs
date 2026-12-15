@@ -15,6 +15,8 @@ struct Kernel {
     invalid_preferred: bool,
     fail_buffers: bool,
     fail_restore: bool,
+    disconnect_on: Option<libc::c_ulong>,
+    disconnected_requests: Vec<libc::c_ulong>,
 }
 fn original() -> PixFormat {
     PixFormat {
@@ -34,6 +36,10 @@ fn original() -> PixFormat {
 }
 fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> std::io::Result<()> {
     let error = |errno| Err(std::io::Error::from_raw_os_error(errno));
+    if k.disconnect_on == Some(request) || !k.disconnected_requests.is_empty() {
+        k.disconnected_requests.push(request);
+        return error(libc::ENODEV);
+    }
     match request {
         ENUM_FMT => {
             let v = data.downcast_mut::<FormatDesc>().unwrap();
@@ -156,6 +162,12 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
                 return error(libc::ENOMEM);
             }
         }
+        QUERYBUF => {
+            let buffer = data.downcast_mut::<Buffer>().unwrap();
+            buffer.length = 4096;
+            buffer.m.offset = 0;
+        }
+        QBUF | STREAMON | STREAMOFF => {}
         _ => panic!("unexpected ioctl {request:x}"),
     }
     Ok(())
@@ -174,6 +186,8 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
         invalid_preferred: false,
         fail_buffers: false,
         fail_restore: false,
+        disconnect_on: None,
+        disconnected_requests: vec![],
     }));
     let captured = k.clone();
     let io = NativeStreamIo {
@@ -494,4 +508,28 @@ fn restore_waits_for_buffer_release_and_keeps_failures_retryable() {
     io.release_buffers().unwrap();
     io.restore().unwrap();
     assert_original(&k.borrow());
+}
+
+#[test]
+fn unplugged_camera_releases_mappings_without_retrying_dead_driver() {
+    use crate::camera::capture::CaptureEngine;
+    use std::sync::Arc;
+
+    for request in [STREAMOFF, REQBUFS, S_FMT, S_PARM, DQBUF] {
+        let (io, kernel) = fixture();
+        io.file.set_len(4096).unwrap();
+        let mut engine =
+            CaptureEngine::start(io, uuid::Uuid::new_v4(), Arc::new(AtomicBool::new(false)))
+                .unwrap();
+        kernel.borrow_mut().disconnect_on = Some(request);
+        if request == DQBUF {
+            let error = engine
+                .next_frame(Instant::now() + Duration::from_secs(1))
+                .unwrap_err();
+            assert!(error.to_string().contains("Camera disconnected"), "{error}");
+        }
+        engine.finish().expect("only local capture cleanup remains");
+        drop(engine);
+        assert_eq!(kernel.borrow().disconnected_requests, [request]);
+    }
 }

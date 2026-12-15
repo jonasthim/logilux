@@ -91,6 +91,11 @@ while preview is starting, refresh devices and choose **Retry preview** to open
 a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
+If the camera disconnects during preview, reconnect it and start preview
+again. The development build releases its preview buffers when the old
+capture device disappears.
+[Disconnect recovery tests](docs/research/2026-12-15-camera-preview-disconnect.md).
+
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
 [private-output audio/lifecycle](docs/research/2026-12-08-headphone-eq-acceptance.md)

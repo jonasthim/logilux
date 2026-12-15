@@ -659,7 +659,8 @@ try:
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
   if action=='preview_fixture':
-   assert command['mode'] in ('normal','error','busy','replaced','delay','stall');preview.mode=command['mode'];continue
+   assert command['mode'] in ('normal','error','busy','replaced','disconnected','delay','stall')
+   preview.mode=command['mode'];continue
   if action=='assert_preview':
    until=time.monotonic()+command.get('timeout',5)
    while True:
