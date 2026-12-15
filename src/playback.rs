@@ -12,6 +12,7 @@ mod server;
 mod spatial;
 pub mod target;
 mod transfer;
+pub(crate) use in_place::StereoCleanup;
 pub(crate) use job::FollowProfile;
 pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, recover_orphans};
 pub use spatial::SurroundStream;

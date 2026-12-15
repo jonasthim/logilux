@@ -60,6 +60,7 @@ EXPECTED_IN_PLACE = {
     'playback_route': ['direct_eq_stops_on_output_replacement_and_allows_explicit_retry'],
     'playback_service': [
         'service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output',
+        'direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper',
         'saved_surround_formats_use_existing_multichannel_streams_and_update_live',
     ],
     'voice_route': ['service_applies_saved_microphone_profiles_on_the_original_input'],

@@ -233,7 +233,7 @@ fn stale_and_deleted_profiles_reject_before_start_or_update_allocates_audio() {
 fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
-    let server = RunningService::start();
+    let mut server = RunningService::start();
     let client = server.client();
     let mut a = Profile::new("Playback owner").unwrap();
     a.devices
@@ -330,6 +330,28 @@ fn private_service_uses_saved_revision_preserves_mic_and_stops_deleted_owner() {
     let restarted = playback(start(&client, &b, DEVICE_ID, server.output()).unwrap());
     assert_eq!(restarted.phase, "Running");
     assert_ne!(restarted.output, retry);
+    assert_eq!(snapshot(&client).voice.output, mic);
+    server.platform.as_mut().unwrap().replace_output();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let stopped = loop {
+        let active = snapshot(&client).playback;
+        if active.phase == "Stopped" {
+            break active;
+        }
+        assert!(std::time::Instant::now() < deadline, "{active:?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert!(stopped.error.is_some(), "{stopped:?}");
+    assert!(
+        !logilux::audio::sinks()
+            .unwrap()
+            .iter()
+            .any(|sink| sink.name == restarted.output)
+    );
+    let recovered = playback(start(&client, &b, DEVICE_ID, server.output()).unwrap());
+    assert_eq!(recovered.phase, "Running");
+    assert_ne!(recovered.target, stopped.target);
+    assert!(recovered.error.is_none());
     assert_eq!(snapshot(&client).voice.output, mic);
     playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(
@@ -609,6 +631,101 @@ exec "$root/native" "$@"
     assert!(lease().is_none());
     assert_eq!(player_route(), Some(initial_player));
     assert_eq!(routes(), initial_routes);
+}
+
+#[test]
+#[ignore = "requires an owned private WirePlumber and the built LADSPA module"]
+fn direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper() {
+    use std::{
+        process::Command,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    struct ResumePolicy(i32);
+    impl Drop for ResumePolicy {
+        fn drop(&mut self) {
+            assert_eq!(unsafe { libc::kill(self.0, libc::SIGCONT) }, 0);
+        }
+    }
+
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
+    let server = RunningService::start();
+    let client = server.client();
+    let profile = save(&client, Profile::new("Recover stereo graph").unwrap());
+    let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    assert!(active.in_place);
+    let output = Command::new("pw-dump").output().unwrap();
+    assert!(output.status.success());
+    let registry: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+    let private_pid = |program: &str, lease: Option<&str>| {
+        let expected = fs::canonicalize(program).unwrap();
+        registry
+            .iter()
+            .filter(|row| row["type"] == "PipeWire:Interface:Client")
+            .filter_map(|row| {
+                let properties = &row["info"]["props"];
+                if let Some(sink) = lease
+                    && properties["logilux.eq.sink"].as_str() != Some(sink)
+                {
+                    return None;
+                }
+                let pid: i32 = properties["pipewire.sec.pid"]
+                    .as_i64()
+                    .and_then(|value| i32::try_from(value).ok())
+                    .or_else(|| properties["pipewire.sec.pid"].as_str()?.parse().ok())?;
+                if pid <= 0 || fs::read_link(format!("/proc/{pid}/exe")).ok()? != expected {
+                    return None;
+                }
+                let environment = fs::read(format!("/proc/{pid}/environ")).ok()?;
+                environment
+                    .split(|&byte| byte == 0)
+                    .any(|value| value == format!("XDG_RUNTIME_DIR={runtime}").as_bytes())
+                    .then_some(pid)
+            })
+            .next()
+            .expect("exact child in the private audio session")
+    };
+    let policy = private_pid("/usr/bin/wireplumber", None);
+    let helper = private_pid(env!("CARGO_BIN_EXE_logilux-audio"), Some(server.output()));
+    assert_eq!(unsafe { libc::kill(policy, libc::SIGSTOP) }, 0);
+    let paused = ResumePolicy(policy);
+    assert_eq!(unsafe { libc::kill(helper, libc::SIGKILL) }, 0);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let state = snapshot(&client).playback;
+        assert_ne!(state.phase, "Stopped", "{state:?}");
+        if state.phase == "Failed" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{state:?}");
+        thread::sleep(Duration::from_millis(30));
+    }
+    let pending = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(pending.phase, "Failed", "{pending:?}");
+    assert!(start(&client, &profile, DEVICE_ID, server.output()).is_err());
+    assert!(client.request(Request::ShutdownIfIdle).is_err());
+    let refused = client.request(Request::Shutdown).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("Playback EQ cleanup is still unverified")
+    );
+    drop(paused);
+    let detached = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(detached.phase, "Stopped", "{detached:?}");
+    assert!(detached.error.is_none());
+    let recovered = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    assert!(recovered.in_place);
+    assert_eq!(recovered.target, active.target);
+    let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
 }
 
 fn assert_private_audio() {
@@ -908,6 +1025,9 @@ exec "$LOGILUX_REAL_PACTL" "$@"
     assert!(failed.playback.error.is_some());
     assert_eq!(failed.voice.output, mic);
     fs::remove_file(fault).unwrap();
+    let retry = start(&client, &profile, DEVICE_ID, &platform.sink).unwrap_err();
+    assert!(retry.to_string().contains("Stop EQ to finish cleanup"));
+    assert_eq!(leftovers(), 1);
     let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(stopped.phase, "Stopped");
     assert!(stopped.error.is_none());

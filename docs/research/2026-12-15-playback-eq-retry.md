@@ -19,10 +19,20 @@ An explicit Start accepted the new object with a different serial.
 A delayed PulseAudio inventory check exercised the intermediate stopping
 state and retained the timeout after cleanup finished. A blocked audio
 server kept its recovery record. A failed startup needed another Stop
-after its injected cleanup fault cleared. The microphone continued
-processing throughout that separate test.
+after its injected cleanup fault cleared. The service test also replaced the
+output during an active session and accepted Start without a preceding
+Stop. The same microphone kept processing through both service tests.
 
-The native desktop fixture simulates a timeout, releases the old route and
-verifies the error and enabled Start control. The screenshot uses a
-synthetic headset. No physical headset routing was changed.
+A private test paused WirePlumber and terminated the direct stereo helper
+with its graph attached. Start and automatic service replacement stayed
+blocked while the old graph could still be present. After WirePlumber
+resumed, Stop verified that the exact graph had detached and Start worked
+again on the original output. The live service retains the unconfirmed
+stereo target until it can verify cleanup. Physical headset reconnection
+remains unverified.
+
+The X11 and Weston desktop fixtures simulated a timeout, verified the
+error and used the enabled Start control after retirement. The full X11
+sequence also passed at 940 × 640, where the direct output guidance is now
+above the graph. The screenshots use a synthetic headset.
 [Headphones design and screenshot](../desktop-design.md#headphones-09-candidate).

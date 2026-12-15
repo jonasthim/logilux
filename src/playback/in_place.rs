@@ -24,6 +24,35 @@ pub(super) struct InPlaceRoute {
     helper: PathBuf,
     child: process::AudioHelper,
     surround: Option<String>,
+    needs_detach_check: bool,
+}
+
+pub(crate) struct StereoCleanup {
+    endpoint: OutputTarget,
+    instance: Uuid,
+    helper: PathBuf,
+}
+
+impl StereoCleanup {
+    pub(crate) fn verify(&self, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
+        let reply = process::output(
+            command(
+                &self.helper,
+                "verify-eq-detached",
+                &self.endpoint,
+                self.instance,
+                [0.; 10],
+            ),
+            deadline,
+            cancel,
+        )?;
+        if reply != b"Detached\n" {
+            return Err(Error::Protocol(
+                "Unexpected stereo EQ detachment reply".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub(super) enum Startup {
@@ -98,6 +127,7 @@ impl InPlaceRoute {
             helper: helper.to_owned(),
             child,
             surround: None,
+            needs_detach_check: false,
         })))
     }
 
@@ -167,6 +197,7 @@ impl InPlaceRoute {
                         helper: helper.to_owned(),
                         child,
                         surround: Some(spec),
+                        needs_detach_check: false,
                     }));
                 }
                 Ok(reply) if matches!(reply.as_slice(), b"ready\n" | b"inactive\n") => {
@@ -253,7 +284,9 @@ impl InPlaceRoute {
     pub(super) fn restore_stereo(&mut self, gains: [f32; 10], cancel: &AtomicBool) -> Result<()> {
         const RETRY_INTERVAL: Duration = Duration::from_millis(100);
         let deadline = Instant::now() + Duration::from_secs(4);
+        self.needs_detach_check = true;
         self.child.stop()?;
+        let cleanup = self.stereo_cleanup().expect("stereo route");
         loop {
             let now = Instant::now();
             let inventory = Pactl.call(
@@ -263,6 +296,20 @@ impl InPlaceRoute {
             )?;
             // Names can be reused after a reconnect. Only restore the observed sink.
             self.endpoint.require_current(&inventory)?;
+            if self.needs_detach_check {
+                match cleanup.verify(deadline.min(now + Duration::from_millis(800)), cancel) {
+                    Ok(()) => self.needs_detach_check = false,
+                    Err(_)
+                        if !cancel.load(Ordering::Acquire)
+                            && deadline.saturating_duration_since(Instant::now())
+                                > RETRY_INTERVAL =>
+                    {
+                        thread::sleep(RETRY_INTERVAL);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
             let error = match Self::try_start(
                 &self.helper,
                 self.endpoint.clone(),
@@ -297,8 +344,23 @@ impl InPlaceRoute {
         }
     }
 
+    pub(super) fn stereo_cleanup(&self) -> Option<StereoCleanup> {
+        self.surround.is_none().then(|| StereoCleanup {
+            endpoint: self.endpoint.clone(),
+            instance: self.instance,
+            helper: self.helper.clone(),
+        })
+    }
+
     pub(super) fn close(&mut self, deadline: Instant) -> Result<()> {
-        self.child.release(deadline)
+        let release = self.child.release(deadline);
+        if (self.needs_detach_check || release.is_err())
+            && let Some(cleanup) = self.stereo_cleanup()
+        {
+            cleanup.verify(deadline, &AtomicBool::new(false))
+        } else {
+            release
+        }
     }
 }
 

@@ -501,6 +501,12 @@ pub(super) fn start(spec: Spec) -> Result<()> {
     start_effect(Effect::playback(spec)?, false, None)
 }
 
+pub(super) fn verify_stereo_detached(spec: Spec) -> Result<()> {
+    verify_detached(Effect::playback(spec)?, None, None)?;
+    println!("Detached");
+    Ok(())
+}
+
 pub(super) fn start_microphone(spec: MicrophoneSpec, handoff: bool) -> Result<()> {
     start_effect(Effect::microphone(spec.clone())?, handoff, Some(&spec))
 }

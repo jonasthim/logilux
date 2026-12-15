@@ -210,6 +210,7 @@ pub struct Service {
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
     playback_job: Option<crate::playback::PlaybackJob>,
+    playback_stereo_cleanup: Option<crate::playback::StereoCleanup>,
     last_playback_status: crate::playback::PlaybackStatus,
     playback_follow_notice: Option<&'static str>,
     audio_helper: PathBuf,
@@ -367,6 +368,7 @@ impl Service {
                 ..Default::default()
             },
             playback_job: None,
+            playback_stereo_cleanup: None,
             playback_follow_notice: None,
             last_playback_status: crate::playback::PlaybackStatus {
                 phase: if playback_cleanup_error.is_some() {
@@ -1133,8 +1135,19 @@ impl Service {
         self.playback_follow_notice = None;
         if let Some(mut job) = self.playback_job.take() {
             self.last_playback_status = job.stop();
+            self.playback_stereo_cleanup = job.take_stereo_cleanup();
         } else if self.last_playback_status.phase == "Failed" {
-            match crate::playback::recover_orphans(&self.state_dir) {
+            let cleanup = (|| {
+                if let Some(stereo) = &self.playback_stereo_cleanup {
+                    stereo.verify(
+                        std::time::Instant::now() + std::time::Duration::from_millis(850),
+                        &AtomicBool::new(false),
+                    )?;
+                    self.playback_stereo_cleanup = None;
+                }
+                crate::playback::recover_orphans(&self.state_dir)
+            })();
+            match cleanup {
                 Ok(()) => {
                     self.last_playback_status.error = None;
                     self.last_playback_status.phase = "Stopped".into();
@@ -1905,6 +1918,7 @@ impl Service {
     }
     fn info(&mut self) -> ServiceInfo {
         self.collect_finished_voice();
+        self.playback_status();
         ServiceInfo {
             build_version: BUILD_VERSION.into(),
             protocol_version: VERSION,
@@ -1916,10 +1930,7 @@ impl Service {
             pairing_active: self.pairing.active(),
             firmware_install_active: self.firmware_install.active(),
             voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
-            playback_active: self
-                .playback_job
-                .as_ref()
-                .is_some_and(|job| !job.is_finished()),
+            playback_active: self.playback_job.is_some() || self.playback_stereo_cleanup.is_some(),
             macro_active: !self.button_macros.is_empty()
                 || matches!(
                     self.keyboard_portal.status(),
@@ -2032,6 +2043,12 @@ impl Service {
                 if self.voice_cleanup_pending() {
                     return Err(Error::Unavailable(
                         "Microphone cleanup is still unverified. Keep the service open and retry Stop microphone.".into(),
+                    ));
+                }
+                self.stop_playback();
+                if self.playback_stereo_cleanup.is_some() {
+                    return Err(Error::Unavailable(
+                        "Playback EQ cleanup is still unverified. Keep the service open and retry Stop EQ.".into(),
                     ));
                 }
                 self.pairing.stop();
@@ -2854,10 +2871,15 @@ impl Service {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 let (config, owner) =
                     self.playback_settings(profile_id, &device_id, expected_revision)?;
-                self.playback_status();
+                let previous = self.playback_status();
                 if self.playback_job.is_some() {
                     return Err(Error::Unavailable(
                         "Stop the running playback EQ first".into(),
+                    ));
+                }
+                if previous.phase == "Failed" {
+                    return Err(Error::Unavailable(
+                        "Stop EQ to finish cleanup before starting again.".into(),
                     ));
                 }
                 let (physical, connections) =

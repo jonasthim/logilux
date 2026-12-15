@@ -80,8 +80,7 @@ impl Pending {
     fn confirms(&self, status: &PlaybackStatus) -> bool {
         match self {
             Self::Stop => {
-                (status.phase == "Stopped" && status.error.is_none())
-                    || (status.phase == "Failed" && status.error.is_some())
+                status.phase == "Stopped" || (status.phase == "Failed" && status.error.is_some())
             }
             Self::Start {
                 owner,
@@ -335,12 +334,15 @@ impl App {
             );
         }
         ui.label(RichText::new(self.playback_summary()).small().color(MUTED));
+        if same_owner && active.phase == "Running" {
+            let guidance = if active.in_place {
+                "EQ is active on your selected output."
+            } else {
+                "Select Logilux Headphones in your app or sound settings."
+            };
+            ui.label(RichText::new(guidance).small().color(MUTED));
+        }
         if same_owner && active.phase == "Running" && active.started_without_direct_policy {
-            ui.label(
-                RichText::new("Select Logilux Headphones in your app or sound settings.")
-                    .small()
-                    .color(MUTED),
-            );
             ui.label(
                 RichText::new("Direct audio component is not loaded.")
                     .small()
@@ -898,6 +900,26 @@ mod tests {
         assert!(!a.playback_stop_visible());
         assert!(a.editor.dirty);
     }
+    #[test]
+    fn stop_during_cleanup_accepts_the_original_runtime_error() {
+        let (mut a, requests, events, _state) = app();
+        let cause = "Playback output check timed out";
+        let mut active = status(&a, 2, [0.; 10]);
+        active.phase = "Stopping".into();
+        active.error = Some(cause.into());
+        a.editor.snapshot.playback = active.clone();
+        a.stop_playback_eq();
+        let stop = requests.recv().unwrap();
+        assert!(matches!(stop, Request::StopPlaybackEq));
+        active.phase = "Stopped".into();
+        reply(&mut a, &events, stop, Response::Playback(active));
+        assert!(a.playback_ui.error.is_none());
+        assert_eq!(a.notice, Some((cause.into(), true)));
+        assert_eq!(a.editor.snapshot.playback.error.as_deref(), Some(cause));
+        assert!(matches!(a.playback_intent(), Ok(Pending::Start { .. })));
+        assert!(requests.try_recv().is_err());
+    }
+
     #[test]
     fn playback_rejects_missing_output_feedback_microphones_and_other_running_owner() {
         let (mut a, requests, _, _state) = app();

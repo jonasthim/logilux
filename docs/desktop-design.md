@@ -532,8 +532,8 @@ connection. After a reconnect, the Gear entry waits for a new battery reading.
 [Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
 
 With the Logilux WirePlumber component loaded, stereo Playback EQ displays
-“EQ is active on your selected output.” The current system and app output
-selections continue to work. Bands at or above half the running sample rate
+“EQ is active on your selected output” beside the output name. The routing
+instructions stay above the graph at the minimum window size. Bands at or above half the running sample rate
 keep their saved values and take effect when the rate rises. A running
 virtual route displays the guidance for selecting Logilux Headphones.
 When stereo EQ starts while the component is

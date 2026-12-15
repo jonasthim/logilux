@@ -1,7 +1,7 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
     PlaybackConfig,
-    in_place::{InPlaceRoute, Startup},
+    in_place::{InPlaceRoute, Startup, StereoCleanup},
     processor::StereoEqStream,
     resources::RouteDirectory,
     route::{OwnedRoute, RouteObserver},
@@ -54,6 +54,7 @@ struct Shared {
     cancel: AtomicBool,
     stop_time: Mutex<Option<Instant>>,
     status: Mutex<PlaybackStatus>,
+    stereo_cleanup: Mutex<Option<StereoCleanup>>,
 }
 impl Shared {
     fn request_stop(&self) {
@@ -465,6 +466,12 @@ fn worker(
     }
     let cleanup = route.close(shared.cleanup_deadline());
     let cleanup_failed = cleanup.is_err();
+    if cleanup_failed
+        && let Route::InPlace(route) = &route
+        && let Ok(mut pending) = shared.stereo_cleanup.lock()
+    {
+        *pending = route.stereo_cleanup();
+    }
     let watch_result = watch.map_or(Ok(()), JoinHandle::join);
     let error = match (result, cleanup, watch_result) {
         (Ok(()), Ok(()), Ok(())) => None,
@@ -559,6 +566,7 @@ impl PlaybackJob {
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
+            stereo_cleanup: Mutex::new(None),
             status: Mutex::new(PlaybackStatus {
                 phase: "Starting".into(),
                 ..Default::default()
@@ -689,6 +697,10 @@ impl PlaybackJob {
     pub(crate) fn follow_error(&self) -> Option<&str> {
         self.follow.error()
     }
+    pub(crate) fn take_stereo_cleanup(&mut self) -> Option<StereoCleanup> {
+        self.shared.stereo_cleanup.lock().ok()?.take()
+    }
+
     pub fn stop(&mut self) -> PlaybackStatus {
         self.shared.request_stop();
         if let Some(worker) = self.worker.take()
@@ -725,6 +737,7 @@ mod tests {
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
+            stereo_cleanup: Mutex::new(None),
             status: Mutex::new(PlaybackStatus {
                 phase: "Running".into(),
                 owner: Some(current.clone()),
@@ -785,6 +798,7 @@ mod tests {
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
+            stereo_cleanup: Mutex::new(None),
             status: Mutex::new(PlaybackStatus::default()),
         });
         let job = PlaybackJob {
