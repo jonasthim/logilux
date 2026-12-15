@@ -601,7 +601,9 @@ leaves the selected output. **Checking the surround connection…** appears if
 Logilux temporarily cannot verify the policy’s receipt. While waiting or
 checking, the selected output stays pinned and **Stop EQ** stays available.
 Save can still record profile edits. **Update EQ** becomes available when a
-matching stream returns and the graph is verified.
+matching stream returns and the graph is verified. If the stream moves
+mid-update, the page keeps the last verified running revision and leaves the
+saved curve available for another Update.
 
 ![Synthetic Headphones waiting for a matching surround stream](images/in-place-playback/surround-waiting.png)
 

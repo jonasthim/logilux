@@ -1334,7 +1334,7 @@ exec "$folder/real-helper" "$@"
         )
     });
     let status_helper = direct.then(|| {
-        wrap_helper(
+        let directory = wrap_helper(
             r#"#!/bin/sh
 set -eu
 folder=${0%/*}
@@ -1344,9 +1344,18 @@ if [ "$1" = status-surround ] && [ -f "$folder/observation" ]; then
         timeout) exec sleep 1 ;;
     esac
 fi
+if [ "$1" = start-surround ]; then
+    exec python3 "$folder/surround_update_proxy.py" "$folder/real-helper" "$@"
+fi
 exec "$folder/real-helper" "$@"
 "#,
+        );
+        fs::write(
+            directory.path().join("surround_update_proxy.py"),
+            include_str!("support/surround_update_proxy.py"),
         )
+        .unwrap();
+        directory
     });
     // Both surround periods exceed an 8 KiB pipe even at 1024 frames.
     let _quantum = ForcedQuantum;
@@ -1692,6 +1701,40 @@ exec "$folder/real-helper" "$@"
             assert_eq!(Some(wait_for_stream()), original_stream);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
             measure(after, Some(initial_level));
+            if layout == PlaybackLayout::Surround51 {
+                let marker = status_helper
+                    .as_ref()
+                    .unwrap()
+                    .path()
+                    .join("move-before-update");
+                let request = (
+                    stream_index.parse::<u64>().unwrap(),
+                    sink_index("logilux_qa_baseline"),
+                );
+                fs::write(&marker, serde_json::to_string(&request).unwrap()).unwrap();
+                let error = update(&client, &profile, DEVICE_ID).unwrap_err();
+                assert!(
+                    !marker.exists(),
+                    "The test did not reach the native curve writer"
+                );
+                assert!(
+                    error.to_string().contains("matching surround stream"),
+                    "{error}"
+                );
+                wait_for_activity(SurroundActivity::WaitingForStream);
+                assert_eq!(snapshot(&client).playback.owner, applied.owner);
+                move_stream(server.output());
+                wait_for_activity(SurroundActivity::Attached);
+                assert_eq!(Some(wait_for_stream()), original_stream);
+                let previous = snapshot(&client).playback;
+                assert_eq!(previous.owner, applied.owner);
+                assert_eq!(previous.gains, applied.gains);
+                let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+                measure(after, Some(initial_level));
+                let accepted = playback(update(&client, &profile, DEVICE_ID).unwrap());
+                assert_eq!(accepted.owner.unwrap().revision, profile.revision);
+                assert_eq!(accepted.gains[5], 9.);
+            }
         }
 
         profile.devices.get_mut(DEVICE_ID).unwrap().playback_layout = PlaybackLayout::Stereo;

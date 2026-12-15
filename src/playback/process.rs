@@ -290,7 +290,7 @@ impl AudioHelper {
         gains: [f32; 10],
         deadline: Instant,
         cancel: &AtomicBool,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         check(deadline, cancel)?;
         if !self.is_ready()? {
             return Err(Error::Protocol(
@@ -302,9 +302,30 @@ impl AudioHelper {
             *bytes = gain.to_le_bytes();
         }
         self.writer()?.write_all(&frame)?;
-        self.expected = super::SURROUND_CURVE_VERIFIED.as_bytes();
-        self.acknowledgement.clear();
-        self.wait_ready(deadline, cancel)
+        let verified = super::SURROUND_CURVE_VERIFIED.as_bytes();
+        let deferred = super::SURROUND_CURVE_DEFERRED.as_bytes();
+        let mut reply = Vec::new();
+        loop {
+            check(deadline, cancel)?;
+            self.ensure_process_live()?;
+            let eof = read(
+                &mut self.readiness,
+                &mut reply,
+                verified.len().max(deferred.len()),
+            )?;
+            if reply == verified {
+                return Ok(true);
+            }
+            if reply == deferred {
+                return Ok(false);
+            }
+            if eof || (!verified.starts_with(&reply) && !deferred.starts_with(&reply)) {
+                return Err(Error::Protocol("Invalid surround EQ update reply".into()));
+            }
+            std::thread::sleep(
+                Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
+            );
+        }
     }
     pub(crate) fn stop(&mut self) -> Result<()> {
         if self.process.0.is_some() {

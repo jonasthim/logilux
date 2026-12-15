@@ -252,10 +252,7 @@ impl InPlaceRoute {
                 cancel,
             )?;
             return match status.as_slice() {
-                b"attached\n" => {
-                    self.child.update_surround(gains, deadline, cancel)?;
-                    Ok(true)
-                }
+                b"attached\n" => self.child.update_surround(gains, deadline, cancel),
                 b"ready\n" => Ok(false),
                 _ => Err(Error::Unavailable(
                     "Direct surround policy disconnected".into(),

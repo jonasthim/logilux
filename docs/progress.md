@@ -435,6 +435,16 @@ home. Settings now identifies missing or different staged payloads and
 offers an update. It also identifies a different native policy in standard
 system locations. [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
 
+## Keep the last verified surround curve if a stream moves during Update
+
+A generated 5.1 player moved after the service checked its attachment but
+before the active helper received the saved update. The helper used to stop
+when it could no longer verify the new curve. It now restores the previous
+curve after WirePlumber confirms that the graph has detached. The same player
+resumes that curve when it returns to the selected output. The saved update
+can then be applied and verified on the existing session.
+[Surround update verification](research/2026-12-11-spatial-playback-integration.md#moving-during-an-eq-update).
+
 ## Show when the selected output loses its surround stream
 
 The direct route now rechecks WirePlumber’s attachment receipt. Headphones

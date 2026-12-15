@@ -148,6 +148,25 @@ on the same stream before checking the policy receipt. If the route is
 unchanged, it retries the move within two seconds. Physical listening and
 broader player compatibility remain open.
 
+### Moving during an EQ update
+
+The fixture forwards the live EQ command to the native helper only after
+the original 5.1 player has moved to the second output. Previously the helper
+exited because WirePlumber could no longer verify the new gains, and the
+service released the direct session.
+
+When no compatible stream is attached and graph removal has finished,
+WirePlumber now acknowledges the latest requested revision as ready. An
+attached receipt still requires gain readback from the playing graph. If an
+update receives a ready receipt for its own revision, the helper restores the
+last verified gains and waits for the restoration receipt before deferring
+the update. An unconfirmed restoration still reports a route failure.
+
+The private test verified that the direct session kept the earlier saved
+revision, then measured that curve after the same player returned. It
+retried the saved update and verified the new gains on the existing session.
+The test used generated audio and no physical devices.
+
 ### Recovering from a late surround helper
 
 The service gives the direct surround helper a bounded trial before it starts

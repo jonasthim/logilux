@@ -27,6 +27,8 @@ pub(crate) struct PlaybackConfig {
 pub const HELPER_READY: &str = concat!("READY ", env!("CARGO_PKG_VERSION"), " 1\n");
 #[doc(hidden)]
 pub const SURROUND_CURVE_VERIFIED: &str = "Curve verified\n";
+#[doc(hidden)]
+pub const SURROUND_CURVE_DEFERRED: &str = "Curve deferred\n";
 pub const EQ_POLICY: &str = concat!("EQ_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
 
 /// Installed binaries and the portable AppDir keep the helper beside the app.

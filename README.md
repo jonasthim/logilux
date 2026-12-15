@@ -480,7 +480,8 @@ the saved revision. While using the regular headset output for surround, keep
 compatible audio playing through it when you choose **Update EQ**. If the stream
 ends or changes outputs, Headphones shows **Waiting for a matching surround
 stream**. The last confirmed curve resumes when a matching stream returns.
-Save remains available while waiting. **Stop EQ** remains in the header across
+If the stream moves during **Update EQ**, the saved edit stays available to
+apply again after the stream returns. Save remains available while waiting. **Stop EQ** remains in the header across
 navigation and pending startup. Stop before choosing
 a different running owner or output. System defaults are not changed. Outputs
 are associated through ALSA card metadata and the physical USB path, not their
