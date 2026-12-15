@@ -377,14 +377,12 @@ microphone processing again. The virtual input remains available during setup.
 [Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
 [Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
 
-After installing Logilux in an existing desktop session, sign out and back in
-to load the direct-audio component. The development build keeps these
-instructions visible on the Microphone page after you stop a session that
-started without direct audio. If your audio session stays running
-after sign-out, close calls and recordings and run
-`systemctl --user restart wireplumber.service` to reload it. If Logilux was
-using its virtual route, choose **Stop microphone**, then **Start microphone**
-to check for direct audio again. Select your usual microphone in the calling
+On a native installation, choose **Restart audio session…** when Logilux
+reports that direct audio was unavailable. Close calls and recordings first.
+Confirming reloads WirePlumber's installed policy and may briefly interrupt
+playback. On desktops without a systemd user WirePlumber service, sign out and
+back in to load it. If Logilux was using its virtual route, choose **Stop
+microphone**, then **Start microphone** to check for direct audio again. Select your usual microphone in the calling
 or recording app. When direct audio is unavailable, select **Logilux
 Microphone** in that app to hear the processed signal. If more than one Logilux policy advertises the same direct audio effect, the
 development build reports a conflict. Direct audio requires one policy owner
@@ -415,8 +413,7 @@ Stop first when moving from direct processing to an input that needs the
 virtual route.
 
 An audio session can keep an older WirePlumber policy after Logilux updates.
-If the Microphone page reports direct audio was unavailable, sign out and back
-in, then start processing again. [Upgrade verification](docs/research/2026-12-14-0.27-to-0.43-audio-upgrade.md).
+[Upgrade verification](docs/research/2026-12-14-0.27-to-0.43-audio-upgrade.md).
 
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an

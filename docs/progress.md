@@ -14,6 +14,13 @@ launcher cleanup check. Recreating the pathname cannot reuse that inode
 while the client is deciding whether a replacement launched.
 [Socket replacement verification](research/2026-12-15-service-socket-replacement.md).
 
+## Restart the audio session after upgrading the direct component
+
+Added a confirmed WirePlumber restart to the in-app recovery for native
+installations. Logilux checks the current user service before and after the
+restart. Start the effect again to verify routing on the usual device.
+[Implementation and verification](research/2026-12-15-restart-audio-session.md).
+
 ## Keep direct microphone recovery visible after Stop
 
 The Microphone page remembers when its last start needed the virtual input

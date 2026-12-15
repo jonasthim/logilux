@@ -14,6 +14,9 @@ struct JobResult {
 
 pub(super) struct Setup {
     installer: Option<Installer>,
+    restart_program: Option<&'static str>,
+    restart_job: Option<Receiver<crate::error::Result<()>>>,
+    pub(super) restart_confirmation: bool,
     readout: Option<Readout>,
     job: Option<Receiver<JobResult>>,
     active: bool,
@@ -22,8 +25,12 @@ pub(super) struct Setup {
 
 impl Default for Setup {
     fn default() -> Self {
+        let installer = Installer::from_running_app();
         Self {
-            installer: Installer::from_running_app(),
+            restart_program: installer.is_none().then(audio_session::systemctl).flatten(),
+            installer,
+            restart_job: None,
+            restart_confirmation: false,
             readout: None,
             job: None,
             active: false,
@@ -59,8 +66,42 @@ impl Setup {
 
 impl App {
     pub(super) fn direct_audio_setup_link(&mut self, ui: &mut egui::Ui) {
-        if self.portable_audio.available() && ui.button("Open direct audio setup").clicked() {
-            self.page = Page::Settings;
+        if self.portable_audio.available() {
+            if ui.button("Open direct audio setup").clicked() {
+                self.page = Page::Settings;
+            }
+        } else if self.portable_audio.restart_job.is_some() {
+            ui.label(RichText::new("Restarting audio…").small().color(MUTED));
+        } else if self.portable_audio.restart_program.is_some()
+            && ui.button("Restart audio session…").clicked()
+        {
+            self.portable_audio.restart_confirmation = true;
+        }
+    }
+
+    pub(super) fn audio_restart_dialog(&mut self, ctx: &egui::Context) {
+        let mut restart = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::unique("restart_audio_session")).show(ctx, |ui| {
+            ui.set_max_width(360.);
+            ui.heading("Restart audio session?");
+            ui.label("WirePlumber will reload its configuration. This can briefly interrupt calls, recordings and playback.");
+            ui.horizontal_wrapped(|ui| {
+                cancel = ui.button("Cancel").clicked();
+                restart = ui.add(widgets::primary("Restart audio")).clicked();
+            });
+        });
+        if restart || cancel || modal.should_close() {
+            self.portable_audio.restart_confirmation = false;
+        }
+        if restart && let Some(program) = self.portable_audio.restart_program {
+            let (tx, rx) = mpsc::channel();
+            let ctx = ctx.clone();
+            self.portable_audio.restart_job = Some(rx);
+            std::thread::spawn(move || {
+                let _ = tx.send(audio_session::restart(program));
+                ctx.request_repaint();
+            });
         }
     }
 
@@ -120,6 +161,24 @@ impl App {
 
     pub(super) fn poll_portable_audio(&mut self, ctx: &egui::Context) {
         let setup = &mut self.portable_audio;
+        match setup.restart_job.as_ref().map(Receiver::try_recv) {
+            Some(Ok(result)) => {
+                setup.restart_job = None;
+                self.notice = Some(match result {
+                    Ok(()) => (
+                        "Audio session restarted. Stop and start the Logilux effect again to check direct audio."
+                            .into(),
+                        false,
+                    ),
+                    Err(error) => (format!("Could not verify the audio restart. {error}"), true),
+                });
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                setup.restart_job = None;
+                self.notice = Some(("Could not verify the audio restart.".into(), true));
+            }
+            None | Some(Err(TryRecvError::Empty)) => {}
+        }
         let active = self.page == Page::Settings && ctx.input(|input| input.focused);
         setup.refresh_pending |= active && !setup.active;
         setup.active = active;

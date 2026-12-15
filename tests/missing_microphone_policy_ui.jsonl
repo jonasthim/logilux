@@ -8,5 +8,11 @@
 {"action":"assert_text","contains":["At the last start, direct audio was unavailable.","Sign out and back in to load the Logilux audio component","start the microphone again."],"absent":["Select Logilux Microphone","Open direct audio setup"]}
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"microphone-policy-stopped.png"}
+{"action":"click_text","text":"Restart audio session..."}
+{"action":"assert_text","contains":["Restart audio session?","briefly interrupt calls, recordings and playback"]}
+{"action":"move","x":2,"y":2}
+{"action":"capture","path":"restart-audio-session.png"}
+{"action":"key","keys":["Escape"]}
+{"action":"assert_text","contains":["At the last start, direct audio was unavailable.","Start microphone"],"absent":["briefly interrupt calls"]}
 {"action":"assert_ops","sequence":["StopMicrophone"],"counts":{"StartMicrophone":1,"StopMicrophone":1}}
 {"action":"quit"}
