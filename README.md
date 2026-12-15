@@ -777,6 +777,8 @@ commands before issuing the restart to the service you reviewed. Gear shows
 any required device access setup after the upgrade. A newer service asks you
 to reopen the newer app.
 The app checks both package and protocol versions before using the service.
+The development service makes its socket visible after its private permissions
+are set, so a connection arriving during startup can wait for it to be ready.
 Interrupted upgrade transactions restore the old listener on the next launch.
 AppImages launch their daemon through the original AppImage, giving it a separate
 extraction lifetime. If startup times out after the replacement has opened its
