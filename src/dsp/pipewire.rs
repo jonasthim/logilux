@@ -13,6 +13,8 @@ pub const CONTROL_VERSION: f32 = 1.;
 /// Reduced graph-to-48 kHz frame ratio for direct microphone processing.
 pub const fn direct_microphone_rate_ratio(rate: u32) -> Option<(usize, usize)> {
     match rate {
+        16000 => Some((1, 3)),
+        24000 => Some((1, 2)),
         32000 => Some((2, 3)),
         44100 => Some((147, 160)),
         48000 => Some((1, 1)),
