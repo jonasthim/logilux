@@ -24,12 +24,13 @@ output during an active session and accepted Start without a preceding
 Stop. The same microphone kept processing through both service tests.
 
 A private test paused WirePlumber and terminated the direct stereo helper
-with its graph attached. Start and automatic service replacement stayed
-blocked while the old graph could still be present. After WirePlumber
-resumed, Stop verified that the exact graph had detached and Start worked
-again on the original output. The live service retains the unconfirmed
-stereo target until it can verify cleanup. Physical headset reconnection
-remains unverified.
+with its graph attached. It repeated the sequence with a replacement helper
+whose graph was attached before the service saw its readiness reply. Start
+and service replacement stayed blocked while either graph could still be
+present. Refusing the restart preserved the independent microphone. After
+WirePlumber resumed, Stop verified detachment and Start worked on the original
+output. The live service retains the attempted graph identity until it can
+verify cleanup. Physical headset reconnection remains unverified.
 
 The X11 and Weston desktop fixtures simulated a timeout, verified the
 error and used the enabled Start control after retirement. The full X11

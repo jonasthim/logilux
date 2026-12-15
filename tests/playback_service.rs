@@ -636,6 +636,17 @@ exec "$root/native" "$@"
 #[test]
 #[ignore = "requires an owned private WirePlumber and the built LADSPA module"]
 fn direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper() {
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
+    check_direct_eq_interruption(false);
+    check_direct_eq_interruption(true);
+}
+
+fn check_direct_eq_interruption(interrupt_replacement: bool) {
     use std::{
         process::Command,
         thread,
@@ -649,23 +660,48 @@ fn direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper() {
         }
     }
 
-    let _serial = SERIAL.lock().unwrap();
-    assert_private_audio();
-    assert_eq!(
-        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
-        Ok("1")
-    );
-    let server = RunningService::start();
+    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
+    let fixture = tempfile::tempdir_in(&runtime).unwrap();
+    let native = env!("CARGO_BIN_EXE_logilux-audio");
+    std::os::unix::fs::symlink(native, fixture.path().join("native")).unwrap();
+    let wrapper = fixture.path().join("helper");
+    fs::write(
+        &wrapper,
+        r#"#!/bin/sh
+root=${0%/*}
+if [ "$1" = start-eq ] && [ -f "$root/hold-next" ]; then
+    # Keep the readiness pipe open while the fixture withholds the receipt.
+    exec 3>&1
+    exec "$root/native" "$@" >> "$root/held-ready" 2>> "$root/held-errors"
+fi
+exec "$root/native" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let server = RunningService::start_with_helper(&wrapper);
     let client = server.client();
-    let profile = save(&client, Profile::new("Recover stereo graph").unwrap());
+    let mut profile = Profile::new("Recover stereo graph").unwrap();
+    profile
+        .devices
+        .insert(DEVICE_ID.into(), DeviceSettings::default());
+    let profile = save(&client, profile);
+    client
+        .request(Request::StartMicrophone {
+            source: "logilux_qa_baseline.monitor".into(),
+            profile_id: profile.id,
+            device_id: DEVICE_ID.into(),
+            expected_revision: profile.revision,
+        })
+        .unwrap();
+    let microphone = progressing_microphone(&client, 0);
     let active = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
     assert!(active.in_place);
-    let output = Command::new("pw-dump").output().unwrap();
-    assert!(output.status.success());
-    let registry: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
     let private_pid = |program: &str, lease: Option<&str>| {
         let expected = fs::canonicalize(program).unwrap();
+        let output = Command::new("pw-dump").output().unwrap();
+        assert!(output.status.success());
+        let registry: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
         registry
             .iter()
             .filter(|row| row["type"] == "PipeWire:Interface:Client")
@@ -693,10 +729,39 @@ fn direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper() {
             .expect("exact child in the private audio session")
     };
     let policy = private_pid("/usr/bin/wireplumber", None);
-    let helper = private_pid(env!("CARGO_BIN_EXE_logilux-audio"), Some(server.output()));
+    let original = private_pid(native, Some(server.output()));
+    let doomed = if interrupt_replacement {
+        fs::write(fixture.path().join("hold-next"), "").unwrap();
+        assert_eq!(unsafe { libc::kill(original, libc::SIGKILL) }, 0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let ready = fs::read_to_string(fixture.path().join("held-ready"));
+            if ready
+                .as_deref()
+                .is_ok_and(|ready| ready == logilux::playback::HELPER_READY)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "replacement graph did not attach: {ready:?}; helper: {:?}; status: {:?}",
+                fs::read_to_string(fixture.path().join("held-errors")),
+                snapshot(&client).playback
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        let replacement = private_pid(native, Some(server.output()));
+        assert_ne!(replacement, original);
+        replacement
+    } else {
+        original
+    };
     assert_eq!(unsafe { libc::kill(policy, libc::SIGSTOP) }, 0);
     let paused = ResumePolicy(policy);
-    assert_eq!(unsafe { libc::kill(helper, libc::SIGKILL) }, 0);
+    assert_eq!(unsafe { libc::kill(doomed, libc::SIGKILL) }, 0);
+    if interrupt_replacement {
+        fs::remove_file(fixture.path().join("hold-next")).unwrap();
+    }
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         let state = snapshot(&client).playback;
@@ -717,6 +782,10 @@ fn direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper() {
             .to_string()
             .contains("Playback EQ cleanup is still unverified")
     );
+    assert_eq!(
+        progressing_microphone(&client, microphone.frames).output,
+        microphone.output
+    );
     drop(paused);
     let detached = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(detached.phase, "Stopped", "{detached:?}");
@@ -726,6 +795,7 @@ fn direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper() {
     assert_eq!(recovered.target, active.target);
     let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
+    client.request(Request::StopMicrophone).unwrap();
 }
 
 fn assert_private_audio() {

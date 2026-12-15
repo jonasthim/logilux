@@ -1159,6 +1159,16 @@ impl Service {
             self.last_playback_status.error = None;
         }
     }
+    fn require_stereo_cleanup_for_shutdown(&self) -> Result<()> {
+        if self.playback_stereo_cleanup.is_some() {
+            return Err(Error::Unavailable(
+                "Playback EQ cleanup is still unverified. Keep the service open and retry Stop EQ."
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn playback_status(&mut self) -> crate::playback::PlaybackStatus {
         if self
             .playback_job
@@ -2039,6 +2049,11 @@ impl Service {
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                self.playback_status();
+                if self.playback_stereo_cleanup.is_some() {
+                    self.stop_playback();
+                    self.require_stereo_cleanup_for_shutdown()?;
+                }
                 self.stop_voice();
                 if self.voice_cleanup_pending() {
                     return Err(Error::Unavailable(
@@ -2046,11 +2061,7 @@ impl Service {
                     ));
                 }
                 self.stop_playback();
-                if self.playback_stereo_cleanup.is_some() {
-                    return Err(Error::Unavailable(
-                        "Playback EQ cleanup is still unverified. Keep the service open and retry Stop EQ.".into(),
-                    ));
-                }
+                self.require_stereo_cleanup_for_shutdown()?;
                 self.pairing.stop();
                 self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
@@ -2920,6 +2931,7 @@ impl Service {
                 {
                     return Err(Error::Unavailable("This audio output is not associated with the selected device; refresh its audio profile".into()));
                 }
+                let mut pending_stereo = None;
                 let job = match crate::playback::PlaybackJob::start_with_target_until(
                     &self.state_dir,
                     target,
@@ -2927,9 +2939,11 @@ impl Service {
                     owner.clone(),
                     &self.audio_helper,
                     deadline,
+                    &mut pending_stereo,
                 ) {
                     Ok(job) => job,
                     Err(error) => {
+                        self.playback_stereo_cleanup = pending_stereo;
                         // A failed start can leave an export awaiting confirmed
                         // cleanup. Keep the error visible and allow explicit
                         // Stop to retry recovery even though no job was returned.

@@ -400,8 +400,9 @@ while retaining the audio endpoints. The guarded daemon child runs as part
 of its parent case. The in-place audio suite also replaces a synthetic
 playback output with another object of the same name. The old EQ stops and
 an explicit Start verifies the replacement. A separate direct stereo test
-pauses the private WirePlumber process, ends the EQ helper and verifies
-that Start and service replacement wait for the old graph to detach.
+pauses the private WirePlumber process and ends the EQ helper. Start
+and service replacement wait for detachment, even if a replacement helper
+attached its graph before reporting readiness.
 
 The Ubuntu 26.04 and Arch runs each pass the baseline `compiled-inputs.json`
 to `--compare-receipt`. A changed app, helper or test hash fails the check.
