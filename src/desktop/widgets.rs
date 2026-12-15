@@ -285,9 +285,23 @@ pub(super) fn row(
     r
 }
 pub(super) fn toggle(ui: &mut egui::Ui, value: &mut bool, text: &str) -> egui::Response {
+    toggle_button(ui, value, text, false)
+}
+
+pub(super) fn state_toggle(ui: &mut egui::Ui, value: &mut bool, label: &str) -> egui::Response {
+    toggle_button(ui, value, label, true)
+}
+
+fn toggle_button(
+    ui: &mut egui::Ui,
+    value: &mut bool,
+    label: &str,
+    show_state: bool,
+) -> egui::Response {
+    let width_label = if show_state { "Off" } else { label };
     let w = ui
         .painter()
-        .layout_no_wrap(text.into(), egui::FontId::proportional(13.), TEXT)
+        .layout_no_wrap(width_label.into(), egui::FontId::proportional(13.), TEXT)
         .size()
         .x
         + 44.;
@@ -302,7 +316,7 @@ pub(super) fn toggle(ui: &mut egui::Ui, value: &mut bool, text: &str) -> egui::R
         r.mark_changed();
     }
     r.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, text)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, label)
     });
     let track = egui::Rect::from_center_size(
         Pos2::new(r.rect.left() + 16., r.rect.center().y),
@@ -325,7 +339,11 @@ pub(super) fn toggle(ui: &mut egui::Ui, value: &mut bool, text: &str) -> egui::R
     ui.painter().text(
         Pos2::new(track.right() + 8., track.center().y),
         egui::Align2::LEFT_CENTER,
-        text,
+        if show_state {
+            if *value { "On" } else { "Off" }
+        } else {
+            label
+        },
         egui::FontId::proportional(13.),
         TEXT,
     );

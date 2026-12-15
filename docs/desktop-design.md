@@ -436,7 +436,9 @@ camera provides no default.
 **Image processing** appears when the driver reports wide dynamic range,
 image stabilization or a sensor HDR mode. The switches and menu use the
 camera's reported values and the same live readback and Discard flow as the
-rest of Image. The HDR menu uses options provided by the driver.
+rest of Image. Switches show **On** or **Off** and expose the camera control's
+name to assistive technology. Long driver-provided names wrap within the
+control row. The HDR menu uses options provided by the driver.
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
 

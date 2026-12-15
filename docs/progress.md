@@ -1,3 +1,10 @@
+## Make camera switch states readable
+
+The Image page now shows **On** or **Off** for camera switches and wraps
+long driver control names. The image processing fixture checks both switch
+labels during preview and after Discard restores their original values.
+[Camera control checks](research/2026-12-12-camera-image-processing.md).
+
 ## Keep the focused Catalogue model visible
 
 The published 0.48.0 AppImage let Tab move focus below the Catalogue list

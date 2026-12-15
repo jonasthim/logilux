@@ -119,20 +119,29 @@ elif args.case=='close':
   {'action':'click_text','text':'Discard and close'},
   {'action':'assert_closed'},original,{'action':'assert_preview','counts':{'active':0}}]
 elif args.case=='processing':
+ def switch_labels(wide_range, stabilization):
+  return [
+   {'action':'assert_text','contains':[wide_range],'region':[1018,438,75,27]},
+   {'action':'assert_text','contains':[stabilization],'region':[1018,494,75,27]},
+  ]
  commands += [
   {'action':'assert_text','contains':['IMAGE PROCESSING','Wide dynamic range','Image stabilization','HDR sensor mode','Stop preview'],
    'absent':['HDR and stabilization']},
+  *switch_labels('Off','Off'),
   {'action':'click_text','text':'Sensor default'},
   {'action':'click_text','text':'Multi-exposure'},
   {'action':'assert_camera_hardware','id':0x009a0924,'value':3},
   {'action':'click_text','text':'Wide dynamic range','offset':[108,0]},
   {'action':'assert_camera_hardware','id':0x009a0915,'value':1},
+  *switch_labels('On','Off'),
+  {'action':'capture','path':'camera-processing.png'},
   {'action':'click_text','text':'Image stabilization','offset':[108,0]},
   {'action':'assert_camera_hardware','id':0x009a0916,'value':1},
-  {'action':'capture','path':'camera-processing.png'},
+  *switch_labels('On','On'),
   discard,{'action':'assert_camera_hardware','id':0x009a0924,'value':0},
   {'action':'assert_camera_hardware','id':0x009a0915,'value':0},
   {'action':'assert_camera_hardware','id':0x009a0916,'value':0},
+  *switch_labels('Off','Off'),
   {'action':'assert_camera_writes','count':6},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
 commands += [{'action':'quit'}]
