@@ -89,10 +89,14 @@ and period while editing. Breathing changes intensity, Cycle changes the
 accent colour together, and Wave moves colour across the illustration. Off
 leaves the accents dark. The illustration uses schematic lighting accents.
 The generic device illustration previews the effect on its panels.
+The editor uses one saved Cycle setting across zones that advertise either
+supported Cycle variant. Wave is available when every zone advertises its
+supported variant.
 Save the profile and choose **Apply to device** to change the supported
 hardware settings.
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
+[Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
@@ -440,9 +444,13 @@ camera provides no default.
 **Image processing** appears when the driver reports wide dynamic range,
 image stabilization or a sensor HDR mode. The switches and menu use the
 camera's reported values and the same live readback and Discard flow as the
-rest of Image. The HDR menu uses options provided by the driver.
+rest of Image. Switches show **On** or **Off** and expose the camera control's
+name to assistive technology. Long driver-provided names wrap within the
+control row. The HDR menu uses options provided by the driver.
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
+
+[Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
@@ -615,7 +623,9 @@ exact saved values, explicit request counts and the separate audio evidence.
 The Device tab reads installed versions on first visit for eligible HID
 connections. **Refresh versions** retries a read. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
-contact. A connection change invalidates the displayed result.
+contact. **Hardware revision · Device code** displays the raw hexadecimal
+value from Device Information when available. A connection change
+invalidates the displayed result.
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
 inventory and upgrade metadata. The button for that device shows
@@ -624,10 +634,10 @@ commands stay available. Cameras and audio devices can use this check without
 a HID interface. It shows available versions, an empty result, or why the
 device could not be matched. If fwupd changes the matching entry or installed
 version during the lookup, run **Check for updates** again. Select an offered
-version, review the device and both versions, then choose **Confirm firmware
-update**. Automatic device reads wait while the confirmation is visible, so
-they cannot disable the button during the click. **Back** dismisses the
-confirmation and resumes normal reads. The title bar shows **Updating
+version to open the review, even during an automatic device read. Review the
+device and both versions, then choose **Confirm firmware update** after any
+ongoing read finishes. New automatic reads wait while the review is visible.
+**Back** dismisses the confirmation and resumes normal reads. The title bar shows **Updating
 firmware** while the background service runs the operation. The service keeps
 status available during the update. Device operations and service restart wait
 until the update finishes. A verified result shows the installed version. A
@@ -735,7 +745,8 @@ grant keyboard access in **Macros** before arming a macro that contains text.
 Ending that permission stops text playback and restores its trigger buttons.
 Key-only macros can stay armed on the same device. Use **Restore
 button** in the panel or **Stop macro** in the title bar, including after
-leaving Assignments. If restoration fails, the panel offers **Retry restore**.
+leaving Assignments. A restore requested during an automatic device read runs
+when that read finishes. If restoration fails, the panel offers **Retry restore**.
 Stopping or observing a changed session clears the displayed mapping. Read the
 button again to see the restored settings. Arming lasts for the current session.
 If the original receiver slot no longer identifies the armed unit, restoration

@@ -13,6 +13,14 @@ confirmed the three fixture values, and used Discard to restore the prior
 values while preview remained open. The ordinary and minimum-window preview
 flows also passed on both backends.
 
+The newer fixture checks each switch's displayed **On** or **Off** state
+before editing, while previewing, and after Discard. It compares each label
+with the synthetic control's returned value. The screenshot shows wide
+dynamic range on while image stabilization is off.
+On the connected StreamCam, a read-only inventory returned 17 controls.
+It reported automatic white balance and continuous focus on and dynamic
+exposure frame rate off. That check opened no preview and changed no setting.
+
 The host StreamCam did not expose these three controls in its V4L2 inventory.
 The desktop tests use synthetic controls and generated video. Physical checks
 on a camera that exposes the controls, and Logitech-specific HDR and

@@ -22,10 +22,10 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. Extended DPI reads include all verified range pages and a DPI change preserves the current lift-off distance. An unavailable saved stage stays in the profile and offers the closest supported replacement.
 - If a paired mouse or keyboard is replaced during **Apply**, Logilux stops writing and reports the settings it already confirmed. Refresh the device before applying to the replacement.
-- The Lighting effect menu follows the options shared by all zones after a device read. The draft preview shows Static, Breathing, Cycle and Wave on the device illustration. Save the profile, then choose **Apply to device** to change the hardware. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
+- The Lighting effect menu follows the options shared by all zones after a device read. Each zone can use either advertised Cycle variant. Wave requires a supported Wave variant on every zone. A saved effect that the current zones cannot apply stays visible until you choose a replacement. The draft preview shows Static, Breathing, Cycle and Wave on the device illustration. Save the profile, then choose **Apply to device** to change the hardware.
 - A failed HID++ software control change tries to restore the previous onboard mode and lighting ownership on the same connection. If Logilux asks for a reconnect, reconnect the USB receiver for paired gear or reconnect the directly connected device. If automatic reads pause, the device page keeps the last successful read. Use **Read live settings** to read the device manually. After switching Linux accounts, reconnect the receiver or directly connected device before changing software lighting control.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
-- Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
+- Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its bootloader version and hardware revision code while the headset is off. Some PRO X 2 components report only the bootloader firmware version.
 - On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
 - Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. Writing G-SHIFT changes to the mouse remains open.
@@ -570,7 +570,8 @@ controls. Physical verification of this control is pending.
 **Image → Image processing** shows wide dynamic range, image stabilization and
 sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
-workflow. Availability depends on the camera and its Linux driver.
+workflow. Switches show **On** or **Off**, and long control names wrap at
+narrow widths. Availability depends on the camera and its Linux driver.
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
@@ -678,8 +679,9 @@ the macro editor and save it.
 Open **Assignments → Button macro** on a supported device. Select a button that supports temporary software reporting and a saved
 macro supported by your desktop session. Choose
 **Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
-title bar or **Restore button** in Assignments to stop and restore it. If
-restoration fails, choose **Retry restore** after resolving the device issue.
+title bar or **Restore button** in Assignments to stop and restore it. During
+an automatic device read, Logilux queues the restore. If restoration fails,
+choose **Retry restore** after resolving the device issue.
 
 The same session can be started and stopped from the CLI.
 
@@ -847,7 +849,9 @@ including Stop for running macros. The CLI equivalent is
 In the development build, **Device → Check for updates** offers an install
 button when fwupd supplies a supported upgrade for a direct Logitech USB
 device. Review the installed and target versions and choose **Confirm firmware
-update**. Automatic device reads pause while the confirmation is visible.
+update**. You can open the review during an automatic device read. That read
+finishes before confirmation becomes available, and new automatic reads wait
+while the confirmation is visible.
 Keep the device connected and follow any system prompts. Logilux
 shows the operation in the title bar and verifies the installed version after
 updating. If fwupd stages the upgrade or the device reconnects, run **Check for
