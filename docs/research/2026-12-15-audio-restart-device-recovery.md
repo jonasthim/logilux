@@ -1,0 +1,29 @@
+# Verify audio devices after restarting the session
+
+A native WirePlumber reload on CachyOS produced a new active process and
+loaded the Logilux microphone policy. The headset source and playback
+device were still absent and PipeWire exposed a dummy output. A second
+confirmed reload brought back the real headset. The direct microphone
+probe then passed on that input. This observation covers routing
+readiness. Actual speech was not recorded.
+
+After the user confirms **Restart audio session…**, Logilux records the
+current regular input and output defaults. If a direction uses the
+dummy device, a monitor or a Logilux virtual endpoint, it remembers the
+regular devices visible in that direction. Logilux verifies the new
+service process and allows up to eight seconds for the previous devices
+to appear in the PipeWire audio inventory. Device numbers can change
+when the audio services restart, so the check compares their names.
+[Audio inventory commands](https://manpages.ubuntu.com/manpages/noble/man1/pactl.1.html)
+
+If it cannot confirm the devices are available, the app directs the user
+to sound settings. It does not restart again automatically. When the
+devices are back, the next effect start still verifies the actual route.
+
+Nine Rust tests cover the restart transaction and device verification.
+A private X11 fixture emulated a successful user-service restart while the
+previous microphone stayed unavailable. The app displayed the sound settings
+notice after the wait expired. In a separate Wayland fixture, the microphone
+returned during the wait and the app prompted the user to retry the effect.
+Each fixture observed exactly one restart request. The test data came from
+the fixture and neither session accessed host audio.

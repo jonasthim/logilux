@@ -98,6 +98,12 @@ user service when direct audio is unavailable. The app verifies a new running
 WirePlumber process. Starting the effect again checks direct routing.
 [Audio restart verification](research/2026-12-15-restart-audio-session.md).
 
+The development build checks that the previous audio devices are visible
+after confirming the service restart. It reports a separate notice when
+device recovery cannot be confirmed.
+[Audio device recovery](research/2026-12-15-audio-restart-device-recovery.md).
+
+
 Switching between compatible direct microphone inputs keeps the verified
 replacement after the previous helper is reaped on timeout. Worker tests and
 a private PipeWire server cover the handoff, retained recorders and Stop.
