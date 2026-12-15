@@ -11,8 +11,7 @@ guidance now offers **Restart audio session…** for native installations with
 systemctl available. After explicit confirmation, Logilux checks that the
 current user session runs `wireplumber.service`, asks that user manager to
 restart it if it is active, and checks for a different active PID. The next
-Start checks the real effects graph. The AppImage retains its separate setup
-and sign-in workflow. [WirePlumber configuration](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration.html)
+Start checks the real effects graph. [WirePlumber configuration](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration.html)
 
 ## Verification
 
@@ -39,3 +38,32 @@ replaced the old process and loaded the updated component. A generated Robot
 signal then reached the original recorder on the original input, with the
 input and output defaults preserved. The guest had no hardware audio
 devices or network adapter.
+
+## Reload the AppImage setup
+
+The Settings card offers the confirmed restart after the staged files match
+the AppImage and the native policy check finds no conflicting system copy.
+On confirmation, Logilux checks the files again and requests a user manager
+configuration reload before restarting the running WirePlumber unit.
+The reload runs the manager's environment generators. Logilux checks the
+effective user manager environment for the exact staged configuration and
+LADSPA paths before it restarts WirePlumber. If either path is missing,
+Settings offers sign-in guidance while the current WirePlumber process
+continues running. [systemd environment generators](https://freedesktop.org/software/systemd/man/latest/systemd.environment-generator.html) · [systemd D-Bus manager interface](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html).
+
+In an isolated Arch guest with systemd 262.2 and WirePlumber 0.5.21, the
+running manager gained the portable paths only after the reload. The
+replacement WirePlumber process advertised the microphone policy marker.
+The PipeWire server kept its PID. This check measured policy discovery on
+the guest without recording audio.
+
+The synthetic X11 and Weston Wayland Settings fixtures verified that an
+outdated setup must be updated before the restart is offered. Each dismissed
+the confirmation, then reopened it and removed the staged files from another
+process before confirming. Settings reported the change and refreshed before
+any restart command. A separate X11 fixture confirmed the action through an
+emulated user manager and checked the reload, restart and replacement PID.
+When the simulated user manager omitted the staged paths, Logilux showed
+sign-in guidance after the configuration reload and sent no restart
+command. Another fixture staged matching files alongside a conflicting
+native policy and verified that Settings withheld the restart action.

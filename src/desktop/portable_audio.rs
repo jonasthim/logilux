@@ -27,7 +27,8 @@ impl Default for Setup {
     fn default() -> Self {
         let installer = Installer::from_running_app();
         Self {
-            restart_program: installer.is_none().then(audio_session::systemctl).flatten(),
+            restart_program: audio_session::systemctl()
+                .filter(|_| installer.is_none() || audio_session::portable_restart_available()),
             installer,
             restart_job: None,
             restart_confirmation: false,
@@ -70,12 +71,24 @@ impl App {
             if ui.button("Open direct audio setup").clicked() {
                 self.page = Page::Settings;
             }
-        } else if self.portable_audio.restart_job.is_some() {
+        } else {
+            self.audio_restart_control(ui, false);
+        }
+    }
+
+    fn audio_restart_control(&mut self, ui: &mut egui::Ui, primary: bool) {
+        if self.portable_audio.restart_job.is_some() {
             ui.label(RichText::new("Restarting audio…").small().color(MUTED));
-        } else if self.portable_audio.restart_program.is_some()
-            && ui.button("Restart audio session…").clicked()
-        {
-            self.portable_audio.restart_confirmation = true;
+        } else if self.portable_audio.restart_program.is_some() {
+            let label = "Restart audio session…";
+            let button = if primary {
+                widgets::primary(label)
+            } else {
+                egui::Button::new(label)
+            };
+            if ui.add(button).clicked() {
+                self.portable_audio.restart_confirmation = true;
+            }
         }
     }
 
@@ -85,6 +98,9 @@ impl App {
         let modal = egui::Modal::new(egui::Id::unique("restart_audio_session")).show(ctx, |ui| {
             ui.set_max_width(360.);
             ui.heading("Restart audio session?");
+            if self.portable_audio.available() {
+                ui.label("Your user service manager will reload the AppImage audio configuration.");
+            }
             ui.label("WirePlumber will reload its configuration. This can briefly interrupt calls, recordings and playback.");
             ui.horizontal_wrapped(|ui| {
                 cancel = ui.button("Cancel").clicked();
@@ -97,9 +113,20 @@ impl App {
         if restart && let Some(program) = self.portable_audio.restart_program {
             let (tx, rx) = mpsc::channel();
             let ctx = ctx.clone();
+            let installer = self.portable_audio.installer.clone();
             self.portable_audio.restart_job = Some(rx);
             std::thread::spawn(move || {
-                let _ = tx.send(audio_session::restart(program));
+                let result = if installer
+                    .as_ref()
+                    .is_some_and(|installer| !installer.ready_to_reload())
+                {
+                    Err(crate::error::Error::Unavailable(
+                        "Audio setup changed. Check Settings and try again.".into(),
+                    ))
+                } else {
+                    audio_session::restart(program, installer.as_ref())
+                };
+                let _ = tx.send(result);
                 ctx.request_repaint();
             });
         }
@@ -114,7 +141,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.label(title("Direct audio setup", 14.));
             ui.label(RichText::new(
-                "Use stereo EQ and microphone effects on your existing devices. Sign out and back in after setup.",
+                "Use stereo EQ and microphone effects on your existing devices.",
             ).color(MUTED).small());
             if self.portable_audio.job.is_some() {
                 ui.horizontal(|ui| {
@@ -126,7 +153,12 @@ impl App {
             let Some(files) = &self.portable_audio.readout else {
                 return;
             };
-            match files.status {
+            let status = files.status;
+            let different_native_policy = files.different_native_policy;
+            let can_restart = status == SetupStatus::Current
+                && !different_native_policy
+                && self.portable_audio.restart_program.is_some();
+            match status {
                 SetupStatus::NotInstalled => {}
                 SetupStatus::Current => {
                     ui.label(RichText::new("Audio files match this AppImage.").color(MUTED).small());
@@ -135,19 +167,34 @@ impl App {
                     ui.label(RichText::new("Update the audio files to match this AppImage.").color(MUTED).small());
                 }
             }
-            if files.different_native_policy {
+            if different_native_policy {
                 ui.label(RichText::new(
                     "The system-installed Logilux audio policy takes precedence in the standard setup. Install a native package that matches this AppImage, then sign out and back in.",
                 ).color(MUTED).small());
             }
-            let installed = files.status.installed();
+            if status == SetupStatus::Current && !different_native_policy && !can_restart {
+                ui.label(RichText::new("Sign out and back in to enable the audio component.").color(MUTED).small());
+            }
+            if self.portable_audio.restart_job.is_some() {
+                self.audio_restart_control(ui, true);
+                return;
+            }
+            let installed = status.installed();
             ui.horizontal_wrapped(|ui| {
+                if can_restart {
+                    self.audio_restart_control(ui, true);
+                }
                 let action = if installed {
                     "Update direct audio setup"
                 } else {
                     "Set up direct audio"
                 };
-                let install = if ui.add(widgets::primary(action)).clicked() {
+                let setup_button = if can_restart {
+                    egui::Button::new(action)
+                } else {
+                    widgets::primary(action)
+                };
+                let install = if ui.add(setup_button).clicked() {
                     true
                 } else if installed && ui.button("Remove setup").clicked() {
                     false
@@ -164,6 +211,7 @@ impl App {
         match setup.restart_job.as_ref().map(Receiver::try_recv) {
             Some(Ok(result)) => {
                 setup.restart_job = None;
+                setup.refresh_pending |= setup.available();
                 self.notice = Some(match result {
                     Ok(()) => (
                         "Audio session restarted. Stop and start the Logilux effect again to check direct audio."
@@ -198,8 +246,7 @@ impl App {
                             )
                         }
                         Ok(()) if files.status == SetupStatus::Current => (
-                            "Audio files match this AppImage. Sign out and back in to enable them."
-                                .into(),
+                            "Audio files updated.".into(),
                             false,
                         ),
                         Ok(()) if files.status == SetupStatus::NotInstalled => (

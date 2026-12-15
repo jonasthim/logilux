@@ -134,6 +134,12 @@ installations. Logilux checks the current user service before and after the
 restart. Start the effect again to verify routing on the usual device.
 [Implementation and verification](research/2026-12-15-restart-audio-session.md).
 
+The AppImage Settings card now offers the same confirmation once the staged
+files match and there is no conflicting native policy. In an isolated Arch
+guest, reloading the user configuration gave the replacement WirePlumber
+process the portable policy. PipeWire kept running throughout the reload.
+[AppImage reload verification](research/2026-12-15-restart-audio-session.md#reload-the-appimage-setup).
+
 ## Keep direct microphone recovery visible after Stop
 
 The Microphone page remembers when its last start needed the virtual input

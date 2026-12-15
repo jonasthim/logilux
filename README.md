@@ -195,9 +195,13 @@ installer keeps existing LADSPA search paths and gives a native
 Logilux package precedence. In the AppImage, open **Settings → Direct
 audio setup → Set up direct audio** to install the same component for
 your account. Settings identifies staged audio files that need an update
-to match this AppImage. **Update direct audio setup** replaces those files
-and **Remove setup** removes them. Sign out and back in to load the
-change. If Settings reports a different system-installed audio policy,
+to match this AppImage. **Update direct audio setup** replaces those files.
+When they match, choose **Restart audio session…** to reload the configuration
+on a systemd user session running WirePlumber. Close calls and recordings
+before confirming. The next time you start an effect, Logilux checks whether
+it can use your regular device. Sign out and back in if your desktop cannot
+reload the component this way. **Remove setup** removes the files and takes
+effect after signing out and back in. If Settings reports a different system-installed audio policy,
 install a native Logilux package that matches the AppImage before signing
 out. The native policy takes precedence in the standard setup, even after
 the AppImage audio files have been updated.
@@ -376,8 +380,9 @@ the PipeWire filters.
 
 In the development AppImage, if processing starts on **Logilux Microphone**
 because direct audio is unavailable, choose **Open direct audio setup** on the
-Microphone page. Run setup in Settings, sign out and back in, then start
-microphone processing again. The virtual input remains available during setup.
+Microphone page. Run setup in Settings and reload the audio session before
+starting microphone processing again. The virtual input remains available
+during setup.
 
 [Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
 [Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
@@ -453,7 +458,8 @@ to process. If the page says the direct audio component is not loaded, sign
 out and back in after installing, updating or setting it up, then start EQ
 again to use the regular output.
 In the development AppImage, **Open direct audio setup** takes you to the
-setup card in Settings while the current EQ session continues.
+setup card in Settings while the current EQ session continues. Use **Restart
+audio session…** once the files match, then start EQ again.
 If WirePlumber restarts during direct stereo playback, Logilux tries to
 restore the last applied curve on the same output. **Stop EQ** cancels the
 attempt. A disconnected output requires starting EQ on the new connection.
