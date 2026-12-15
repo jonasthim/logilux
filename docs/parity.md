@@ -108,6 +108,17 @@ A private service test rejects Start and Restart when a replacement reuses
 the original name. X11 and Wayland show that the old selection is unavailable.
 [Manual selection verification](research/2026-12-11-associated-microphone-input.md#verify-a-manual-choice-by-pipewire-serial).
 
+Chrome for Testing also kept one Opus stream open between two local
+WebRTC peers while microphone processing started, changed character
+and stopped. The receiving peer measured all four effects through the
+original generated input. [Browser call rehearsal](research/2026-12-15-firefox-microphone-recording.md#change-effects-while-browsers-are-already-recording).
+
+CachyOS 7.3.8 and 6.18.67 LTS passed live brightness edits through
+the Linux UVC driver with generated video. The same preview delivered
+the changed and restored image. A request using the old USB connection
+could no longer edit the reattached camera.
+[Kernel camera control verification](research/2026-12-15-camera-kernel-controls.md).
+
 The service client keeps a filesystem reference to the original socket while
 comparing it with the path during a connection or a failed launch. A
 replacement cannot reuse the original inode during either check.
