@@ -680,8 +680,9 @@ try:
     capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
    continue
   if action=='connect_fixture_camera':
-   assert all(entry['id']!='qa-background-camera' for entry in snapshot['devices'])
-   snapshot['devices']=[*snapshot['devices'],dict(camera,id='qa-background-camera',name='Background fixture camera')]
+   device_id=command.get('id','qa-background-camera')
+   assert all(entry['id']!=device_id for entry in snapshot['devices'])
+   snapshot['devices']=[*snapshot['devices'],dict(camera,id=device_id,name='Background fixture camera')]
    continue
   if action=='camera_reconnect':camera_generation+=1;continue
   if action=='assert_camera_writes':

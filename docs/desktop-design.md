@@ -29,6 +29,9 @@ for the exact successful save response. Failures, conflicts, removed destination
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
 Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
+The dock's Save profile button and Ctrl+S share the same eligibility check.
+An automatic device read lets one save queue. The dock continues to show the
+draft as unsaved until the service confirms the submitted revision and content.
 
 Explicit successful reads replace hardware observations and their timestamps.
 Failed reads, observed disconnection or changed USB/HID identity retire cached

@@ -15,6 +15,15 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
+## Keep profile saves available during automatic reads
+
+The published 0.48.0 app dropped Save profile clicks while a newly connected
+camera's settings read was in progress. The dock and Ctrl+S now share the same
+save guard. An in-flight automatic read permits one queued save, and its reply
+must still confirm the expected profile revision and content. Synthetic X11
+and Wayland fixtures hold a read for each save input, send that input twice,
+and verify two successive revisions with the requested Playback EQ values.
+
 ## Queue receiver gain changes during device refresh
 
 A hosted Wayland run lost an Apply input gain click when an automatic device

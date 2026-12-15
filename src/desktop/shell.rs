@@ -878,11 +878,12 @@ impl App {
                                         self.restart_voice();
                                     }
                                 } else {
+                                    let can_save = self.can_save_profile(ui.ctx());
                                     let save = if self.page == Page::Device && self.tab == DeviceTab::Image {
                                         // A fixed style keeps Apply stationary as live replies settle.
-                                        ui.add_enabled(self.can_save_profile(ui.ctx()), widgets::primary("1  Save profile"))
+                                        ui.add_enabled(can_save, widgets::primary("1  Save profile"))
                                     } else {
-                                        widgets::action(ui, self.editor.dirty && self.pending == 0 && !self.camera_live.busy(), "1  Save profile")
+                                        widgets::action(ui, can_save, "1  Save profile")
                                     };
                                     if save.clicked() {
                                         self.save(ui.ctx());
