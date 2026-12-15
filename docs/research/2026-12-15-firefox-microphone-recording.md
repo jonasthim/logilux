@@ -47,6 +47,29 @@ The same Firefox track and PulseAudio stream measured both Robot sidebands
 at every rate. The measurements confirm recovery after each change and do
 not bound the duration of a possible transition gap.
 
-The test covered local browser capture with generated audio. Physical speech,
+The first tests covered local browser capture with generated audio. Physical speech,
 remote call transport, other browsers and vendor DSP equivalence remain
 separate. [Dilla rehearsal with the original input and output](2026-12-15-0.54.0-private-rehearsal.md).
+
+## Change effects while browsers are already recording
+
+Separate tests opened the original default microphone before starting
+Logilux processing. Firefox 162.0 and Chrome for Testing 156.0.8078.4 kept
+their original browser track and PulseAudio recording stream. The measured
+signal followed Giant, Chipmunk, Robot and Radio, returned to the dry
+signal with Off, and stayed dry when processing stopped. Each test
+confirmed the same device list and default input and output.
+
+A third Chrome run measured the received end of a WebRTC call between two
+peers inside the private network namespace. The peers stayed connected
+using Opus and the same incoming audio stream throughout Start, all four
+effects, Off and Stop. In the received audio the 375 Hz input shifted to
+250 Hz with Giant and 562 Hz with Chipmunk. Robot produced 305 and 445 Hz
+sidebands. Radio reduced the 12 kHz tone relative to 375 Hz. Off and Stop
+both restored the dry signal to within 2% of its initial measured levels.
+
+This rehearsal used generated audio and the candidate AppImage from the
+exact 0.54.0 package run. The browser profile, permission and localhost
+peer setup were disposable. The loopback test involved no conferencing
+service, external peer or physical microphone.
+[Exact package run](https://github.com/jonasthim/logilux/actions/runs/49577170449).

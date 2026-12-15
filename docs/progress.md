@@ -8,6 +8,17 @@ package preview. The DEB, RPM, portable archive and AppImage also carried the
 same app, helper and DSP binaries. Physical speech remains open.
 [Firefox microphone verification](research/2026-12-15-firefox-microphone-recording.md).
 
+## Verify an open browser call and live camera edits
+
+A local Chrome WebRTC call stayed open as Logilux started microphone
+processing on the original input, changed all four character voices
+and stopped. The receiver measured each effect and restored dry levels.
+Two CachyOS kernels kept a generated UVC preview streaming through a
+brightness change and restore. Both rejected a write held for the
+previous USB connection.
+[Browser call rehearsal](research/2026-12-15-firefox-microphone-recording.md#change-effects-while-browsers-are-already-recording) ·
+[Camera control verification](research/2026-12-15-camera-kernel-controls.md).
+
 ## Verify the default input and output after an audio restart
 
 When the previous devices reappear, Logilux checks whether they are still
