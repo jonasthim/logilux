@@ -6,6 +6,16 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Keep the upgrade action when a service becomes busy
+
+The client rechecks the verified older service when it declines an automatic
+idle shutdown. A late camera adjustment now produces the regular upgrade
+notice with an explicit restart action and keeps the original service
+running. A private socket test reproduces the transition after both idle
+inspections and verifies that a separate refusal from an idle service still
+reports its original error. Synthetic X11 and Weston Wayland flows showed the
+camera adjustment and returned to Gear after the explicit restart.
+
 ## Publish and verify 0.52.0
 
 All nine downloads matched their published digests. The public AppImage passed

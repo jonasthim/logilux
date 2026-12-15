@@ -106,6 +106,12 @@ comparing it with the path during a connection or a failed launch. A
 replacement cannot reuse the original inode during either check.
 [Service socket verification](research/2026-12-15-service-socket-replacement.md).
 
+When an older service refuses an automatic idle shutdown, the development
+client checks that same service again and shows its busy upgrade notice if
+work started. A private socket fixture verifies that a late camera adjustment
+stays reserved and the upgrade offers an explicit restart. An idle service's
+unrelated refusal keeps its original error.
+
 Native packages offer an in-app restart of the already running WirePlumber
 user service when direct audio is unavailable. The app verifies a new running
 WirePlumber process. Starting the effect again checks direct routing.

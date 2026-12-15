@@ -1120,7 +1120,13 @@ and the button shows progress during the handoff. The normal device
 view and any required device access prompt return after a matching
 service answers with an inventory.
 
+If work starts between the initial idle check and the attempted shutdown,
+Gear shows the same upgrade screen after the client reads the active work
+from the older service.
+
 ![Synthetic upgrade notice showing a reserved microphone session](images/service-upgrade/active-microphone.png)
+
+![Synthetic upgrade notice after a camera adjustment starts during the idle check](images/service-upgrade/late-camera-adjustment.png)
 
 ## Application profiles
 

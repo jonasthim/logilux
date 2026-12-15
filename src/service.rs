@@ -2105,7 +2105,10 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, a profile button mapping, camera work a headset microphone adjustment or a receiver pairing reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable(
+                        "The service has active work reserved. Restart it explicitly to stop that work."
+                            .into(),
+                    ));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
