@@ -84,9 +84,13 @@ when Logilux reports that the first account owns the connection.
 Lighting lists the effects that the device advertises on every zone and shows
 the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
-effect appear in the editor. The device illustration shows the colour and
-brightness for Static and Breathing. Off, Cycle and Wave use neutral artwork.
-Wave shows brightness and period when every zone supports the same variant.
+effect appear in the editor. **Draft preview** uses the colour, brightness
+and period while editing. Breathing changes intensity, Cycle changes the
+accent colour together, and Wave moves colour across the illustration. Off
+leaves the accents dark. The illustration uses schematic lighting accents.
+The generic device illustration previews the effect on its panels.
+Save the profile and choose **Apply to device** to change the supported
+hardware settings.
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)

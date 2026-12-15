@@ -708,7 +708,7 @@ try:
    assert count>1000,('Camera image does not reflect verified control',value,count,color)
    continue
   if action=='camera_live_fixture':camera_live_mode=command['mode'];continue
-  if action=='assert_same_crop':
+  if action in ('assert_same_crop','assert_changed_crop'):
    region=list(map(int,command['region']));assert len(region)==4 and min(region)>=0 and min(region[2:])>0
    x,y,width,height=region;paths=command['paths'];assert len(paths)==2
    cropped=[]
@@ -718,7 +718,8 @@ try:
     cropped.append(path)
    compare=[shutil.which('magick'),'compare'] if shutil.which('magick') else [shutil.which('compare')]
    result=subprocess.run([*compare,'-metric','AE',*map(str,cropped),'null:'],capture_output=True,text=True)
-   assert result.returncode==0,('UI region changed',region,paths,result.stderr)
+   expected_code=0 if action=='assert_same_crop' else 1
+   assert result.returncode==expected_code,(action,region,paths,result.stderr)
    continue
   if action=='assert_preview_pixels':
    for name in command['paths']:

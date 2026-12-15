@@ -1007,6 +1007,15 @@ desktop flows verify saving Wave and preserving an unavailable saved effect
 on X11 and Wayland. Physical lighting acceptance remains open.
 [Lighting verification](research/device-families.md#lighting-effect-availability).
 
+## Preview draft lighting effects
+
+The Lighting illustration now animates Breathing, Cycle and Wave from the
+draft brightness and period. Static uses the chosen colour and Off leaves the
+accents dark. The renderer caches the device shape and accent mask, and
+only repaints the animation while the preview is visible and focused. The
+preview runs in the desktop and sends no device commands.
+[Synthetic Wave preview](images/lighting-effects/lighting-wave.png).
+
 ## Check what Linux offers for firmware updates
 
 The Device page and CLI query fwupd for a unique model match to a connected
