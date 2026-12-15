@@ -1,3 +1,11 @@
+## Publish and verify 0.51.0
+
+All nine downloads matched their published digests. A private upgrade
+rehearsal used the downloaded AppImage and the local 0.52.0 candidate.
+It kept the recorder and audio defaults through the handoff. The Arch
+recipe is available from the release.
+[0.51.0 acceptance](research/2026-12-15-0.51.0-release-acceptance.md).
+
 ## Publish and verify 0.50.0
 
 The stable workflow published the tested release commit after the audio and
