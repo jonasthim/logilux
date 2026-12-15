@@ -99,9 +99,11 @@ impl App {
             ui.set_max_width(360.);
             ui.heading("Restart audio session?");
             if self.portable_audio.available() {
-                ui.label("Your user service manager will reload the AppImage audio configuration.");
+                ui.label("Your user service manager will reload the AppImage audio configuration and restart PipeWire and WirePlumber, including PipeWire’s PulseAudio service if it is running.");
+            } else {
+                ui.label("WirePlumber will reload its configuration.");
             }
-            ui.label("WirePlumber will reload its configuration. This can briefly interrupt calls, recordings and playback.");
+            ui.label("This can briefly interrupt calls, recordings and playback.");
             ui.horizontal_wrapped(|ui| {
                 cancel = ui.button("Cancel").clicked();
                 restart = ui.add(widgets::primary("Restart audio")).clicked();

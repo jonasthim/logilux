@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const UNIT: &str = "wireplumber.service";
+const WIREPLUMBER: &str = "wireplumber.service";
+const PIPEWIRE: &str = "pipewire.service";
+const PIPEWIRE_PULSE: &str = "pipewire-pulse.service";
 
 pub(super) fn systemctl() -> Option<&'static str> {
     if unsafe { libc::geteuid() } == 0 {
@@ -97,25 +99,53 @@ fn restart_with(
     verify_environment: Option<impl FnOnce() -> Result<()>>,
     mut call: impl FnMut(&[&str]) -> Result<Vec<u8>>,
 ) -> Result<()> {
-    let status = ["show", "--property=ActiveState", "--property=MainPID", UNIT];
-    let before = active_pid(&call(&status)?)
+    let wireplumber = unit_pid(WIREPLUMBER, &mut call)?
         .ok_or_else(|| Error::Unavailable("WirePlumber is not running as a user service".into()))?;
-    let before = if let Some(verify_environment) = verify_environment {
+    if let Some(verify_environment) = verify_environment {
         call(&["daemon-reload"])?;
         verify_environment()?;
-        active_pid(&call(&status)?).ok_or_else(|| {
+        let wireplumber = unit_pid(WIREPLUMBER, &mut call)?.ok_or_else(|| {
             Error::Unavailable("WirePlumber stopped while reloading the user configuration".into())
-        })?
-    } else {
-        before
-    };
-    call(&["try-restart", UNIT])?;
-    if active_pid(&call(&status)?).is_some_and(|after| after != before) {
+        })?;
+        let pipewire = unit_pid(PIPEWIRE, &mut call)?.ok_or_else(|| {
+            Error::Unavailable(
+                "PipeWire is not running as a user service. Sign out and back in to enable the AppImage audio paths.".into(),
+            )
+        })?;
+        let pulse = unit_pid(PIPEWIRE_PULSE, &mut call)?;
+        // Restart in a single transaction so systemd can order the dependent services.
+        let mut command = vec!["try-restart", PIPEWIRE, WIREPLUMBER];
+        if pulse.is_some() {
+            command.push(PIPEWIRE_PULSE);
+        }
+        call(&command)?;
+        verify_restarted(PIPEWIRE, pipewire, &mut call)?;
+        verify_restarted(WIREPLUMBER, wireplumber, &mut call)?;
+        if let Some(pulse) = pulse {
+            verify_restarted(PIPEWIRE_PULSE, pulse, &mut call)?;
+        }
+        return Ok(());
+    }
+    call(&["try-restart", WIREPLUMBER])?;
+    verify_restarted(WIREPLUMBER, wireplumber, &mut call)
+}
+
+fn unit_pid(unit: &str, call: &mut impl FnMut(&[&str]) -> Result<Vec<u8>>) -> Result<Option<u32>> {
+    let status = ["show", "--property=ActiveState", "--property=MainPID", unit];
+    Ok(active_pid(&call(&status)?))
+}
+
+fn verify_restarted(
+    unit: &str,
+    before: u32,
+    call: &mut impl FnMut(&[&str]) -> Result<Vec<u8>>,
+) -> Result<()> {
+    if unit_pid(unit, call)?.is_some_and(|after| after != before) {
         Ok(())
     } else {
-        Err(Error::Unavailable(
-            "WirePlumber did not report a new running process".into(),
-        ))
+        Err(Error::Unavailable(format!(
+            "{unit} did not report a new running process"
+        )))
     }
 }
 
@@ -155,9 +185,14 @@ mod tests {
     fn checks_the_running_user_unit_before_and_after_the_restart() {
         let (result, calls) = run(false, &[ACTIVE, "", REPLACED]);
         assert!(result.is_ok());
-        let status = ["show", "--property=ActiveState", "--property=MainPID", UNIT];
+        let status = [
+            "show",
+            "--property=ActiveState",
+            "--property=MainPID",
+            WIREPLUMBER,
+        ];
         assert_eq!(calls[0], status);
-        assert_eq!(calls[1], ["try-restart", UNIT]);
+        assert_eq!(calls[1], ["try-restart", WIREPLUMBER]);
         assert_eq!(calls[2], status);
     }
 
@@ -179,17 +214,59 @@ mod tests {
     }
 
     #[test]
-    fn portable_setup_reloads_the_environment_before_restarting_wireplumber() {
-        let (result, calls) = run(true, &[ACTIVE, "", ACTIVE, "", REPLACED]);
+    fn portable_setup_reloads_the_environment_before_restarting_the_audio_services() {
+        let (result, calls) = run(
+            true,
+            &[
+                ACTIVE, "", ACTIVE, ACTIVE, ACTIVE, "", REPLACED, REPLACED, REPLACED,
+            ],
+        );
         assert!(result.is_ok());
         assert_eq!(calls[1], ["daemon-reload"]);
         assert_eq!(calls[0], calls[2]);
-        assert_eq!(calls[3], ["try-restart", UNIT]);
-        assert_eq!(calls[0], calls[4]);
+        assert_eq!(calls[3][3], PIPEWIRE);
+        assert_eq!(calls[4][3], PIPEWIRE_PULSE);
+        assert_eq!(
+            calls[5],
+            ["try-restart", PIPEWIRE, WIREPLUMBER, PIPEWIRE_PULSE]
+        );
+        for (before, after) in [(3, 6), (2, 7), (4, 8)] {
+            assert_eq!(calls[before], calls[after]);
+        }
+    }
 
-        let (result, calls) = run(true, &[ACTIVE, "", "ActiveState=inactive\nMainPID=0\n"]);
-        assert!(result.is_err());
-        assert_eq!(calls.len(), 3);
+    #[test]
+    fn portable_setup_requires_pipewire_and_leaves_inactive_pulse_audio_alone() {
+        let inactive = "ActiveState=inactive\nMainPID=0\n";
+        for (replies, expected_calls) in [
+            (vec![ACTIVE, "", inactive], 3),
+            (vec![ACTIVE, "", ACTIVE, inactive], 4),
+        ] {
+            let (result, calls) = run(true, &replies);
+            assert!(result.is_err());
+            assert_eq!(calls.len(), expected_calls);
+            assert!(!calls.iter().any(|args| args[0] == "try-restart"));
+        }
+        let (result, calls) = run(
+            true,
+            &[ACTIVE, "", ACTIVE, ACTIVE, inactive, "", REPLACED, REPLACED],
+        );
+        assert!(result.is_ok());
+        assert_eq!(calls[5], ["try-restart", PIPEWIRE, WIREPLUMBER]);
+        assert_eq!(calls.len(), 8);
+    }
+
+    #[test]
+    fn portable_setup_rejects_an_unchanged_core_or_pulse_process() {
+        let (result, _) = run(true, &[ACTIVE, "", ACTIVE, ACTIVE, ACTIVE, "", ACTIVE]);
+        assert!(result.unwrap_err().to_string().contains(PIPEWIRE));
+        let (result, _) = run(
+            true,
+            &[
+                ACTIVE, "", ACTIVE, ACTIVE, ACTIVE, "", REPLACED, REPLACED, ACTIVE,
+            ],
+        );
+        assert!(result.unwrap_err().to_string().contains(PIPEWIRE_PULSE));
     }
 
     #[test]

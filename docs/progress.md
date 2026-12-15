@@ -163,8 +163,11 @@ restart. Start the effect again to verify routing on the usual device.
 
 The AppImage Settings card now offers the same confirmation once the staged
 files match and there is no conflicting native policy. In an isolated Arch
-guest, reloading the user configuration gave the replacement WirePlumber
-process the portable policy. PipeWire kept running throughout the reload.
+guest, restarting WirePlumber alone exposed the policy but left the running
+PipeWire process without the portable DSP path. Restarting both services and
+PipeWire’s active PulseAudio service let Robot process the regular emulated
+ALSA input. The original post-restart recorder received the processed signal
+until Stop returned it to dry audio.
 [AppImage reload verification](research/2026-12-15-restart-audio-session.md#reload-the-appimage-setup).
 
 ## Keep direct microphone recovery visible after Stop

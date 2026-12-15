@@ -866,13 +866,17 @@ takes precedence, the card asks for a matching native package before
 signing out. The update confirmation keeps the native-policy warning visible
 after the staged files match. When the latest read reports matching files
 and no conflicting native policy, the card can offer **Restart audio
-session…**. The same confirmation explains the interruption and reloads the
-user configuration before restarting WirePlumber. Users can sign out and
-back in to load changes on other desktops or after removing the setup.
+session…**. The confirmation names the audio services and explains the
+interruption. It reloads the user configuration before restarting PipeWire
+and WirePlumber, including PipeWire’s PulseAudio service if it is running.
+Users can sign out and back in to load changes on other desktops or after
+removing the setup.
 Headphones and Microphone report the route actually used by the running
 effect.
 
 ![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
+
+![AppImage confirmation before restarting PipeWire and WirePlumber](images/appimage-audio-setup/restart-appimage-audio.png)
 
 ## AM microphone preset
 

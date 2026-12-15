@@ -196,9 +196,10 @@ Logilux package precedence. In the AppImage, open **Settings → Direct
 audio setup → Set up direct audio** to install the same component for
 your account. Settings identifies staged audio files that need an update
 to match this AppImage. **Update direct audio setup** replaces those files.
-When they match, choose **Restart audio session…** to reload the configuration
-on a systemd user session running WirePlumber. Close calls and recordings
-before confirming. The next time you start an effect, Logilux checks whether
+When they match, choose **Restart audio session…** to reload the user
+configuration and restart PipeWire and WirePlumber, including PipeWire’s
+PulseAudio service if it is running. Close calls and recordings before
+confirming. The next time you start an effect, Logilux checks whether
 it can use your regular device. Sign out and back in if your desktop cannot
 reload the component this way. **Remove setup** removes the files and takes
 effect after signing out and back in. If Settings reports a different system-installed audio policy,
