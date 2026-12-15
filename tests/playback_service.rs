@@ -3,7 +3,7 @@ use logilux::{
     audio::VolumeTarget,
     client::Client,
     error::Error,
-    model::{DeviceSettings, Profile},
+    model::{DeviceSettings, PlaybackLayout, Profile},
     playback::{PlaybackStatus, SurroundActivity},
     protocol::{Request, Response, Snapshot},
     service::Service,
@@ -1335,14 +1335,26 @@ fn saved_surround_formats_fall_back_after_the_late_helper_releases() {
     verify_surround_formats(SurroundStart::LateHelper);
 }
 
+#[test]
+#[ignore = "requires an owned private WirePlumber restart"]
+fn direct_surround_51_recovers_the_last_applied_curve_after_policy_restart() {
+    verify_surround_formats(SurroundStart::PolicyRestart(PlaybackLayout::Surround51));
+}
+
+#[test]
+#[ignore = "requires an owned private WirePlumber restart"]
+fn direct_surround_71_recovers_the_last_applied_curve_after_policy_restart() {
+    verify_surround_formats(SurroundStart::PolicyRestart(PlaybackLayout::Surround71));
+}
+
 enum SurroundStart {
     Export,
     Direct,
+    PolicyRestart(PlaybackLayout),
     LateHelper,
 }
 
 fn verify_surround_formats(mode: SurroundStart) {
-    use logilux::model::PlaybackLayout;
     use std::{
         process::{Command, Stdio},
         time::{Duration, Instant},
@@ -1366,7 +1378,17 @@ fn verify_surround_formats(mode: SurroundStart) {
 
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
-    let direct = matches!(mode, SurroundStart::Direct);
+    let restart = matches!(mode, SurroundStart::PolicyRestart(_)).then(|| {
+        let path =
+            std::path::PathBuf::from(std::env::var_os("LOGILUX_PRIVATE_WP_RESTART").unwrap());
+        let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
+        assert_eq!(path.parent(), runtime.parent());
+        path
+    });
+    let direct = matches!(
+        mode,
+        SurroundStart::Direct | SurroundStart::PolicyRestart(_)
+    );
     let wrap_helper = |script: &str| {
         let directory = tempfile::tempdir().unwrap();
         let helper = directory.path().join("helper");
@@ -1482,6 +1504,9 @@ exec "$folder/real-helper" "$@"
             "front-left,front-right,front-center,lfe,rear-left,rear-right,side-left,side-right",
         ),
     ] {
+        if matches!(mode, SurroundStart::PolicyRestart(selected) if selected != layout) {
+            continue;
+        }
         settings.playback_layout = layout;
         profile.devices.insert(DEVICE_ID.into(), settings.clone());
         profile = save(&client, profile);
@@ -1508,7 +1533,12 @@ exec "$folder/real-helper" "$@"
         let frequencies = [if direct { 1000.0 } else { 600.0 }, 1100.0, 1700.0, 2400.0];
         let count = positions.split(',').count();
         let data = server.state.path().join("surround.f32");
-        let frames: Vec<_> = (0..48000 * if direct { 12 } else { 4 })
+        let duration = match mode {
+            SurroundStart::PolicyRestart(_) => 20,
+            SurroundStart::Direct => 12,
+            _ => 4,
+        };
+        let frames: Vec<_> = (0..48000 * duration)
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
                     let sample = if channel < 4 {
@@ -1661,6 +1691,49 @@ exec "$folder/real-helper" "$@"
             assert_eq!(Some(wait_for_stream()), original_stream);
             assert_eq!(outputs(), before);
 
+            if let Some(restart) = &restart {
+                profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+                profile = save(&client, profile);
+                let policy_serial = || {
+                    let result = Command::new("pw-dump").output().unwrap();
+                    assert!(result.status.success());
+                    let inventory: Vec<serde_json::Value> =
+                        serde_json::from_slice(&result.stdout).unwrap();
+                    inventory.iter().find_map(|object| {
+                        let props = object
+                            .get("props")
+                            .or_else(|| object["info"].get("props"))?;
+                        (props["metadata.name"] == "logilux-in-place-surround-v1")
+                            .then(|| props["object.serial"].clone())
+                            .filter(|serial| !serial.is_null())
+                    })
+                };
+                let original_policy = policy_serial().expect("surround policy metadata");
+                fs::File::create(restart).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    let current = snapshot(&client).playback;
+                    assert_eq!(current.phase, "Running", "{current:?}");
+                    assert!(current.error.is_none(), "{current:?}");
+                    if policy_serial().is_some_and(|serial| serial != original_policy)
+                        && current.surround_activity == Some(SurroundActivity::Attached)
+                    {
+                        assert_eq!(current.gains, applied.gains);
+                        assert_eq!(current.owner, applied.owner);
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "Surround did not recover: {current:?}"
+                    );
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                assert_eq!(Some(wait_for_stream()), original_stream);
+                assert_eq!(outputs(), before);
+                let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+                measure(after, Some(initial_level));
+            }
+
             let stream_index = original_stream.as_ref().unwrap().0.to_string();
             let move_stream = |destination| {
                 let expected_sink = sink_index(destination);
@@ -1753,8 +1826,10 @@ exec "$folder/real-helper" "$@"
             move_stream("logilux_qa_baseline");
             wait_for_receipt("ready");
             wait_for_activity(SurroundActivity::WaitingForStream);
-            profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
-            profile = save(&client, profile);
+            if restart.is_none() {
+                profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+                profile = save(&client, profile);
+            }
             assert!(
                 update(&client, &profile, DEVICE_ID)
                     .unwrap_err()
@@ -1801,6 +1876,8 @@ exec "$folder/real-helper" "$@"
                 assert_eq!(previous.gains, applied.gains);
                 let after = fs::metadata(&capture).unwrap().len() as usize / 8;
                 measure(after, Some(initial_level));
+            }
+            if layout == PlaybackLayout::Surround51 || restart.is_some() {
                 let accepted = playback(update(&client, &profile, DEVICE_ID).unwrap());
                 assert_eq!(accepted.owner.unwrap().revision, profile.revision);
                 assert_eq!(accepted.gains[5], 9.);
