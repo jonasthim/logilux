@@ -26,6 +26,15 @@ A disposable Arch container also built and installed the public 0.46.0 AUR
 recipe from its verified assets. The installed package passed the same
 checks against the public 0.45.0 baseline, through service protocols 27
 and 28. Removing the package cleared the staged executable and audio policy.
+The first hosted run reached the active Arch upgrade and found that the
+replacement socket could reuse its predecessor's filesystem inode. The
+fixture now checks the kernel peer credentials and process start time. It
+requires the same daemon through refusal and a different daemon after an
+explicit restart. A private rerun with the 0.46.0 and 0.47.0 binaries reported
+the same inode to both checks. The old assertion failed and the new check
+passed while preserving the recorder and direct routing.
+[Hosted upgrade run](https://github.com/jonasthim/logilux/actions/runs/49434402484).
+
 Physical audio acceptance remains separate.
 [0.46.0 baseline](https://github.com/jonasthim/logilux/releases/tag/v0.46.0)
 · [0.47.0 candidate](https://github.com/jonasthim/logilux/pull/236).

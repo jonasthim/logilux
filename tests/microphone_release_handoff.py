@@ -50,6 +50,20 @@ def expected_profile_after_upgrade(profile, profile_schemas, expected_profile_sc
     return dict(profile, schema_version=expected_profile_schema)
 
 
+def service_peer(service):
+    credentials = struct.Struct('=iii')
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(4)
+        connection.connect(str(service))
+        peer = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, credentials.size)
+        pid, uid, _ = credentials.unpack(peer)
+        assert uid == os.getuid() and pid > 0, (pid, uid)
+        # Fields after the final parenthesis begin at field 3. Field 22 is the
+        # process start time, so comparing peers also handles PID reuse.
+        fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+        return pid, int(fields[19])
+
+
 def verify_idle_replacement(old, new, root, profile_schemas, expected_profile_schema):
     installed = root / 'installed'
     installed.mkdir()
@@ -69,27 +83,19 @@ def verify_idle_replacement(old, new, root, profile_schemas, expected_profile_sc
         assert result.returncode == 0, (args, result.stderr)
         return result.stdout
 
-    def peer():
-        with socket.socket(socket.AF_UNIX) as connection:
-            connection.settimeout(4)
-            connection.connect(str(service))
-            pid, uid, _ = struct.unpack('=iii', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            assert uid == os.getuid()
-            return pid
-
     install_pair(old)
     try:
         cli('profiles', 'create', 'Generated idle upgrade profile')
         [profile] = json.loads(cli('profiles', 'list'))
-        old_pid = peer()
-        original = Path(f'/proc/{old_pid}/exe')
+        old_peer = service_peer(service)
+        original = Path(f'/proc/{old_peer[0]}/exe')
         assert os.readlink(original) == str(executable)
         install_pair(new)
         assert os.readlink(original) == f'{executable} (deleted)'
-        assert peer() == old_pid
+        assert service_peer(service) == old_peer
         [loaded] = json.loads(cli('profiles', 'list'))
         assert loaded == expected_profile_after_upgrade(profile, profile_schemas, expected_profile_schema)
-        assert peer() != old_pid
+        assert service_peer(service) != old_peer
         wait_for(lambda: not original.exists(), 'Old executable remains live after idle upgrade')
     finally:
         if service.is_socket():
@@ -192,9 +198,11 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                 levels['old_robot'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['old_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
                 assert_route()
+                first_peer = service_peer(service)
                 first_inode = service.stat().st_ino
                 rejection = cli(new, 'profiles', 'list', allowed=False)
-                assert 'microphone' in rejection.lower() and service.stat().st_ino == first_inode, rejection
+                assert 'microphone' in rejection.lower(), rejection
+                assert service_peer(service) == first_peer, 'Refusal replaced the active daemon'
                 assert snapshot(old_identity, 'Snapshot')['voice']['phase'] == 'Processing'
                 levels['after_refusal'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['after_refusal'][hz] for hz in ('305.00', '445.00')) > 600, levels
@@ -212,7 +220,9 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                 new_identity = identify()
                 new_version = new_identity[0]
                 assert old_identity != new_identity, 'The fixture requires a different build version or service protocol'
-                assert service.stat().st_ino != first_inode
+                next_peer = service_peer(service)
+                assert next_peer != first_peer, 'The same daemon served both versions'
+                socket_inode_reused = service.stat().st_ino == first_inode
                 after = snapshot(new_identity, 'StartMicrophone', start_for(new_identity))['voice']
                 if expect_virtual_fallback:
                     assert not after['in_place'] and after['started_without_direct_policy'], after
@@ -246,6 +256,8 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                                       new_schema=profiles_after[0]['schema_version'],
                                       route='direct' if after['in_place'] else 'virtual',
                                       retained_recorder=stream_serial, idle_replaced=check_idle_upgrade,
+                                      old_service_pid=first_peer[0], new_service_pid=next_peer[0],
+                                      socket_inode_reused=socket_inode_reused,
                                       source=source_serial, defaults_unchanged=True, levels=levels)))
         finally:
             if service.exists():
