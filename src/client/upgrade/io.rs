@@ -46,7 +46,21 @@ pub fn validate_state(state: &Path) -> Result<()> {
     }
 }
 pub fn owned_socket(path: &Path) -> Result<Metadata> {
-    let m = fs::symlink_metadata(path)?;
+    check_owned_socket(fs::symlink_metadata(path)?)
+}
+
+pub(super) fn pin_owned_socket(path: &Path) -> Result<(File, Metadata)> {
+    // Keep an unlinked socket's inode alive until the path comparison completes.
+    // O_PATH only takes a filesystem reference. It does not open a connection.
+    let pin = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)?;
+    let metadata = check_owned_socket(pin.metadata()?)?;
+    Ok((pin, metadata))
+}
+
+fn check_owned_socket(m: Metadata) -> Result<Metadata> {
     if !m.file_type().is_socket()
         || m.uid() != unsafe { libc::geteuid() }
         || m.permissions().mode() & 0o077 != 0
@@ -136,7 +150,7 @@ fn connect_inner(
         Ok(())
     };
     check()?;
-    let before = owned_socket(path)?;
+    let (_pin, before) = pin_owned_socket(path)?;
     let bytes = path.as_os_str().as_bytes();
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     if bytes.len() >= address.sun_path.len() || bytes.contains(&0) {

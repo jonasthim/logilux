@@ -484,7 +484,7 @@ fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
     use std::os::unix::{fs::MetadataExt, process::CommandExt};
     io::remaining(deadline)?;
     let socket = state.join("service.sock");
-    let before = io::owned_socket(&socket).ok().map(|m| (m.dev(), m.ino()));
+    let before = io::pin_owned_socket(&socket).ok();
     let mut command = source.command(state);
     let cache = if source.appimage {
         use std::os::unix::fs::DirBuilderExt;
@@ -536,8 +536,11 @@ fn launch_with(state: &Path, source: &Launch, deadline: Instant) -> Result<()> {
         }
     };
     if result.is_err() {
-        let newly_exported =
-            io::owned_socket(&socket).is_ok_and(|m| Some((m.dev(), m.ino())) != before);
+        let newly_exported = io::owned_socket(&socket).is_ok_and(|current| {
+            before
+                .as_ref()
+                .is_none_or(|(_, old)| (current.dev(), current.ino()) != (old.dev(), old.ino()))
+        });
         let live = io::connect(&socket, Instant::now() + Duration::from_millis(100)).is_ok();
         if !newly_exported && !live {
             // SAFETY: this PID remains reserved by our unreaped child and was
@@ -773,6 +776,33 @@ mod tests {
             assert_eq!(compare_version(version, BUILD_VERSION), None);
         }
     }
+    #[test]
+    fn an_unlinked_socket_stays_distinct_from_its_replacement_while_pinned() {
+        use std::os::unix::fs::MetadataExt;
+
+        let state = tempfile::tempdir().unwrap();
+        let path = state.path().join("service.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let (pin, original) = io::pin_owned_socket(&path).unwrap();
+        drop(listener);
+        fs::remove_file(&path).unwrap();
+        let _replacement = UnixListener::bind(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let unlinked = pin.metadata().unwrap();
+        assert_eq!(unlinked.nlink(), 0);
+        assert_eq!(
+            (unlinked.dev(), unlinked.ino()),
+            (original.dev(), original.ino())
+        );
+        let current = io::owned_socket(&path).unwrap();
+        assert_ne!(
+            (original.dev(), original.ino()),
+            (current.dev(), current.ino())
+        );
+    }
+
     #[test]
     fn timed_out_appimage_launcher_reaps_its_owned_child_group() {
         let t = tempfile::Builder::new()

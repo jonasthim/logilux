@@ -80,6 +80,11 @@ metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a
 separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
 
+The service client keeps a filesystem reference to the original socket while
+comparing it with the path during a connection or a failed launch. A
+replacement cannot reuse the original inode during either check.
+[Service socket verification](research/2026-12-15-service-socket-replacement.md).
+
 Switching between compatible direct microphone inputs keeps the verified
 replacement after the previous helper is reaped on timeout. Worker tests and
 a private PipeWire server cover the handoff, retained recorders and Stop.
