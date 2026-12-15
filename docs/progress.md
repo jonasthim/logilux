@@ -1,3 +1,13 @@
+## Keep microphone effects usable on older PipeWire servers
+
+Ubuntu 26.04's PipeWire 1.6.2 applied Robot to the original microphone but
+omitted the controls Logilux needed to verify Start. The development build
+uses the virtual microphone below PipeWire 1.6.9. An Ubuntu package rehearsal
+verified the processed signal, unchanged defaults and removal on Stop. The
+private PipeWire 1.6.12 test verified direct processing and recovery through
+a WirePlumber restart while retaining the original recorder.
+[Microphone readback verification](research/2026-12-16-pipewire-microphone-readback.md).
+
 ## Publish and verify 0.56.0
 
 All five package targets passed. The nine public downloads matched their

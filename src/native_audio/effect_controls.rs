@@ -209,6 +209,7 @@ impl MicrophoneClock {
 struct Watch {
     effect: Effect,
     core_cookie: Option<u32>,
+    microphone_readback_supported: bool,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
     target_removed: bool,
@@ -445,6 +446,7 @@ fn connect_effect(
             target: None,
             target_removed: false,
             core_cookie: None,
+            microphone_readback_supported: false,
             policy: None,
             retirement_policy: None,
             policy_conflict: false,
@@ -487,10 +489,13 @@ pub(super) fn probe_microphone(spec: MicrophoneSpec) -> Result<()> {
 fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
     let mut session = connect(effect, false)?;
     session.sync()?;
-    let available = if session.policy_available() {
+    let microphone = matches!(session.state.effect.kind, Kind::Microphone(_));
+    let available = if microphone && !session.state.microphone_readback_supported {
+        "no"
+    } else if session.policy_available() {
         session.bind_target()?;
         if session.state.audio_convert
-            && (!matches!(session.state.effect.kind, Kind::Microphone(_))
+            && (!microphone
                 || (session.profiler_loaded
                     && session.state.profiler.is_some()
                     && session.verify_microphone_clock()?))
@@ -623,6 +628,9 @@ fn control_ready() -> Result<bool> {
 pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     let mut session = connect(Effect::microphone(spec)?, false)?;
     session.bind_target()?;
+    if !session.state.microphone_readback_supported {
+        return Err(unavailable(UNSUPPORTED_MICROPHONE_READBACK));
+    }
     if !session.policy_available() {
         return Err(unavailable(
             "WirePlumber in-place microphone policy is unavailable",
@@ -665,6 +673,9 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         .map(std::path::PathBuf::from);
     let server_cookie = if let Some(spec) = microphone {
         session.sync()?;
+        if !session.state.microphone_readback_supported {
+            return Err(unavailable(UNSUPPORTED_MICROPHONE_READBACK));
+        }
         let cookie = session
             .state
             .core_cookie
@@ -1885,10 +1896,30 @@ unsafe extern "C" fn discard(data: *mut c_void) {
 }
 
 unsafe extern "C" fn core_info(data: *mut c_void, info: *const pw::pw_core_info) {
-    if !info.is_null() {
+    if let Some(info) = unsafe { info.as_ref() } {
         let state = unsafe { &mut *data.cast::<Watch>() };
-        state.core_cookie = Some(unsafe { (*info).cookie });
+        state.core_cookie = Some(info.cookie);
+        state.microphone_readback_supported = !info.version.is_null()
+            && unsafe { CStr::from_ptr(info.version) }
+                .to_str()
+                .is_ok_and(supports_microphone_readback);
     }
+}
+
+const UNSUPPORTED_MICROPHONE_READBACK: &str =
+    "Direct microphone effects need PipeWire 1.6.9 or newer for control readback";
+
+fn supports_microphone_readback(version: &str) -> bool {
+    // PipeWire 1.6.9 removed the fixed Props buffer limit. Earlier 1.6
+    // releases can apply the full graph and still omit its controls.
+    let version = version.split('-').next().unwrap_or_default();
+    let mut parts = version.split('.');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some("1"), Some(minor), Some(patch), None)
+            if minor.parse::<u32>().ok().zip(patch.parse::<u32>().ok())
+                .is_some_and(|version| version >= (6, 9))
+    )
 }
 
 unsafe extern "C" fn done(data: *mut c_void, id: u32, seq: i32) {
@@ -2222,6 +2253,16 @@ fn serial(props: &serde_json::Map<String, serde_json::Value>) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_microphone_readback_requires_the_pipewire_props_buffer_fix() {
+        for version in ["0.3.48", "1.6.2", "1.6.8", "1.6", "", "1.6.invalid"] {
+            assert!(!supports_microphone_readback(version), "{version}");
+        }
+        for version in ["1.6.9", "1.6.12", "1.6.12-custom", "1.8.0"] {
+            assert!(supports_microphone_readback(version), "{version}");
+        }
+    }
 
     #[test]
     fn microphone_clock_records_rate_changes_even_when_the_clock_returns() {
