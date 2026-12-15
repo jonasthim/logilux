@@ -475,7 +475,7 @@ def serve():
      assert req['request']['data']=={'id':demo_macro['id'],'expected_revision':demo_macro['revision']}
      snapshot['macro_status']='Macro running';result={'Snapshot':snapshot}
     elif op=='StopMicrophone':
-     snapshot['voice'].update(phase='',settings=None,in_place_meter=False,frames=0,peak=0.)
+     snapshot['voice'].update(phase='',settings=None,applied_character=None,in_place_meter=False,frames=0,peak=0.)
      voice_baseline=None
      result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
@@ -513,6 +513,7 @@ def serve():
         phase='Waiting for audio'
       snapshot['voice'].update(phase=phase,input=source,output=source if in_place else 'Logilux Microphone',
                                effects_bypassed=voice_baseline['bypass'] or empty_effects,
+                               applied_character='off' if voice_baseline['bypass'] else voice_baseline.get('character','off'),
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,in_place_meter=False,
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],

@@ -44,6 +44,14 @@ impl Default for VoiceConfig {
     }
 }
 impl VoiceConfig {
+    pub(crate) fn applied_character(&self) -> character::CharacterVoice {
+        if self.bypass {
+            character::CharacterVoice::Off
+        } else {
+            self.character
+        }
+    }
+
     /// A legacy profile without Blue VO!CE settings still uses legacy DSP.
     pub fn effects_bypassed(&self) -> bool {
         self.bypass
@@ -55,6 +63,7 @@ impl VoiceConfig {
     }
 }
 pub struct VoiceStream {
+    applied_character: character::CharacterVoice,
     characters: Vec<character::CharacterProcessor>,
     blue_voice: Option<bluevoice::BlueVoiceStream>,
     high_pass: HighPass,
@@ -74,6 +83,7 @@ impl VoiceStream {
             ));
         }
         Ok(Self {
+            applied_character: config.applied_character(),
             characters: (0..channels)
                 .map(|_| character::CharacterProcessor::new(config.character))
                 .collect(),
@@ -102,6 +112,10 @@ impl VoiceStream {
 
     pub(crate) fn effects_bypassed(&self) -> bool {
         self.bypass
+    }
+
+    pub(crate) fn applied_character(&self) -> character::CharacterVoice {
+        self.applied_character
     }
 
     pub fn process_pcm(&mut self, data: &[u8]) -> Result<Vec<u8>> {

@@ -295,6 +295,10 @@ impl App {
         ui.label(RichText::new(help).small().color(MUTED));
         ui.add_space(12.);
         if self.voice_panel == VoicePanel::Character {
+            let applied = status
+                .applied_character
+                .filter(|_| matches!(status.phase.as_str(), "Processing" | "Waiting for audio"));
+            character_voice::heading(ui, applied);
             ui.add_enabled_ui(!config.bypass, |ui| {
                 *changed |= character_voice::controls(ui, config);
             });
