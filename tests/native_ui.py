@@ -208,6 +208,7 @@ VOICE_STAGE_FLAGS=(('high_pass_filter','enabled'),('multi_band_eq','enabled'),('
 def serve():
  global pairing_approval,firmware_approval
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
+ global microphone_poll_peak
  while not stop.is_set():
   try:c,_=listener.accept()
   except socket.timeout:continue
@@ -241,10 +242,12 @@ def serve():
     elif op=='StartCameraPreview':result={'CameraPreviewSession':preview.start(req['request']['data'],snapshot['devices'])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='MicrophoneStatus':
-     status=dict(snapshot['voice'])
-     if microphone_poll_peak is not None and status['phase']=='Processing':
-      status.update(in_place_meter=True,peak=microphone_poll_peak,frames=49152)
-     result={'MicrophoneStatus':status}
+     if microphone_poll_peak is not None and snapshot['voice']['phase']=='Processing':
+      # Only a meter poll advances the sample. Later snapshots must report
+      # the same sample, as both endpoints read the same live meter.
+      snapshot['voice'].update(in_place_meter=True,peak=microphone_poll_peak,frames=49152)
+      microphone_poll_peak=None
+     result={'MicrophoneStatus':snapshot['voice']}
     elif op=='SetAudioVolume':
      data=req['request']['data']
      sink=next(row for row in snapshot['audio'] if row['name']==data['sink'])
@@ -1077,7 +1080,7 @@ try:
    expect_read=command.get('expect_read')
    request_start=len(requests)
    if expect_read is not None:
-    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting','FirmwareUpdates')
+    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting','FirmwareUpdates','OnboardProfiles')
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
    if action=='click_text':
     hold_seconds=float(command.get('hold_before_release',.06 if expect_read else 0))

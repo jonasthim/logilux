@@ -1999,6 +1999,31 @@ mod tests {
     }
 
     #[test]
+    fn microphone_poll_reply_updates_the_live_meter() {
+        let (mut app, _requests, events, _state) = app();
+        let mut status = app.editor.snapshot.voice.clone();
+        status.in_place_meter = true;
+        status.frames = 49_152;
+        status.peak = 0.637;
+        app.microphone_poll_pending = true;
+        app.pending = 1;
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::MicrophoneStatus),
+                result: Ok(Response::MicrophoneStatus(status)),
+            })
+            .unwrap();
+
+        app.receive();
+
+        assert!(app.editor.snapshot.voice.in_place_meter);
+        assert_eq!(app.editor.snapshot.voice.frames, 49_152);
+        assert_eq!(app.editor.snapshot.voice.peak, 0.637);
+        assert!(!app.microphone_poll_pending);
+        assert_eq!(app.pending, 1);
+    }
+
+    #[test]
     fn global_stop_cancels_pending_restart() {
         let (mut a, requests, events, _t) = app();
         a.restart_voice();

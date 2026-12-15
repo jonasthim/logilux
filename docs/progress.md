@@ -1,3 +1,18 @@
+## Verify microphone meter samples and onboard profile refreshes
+
+The private microphone fixture now generates its next sample in response to a
+meter poll and carries it into subsequent full snapshots. The desktop reply
+test checks the displayed meter data and verifies that a meter reply leaves
+unrelated requests pending. The G-SHIFT draft fixture confirms that each read
+reaches the service before checking the draft reset. The tests still compare
+the entire edited backup and require zero hardware writes. The session-cleanup
+test also accepts a reaped child when it disappears during the status read.
+
+The combined 0.56.0 development build passed 53 microphone commands and 32
+G-SHIFT commands on each of X11 and Wayland with the updated fixtures.
+[Microphone CI failure](https://github.com/jonasthim/logilux/actions/runs/49635726068/job/152875178175) ·
+[G-SHIFT CI failure](https://github.com/jonasthim/logilux/actions/runs/49630763495/job/152856930050).
+
 ## Explain camera contention across preview startup
 
 The preview gives the same retry instruction if the selected camera refuses
