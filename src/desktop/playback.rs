@@ -365,7 +365,7 @@ impl App {
                     .color(MUTED),
             );
             let help = if self.portable_audio.available() {
-                "After setup, sign out and back in, then stop and start EQ."
+                "Load the component from Settings, then stop and start EQ."
             } else {
                 "After installing or updating Logilux, sign out and back in, then start EQ again."
             };
