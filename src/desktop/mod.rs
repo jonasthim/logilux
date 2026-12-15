@@ -349,10 +349,15 @@ impl App {
             }
         }
     }
+    fn foreground_idle(&self) -> bool {
+        // The worker can queue one user action behind a read-only device refresh.
+        self.pending == usize::from(self.automatic.in_flight())
+    }
+
     fn can_save_profile(&self, ctx: &egui::Context) -> bool {
         self.editor.dirty
             && !self.camera_live.busy()
-            && self.pending == 0
+            && self.foreground_idle()
             && self.copy_save.is_none()
             && !self.modal_open()
             && !self.palette_open

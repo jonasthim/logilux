@@ -6,8 +6,8 @@ use logilux::{
 
 const TAPS: usize = 64;
 const BLOCK: usize = 128;
-// A 32 kHz graph produces the most native frames per block.
-const NATIVE_BLOCK: usize = (BLOCK * 48_000).div_ceil(32_000);
+// A 16 kHz graph produces the most native frames per block.
+const NATIVE_BLOCK: usize = (BLOCK * 48_000).div_ceil(16_000);
 
 struct Resampler {
     input_rate: usize,
@@ -149,15 +149,20 @@ mod tests {
                 .sum();
             (power / analysis.len() as f64).sqrt()
         }
-        let (rate_32, native_32) = direct_microphone_rate_ratio(32000).unwrap();
-        let (rate_44, native_44) = direct_microphone_rate_ratio(44100).unwrap();
-        let (rate_96, native_96) = direct_microphone_rate_ratio(96000).unwrap();
-        for (rate, from, to, stopband) in [
-            (48000, native_32, rate_32, 19_000.0),
-            (48000, native_44, rate_44, 23_000.0),
-            (96000, rate_96, native_96, 31_000.0),
+        for (graph_rate, passband, stopband) in [
+            (16000, 6_000.0, 11_000.0),
+            (24000, 8_000.0, 14_500.0),
+            (32000, 12_000.0, 19_000.0),
+            (44100, 12_000.0, 23_000.0),
+            (96000, 12_000.0, 31_000.0),
         ] {
-            assert!((0.69..0.72).contains(&magnitude_at(12_000.0, rate, from, to)));
+            let (graph, native) = direct_microphone_rate_ratio(graph_rate).unwrap();
+            let (rate, from, to) = if graph_rate < 48000 {
+                (48000, native, graph)
+            } else {
+                (graph_rate as usize, graph, native)
+            };
+            assert!((0.69..0.72).contains(&magnitude_at(passband, rate, from, to)));
             assert!(magnitude_at(stopband, rate, from, to) < 0.015);
         }
     }

@@ -159,6 +159,8 @@ struct Daemon {
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
     for (graph_rate, source_rate) in [
+        (16000, 16000),
+        (24000, 24000),
         (32000, 32000),
         (44100, 44100),
         (48000, 48000),
@@ -170,7 +172,7 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
             verify_microphone_service_route(MicrophoneRoute::Direct, source_rate, channels);
         }
     }
-    let _clock = PrivateGraphRate::set(24000);
+    let _clock = PrivateGraphRate::set(12000);
     verify_microphone_service_route(MicrophoneRoute::VirtualUnsupportedClock, 48000, 1);
 }
 
