@@ -28,7 +28,7 @@ struct State {
     cancel_on_queue: Option<Arc<AtomicBool>>,
 }
 #[derive(Clone)]
-struct Script(Arc<Mutex<State>>, Arc<[u8]>);
+struct Script(Arc<Mutex<State>>, [Arc<[u8]>; 2]);
 impl Script {
     fn new() -> Self {
         Self(
@@ -55,7 +55,10 @@ impl Script {
                     error: false,
                 }),
             })),
-            Arc::from([16, 128, 235, 128]),
+            [
+                Arc::from([16, 128, 235, 128]),
+                Arc::from([16, 128, 235, 128]),
+            ],
         )
     }
     fn with_mjpeg(mut self) -> Self {
@@ -72,7 +75,8 @@ impl Script {
             state.length = bytes.len();
             state.dequeued.as_mut().unwrap().bytes_used = bytes.len();
         }
-        self.1 = bytes.into();
+        let payload: Arc<[u8]> = bytes.into();
+        self.1 = [payload.clone(), payload];
         self
     }
     fn event(&self, event: String) -> Result<()> {
@@ -121,7 +125,7 @@ impl StreamIo for Script {
         if let Some(flag) = &self.0.lock().unwrap().cancel_on_read {
             flag.store(true, Ordering::Release);
         }
-        Ok(&self.1)
+        Ok(&self.1[index as usize])
     }
     fn stream_off(&mut self) -> Result<()> {
         self.event("off".into())
@@ -234,14 +238,52 @@ fn flagged_frames_and_invalid_payloads_share_the_discard_limit() {
 }
 
 #[test]
-fn jpeg_dimensions_must_match_the_negotiated_layout() {
+fn sustained_jpeg_dimension_mismatches_exhaust_the_discard_limit() {
     let io = Script::new().with_mjpeg();
     io.0.lock().unwrap().format.width = 10;
     let mut engine = start(io.clone()).unwrap();
     let error = engine.next_frame(deadline()).unwrap_err();
-    assert!(error.to_string().contains("dimensions do not match"));
-    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 1);
+    assert!(
+        error
+            .to_string()
+            .contains("too many damaged or empty frames")
+    );
+    assert_eq!(io.events().iter().filter(|e| *e == "next").count(), 32);
     assert_eq!(io.events().last().unwrap(), "queue:0");
+}
+
+#[test]
+fn jpeg_at_the_old_resolution_does_not_end_preview() {
+    let mut io = Script::new().with_mjpeg();
+    let mut stale = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut stale)
+        .encode(&[64; 16 * 8 * 3], 16, 8, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let stale_len = stale.len();
+    let mut good = io.1[0].to_vec();
+    let length = good.len().max(stale_len);
+    good.resize(length, 0);
+    stale.resize(length, 0);
+    io.1 = [good.into(), stale.into()];
+    io.0.lock().unwrap().length = length;
+    let mut engine = start(io.clone()).unwrap();
+
+    let first = engine.next_frame(deadline()).unwrap().unwrap();
+    io.0.lock().unwrap().frames.push_back(Dequeued {
+        index: 1,
+        bytes_used: stale_len,
+        error: false,
+    });
+    let second = engine.next_frame(deadline()).unwrap().unwrap();
+    assert_eq!((second.width, second.height), (8, 8));
+    assert_eq!(first.rgb, second.rgb);
+    assert_eq!(first.session_id, second.session_id);
+    assert_eq!((first.sequence, second.sequence), (1, 2));
+    assert!(
+        io.events().ends_with(
+            &["next", "read:1", "queue:1", "next", "read:0", "queue:0"].map(str::to_owned)
+        )
+    );
 }
 
 #[test]

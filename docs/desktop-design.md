@@ -553,8 +553,9 @@ frame reaches an egui texture; errors, Stop and navigation clear it. Subscriptio
 waits until a route/snapshot change and its preview reconciliation finish, so a
 delayed response cannot start capture midway through navigation. The device
 name and preview status identify the current session. A transient truncated
-MJPEG or YUYV frame leaves the current image visible until a valid frame
-arrives. Sustained damage reaches the existing Error and Retry state.
+frame or an MJPEG frame at an old resolution leaves the current image visible
+until a valid frame arrives. Sustained frame loss reaches the existing Error
+and Retry state.
 [Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
 
 Start also records the current USB connection. If the camera reconnects before

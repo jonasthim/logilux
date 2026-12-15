@@ -1170,6 +1170,15 @@ frame, requeues the buffer and waits within the original deadline. The
 private camera helper fixture checks damaged JPEGs at startup, during live
 capture and through exhaustion and cleanup.
 [Preview recovery tests](research/2026-12-13-camera-payload-recovery.md).
+
+## Keep webcam preview running when a camera returns an old frame size
+
+Logilux 0.56.0 stopped a 720p preview when a generated UVC camera delivered a
+complete frame at 320 × 240. The development helper requeues bounded MJPEG
+frames with mismatched dimensions and waits for the next valid frame under
+the existing deadline and discard limit.
+[MJPEG resolution mismatch](research/2026-12-13-camera-payload-recovery.md#recover-after-an-mjpeg-resolution-mismatch).
+
 ## Use the measured de-popper and de-esser in microphone processing
 
 The shared 4:1 multiband stage uses narrower detection filters, wider gain
