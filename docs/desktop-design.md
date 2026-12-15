@@ -214,8 +214,16 @@ current rate. **Stop microphone** ends either route from the same controls.
 
 ![A synthetic live microphone with all cleanup and character effects off](images/in-place-microphone/microphone-all-effects-off.png)
 
+For native packages, **Restart audio session…** is available from the
+missing component message. The confirmation explains that the running audio
+session can be interrupted. A successful restart prompts the user to start
+the effect again and check direct routing. AppImage continues to show its
+audio setup action.
+
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png) ·
 [Reload instructions after stopping the synthetic microphone](images/in-place-microphone/microphone-policy-stopped.png)
+
+![Audio restart confirmation in the synthetic microphone fixture](images/in-place-microphone/restart-audio-session.png)
 
 [Synthetic AppImage microphone fallback with the Settings shortcut](images/in-place-microphone/appimage-microphone-direct-setup.png)
 
