@@ -4626,3 +4626,11 @@ Eight concurrent clients preserved the generated profile while replacing an
 idle service started by the published 0.53.0 AppImage.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497) ·
 [AppImage upgrade evidence](research/2026-12-15-0.54.0-private-rehearsal.md#publish-the-new-service-socket-during-a-concurrent-idle-upgrade).
+
+## Verify the published 0.54.0 release
+
+All nine public downloads matched their published SHA-256 digests. The stable
+AppImage kept an open Chrome call on the same regular microphone through all
+four character voices and Off, with generated audio. Generated UVC video also
+verified brightness updates, stale-write rejection and preview cleanup.
+[0.54.0 release acceptance](research/2026-12-15-0.54.0-release-acceptance.md).
