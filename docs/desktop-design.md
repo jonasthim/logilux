@@ -179,6 +179,8 @@ visible if disconnected, and a running input stays selected during processing.
 The screenshot uses a synthetic receiver and source.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png)
 
+## Microphone routing
+
 Direct effects depend on the live PipeWire graph and the installed audio
 component. A microphone advertising 32 or 96 kHz can stay selected in other
 apps when the graph supports direct effects. With direct effects ready, the
@@ -189,8 +191,8 @@ graph. **Activity unknown** appears while Logilux checks the connection or
 restores the effects graph, including between recordings. Recovery retries
 for up to four seconds on the same input. Stop stays available in all three
 states and cancels recovery.
-The virtual route identifies **Logilux
-Microphone** as the input to select in the other app. Automatic routing
+The title bar shows **Virtual mic** when the Microphone page points to
+**Logilux Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the
 page tells native package users who installed or updated Logilux to sign out
@@ -544,8 +546,8 @@ connection. After a reconnect, the Gear entry waits for a new battery reading.
 [Onboard read/profile distinction](images/v0.9.0/headphones-onboard-small.png)
 
 With the Logilux WirePlumber component loaded, stereo Playback EQ displays
-“EQ is active on your selected output.” The current system and app output
-selections continue to work. Bands at or above half the running sample rate
+“EQ is active on your selected output” beside the output name. The routing
+instructions stay above the graph at the minimum window size. Bands at or above half the running sample rate
 keep their saved values and take effect when the rate rises. A running
 virtual route displays the guidance for selecting Logilux Headphones.
 When stereo EQ starts while the component is
@@ -562,11 +564,15 @@ output has a verified graph again. The fixture uses synthetic devices.
 ![Headphones showing stereo EQ recovery on the selected output](images/headphones-eq-recovering.png)
 
 If the processing route fails, Headphones shows **Stopping EQ** and the
-reported failure while it releases the route. An ordinary Stop keeps the
-same progress label without displaying an error. The Headphones page shows
-start and update confirmation with the running revision.
+reported failure while it releases the route. Once cleanup finishes, the
+page shows **EQ stopped after an error**, keeps the cause visible and offers
+**Start EQ** for a compatible output. If cleanup is pending, **Stop EQ**
+retries it. The Headphones page shows Start and Update confirmation with the
+running revision.
 
 ![Headphones stopping after a synthetic route timeout](images/headphones-eq-stopping.png)
+
+![Headphones ready to restart EQ after a synthetic route timeout](images/headphones-eq-stopped-error.png)
 
 Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
 verifies an already playing stream on the selected headset. Starting without

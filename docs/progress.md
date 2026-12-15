@@ -8,6 +8,23 @@ disposable user data directory. Delivery after a focus change remains open
 because Mutter can queue input after the extension checks the current target.
 [GNOME transport](research/2026-12-15-gnome-macro-transport.md).
 
+## Identify the virtual microphone in the title bar
+
+The microphone stop control shows **Virtual mic** while processing goes
+through **Logilux Microphone**. The private X11 and Wayland fixtures checked
+the label and the native missing-component recovery. An isolated AppImage
+fixture exercised the same title bar alongside its direct audio setup.
+[Microphone status and screenshots](desktop-design.md#microphone-routing).
+
+## Verify the published 0.48.0 release
+
+All nine public downloads matched their digests. A downloaded AppImage
+replaced the idle 0.47.0 daemon and kept an active synthetic recording on
+its regular input in a separate handoff. The matching preview verified all
+four character voices and Off in Dilla at 48 and 96 kHz using the original
+source and output. The release includes the AUR recipe archive.
+[Release verification](research/2026-12-15-0.48.0-release-acceptance.md).
+
 ## Verify the published 0.47.0 release
 
 All nine downloads matched their published digests. The public AppImage
@@ -17,7 +34,23 @@ original input and output at 32 and 96 kHz. The public app passed the macro
 text editor fixture on X11 and Wayland. The AUR recipe staged from the
 published archive. [Release verification](research/2026-12-15-0.47.0-release-acceptance.md).
 
+## Retry playback EQ after the old route closes
+
+Playback EQ keeps the failure visible after cleanup and offers Start on a
+compatible output. Direct and virtual PipeWire tests replace the output
+with another object of the same name and verify a deliberate restart on
+the new object. A failed cleanup still needs Stop.
+[Verification](research/2026-12-15-playback-eq-retry.md).
+
 ## Verify the combined 0.47.0 candidate locally
+
+## Exercise the 0.48.0 candidate upgrade
+
+A private upgrade from the downloaded 0.47.0 AppImage to the local 0.48.0
+build retained the profile and replaced the idle daemon automatically. An
+explicit active restart retained the recorder and original microphone with
+the same audio defaults and measured Robot processing on both builds.
+[Candidate acceptance](research/2026-12-15-0.48.0-candidate-acceptance.md).
 
 Private X11 and KDE Wayland clients verified text playback. KDE stopped a
 macro during its delay when keyboard access ended. A private upgrade from

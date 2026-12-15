@@ -829,6 +829,11 @@ try:
    assert active['phase']=='Running',active
    active.update(phase='Stopping',error=command['error'])
    continue
+  if action=='playback_cleanup_finished':
+   active=snapshot['playback']
+   assert active['phase']=='Stopping' and active['error'],active
+   active['phase']='Stopped'
+   continue
   if action=='playback_recovery':
    active=snapshot['playback']
    assert active['in_place'] and active['phase'] in ('Running','Recovering'),active

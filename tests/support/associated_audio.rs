@@ -38,6 +38,22 @@ impl Platform {
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].id, DEVICE_ID);
         let sink = format!("logilux_qa_associated_{}", uuid::Uuid::new_v4().simple());
+        let module = Self::load_sink(&sink);
+        let platform = Self { root, sink, module };
+        let inventory =
+            logilux::audio::sinks_for_devices(platform.sysfs(), &discovered, &connections).unwrap();
+        assert_eq!(
+            inventory
+                .iter()
+                .find(|row| row.name == platform.sink)
+                .unwrap()
+                .device_id
+                .as_deref(),
+            Some(DEVICE_ID)
+        );
+        platform
+    }
+    fn load_sink(sink: &str) -> String {
         // Keep the baseline as the automatic output in fallback tests. Direct
         // tests retain the original priorities for explicit stream moves.
         let priority = if std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1") {
@@ -61,21 +77,22 @@ impl Platform {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        let module = String::from_utf8(result.stdout).unwrap().trim().to_owned();
-        let platform = Self { root, sink, module };
-        let inventory =
-            logilux::audio::sinks_for_devices(platform.sysfs(), &discovered, &connections).unwrap();
-        assert_eq!(
-            inventory
-                .iter()
-                .find(|row| row.name == platform.sink)
-                .unwrap()
-                .device_id
-                .as_deref(),
-            Some(DEVICE_ID)
-        );
-        platform
+        String::from_utf8(result.stdout).unwrap().trim().to_owned()
     }
+
+    pub fn replace_output(&mut self) {
+        let reply = Command::new("pactl")
+            .args(["unload-module", &self.module])
+            .output()
+            .unwrap();
+        assert!(
+            reply.status.success(),
+            "{}",
+            String::from_utf8_lossy(&reply.stderr)
+        );
+        self.module = Self::load_sink(&self.sink);
+    }
+
     pub fn sysfs(&self) -> &Path {
         self.root.path()
     }

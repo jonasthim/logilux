@@ -318,6 +318,20 @@ fn processed_stereo_updates_keep_export_and_microphone_then_stop_to_silence() {
 #[test]
 #[ignore = "requires tests/private_audio.py; private virtual outputs only"]
 fn target_replacement_stops_job_without_falling_back_to_an_alternate() {
+    check_output_replacement(false);
+}
+
+#[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn direct_eq_stops_on_output_replacement_and_allows_explicit_retry() {
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
+    check_output_replacement(true);
+}
+
+fn check_output_replacement(direct: bool) {
     let root = private_root();
     let target = pactl(&[
         "load-module",
@@ -335,7 +349,17 @@ fn target_replacement_stops_job_without_falling_back_to_an_alternate() {
         "channels=2",
         "sink_properties=priority.session=0",
     ]);
-    let mut job = start_job(root.path(), "logilux_qa_target", [0.; 10], owner()).unwrap();
+    let start = || {
+        let target = logilux::playback::target::OutputTarget::from_pactl(
+            &pactl(&["--format=json", "list", "sinks"]),
+            "logilux_qa_target",
+        )
+        .unwrap();
+        PlaybackJob::start_with_target(root.path(), target, [0.; 10], owner(), &helper_path())
+            .unwrap()
+    };
+    let mut job = start();
+    assert_eq!(job.status().in_place, direct);
     let output = job.status().output;
     pactl(&[
         "unload-module",
@@ -363,20 +387,36 @@ fn target_replacement_stops_job_without_falling_back_to_an_alternate() {
                 "owned stream fell back: {stream}"
             );
         }
-        if job.status().phase == "Failed" {
+        if job.is_finished() {
             break;
         }
         assert!(Instant::now() < end, "{:?}", job.status());
         std::thread::sleep(Duration::from_millis(15));
     }
     let stopped = job.stop();
+    assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
     assert!(stopped.error.is_some());
-    assert!(
-        !audio::sinks()
-            .unwrap()
-            .iter()
-            .any(|sink| sink.name == output)
-    );
+    if direct {
+        let dump = Command::new("pw-dump").output().unwrap();
+        assert!(dump.status.success());
+        let registry: Vec<serde_json::Value> = serde_json::from_slice(&dump.stdout).unwrap();
+        assert!(!registry.iter().any(|entry| {
+            entry["info"]["props"]["logilux.eq.sink"].as_str() == Some(output.as_str())
+        }));
+    } else {
+        assert!(
+            !audio::sinks()
+                .unwrap()
+                .iter()
+                .any(|sink| sink.name == output)
+        );
+    }
+    let mut restarted = start();
+    let running = restarted.status();
+    assert_eq!(running.phase, "Running");
+    assert_eq!(running.in_place, direct);
+    assert_ne!(running.target, stopped.target);
+    assert_eq!(restarted.stop().phase, "Stopped");
     for id in [&replacement, &alternate] {
         pactl(&["unload-module", std::str::from_utf8(id).unwrap().trim()]);
     }
@@ -496,7 +536,13 @@ fn playback_reports_monitor_error_while_cleanup_is_still_running() {
     };
     drop(pause);
     let stopped = job.stop();
-    assert_eq!(stopped.phase, "Failed", "{stopped:?}");
+    assert_eq!(stopped.phase, "Stopped", "{stopped:?}");
+    assert!(
+        !audio::sinks()
+            .unwrap()
+            .iter()
+            .any(|sink| sink.name == stopped.output)
+    );
     assert_eq!(
         during_cleanup.error.as_deref(),
         Some("Playback output check timed out")

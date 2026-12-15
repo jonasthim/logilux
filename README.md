@@ -383,7 +383,7 @@ Confirming reloads WirePlumber's installed policy and may briefly interrupt
 playback. On desktops without a systemd user WirePlumber service, sign out and
 back in to load it. If Logilux was using its virtual route, choose **Stop
 microphone**, then **Start microphone** to check for direct audio again. Select your usual microphone in the calling
-or recording app. When direct audio is unavailable, select **Logilux
+or recording app. When the title bar shows **Virtual mic**, select **Logilux
 Microphone** in that app to hear the processed signal. If more than one Logilux policy advertises the same direct audio effect, the
 development build reports a conflict. Direct audio requires one policy owner
 for that effect. The fallback input has low automatic routing priority so an available regular microphone stays the
@@ -451,7 +451,8 @@ restore the last applied curve on the same output. **Stop EQ** cancels the
 attempt. A disconnected output requires starting EQ on the new connection.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
-reports the timeout.
+reports the timeout. After the route closes, use **Start EQ** to try again.
+If cleanup still needs attention, use **Stop EQ** to retry it.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
