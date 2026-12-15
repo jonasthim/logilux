@@ -237,3 +237,18 @@ The GUI still uses its existing draft/Save/Apply interaction at this checkpoint.
 Undo history, coalescing, asynchronous Discard and close/profile-switch handling
 remain Task 3; generated desktop acceptance and publication remain Task 4. No
 0.13.0 publication or complete live-preview behavior is claimed.
+
+## Stage the executable replacement fixture in a separate process
+
+The native camera helper suite intermittently returned `ETXTBSY` in the
+executable replacement test. A controlled replay with a generated
+executable showed that a writer inherited by another process can block
+execution through the retained descriptor after the old path is replaced.
+Once the writer exited, the retained descriptor ran the original
+executable and the pathname resolved to the replacement.
+
+The fixture now stages both executables in separate copy processes that
+close before the test pins the original descriptor. It replaces the path
+atomically and still verifies the original helper's reply. This exercise
+uses generated replies and opens no camera.
+The corrected helper suite passed 12 repeated runs with 16 test threads.
