@@ -306,7 +306,7 @@ the prompt, **Cancel permission request** closes it. After approval, **Remove
 keyboard access** stops text playback and withdraws access. The editor
 explains when permission is required and when a text step follows a key that
 is still held. The service reports unavailable characters in its diagnostics.
-On supported GNOME Wayland versions, Macros shows **Install GNOME text
+In the GNOME text macro draft, Macros shows **Install GNOME text
 integration** when a saved macro or draft has text and permission is needed.
 Sign out and back in after installing it. Enable **Logilux Text Macros** in
 GNOME Extensions, then select **Allow text playback**. GNOME shows the requesting executable path in its confirmation dialog.
@@ -314,6 +314,10 @@ GNOME Extensions, then select **Allow text playback**. GNOME shows the requestin
 and **Remove keyboard access** act on the session that requested permission.
 Locking the desktop ends the grant. Key steps remain available on other
 Wayland desktops.
+The draft needs target-bound delivery before release. During a focus
+change, a text macro reported completion without inserting its text. A
+queued Return reached the newly focused editor in a separate fixture.
+[Focus-change verification](research/2026-12-15-gnome-macro-transport.md#focus-changes-during-dispatch).
 
 ![A saved macro awaiting keyboard permission on KDE Wayland](images/macro-text-wayland.png)
 

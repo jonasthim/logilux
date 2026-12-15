@@ -58,3 +58,28 @@ input ordering, and the test does not establish a safe production path.
 Return and Tab also need a delivery-time target check and an ordering
 check across text fields. [Mutter event queue](https://github.com/GNOME/mutter/blob/46.2/clutter/clutter/clutter-event.c)
 · [Mutter event routing](https://github.com/GNOME/mutter/blob/50.1/src/core/events.c).
+
+## Focus changes during dispatch
+
+Two native GTK 4 editors ran in disposable GNOME Wayland sessions. Each
+editor received its control string while focused. With a focus transfer
+between queueing the commit and dispatch, the original editor still
+contained its control string and the destination was empty on both
+GNOME Shell 46.2 and 50.1.
+
+The GNOME Shell 50.1 test also ran the draft Rust service with its normal
+consent flow. A test-only focus transfer made the service report one
+completed cycle and 42 events. The original editor contained only the
+earlier control text and the destination was empty. In a separate
+compositor fixture on the same version, a queued Return reached the
+destination editor while the original editor recorded zero Return presses.
+The fixtures used generated text and an isolated display.
+
+The GJS direct-call probe resolved the abstract `Clutter.InputFocus`
+virtual and reported that `commit_text` had no implementation on that
+class. Mutter exposes event processing on a focus object, while its
+input-method event constructor and synchronous focus commit are outside
+the public headers for these versions. The draft needs a delivery path
+that binds both text and special keys to the intended input context.
+[Mutter 46.2 input method](https://github.com/GNOME/mutter/blob/46.2/clutter/clutter/clutter-input-method.c)
+· [Mutter 50.1 input focus API](https://github.com/GNOME/mutter/blob/50.1/clutter/clutter/clutter-input-focus.h).

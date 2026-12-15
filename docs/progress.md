@@ -4,8 +4,10 @@ Private GNOME Shell 46.2 and 50.1 Wayland sessions exercised consent, Unicode
 insertion into a focused input method and revocation. Shell 50.1 rejected an
 isolated password field and revoked the grant when the fixture entered lock
 mode. The setup test verified the sign-out instructions and files under a
-disposable user data directory. Delivery after a focus change remains open
-because Mutter can queue input after the extension checks the current target.
+disposable user data directory. On both versions, a focus transfer after
+queueing a text commit dropped the text. On 50.1, the service reported
+completion despite the drop, and a separate Return test reached the newly
+focused window. The draft stays outside the release.
 [GNOME transport](research/2026-12-15-gnome-macro-transport.md).
 
 ## Identify the virtual microphone in the title bar

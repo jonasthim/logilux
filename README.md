@@ -646,14 +646,10 @@ Logilux requests keyboard access, and KDE presents its remote-control prompt.
 for text macros. Button assignments for macros made entirely of key steps
 stay armed. KDE text-only macros use the keyboard portal.
 
-On GNOME Shell 46 and 50 Wayland sessions, choose **Install GNOME text integration**
-in Macros. Sign out and back in, then enable **Logilux Text Macros** in GNOME
-Extensions. Choose
-**Allow text playback** and confirm the GNOME prompt. Logilux sends text to
-a focused input-method field. It stops sending text if the target window
-changes during playback. Reopen permission after locking the desktop. On
-other Wayland desktops, use key steps. Key steps and X11 text playback use
-`/dev/uinput`.
+Use key steps on GNOME and other Wayland desktops. Key steps and X11 text
+playback use `/dev/uinput`. The GNOME text prototype is in a draft.
+Tests found that a focus change can drop queued text or send a queued
+Return to the next window. [GNOME delivery tests](docs/research/2026-12-15-gnome-macro-transport.md#focus-changes-during-dispatch).
 
 From the CLI, use `logilux macros authorize-text`, then check for `"ready"`
 with `logilux macros text-status`. Use `logilux macros revoke-text` to
