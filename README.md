@@ -374,8 +374,8 @@ cleanup links the gate, compressor and limiter across both channels. The
 development build also links the de-popper and de-esser across channels.
 [Stereo band cleanup measurements](docs/research/2026-12-15-linked-stereo-band-cleanup.md).
 If the current audio session still has an older WirePlumber component,
-stereo effects use the virtual input until the session loads the
-updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
+effects on a stereo source use the mono virtual input until the session
+loads the updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
 The development build reduces CPU work when resampling stereo microphone
 effects. [Stereo conversion measurements](docs/research/2026-12-15-microphone-source-rates.md#stereo-conversion-callback-cost).
 **Waiting for audio** means the effects are ready. Start recording on your

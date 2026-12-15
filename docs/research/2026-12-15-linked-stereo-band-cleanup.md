@@ -62,7 +62,13 @@ with the 0.54.0 candidate module. The linked module measured 15.2% on
 both sides. Each run kept the original recording stream, source and
 default devices. Stopping restored the initial levels.
 
-These comparisons cover static 48 kHz stereo settings and generated
-signals. Physical speech, additional graph rates and live parameter
-changes remain separate verification.
+The same generated PipeWire check measured about 15% gain on both channels
+at 44.1 kHz and 96 kHz. The existing recording returned to dry on Stop. On the
+separate 88.2 kHz Broadcaster 1 capture, the previously fixed alignment gives
+RMS errors of 0.002782 and 0.001991 with linked bands. The 0.54.0 values were
+0.005887 and 0.007244. Rate conversion still contributes measurable differences.
+[88.2 kHz reference and alignment](2026-12-15-microphone-source-rates.md#conversion-and-combined-cleanup).
+
+These checks use generated signals and static settings. Physical speech,
+broader native rate comparisons and live parameter changes remain open.
 [Earlier stereo dynamics measurements](2026-12-13-linked-stereo-microphone.md).
