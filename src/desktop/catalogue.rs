@@ -36,7 +36,7 @@ impl App {
                     let text = format!(
                         "{}\n{} · {}",
                         m.name,
-                        m.kind,
+                        presentation::catalogue_kind_label(&m.kind),
                         m.usb_ids.first().map(String::as_str).unwrap_or("No USB ID")
                     );
                     let row = widgets::row(ui, text, selected, MODEL_ROW_HEIGHT);
@@ -64,7 +64,7 @@ impl App {
 ui.set_width(ui.available_width());
 artwork::draw(ui,&m.kind,egui::vec2(ui.available_width(),154.));
 ui.label(title(&m.name,18.));
-ui.label(label(&m.kind));
+ui.label(label(presentation::catalogue_kind_label(&m.kind)));
 widgets::badge(ui,presentation::model_support(&m,&self.editor.snapshot,&self.readings));
 ui.label(RichText::new("Recognition is separate from implemented controls. Device pages show per-feature support after connecting and reading.").small().color(MUTED));
 ui.separator();
@@ -102,21 +102,37 @@ ui.hyperlink_to("Report this device","https://github.com/jonasthim/logilux/issue
             )
             .changed();
         let previous_kind = self.catalogue_kind.clone();
-        let mut kinds = std::collections::BTreeMap::<String, usize>::new();
+        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
         for m in &self.catalogue_models {
-            *kinds.entry(m.kind.clone()).or_default() += 1;
+            *counts.entry(&m.kind).or_default() += 1;
         }
+        let mut kinds: Vec<_> = counts
+            .into_iter()
+            .map(|(kind, count)| {
+                (
+                    presentation::catalogue_kind_label(kind).to_owned(),
+                    kind.to_owned(),
+                    count,
+                )
+            })
+            .collect();
+        kinds.sort_by_cached_key(|(kind_label, _, _)| kind_label.to_ascii_lowercase());
         let wide = ui.available_width() > 1000.;
         if !wide {
             egui::ComboBox::from_id_salt("catalogue_type")
-                .selected_text(self.catalogue_kind.as_deref().unwrap_or("All devices"))
+                .selected_text(
+                    self.catalogue_kind
+                        .as_deref()
+                        .map(presentation::catalogue_kind_label)
+                        .unwrap_or("All devices"),
+                )
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.catalogue_kind, None, "All devices");
-                    for (k, n) in &kinds {
+                    for (kind_label, kind, n) in &kinds {
                         ui.selectable_value(
                             &mut self.catalogue_kind,
-                            Some(k.clone()),
-                            format!("{k} · {n}"),
+                            Some(kind.clone()),
+                            format!("{kind_label} · {n}"),
                         );
                     }
                 });
@@ -148,15 +164,15 @@ ui.hyperlink_to("Report this device","https://github.com/jonasthim/logilux/issue
                                 {
                                     self.catalogue_kind = None;
                                 }
-                                for (k, n) in &kinds {
+                                for (kind_label, kind, n) in &kinds {
                                     if ui
                                         .selectable_label(
-                                            self.catalogue_kind.as_ref() == Some(k),
-                                            format!("{k} · {n}"),
+                                            self.catalogue_kind.as_ref() == Some(kind),
+                                            format!("{kind_label} · {n}"),
                                         )
                                         .clicked()
                                     {
-                                        self.catalogue_kind = Some(k.clone());
+                                        self.catalogue_kind = Some(kind.clone());
                                     }
                                 }
                             });

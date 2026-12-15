@@ -7,6 +7,9 @@
     {
       "model_id": "4kpro",
       "name": "BRIO 4K STREAM",
+      "aliases": [
+        "Logitech BRIO 4K Stream Edition"
+      ],
       "kind": "CAMERA",
       "usb_ids": [
         "046d:086b"

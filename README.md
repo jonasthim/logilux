@@ -13,6 +13,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 ## Available now
 
 - Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation. Catalogue results use the available window height and scroll independently of model details. Tab and Shift+Tab bring the focused model into view, and Enter opens its details.
+- Search Catalogue by USB ID, displayed type such as **Racing wheel**, or a recorded product name such as **Logitech BRIO 4K Stream Edition**.
 - When a USB ID belongs to several catalogue models, the **Device** page shows **Model unconfirmed** until Logilux can identify the model. The PRO Racing Wheel and RS50 base can be distinguished using their documented USB product names, including the Xbox RS50 in PC mode. **Open catalogue** on the device overview searches for the shared USB ID.
 - Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.

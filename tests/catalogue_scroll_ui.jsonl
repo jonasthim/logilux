@@ -9,6 +9,12 @@
 {"action":"text","text":"046d:086b"}
 {"action":"assert_text","contains":["1 model","BRIO 4K STREAM"]}
 {"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"Logitech BRIO 4K Stream Edition"}
+{"action":"assert_text","contains":["1 model","BRIO 4K STREAM","Camera"]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"racing wheel"}
+{"action":"assert_text","contains":["Racing wheel","G29"]}
+{"action":"key","keys":["Control_L","a"]}
 {"action":"key","keys":["BackSpace"]}
 {"action":"assert_text","contains":["150 model definitions","BRIO 500"]}
 {"action":"quit"}

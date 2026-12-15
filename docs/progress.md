@@ -1,12 +1,13 @@
-## Keep microphone effects usable on older PipeWire servers
+## Make Catalogue types and product names searchable
 
-Ubuntu 26.04's PipeWire 1.6.2 applied Robot to the original microphone but
-omitted the controls Logilux needed to verify Start. The development build
-uses the virtual microphone below PipeWire 1.6.9. An Ubuntu package rehearsal
-verified the processed signal, unchanged defaults and removal on Stop. The
-private PipeWire 1.6.12 test verified direct processing and recovery through
-a WirePlumber restart while retaining the original recorder.
-[Microphone readback verification](research/2026-12-16-pipewire-microphone-readback.md).
+Catalogue results, details and filters use readable names such as Racing
+wheel and Charging pad. The BRIO 4K Stream Edition's documented product name
+finds its existing `046d:086b` entry. Search and keyboard navigation passed
+on private X11 and Weston Wayland displays. Both shared USB identity fixtures
+selected the Camera filter and followed the ambiguous controller's Catalogue
+link without sending any hardware writes. The Openbox fixture also verified
+the type filter and independent detail scrolling at 940 × 640.
+[Catalogue screenshots](images/catalogue-viewport/catalogue-tall.png).
 
 ## Publish and verify 0.56.0
 
@@ -42,6 +43,16 @@ releases its own buffers before restoring the original format and interval.
 The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
+
+## Keep microphone effects usable on older PipeWire servers
+
+Ubuntu 26.04's PipeWire 1.6.2 applied Robot to the original microphone but
+omitted the controls Logilux needed to verify Start. The development build
+uses the virtual microphone below PipeWire 1.6.9. An Ubuntu package rehearsal
+verified the processed signal, unchanged defaults and removal on Stop. The
+private PipeWire 1.6.12 test verified direct processing and recovery through
+a WirePlumber restart while retaining the original recorder.
+[Microphone readback verification](research/2026-12-16-pipewire-microphone-readback.md).
 
 ## Restore automatic discovery after the device-event socket stops
 
