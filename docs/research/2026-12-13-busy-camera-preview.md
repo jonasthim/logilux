@@ -29,3 +29,21 @@ Camera-specific unit and integration tests passed 88 cases. The native
 X11 and Wayland recovery flows displayed the busy message and confirmed
 that retry could show generated frames. The compact-controls flow still
 exercised the generic error and retry path on both desktops.
+
+## Busy before the first frame
+
+The original busy handling covered format changes. The same driver error
+can also reach the preview during device open, buffer allocation or
+stream startup. A scripted selected camera preserves the busy result
+when no usable node opens and still lets preview use a verified accessible
+capture node. Scripted native ioctl tests verify that Logilux leaves
+unowned buffers alone after denied allocation, and stops and releases
+its own buffers after denied stream start. Both restore the original
+format and frame interval after successful cleanup. These added checks
+use generated fixtures.
+
+All 62 camera unit tests and 17 helper integration cases passed. The
+helper sent an error packet with the retry instruction before any frame
+when its factory reported a busy open. The 38-command generated preview
+recovery flow passed on X11 and Wayland with six leases closed on each.
+No camera hardware was opened for these added checks.

@@ -534,8 +534,9 @@ controls can still be edited and restored.
 
 Start begins one owned session. Starting and Live expose Stop; Stopping disables
 another Start until the worker has joined. Off/Error exposes Start/Retry.
-When the driver says the camera is busy, the preview explains that another
-app may be using it. Close that app and choose **Retry preview**.
+The preview shows the same busy message if the driver denies opening the
+camera, negotiating its format, allocating buffers or starting capture.
+Close the other app using the camera and choose **Retry preview**.
 
 ![Busy preview with Retry preview on a synthetic StreamCam](images/camera-preview-busy.png)
 

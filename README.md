@@ -635,8 +635,9 @@ The development service can detect that the USB connection changed while
 frames arrive, even when the camera controls are unavailable.
 A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
-**Retry preview**. If the camera is busy, close the other app using it and
-retry. Automatic camera modes
+**Retry preview**. If Logilux reports that the camera is busy when opening it
+or starting capture, close the other app using it and choose **Retry preview**.
+Automatic camera modes
 can make manual controls inactive. Turn the automatic mode off and its confirmed
 readback unlocks manual controls; Save/Apply is not needed for this preview.
 

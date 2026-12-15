@@ -1,3 +1,12 @@
+## Explain camera contention across preview startup
+
+The preview gives the same retry instruction if the selected camera refuses
+to open, rejects a format change, refuses to allocate buffers or refuses to
+start streaming. Scripted driver checks verify that a denied allocation
+leaves no buffers for Logilux to release, while a denied stream start
+releases its own buffers before restoring the original format and interval.
+[Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
+
 ## Measure character voices in an open Firefox recording
 
 Firefox 162.0 kept the original default microphone and the same recording

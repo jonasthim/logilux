@@ -53,6 +53,15 @@ pub struct CaptureEngine<D: StreamIo> {
 fn invalid(s: &str) -> Error {
     Error::Unavailable(s.into())
 }
+pub(super) fn preview_start_error(error: Error) -> Error {
+    match error {
+        Error::Io(ref io) if io.raw_os_error() == Some(libc::EBUSY) => {
+            invalid("Camera is busy. Close other apps using it and retry preview.")
+        }
+        error => error,
+    }
+}
+
 impl<D: StreamIo> CaptureEngine<D> {
     pub fn start(io: D, session: Uuid, cancel: Arc<AtomicBool>) -> Result<Self> {
         let mut engine = Self {
@@ -66,7 +75,7 @@ impl<D: StreamIo> CaptureEngine<D> {
             sequence: 0,
             cancel,
         };
-        let init = engine.initialize();
+        let init = engine.initialize().map_err(preview_start_error);
         if let Err(error) = init {
             return match engine.finish() {
                 Ok(()) => Err(error),

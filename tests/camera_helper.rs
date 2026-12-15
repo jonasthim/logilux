@@ -372,6 +372,9 @@ fn helper_child() {
         assert!(refused);
         assert_eq!(error.raw_os_error(), Some(libc::ENOMEM));
         event(&root, "open");
+        if mode == "busy-open" {
+            return Err(std::io::Error::from_raw_os_error(libc::EBUSY).into());
+        }
         if mode == "long-error" {
             return Err(Error::Unavailable("é".repeat(5000)));
         }
@@ -429,6 +432,17 @@ fn hello_is_required_before_open_and_stop_can_precede_it() {
     assert_eq!(r.read(), PreviewPacket::Stopped(SESSION));
     assert!(r.wait(2).success());
     assert!(r.events().is_empty());
+}
+#[test]
+fn busy_open_reaches_the_subscriber_as_an_actionable_preview_error() {
+    let mut r = Running::start("busy-open");
+    r.send(PreviewPacket::Hello(SESSION));
+    let PreviewPacket::Error { message, .. } = r.read() else {
+        panic!("Expected an error before any preview frame");
+    };
+    assert!(message.contains("Camera is busy"), "{message}");
+    assert!(message.contains("retry preview"), "{message}");
+    assert!(!r.wait(2).success());
 }
 #[test]
 fn generated_frames_limits_and_cleanup_precede_stopped() {
