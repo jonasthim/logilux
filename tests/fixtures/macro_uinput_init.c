@@ -43,6 +43,8 @@ int main(void) {
     const char *test = NULL;
     if (access("/onboard_shift_write_guest.py", F_OK) == 0) {
         test = "/onboard_shift_write_guest.py";
+    } else if (access("/hidpp_portal_guest.py", F_OK) == 0) {
+        test = "/hidpp_portal_guest.py";
     } else if (access("/hidpp_assignment_guest.py", F_OK) == 0) {
         test = "/hidpp_assignment_guest.py";
     }

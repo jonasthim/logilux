@@ -247,7 +247,7 @@ def main():
             unsupported = save(4, 'Once', [{'Text': 'Y🦀'}])
             if not has_xorg:
                 rejected = request('RunMacro', {'id': text})
-                assert 'X11 keyboard layout' in rejected['Err']['message'] and event_node() is None, rejected
+                assert 'active desktop keyboard layout' in rejected['Err']['message'] and event_node() is None, rejected
 
             # A session without permission must fail before creating an input device.
             Path('/dev/uinput').chmod(0o400)

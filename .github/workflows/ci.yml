@@ -45,7 +45,7 @@ jobs:
           )
           if [[ "${LOGILUX_BUILD_DEPENDENCIES:-0}" == 1 ]]; then
             dependencies+=(
-              build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev
+              build-essential cmake nasm pkg-config dbus-daemon libudev-dev libpipewire-0.3-dev
               libclang-dev libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev
               libxcb-shape0-dev libxcb-xfixes0-dev
             )
@@ -73,6 +73,8 @@ jobs:
         run: cargo +stable clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Run tests
         run: cargo +stable test --locked --workspace --all-features
+      - name: Verify Wayland keyboard consent and teardown on a private bus
+        run: cargo +stable test --locked --all-features --lib input::keyboard_portal::transport_tests -- --ignored
       - name: Verify installer requests, package policy and audio QA guards
         run: |
           python3 tests/device_access_install.py

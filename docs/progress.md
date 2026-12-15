@@ -1364,6 +1364,21 @@ step. A private Xorg guest delivered Shift, AltGr and Return to a focused
 client and refused an unmapped character without typing a prefix. Native
 Wayland text remains open. [Test and limits](research/2026-12-14-x11-text-macros.md).
 
+## Type saved text macros on KDE Wayland
+
+The Rust service now asks KDE for keyboard access before running text macros.
+In an isolated KWin session, a focused GTK client received `A€🦀` and one
+Return with matching releases. Playback required consent. Revoking it stopped
+a macro during its delay, and dismissing a new prompt left the target intact.
+Private D-Bus tests verify keyboard-only grants, cancellation while waiting
+for consent and key delivery ending when the portal closes the session.
+In a separate Linux guest, an emulated HID++ mouse activated held text
+playback through the kernel hidraw path. On release the text stopped. Revoking
+keyboard access restored the text trigger and left a key-only macro on the
+same device armed. IPC 29 carries the permission state. X11 retains its
+active-layout playback.
+[KDE Wayland text verification](research/2026-12-15-kde-wayland-text-macros.md).
+
 ## Verify manual macro playback with Linux uinput
 
 The app and audio helper extracted from the public 0.24.0 AppImage ran in

@@ -637,7 +637,19 @@ playback and place key releases before any **Text** step. The service checks
 that the active X11 keyboard and the virtual macro keyboard agree on each
 keystroke before sending input. The playback status reports the first
 character that needs a different mapping.
-Wayland currently supports key steps. [X11 text playback verification](docs/research/2026-12-14-x11-text-macros.md).
+On KDE Plasma Wayland, choose **Allow text playback** in Macros and grant
+keyboard access in the desktop prompt before starting the countdown. The
+session needs the KDE desktop portal and an installed Logilux desktop entry.
+Logilux requests keyboard access, and KDE presents its remote-control prompt.
+**Remove keyboard access** stops text playback and restores the buttons armed
+for text macros. Button assignments for macros made entirely of key steps
+stay armed. Key steps use `/dev/uinput`. On other Wayland desktops, use key
+steps.
+From the CLI, use `logilux macros authorize-text`, then check for `"ready"`
+with `logilux macros text-status`. Use `logilux macros revoke-text` to
+remove access.
+[X11 text playback verification](docs/research/2026-12-14-x11-text-macros.md) ·
+[KDE Wayland playback verification](docs/research/2026-12-15-kde-wayland-text-macros.md).
 
 To delete a macro that a saved profile references, remove its assignments and
 save the affected profiles first.
