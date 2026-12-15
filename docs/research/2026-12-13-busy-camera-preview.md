@@ -56,3 +56,8 @@ desktop session. The preview action now keeps keyboard focus through
 Start, Retry and Stop. The generated recovery flow retried with Enter.
 The core flow stopped a live preview with Space. Recovery, core and
 compact controls passed all 95 commands on each of X11 and Wayland.
+
+The hosted compact preview screenshots show the focused Stop control with
+the correct label. The fixture now targets the label inside the outline.
+On both X11 and Wayland, the corrected ten-command flow opens preview
+without a profile and stops it through that pointer target.

@@ -157,7 +157,8 @@ elif args.case=='no-profile':
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1},'minimum':{'frames':3}},
   {'action':'capture','path':'preview-no-profile.png'},
-  {'action':'click_text','text':'Stop preview','region':[500,135,118,46]},
+  # Read the label between the focus outline and the preview edge.
+  {'action':'click_text','text':'Stop preview','region':[516,149,94,20]},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
  ]
