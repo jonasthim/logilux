@@ -4957,7 +4957,8 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                     eprintln!(
                         "Linked microphone expected RMS {expected_rms:.6}. Frames since profile selection: {captured_after}."
                     );
-                    for (index, window) in recent.chunks_exact(WINDOW_FRAMES * 4).enumerate() {
+                    let (windows, _) = recent.as_chunks::<{ WINDOW_FRAMES * 4 }>();
+                    for (index, window) in windows.iter().enumerate() {
                         let (mut squared, mut peak) = (0., 0_f32);
                         let (mut quiet, mut longest_quiet) = (0, 0);
                         for &frame in window.as_chunks::<4>().0 {
