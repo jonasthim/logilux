@@ -732,7 +732,9 @@ to reopen the newer app.
 The app checks both package and protocol versions before using the service.
 Interrupted upgrade transactions restore the old listener on the next launch.
 AppImages launch their daemon through the original AppImage, giving it a separate
-extraction lifetime. Profiles and unsaved editor drafts are retained.
+extraction lifetime. If startup times out after the replacement has opened its
+socket, Logilux keeps that replacement running for the next connection attempt.
+Profiles and unsaved editor drafts are retained.
 If the service already belongs to the optional `logilux.service` user unit,
 the installed app keeps that ownership and its enabled state during upgrade.
 Open the installed build for this handoff; a different AppImage or source build
@@ -748,7 +750,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-Logilux 0.44.0 uses database and profile schema 11 and IPC 27. Development IPC 28 carries firmware offers and installation status. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database and profile schema 11 and service protocol 29. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

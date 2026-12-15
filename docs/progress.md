@@ -7,6 +7,13 @@ also checks the fallback reason before and after Stop when audio policy is
 missing or the graph rate is unsupported.
 [Candidate acceptance](research/2026-12-15-0.47.0-candidate-acceptance.md).
 
+## Keep the original service socket identifiable during startup
+
+The client holds the original socket's inode through each connection and
+launcher cleanup check. Recreating the pathname cannot reuse that inode
+while the client is deciding whether a replacement launched.
+[Socket replacement verification](research/2026-12-15-service-socket-replacement.md).
+
 ## Restart the audio session after upgrading the direct component
 
 Added a confirmed WirePlumber restart to the in-app recovery for native
