@@ -1,3 +1,10 @@
+## Rehearse the 0.50.0 upgrade
+
+The local 0.50.0 build replaced the downloaded 0.49.0 AppImage’s idle
+daemon. An explicit handoff kept the original recorder, input, saved
+profile and audio defaults, and restored the measured Robot effect on
+the new service. [Candidate checks](research/2026-12-15-0.50.0-candidate-acceptance.md).
+
 ## Keep microphone input choices on their device page
 
 The Yeti page used to inherit the explicit microphone input chosen for a
