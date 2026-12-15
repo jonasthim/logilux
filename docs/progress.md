@@ -1,3 +1,10 @@
+## Show the PRO X 2 hardware revision code
+
+The Device page and CLI include the raw hardware revision code alongside
+the firmware inventory. The attached receiver reported `0xFF` and
+Bootloader 0.02. Its board-revision mapping and the powered headset read
+remain open. [Readback and fixtures](research/2026-12-11-firmware-inventory.md#hardware-revision-code).
+
 ## Keep the focused Catalogue model visible
 
 The published 0.48.0 AppImage let Tab move focus below the Catalogue list
