@@ -207,13 +207,16 @@ python3 tests/private_audio.py --out target/private-playback -- \
   --ignored --test-threads=1 --nocapture \
   --skip direct_eq_stops_on_output_replacement_and_allows_explicit_retry
 python3 tests/private_audio.py --out target/private-playback-service -- \
-  cargo test --locked --no-default-features --test playback_service -- \
+  cargo test --release --locked --no-default-features --test playback_service -- \
   --ignored --test-threads=1 --skip direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper \
   --skip direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart \
   --skip service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output \
   --skip saved_surround_formats_use_existing_multichannel_streams_and_update_live \
   --skip embedded_audio_service_entry
 ```
+
+The playback service suite measures continuous surround audio at a forced
+server quantum. The optimized Rust build keeps up with the PCM stream.
 
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
