@@ -220,8 +220,9 @@ server quantum. The optimized Rust build keeps up with the PCM stream.
 
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
+The service test includes generated mono and stereo inputs at 16 and 24 kHz.
 The separate fixtures check which fallback reason survives Stop when the
-policy is missing or the graph rate is unsupported.
+policy is missing or the graph runs at an unsupported rate such as 12 kHz.
 Use your build output directory for `audio_build` if it differs from `target/debug`.
 
 ```sh
@@ -454,6 +455,23 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
+
+The profile save fixture holds an automatic camera read while saving an EQ
+draft. It uses the dock button, Ctrl+S and the disconnected-device card, and
+checks the requested curve and revision after each write. Install Weston for
+the Wayland run.
+
+```sh
+LOGILUX_UI_BINARY="$PWD/target/release/logilux" LOGILUX_UI_OUT="$PWD/target/profile-save-background-x11" \
+  python3 tests/native_ui.py < tests/profile_save_background_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_BINARY="$PWD/target/release/logilux" \
+  LOGILUX_UI_OUT="$PWD/target/profile-save-background-wayland" \
+  python3 tests/native_ui.py < tests/profile_save_background_ui.jsonl
+```
+
+For the macro editor, use `tests/macro_save_background_ui.jsonl` with the same
+commands and dedicated output directories. It checks the stored repeat mode
+and replays the save inputs while the read is held to check deduplication.
 
 The macro recording fixture sends synthetic keyboard events to a private
 window. It checks cancel, a modifier chord, timed steps and the exact saved

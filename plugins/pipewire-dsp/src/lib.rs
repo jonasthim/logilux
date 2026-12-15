@@ -554,7 +554,7 @@ mod tests {
                 .map(|sample| sample.to_bits())
                 .collect::<Vec<_>>()
         };
-        for rate in [32000, 44100, 48000, 96000] {
+        for rate in [16000, 24000, 32000, 44100, 48000, 96000] {
             let mut mono = original[0].clone();
             render_at_rate(VOICE_ID, rate, 157, &mut voice_controls(&config), &mut mono);
             let mut stereo = original.clone();
@@ -661,47 +661,55 @@ mod tests {
         settings.de_esser.enabled = false;
         settings.hard_limiter.enabled = true;
         settings.hard_limiter.boost = 6.0;
-        let mut config = VoiceConfig {
+        let config = VoiceConfig {
             blue_voice: Some(settings),
             ..VoiceConfig::default()
         };
-        let original: Vec<_> = (0..22050)
-            .map(|index| (std::f32::consts::TAU * 735.0 * index as f32 / 44100.0).sin() * 0.1)
-            .collect();
-        let mut single = original.clone();
-        let mut irregular = original.clone();
-        render_at_rate(
-            VOICE_ID,
-            44100,
-            single.len(),
-            &mut voice_controls(&config),
-            &mut single,
-        );
-        render_at_rate(
-            VOICE_ID,
-            44100,
-            157,
-            &mut voice_controls(&config),
-            &mut irregular,
-        );
-        assert_eq!(single, irregular);
-        // 735 Hz has a 60-frame period at 44.1 kHz. Measure whole periods
-        // after the conversion buffers and limiter have settled.
-        let mut real = 0.0;
-        let mut imaginary = 0.0;
-        let measured = &single[4410..22050];
-        for (index, &sample) in measured.iter().enumerate() {
-            let phase = std::f64::consts::TAU * index as f64 / 60.0;
-            real += f64::from(sample) * phase.cos();
-            imaginary += f64::from(sample) * phase.sin();
-        }
-        let amplitude = 2.0 * real.hypot(imaginary) / measured.len() as f64;
-        assert!((0.196..0.203).contains(&amplitude), "{amplitude}");
+        let bypass = VoiceConfig {
+            bypass: true,
+            ..config.clone()
+        };
+        for (rate, period) in [(16000, 16.0), (24000, 24.0), (44100, 60.0)] {
+            let phase = |index: usize| std::f64::consts::TAU * index as f64 / period;
+            let original: Vec<_> = (0..rate as usize / 2)
+                .map(|index| (phase(index).sin() * 0.1) as f32)
+                .collect();
+            let mut single = original.clone();
+            let mut irregular = original.clone();
+            render_at_rate(
+                VOICE_ID,
+                rate,
+                single.len(),
+                &mut voice_controls(&config),
+                &mut single,
+            );
+            render_at_rate(
+                VOICE_ID,
+                rate,
+                157,
+                &mut voice_controls(&config),
+                &mut irregular,
+            );
+            assert_eq!(single, irregular, "{rate} Hz");
 
-        config.bypass = true;
-        let mut dry = original.clone();
-        render_at_rate(VOICE_ID, 44100, 73, &mut voice_controls(&config), &mut dry);
-        assert_eq!(original, dry);
+            // Measure whole periods after the conversion buffers and limiter have settled.
+            let (mut real, mut imaginary) = (0.0, 0.0);
+            let measured = &single[rate as usize / 10..];
+            for (index, &sample) in measured.iter().enumerate() {
+                let (sin, cos) = phase(index).sin_cos();
+                real += f64::from(sample) * cos;
+                imaginary += f64::from(sample) * sin;
+            }
+            let amplitude = 2.0 * real.hypot(imaginary) / measured.len() as f64;
+            assert!(
+                (0.196..0.203).contains(&amplitude),
+                "{rate} Hz: {amplitude}"
+            );
+
+            let mut dry = original.clone();
+            render_at_rate(VOICE_ID, rate, 73, &mut voice_controls(&bypass), &mut dry);
+            assert_eq!(original, dry, "{rate} Hz");
+        }
     }
 
     #[test]
@@ -721,7 +729,7 @@ mod tests {
             ..VoiceConfig::default()
         };
         let tones = [(375.0, 0.75), (1650.0, 0.05)];
-        for rate in [32000, 44100, 48000, 96000] {
+        for rate in [16000, 24000, 32000, 44100, 48000, 96000] {
             let phase =
                 |hz: f64, frame: usize| std::f64::consts::TAU * hz * frame as f64 / rate as f64;
             let mut channels = tones.map(|(hz, level)| {
@@ -798,7 +806,7 @@ mod tests {
 
     #[test]
     fn unsupported_voice_rate_does_not_instantiate() {
-        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 24000) };
+        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 12000) };
         assert!(invalid.is_null());
         assert!(ladspa_descriptor(5).is_null());
     }

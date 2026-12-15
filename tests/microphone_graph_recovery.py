@@ -18,6 +18,8 @@ from microphone_release_handoff import spectrum, wait_for
 PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (
     Path(__file__).resolve().parents[1] / "src/protocol.rs"
 ).read_text(), re.M)[1])
+LOW_GRAPH_RATES = (32000, 24000, 16000)
+UNSUPPORTED_RATE = 12000
 
 
 def graph_rate(rate):
@@ -48,7 +50,9 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         return endpoints(), [command("pactl", f"get-default-{kind}") for kind in ("sink", "source")]
 
     wait_for(lambda: routes() == original_routes, "The forced-rate fixture did not restore its private routes")
-    command("pw-metadata", "-n", "settings", "0", "clock.allowed-rates", "[ 48000 96000 32000 24000 ]")
+    rates = [48000, 96000, *LOW_GRAPH_RATES, UNSUPPORTED_RATE]
+    allowed = " ".join(map(str, rates))
+    command("pw-metadata", "-n", "settings", "0", "clock.allowed-rates", f"[ {allowed} ]")
     command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
     module = command("pactl", "load-module", "module-remap-source", "master=logilux_qa_baseline.monitor",
                      f"source_name={source}", "use_master_format=false", "channels=1", "channel_map=aux0",
@@ -92,28 +96,29 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         wait_for(lambda: phase() == "Waiting for audio", "Closing the recorder did not leave the effects waiting")
         with capture(96000):
             actual_rate(96000)
-            high_rate_lease = processed(initial)
+            previous_lease = processed(initial)
         wait_for(lambda: phase() == "Waiting for audio", "Closing the second recorder did not leave the effects waiting")
-        with capture(32000):
-            actual_rate(32000)
-            low_rate_lease = processed(high_rate_lease)
-            assert low_rate_lease != initial
-        wait_for(lambda: phase() == "Waiting for audio", "Closing the third recorder did not leave the effects waiting")
-        with capture(24000):
-            actual_rate(24000)
+        for rate in LOW_GRAPH_RATES:
+            with capture(rate):
+                actual_rate(rate)
+                previous_lease = processed(previous_lease)
+                assert previous_lease != initial
+            wait_for(lambda: phase() == "Waiting for audio", f"Closing the {rate} Hz recorder did not leave the effects waiting")
+        with capture(UNSUPPORTED_RATE):
+            actual_rate(UNSUPPORTED_RATE)
             wait_for(lambda: lease_instance(source) is None,
                      "The unsupported automatic rate did not release its effects lease")
         with capture(48000):
             actual_rate(48000)
-            processed(low_rate_lease)
+            processed(previous_lease)
         wait_for(lambda: phase() == "Waiting for audio", "Closing the recovered recorder did not leave the effects waiting")
-        with capture(24000):
-            actual_rate(24000)
+        with capture(UNSUPPORTED_RATE):
+            actual_rate(UNSUPPORTED_RATE)
             wait_for(lambda: phase() == "Failed", "The unsupported running rate was not reported")
             assert routes() == unforced_routes
-        print(json.dumps({"unforced_graph_rates": [48000, 96000, 32000, 24000],
+        print(json.dumps({"unforced_graph_rates": rates,
                           "stale_lease_replaced": True, "transient_recovery": True,
-                          "unsupported_rate_reported": 24000}))
+                          "unsupported_rate_reported": UNSUPPORTED_RATE}))
     finally:
         stop_service()
         command("pactl", "unload-module", module)
@@ -241,17 +246,19 @@ def verify(binary):
                 normal_rate_lease = processed(high_rate_lease)
                 assert normal_rate_lease != initial_lease
 
-                graph_rate(32000)
-                low_rate_lease = processed(normal_rate_lease)
-                assert low_rate_lease != initial_lease
+                previous_lease = normal_rate_lease
+                for rate in LOW_GRAPH_RATES:
+                    graph_rate(rate)
+                    previous_lease = processed(previous_lease)
+                    assert previous_lease != initial_lease
 
-                graph_rate(24000)
+                graph_rate(UNSUPPORTED_RATE)
                 wait_for(lambda: lease_instance(source) is None,
                          "The unsupported rate did not release the old microphone graph")
                 graph_rate(48000)
-                transient_recovery = processed(low_rate_lease)
+                transient_recovery = processed(previous_lease)
 
-                graph_rate(24000)
+                graph_rate(UNSUPPORTED_RATE)
                 wait_for_failed_graph()
                 dry()
 
@@ -266,7 +273,7 @@ def verify(binary):
                 command("pw-metadata", "-n", "settings", "0", "clock.rate", "48000")
                 start("StartMicrophone")
                 processed(recovered_lease)
-                graph_rate(24000)
+                graph_rate(UNSUPPORTED_RATE)
                 wait_for(lambda: lease_instance(source) is None,
                          "The interrupted test did not release its microphone graph")
                 started_stop = time.monotonic()
@@ -279,12 +286,12 @@ def verify(binary):
             start("StartMicrophone")
             wait_for(lambda: request("Snapshot")["voice"]["phase"] == "Waiting for audio",
                      "The microphone did not settle with the recorder closed")
-            command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "24000")
+            command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(UNSUPPORTED_RATE))
             wait_for_failed_graph()
             assert serial(source) == source_identity
             assert endpoints() == initial_endpoints and defaults() == initial_defaults
-            print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": 24000,
-                              "supported_rates": [32000, 48000, 96000], "dry_after_stop": True,
+            print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": UNSUPPORTED_RATE,
+                              "supported_rates": [*LOW_GRAPH_RATES, 48000, 96000], "dry_after_stop": True,
                               "lost_idle_graph_reported": True, "missing_clock_reported": True,
                               "transient_recovery": True, "recovery_cancelled_by_stop": True}))
         finally:

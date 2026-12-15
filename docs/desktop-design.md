@@ -29,6 +29,11 @@ for the exact successful save response. Failures, conflicts, removed destination
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
 Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
+Save profile in the dock and on the disconnected-device card shares its
+eligibility check with Ctrl+S.
+An automatic device read lets one save queue from the dock, card or switch
+dialog. The dock shows an unsaved draft and the dialog shows a pending save
+until the service confirms the submitted revision and content.
 
 Explicit successful reads replace hardware observations and their timestamps.
 Failed reads, observed disconnection or changed USB/HID identity retire cached
@@ -87,9 +92,12 @@ view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) 
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
-the available height. Scroll the model list to reach the final entry. Search
-and device-type changes start at the first matching result. The detail pane
-scrolls independently, including at the minimum window size.
+the available height. Tab and Shift+Tab bring the focused model into view.
+Enter opens its details. Search and device-type changes start at the first
+matching result. The detail pane scrolls independently, including at the
+minimum window size.
+
+![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 
 The **Device** page shows **Model unconfirmed** when the USB connection
 is visible and the exact catalogue model is unresolved. The device overview's
@@ -161,7 +169,7 @@ Connecting or disconnecting other devices preserves it.
 
 ![Staged G-SHIFT trigger change in a synthetic onboard profile](images/onboard-g-shift-trigger-draft.png)
 
-The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Since 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control adjusts gain recovery around the measured reference. Maximum attenuation sets an upper limit. The microphone transport shows up to 34 ms of signal cleanup delay at 48 kHz when noise reduction, gating, compression, band cleanup and limiting are enabled. Direct effects convert 32, 44.1, and 96 kHz graphs to the microphone chain’s 48 kHz rate. [Capture format verification](research/2026-12-13-microphone-capture-formats.md). Direct stereo processing keeps the left and right outputs separate and applies shared gate, compressor and limiter gain. [Stereo microphone measurements](research/2026-12-13-linked-stereo-microphone.md). [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
+The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Since 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control adjusts gain recovery around the measured reference. Maximum attenuation sets an upper limit. The microphone transport shows up to 34 ms of signal cleanup delay at 48 kHz when noise reduction, gating, compression, band cleanup and limiting are enabled. Direct effects convert 16, 24, 32, 44.1, and 96 kHz graphs to the microphone chain’s 48 kHz rate. [Capture format verification](research/2026-12-13-microphone-capture-formats.md). Direct stereo processing keeps the left and right outputs separate and applies shared gate, compressor and limiter gain. [Stereo microphone measurements](research/2026-12-13-linked-stereo-microphone.md). [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
 ![Microphone delay shown on the Character panel](images/microphone-character-latency.png)
 
@@ -183,8 +191,9 @@ The screenshot uses a synthetic receiver and source.
 ## Microphone routing
 
 Direct effects depend on the live PipeWire graph and the installed audio
-component. A microphone advertising 32 or 96 kHz can stay selected in other
-apps when the graph supports direct effects. With direct effects ready, the
+component. The development build supports 16, 24, 32, 44.1, 48, and 96 kHz
+graphs. Your regular microphone can stay selected in other apps when the
+graph supports direct effects. With direct effects ready, the
 Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
 when the selected input has an active recording link and a verified effects
@@ -274,7 +283,8 @@ versions and compositor-specific limits.
 ## Save confirmation quality iteration
 
 Profile and macro saves require exact persisted content and next-revision
-confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Deleting
+confirmation. Save macro and Ctrl+S share a guard that can queue one dirty
+macro draft behind an automatic read. Deleting
 an assigned macro reports a saved profile that still uses it. The user can
 remove the assignment and save the profile before trying again. Clean
 shortcuts do not write. The existing controls and layout are retained; native

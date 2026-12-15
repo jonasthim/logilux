@@ -203,7 +203,7 @@ impl App {
         let connected = self.connected && !self.topology_pending;
         // A scheduled inventory read does not change receiver mixer settings.
         // The worker still validates the connection before a queued adjustment.
-        let ready = connected && self.pending == usize::from(self.automatic.in_flight());
+        let ready = connected && self.foreground_idle();
         let state = self
             .headset_mic
             .result(&device.id, epoch)

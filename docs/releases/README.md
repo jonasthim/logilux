@@ -303,7 +303,9 @@ component and default LADSPA search path. It checks generated capture and
 playback, then restarts the private WirePlumber process during stereo EQ and
 microphone processing. It checks graph cleanup, retention of an independent
 effect and capture through the original microphone.
-The microphone check also exercises a separate 48 kHz AUX0 fixture.
+The microphone check also exercises a separate 48 kHz AUX0 fixture. The
+graph recovery check exercises 16 and 24 kHz on the original input and
+checks recovery from an unsupported 12 kHz graph.
 The component is loaded by the session manager on its next startup.
 
 The packager rejects nonempty output directories. It never installs on the

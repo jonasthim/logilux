@@ -1,3 +1,11 @@
+## Keep the focused Catalogue model visible
+
+The published 0.48.0 AppImage let Tab move focus below the Catalogue list
+at 940 × 640. The development build scrolls the focused row into view.
+X11 and Weston fixtures tab forward to BRIO 505 and backward to BRIO 4K
+STREAM. Both activate the focused row with Enter, and the details change
+only on activation. [Catalogue screenshot](images/catalogue-keyboard-focus.png).
+
 ## Identify the virtual microphone in the title bar
 
 The microphone stop control shows **Virtual mic** while processing goes
@@ -32,6 +40,25 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
+## Keep profile and macro saves available during automatic reads
+
+The published 0.48.0 app dropped Save profile clicks while a newly connected
+camera's settings read was in progress. The dock and Ctrl+S now share the same
+save guard. An in-flight automatic read permits one queued save, and its reply
+must still confirm the expected profile revision and content. Synthetic X11
+and Wayland fixtures hold the named camera's read for the dock, Ctrl+S and
+the disconnected-device card. Other due polls complete normally. The tests
+send each input twice and verify three
+successive revisions with the requested Playback EQ values.
+
+Save and switch accepts one save during the same kind of read. The profile
+switch fixture verifies that the dialog waits for confirmation and opens the
+destination after the service has saved the source draft.
+
+The published build also dropped Save macro during the same overlap. Native
+fixtures verify that Save macro and Ctrl+S each save one revision and preserve
+the recorded steps while changing the repeat mode.
+
 ## Keep the package EQ test streams active through clock changes
 
 The Arch package check timed out while waiting for the selected sink to
@@ -59,6 +86,14 @@ An ALSA PipeWire client measured Giant, Chipmunk, Robot and Radio at 48 and
 exercised Playback EQ retry and the virtual microphone status. A separate
 private check verified the direct EQ cleanup guard on a suspended output.
 [Release upgrade verification](research/2026-12-15-release-upgrade-ci.md).
+
+## Verify the published 0.49.0 release
+
+All nine downloads matched their GitHub digests. The stable workflow passed
+the native package, portable archive, AppImage and AUR recipe checks. The
+downloaded AppImage passed all four character voices and Off in Dilla on its
+original input and output at 96 kHz with generated audio.
+[Release verification](research/2026-12-15-0.49.0-release-acceptance.md).
 
 ## Verify the combined 0.47.0 candidate locally
 
@@ -522,6 +557,16 @@ the native helper’s live graph check. Restart still checks the requested input
 and applies settings through the verified graph. The private service test
 exercises four matching source and graph rates and a 96 kHz source on a 48 kHz
 graph. [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
+
+## Keep direct microphone effects at 16 and 24 kHz
+
+The Rust microphone filter now accepts 16 and 24 kHz PipeWire graphs through
+its 48 kHz voice chain. Private tests kept the original input for generated
+mono and stereo capture. Robot recovered while the same recorder stayed open
+through graph rate changes, and Stop removed processing. Dilla measured all
+four character voices and Off at both rates on its original input and output.
+Initial Start on an unsupported 12 kHz graph still offers the virtual route.
+[Source and graph rate checks](research/2026-12-15-microphone-source-rates.md#16-and-24-khz-graphs).
 
 ## Recover direct microphone processing after graph changes
 

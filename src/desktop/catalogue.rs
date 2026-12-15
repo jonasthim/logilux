@@ -39,7 +39,11 @@ impl App {
                         m.kind,
                         m.usb_ids.first().map(String::as_str).unwrap_or("No USB ID")
                     );
-                    if widgets::row(ui, text, selected, MODEL_ROW_HEIGHT).clicked() {
+                    let row = widgets::row(ui, text, selected, MODEL_ROW_HEIGHT);
+                    if row.gained_focus() {
+                        row.scroll_to_me(None);
+                    }
+                    if row.clicked() {
                         self.catalogue_selected = Some(m.model_id.clone());
                     }
                 }

@@ -1,0 +1,32 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"assert_text","contains":["Playback EQ","Bass lift","Voice clarity"]}
+{"action":"click_text","text":"Bass lift"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
+{"action":"click_text","text":"Save profile"}
+{"action":"click_last_text_target"}
+{"action":"release"}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1}}
+{"action":"assert_playback_eq","gains":[4,3,2,1,0,0,0,0,0,0]}
+{"action":"click_text","text":"Voice clarity"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-shortcut-camera"}
+{"action":"connect_fixture_camera","id":"qa-shortcut-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-shortcut-camera":1},"timeout":5}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"release"}
+{"action":"assert_playback_eq","gains":[-3,-2,-1,0,1,2,3,2,0,-1]}
+{"action":"click_text","text":"Bass lift"}
+{"action":"devices","ids":["qa-camera"]}
+{"action":"assert_text","contains":["Device disconnected","Your unsaved profile edits are still available"],"timeout_seconds":8}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-disconnected-card-camera"}
+{"action":"connect_fixture_camera","id":"qa-disconnected-card-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-disconnected-card-camera":1},"timeout":5}
+{"action":"click_text","text":"Save profile","region":[322,157,110,46]}
+{"action":"click_last_text_target"}
+{"action":"release"}
+{"action":"assert_playback","phase":"Stopped","requests":[{"op":"SaveProfile","count":3,"revisions":[1,2,3]}]}
+{"action":"assert_playback_eq","gains":[4,3,2,1,0,0,0,0,0,0]}
+{"action":"assert_ops","sequence":["SaveProfile","SaveProfile","SaveProfile"],"counts":{"SaveProfile":3,"ApplyDevice":0,"StartPlaybackEq":0,"UpdatePlaybackEq":0}}
+{"action":"quit"}
