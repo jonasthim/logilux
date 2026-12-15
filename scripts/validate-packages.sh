@@ -67,6 +67,10 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup remove | python3 -c 'import json, sys; data = json.load(sys.stdin); assert not data["installed"] and data["setup"] == "not_installed"'
     test ! -L "$audio_home/config/environment.d/70-logilux-portable-audio.conf"
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 QA_MODE=appimage_audio LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-ui-appimage-audio python3 /source/tests/native_ui.py < /source/tests/appimage_audio_ui.jsonl
+    if { test -x /usr/bin/systemctl || test -x /bin/systemctl; } &&
+       { test -x /usr/bin/busctl || test -x /bin/busctl; }; then
+      runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 QA_MODE=appimage_audio LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-ui-appimage-audio-reload python3 /source/tests/native_ui.py < /source/tests/appimage_audio_reload_ui.jsonl
+    fi
     # Existing policy must offer activation repair; reject auth with inert helper.
     printf "#!/bin/sh\n# LOGILUX_INERT_AUTH_CANCELLATION\nexit 126\n" > /usr/bin/pkexec
     chmod 755 /usr/bin/pkexec

@@ -241,8 +241,8 @@ current rate. **Stop microphone** ends either route from the same controls.
 For native packages, **Restart audio session…** is available from the
 missing component message. The confirmation explains that the running audio
 session can be interrupted. A successful restart prompts the user to start
-the effect again and check direct routing. AppImage continues to show its
-audio setup action.
+the effect again and check direct routing. The AppImage opens Settings so
+the user can check or update the staged files before restarting.
 
 [Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png) ·
 [Reload instructions after stopping the synthetic microphone](images/in-place-microphone/microphone-policy-stopped.png)
@@ -864,11 +864,19 @@ the window regains focus. If a staged file is missing or different, it asks
 the user to update the setup. When a different system-installed policy
 takes precedence, the card asks for a matching native package before
 signing out. The update confirmation keeps the native-policy warning visible
-after the staged files match. Users can remove the setup from the same card.
-Signing out and back in loads staged changes. Headphones and Microphone
-report the route actually used by the running effect.
+after the staged files match. When the latest read reports matching files
+and no conflicting native policy, the card can offer **Restart audio
+session…**. The confirmation names the audio services and explains the
+interruption. It reloads the user configuration before restarting PipeWire
+and WirePlumber, including PipeWire’s PulseAudio service if it is running.
+Users can sign out and back in to load changes on other desktops or after
+removing the setup.
+Headphones and Microphone report the route actually used by the running
+effect.
 
 ![AppImage direct audio setup in Settings](images/appimage-audio-setup/settings-direct-audio.png)
+
+![AppImage confirmation before restarting PipeWire and WirePlumber](images/appimage-audio-setup/restart-appimage-audio.png)
 
 ## AM microphone preset
 
