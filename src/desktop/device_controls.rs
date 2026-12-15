@@ -1382,21 +1382,16 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         let width = ui.available_width();
         let preview_height = if width < 720. { 250. } else { 320. };
         ui.horizontal_top(|ui| {
-            let tint = if matches!(
-                s.lighting.effect,
-                LightingEffect::Static | LightingEffect::Breathing
-            ) {
-                let [r, g, b] = s.lighting.dimmed_color();
-                egui::Color32::from_rgb(r, g, b)
-            } else {
-                CHROME
-            };
-            artwork::draw_tinted(
-                ui,
-                &d.kind,
-                egui::vec2((width - 264.).max(230.), preview_height),
-                Some(tint),
-            );
+            ui.vertical(|ui| {
+                ui.label(label("DRAFT PREVIEW"));
+                artwork::draw_lighting(
+                    ui,
+                    &d.kind,
+                    egui::vec2((width - 264.).max(230.), preview_height),
+                    &s.lighting,
+                    supported(s.lighting.effect),
+                );
+            });
             card().show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(200.);
