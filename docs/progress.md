@@ -146,7 +146,10 @@ A generated controls read changed the camera connection while the old
 preview kept delivering frames under the same Gear ID. The desktop now
 clears the stale image, closes that stream and waits for an explicit retry.
 X11 and Wayland also verify that refreshing controls on the same connection
-keeps its preview open.
+keeps its preview open. A reconnect during an in-flight live adjustment
+leaves the replacement camera untouched until a fresh control read. Native
+X11 and Wayland tests verify that later edits can be restored while preview
+is stopped, then manually reopen and close the new stream.
 [Desktop preview behavior](desktop-design.md#camera-preview-0100-development).
 
 ## Verify microphone polling through inventory changes
