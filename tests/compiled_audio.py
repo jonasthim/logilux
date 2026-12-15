@@ -143,7 +143,7 @@ def main():
         if args.in_place or args.legacy_microphone == 'only':
             command += ['--exact', *test_names]
         elif name == 'linked_audio_profiles':
-            command += ['service::tests::linked_']
+            command += ['--exact', *test_names]
             env['LOGILUX_QA_PLAYBACK_HELPER'] = inputs['logilux-audio']['path']
         else:
             command += ['--skip', 'embedded_audio_service_entry']
