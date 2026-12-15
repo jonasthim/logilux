@@ -369,10 +369,13 @@ and character voices on the microphone already selected in your apps.
 The development build supports 16, 22.05, 24, 32, 44.1, 48, 88.2, 96,
 176.4, and 192 kHz graphs. It
 uses the live PipeWire graph rate to check whether effects can run on your
-usual microphone, even when the device advertises a different rate. Stereo cleanup
-links the gate, compressor and limiter across both channels. If the current audio session still has an older WirePlumber
-component, stereo effects use the virtual input until the session loads the
-updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
+usual microphone, even when the device advertises a different rate. Stereo
+cleanup links the gate, compressor and limiter across both channels. The
+development build also links the de-popper and de-esser across channels.
+[Stereo band cleanup measurements](docs/research/2026-12-15-linked-stereo-band-cleanup.md).
+If the current audio session still has an older WirePlumber component,
+effects on a stereo source use the mono virtual input until the session
+loads the updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
 The development build reduces CPU work when resampling stereo microphone
 effects. [Stereo conversion measurements](docs/research/2026-12-15-microphone-source-rates.md#stereo-conversion-callback-cost).
 **Waiting for audio** means the effects are ready. Start recording on your

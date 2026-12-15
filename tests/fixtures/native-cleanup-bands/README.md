@@ -30,3 +30,22 @@ within 0.000015 peak sample amplitude and checks arbitrary read sizes.
 ```sh
 cargo test --locked --test bluevoice multiband_cleanup_matches_guarded_native_mixed_transients_across_reads
 ```
+
+## Linked stereo capture
+
+The Classic Radio stereo case from the same reference uses different
+generated waveforms on the left and right at 48 kHz. Only the de-popper
+and de-esser are enabled. The dry replay contains 79,904 interleaved frames.
+The expected 8,192-frame segment starts at frame 71,680 of the native output.
+The Rust test uses 157-frame reads and accounts for its additional 32 frames
+before checking both channels within 0.00002 peak sample amplitude.
+[Stereo measurement](../../../docs/research/2026-12-15-linked-stereo-band-cleanup.md).
+
+| File | SHA-256 |
+| --- | --- |
+| `classic-radio-stereo-dry.f32le` | `1cfe8e5426729515d780b14b87bdc7a6fbbfaa131ff8ab5205932e17b9a30805` |
+| `classic-radio-stereo-bands.f32le` | `b3ee7eb7140fee512c496db77d39c6104c84877497b011d067e84472d36a8da7` |
+
+```sh
+cargo test --locked --test bluevoice stereo_band_cleanup_matches_the_linked_native_reference
+```
