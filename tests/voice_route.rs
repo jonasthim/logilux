@@ -382,6 +382,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
         }
         let stopped = status(client.request(Request::StopMicrophone).unwrap());
         assert_eq!(stopped.phase, "Stopped");
+        assert!(stopped.started_without_direct_policy);
         assert!(stopped.error.is_none());
         assert!(stopped.settings.is_none());
         assert_eq!(source_names(), before);

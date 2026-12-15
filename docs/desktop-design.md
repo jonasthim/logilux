@@ -194,8 +194,10 @@ Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
 level. If the WirePlumber component was missing when processing started, the
 page tells native package users who installed or updated Logilux to sign out
-and back in, then start direct processing again. In the development AppImage, **Open direct audio setup**
-opens the existing Settings card while the virtual microphone keeps running.
+and back in, then start direct processing again. After Stop, the page keeps
+these instructions visible and explains that they refer to the last Start.
+In the development AppImage, **Open direct audio setup** opens the Settings
+card while the virtual microphone is running or after it stops.
 When a running session carries unprocessed audio, its
 status shows **Bypassed**. Turning off every Blue VO!CE stage and setting
 Character to **Off** also shows **Bypassed** once the saved settings take
@@ -212,7 +214,8 @@ current rate. **Stop microphone** ends either route from the same controls.
 
 ![A synthetic live microphone with all cleanup and character effects off](images/in-place-microphone/microphone-all-effects-off.png)
 
-[Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png)
+[Synthetic virtual microphone with the direct audio component missing](images/in-place-microphone/microphone-policy-missing.png) ·
+[Reload instructions after stopping the synthetic microphone](images/in-place-microphone/microphone-policy-stopped.png)
 
 [Synthetic AppImage microphone fallback with the Settings shortcut](images/in-place-microphone/appimage-microphone-direct-setup.png)
 

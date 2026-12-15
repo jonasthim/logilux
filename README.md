@@ -378,7 +378,9 @@ microphone processing again. The virtual input remains available during setup.
 [Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
 
 After installing Logilux in an existing desktop session, sign out and back in
-to load the direct-audio component. If your audio session stays running
+to load the direct-audio component. The development build keeps these
+instructions visible on the Microphone page after you stop a session that
+started without direct audio. If your audio session stays running
 after sign-out, close calls and recordings and run
 `systemctl --user restart wireplumber.service` to reload it. If Logilux was
 using its virtual route, choose **Stop microphone**, then **Start microphone**
