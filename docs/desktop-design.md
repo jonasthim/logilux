@@ -505,6 +505,9 @@ stay in place. Retry clears the error after a successful read. Reconnecting
 retires the prior connection's error and triggers a new read. When the read
 confirms a new camera connection, Image clears the old frame and closes the
 preview. The user can retry after the previous session finishes stopping.
+If the preview worker confirms the USB connection changed before the desktop
+gets a controls reply, the preview card also clears the old frame and offers
+**Retry preview**.
 
 ![A generated preview stays live while a camera control read error is visible](images/camera-read-error.png)
 
