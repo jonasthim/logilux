@@ -226,7 +226,7 @@ pub struct BlueVoiceStream {
     equalizers: Vec<VoiceEq>,
     noise: Vec<Option<NoiseReducer>>,
     gating: Option<NativeGatingCompressorStream>,
-    multiband: Vec<Option<Multiband>>,
+    multiband: Option<Multiband>,
     limiter: Option<NativeLimiterStream>,
     active: bool,
 }
@@ -274,9 +274,7 @@ impl BlueVoiceStream {
                     NativeGatingCompressorStream::for_channels(rate, channels, &s.gating_compressor)
                 })
                 .transpose()?,
-            multiband: (0..channels)
-                .map(|_| Multiband::new(&s.de_popper, &s.de_esser))
-                .collect(),
+            multiband: Multiband::new(&s.de_popper, &s.de_esser),
             limiter: s
                 .hard_limiter
                 .enabled
@@ -326,9 +324,11 @@ impl BlueVoiceStream {
             }
             for (channel, value) in values[..channels].iter_mut().enumerate() {
                 *value = self.equalizers[channel].sample(*value);
-                if let Some(stage) = &mut self.multiband[channel] {
-                    *value = f64::from(stage.sample(value.clamp(-16., 16.) as f32));
-                }
+            }
+            if let Some(stage) = &mut self.multiband {
+                let mut filtered = values.map(|x| x.clamp(-16., 16.) as f32);
+                stage.process_frame(&mut filtered[..channels]);
+                values = filtered.map(f64::from);
             }
             if let Some(stage) = &mut self.limiter {
                 let mut limited = values.map(|x| x.clamp(-16., 16.) as f32);
