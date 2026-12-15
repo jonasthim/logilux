@@ -203,7 +203,7 @@ Both screenshots use synthetic audio sources and devices.
 ## Microphone routing
 
 Direct effects depend on the live PipeWire graph and the installed audio
-component. The development build supports 16, 24, 32, 44.1, 48, and 96 kHz
+component. The development build supports 16, 24, 32, 44.1, 48, 88.2, and 96 kHz
 graphs. Your regular microphone can stay selected in other apps when the
 graph supports direct effects. With direct effects ready, the
 Microphone page shows **Waiting for audio**

@@ -164,6 +164,7 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
         (32000, 32000),
         (44100, 44100),
         (48000, 48000),
+        (88200, 88200),
         (96000, 96000),
         (48000, 96000),
     ] {

@@ -8,6 +8,8 @@ const TAPS: usize = 64;
 const BLOCK: usize = 128;
 // A 16 kHz graph produces the most native frames per block.
 const NATIVE_BLOCK: usize = (BLOCK * 48_000).div_ceil(16_000);
+// At 88.2 kHz the two frame-count roundings can leave two graph frames pending.
+const MAX_PENDING_FRAMES: usize = 2;
 
 struct Resampler {
     input_rate: usize,
@@ -77,53 +79,54 @@ pub(super) struct ResampledVoice {
     channels: usize,
     to_native: Resampler,
     to_graph: Resampler,
-    pending: Option<[f32; 2]>,
+    pending: [f32; MAX_PENDING_FRAMES * 2],
+    pending_samples: usize,
 }
 
 impl ResampledVoice {
     pub(super) fn new(voice: VoiceStream, channels: usize, rate: u32) -> Self {
         let (graph_rate, native_rate) =
             direct_microphone_rate_ratio(rate).expect("voice plugin rejected this graph rate");
+        // The first conversion can round down by up to graph_rate - 1 phase
+        // units. Express the worst missing output in graph frames and retain
+        // the one-frame startup delay on the existing rates.
+        let delay = (graph_rate - 1).div_ceil(native_rate).max(1);
+        assert!(delay <= MAX_PENDING_FRAMES);
         Self {
             voice,
             channels,
             to_native: Resampler::new(graph_rate, native_rate),
             to_graph: Resampler::new(native_rate, graph_rate),
-            // Two rounded frame counts can leave one output frame pending.
-            pending: Some([0.0; 2]),
+            pending: [0.0; MAX_PENDING_FRAMES * 2],
+            pending_samples: delay * channels,
         }
     }
 
     pub(super) fn process(&mut self, samples: &mut [f32]) -> Result<()> {
         let channels = self.channels;
         let mut native = [0.0; NATIVE_BLOCK * 2];
-        let mut graph = [0.0; (BLOCK + 1) * 2];
+        let mut graph = [0.0; (BLOCK + MAX_PENDING_FRAMES) * 2];
         for samples in samples.chunks_mut(BLOCK * channels) {
             let native_frames = self.to_native.convert(channels, samples, &mut native);
             let native = &mut native[..native_frames * channels];
             self.voice.process_samples(native)?;
-            let prefix = if let Some(pending) = self.pending.take() {
-                graph[..channels].copy_from_slice(&pending[..channels]);
-                channels
-            } else {
-                0
-            };
+            let prefix = self.pending_samples;
+            graph[..prefix].copy_from_slice(&self.pending[..prefix]);
             let produced = prefix
                 + self
                     .to_graph
                     .convert(channels, native, &mut graph[prefix..])
                     * channels;
-            // Exact rational clocks leave either no surplus or one queued frame.
-            debug_assert!(produced == samples.len() || produced == samples.len() + channels);
+            debug_assert!(
+                (samples.len()..=samples.len() + MAX_PENDING_FRAMES * channels).contains(&produced)
+            );
             // Reconstruction can overshoot even when the voice chain is bounded.
             for (sample, &converted) in samples.iter_mut().zip(&graph) {
                 *sample = converted.clamp(-1.0, 1.0);
             }
-            self.pending = (produced > samples.len()).then(|| {
-                let mut pending = [0.0; 2];
-                pending[..channels].copy_from_slice(&graph[samples.len()..produced]);
-                pending
-            });
+            let pending = &graph[samples.len()..produced];
+            self.pending_samples = pending.len();
+            self.pending[..pending.len()].copy_from_slice(pending);
         }
         Ok(())
     }
@@ -154,6 +157,7 @@ mod tests {
             (24000, 8_000.0, 14_500.0),
             (32000, 12_000.0, 19_000.0),
             (44100, 12_000.0, 23_000.0),
+            (88200, 12_000.0, 31_000.0),
             (96000, 12_000.0, 31_000.0),
         ] {
             let (graph, native) = direct_microphone_rate_ratio(graph_rate).unwrap();

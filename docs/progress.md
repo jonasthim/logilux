@@ -1,3 +1,12 @@
+## Keep microphone effects on 88.2 kHz graphs
+
+The direct microphone supports 88.2 kHz through its 48 kHz voice chain.
+The private graph test keeps the original recorder through a live rate
+change. The ALSA PipeWire fixture verifies all four voices and Stop at the
+new rate. REA and guarded native mono and stereo captures establish vendor
+support for the rate. The reference waveform still differs from Logilux.
+[88.2 kHz routing and reference evidence](research/2026-12-15-microphone-source-rates.md#882-khz-graphs).
+
 ## Refresh the live microphone level
 
 The Microphone page requests activity and level about four times a second

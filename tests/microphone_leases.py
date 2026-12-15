@@ -139,7 +139,8 @@ def main(helper, auxiliary, alsa, graph_rate):
                     graph=uuid.uuid4().hex, config=voice_config(6.))
         devices = endpoints()
         defaults = tuple(command("pactl", f"get-default-{kind}") for kind in ("sink", "source"))
-        assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes")
+        probe = command(helper, "probe-mic", json.dumps(spec))
+        assert probe.endswith(" 2 yes"), probe
         with effect_lease(helper, "start-mic", {**spec, "report_cookie": True}) as lease:
             assert endpoints() == devices
             cookie = lease.server_cookie
@@ -319,7 +320,7 @@ if __name__ == "__main__":
     parser.add_argument("helper")
     parser.add_argument("--aux", action="store_true", help="Use a one-channel AUX0 capture profile")
     parser.add_argument("--alsa", action="store_true", help="Record through the ALSA PipeWire PCM")
-    parser.add_argument("--graph-rate", type=int, choices=(32000, 44100, 48000, 96000),
+    parser.add_argument("--graph-rate", type=int, choices=(32000, 44100, 48000, 88200, 96000),
                         help="Force the graph rate of this private PipeWire server")
     args = parser.parse_args()
     main(args.helper, args.aux, args.alsa, args.graph_rate)

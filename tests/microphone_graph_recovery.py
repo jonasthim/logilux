@@ -19,7 +19,7 @@ from microphone_release_handoff import spectrum, wait_for
 PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (
     Path(__file__).resolve().parents[1] / "src/protocol.rs"
 ).read_text(), re.M)[1])
-LOW_GRAPH_RATES = (32000, 24000, 16000)
+RECOVERY_GRAPH_RATES = (88200, 32000, 24000, 16000)
 UNSUPPORTED_RATE = 12000
 
 
@@ -51,7 +51,7 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         return endpoints(), [command("pactl", f"get-default-{kind}") for kind in ("sink", "source")]
 
     wait_for(lambda: routes() == original_routes, "The forced-rate fixture did not restore its private routes")
-    rates = [48000, 96000, *LOW_GRAPH_RATES, UNSUPPORTED_RATE]
+    rates = [48000, 96000, *RECOVERY_GRAPH_RATES, UNSUPPORTED_RATE]
     allowed = " ".join(map(str, rates))
     command("pw-metadata", "-n", "settings", "0", "clock.allowed-rates", f"[ {allowed} ]")
     command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
@@ -99,7 +99,7 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
             actual_rate(96000)
             previous_lease = processed(initial)
         wait_for(lambda: phase() == "Waiting for audio", "Closing the second recorder did not leave the effects waiting")
-        for rate in LOW_GRAPH_RATES:
+        for rate in RECOVERY_GRAPH_RATES:
             with capture(rate):
                 actual_rate(rate)
                 previous_lease = processed(previous_lease)
@@ -287,7 +287,7 @@ def verify(binary):
                 assert normal_rate_lease != initial_lease
 
                 previous_lease = normal_rate_lease
-                for rate in LOW_GRAPH_RATES:
+                for rate in RECOVERY_GRAPH_RATES:
                     graph_rate(rate)
                     previous_lease = processed(previous_lease)
                     assert previous_lease != initial_lease
@@ -337,7 +337,7 @@ def verify(binary):
             assert serial(source) == source_identity
             assert endpoints() == initial_endpoints and defaults() == initial_defaults
             print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": UNSUPPORTED_RATE,
-                              "supported_rates": [*LOW_GRAPH_RATES, 48000, 96000], "dry_after_stop": True,
+                              "supported_rates": [*RECOVERY_GRAPH_RATES, 48000, 96000], "dry_after_stop": True,
                               "lost_idle_graph_reported": True, "missing_clock_reported": True,
                               "direct_meter_dry": dry_peak, "direct_meter_robot": character_peak,
                               "direct_meter_boosted_robot": boosted_peak,

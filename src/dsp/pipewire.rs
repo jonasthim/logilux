@@ -18,6 +18,7 @@ pub const fn direct_microphone_rate_ratio(rate: u32) -> Option<(usize, usize)> {
         32000 => Some((2, 3)),
         44100 => Some((147, 160)),
         48000 => Some((1, 1)),
+        88200 => Some((147, 80)),
         96000 => Some((2, 1)),
         _ => None,
     }
