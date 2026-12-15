@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logilux · Logitech peripherals on Linux</title>
+<meta name="description" content="Logilux is an independent, open-source device manager for supported Logitech peripherals on Linux, written in Rust. Microphone effects, headset EQ, camera controls and profiles.">
+<link rel="canonical" href="https://logilux.thim.dev/">
+<meta name="theme-color" content="#0B0C09">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Logilux · Logitech peripherals on Linux">
+<meta property="og:description" content="Independent, open-source device manager for supported Logitech gear on Linux, written in Rust.">
+<meta property="og:url" content="https://logilux.thim.dev/">
+<meta property="og:image" content="https://logilux.thim.dev/assets/headphones.png">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@500&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<link rel="stylesheet" href="styles.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="28" height="28">Logilux</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#compatibility">Compatibility</a>
+      <a href="#downloads">Downloads</a>
+      <a href="https://github.com/jonasthim/logilux">Source</a>
+    </nav>
+    <a class="btn btn-primary btn-sm header-dl" href="https://github.com/jonasthim/logilux/releases/latest">Download</a>
+    <details class="menu">
+      <summary aria-label="Menu">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg>
+      </summary>
+      <nav aria-label="Mobile">
+        <a href="#features">Features</a>
+        <a href="#compatibility">Compatibility</a>
+        <a href="#downloads">Downloads</a>
+        <a href="https://github.com/jonasthim/logilux">Source on GitHub</a>
+      </nav>
+    </details>
+  </div>
+</header>
+
+<main id="main">
+  <section class="wrap hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="eyebrow">Open source · Rust · Linux</p>
+      <h1 id="hero-title">Your supported Logitech gear, set up on Linux.</h1>
+      <p class="lede">Logilux is an independent, open-source device manager written in Rust. Microphone effects, headset EQ, camera controls and profiles for the devices it supports today.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/jonasthim/logilux/releases/latest">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v10M4.5 8 9 12.5 13.5 8M3 16h12"/></svg>
+          Download latest release</a>
+        <a class="btn btn-ghost" href="https://github.com/jonasthim/logilux/blob/main/docs/parity.md">Check compatibility</a>
+      </div>
+      <p class="meta">x86_64 · .deb · .rpm · AppImage · AUR recipe · GPL-3.0-or-later</p>
+    </div>
+    <figure class="shot hero-shot">
+      <div class="shot-frame"><img src="assets/headphones.png" width="1280" height="800" alt="Logilux Headphones page: playback EQ graph with ten bands, sidetone and auto-sleep sliders for a PRO X 2 LIGHTSPEED headset"></div>
+      <figcaption>Headphones page with synthetic fixture data.</figcaption>
+    </figure>
+  </section>
+
+  <section id="features" class="band" aria-labelledby="features-title">
+    <div class="wrap section">
+      <div class="section-head">
+        <h2 id="features-title">What it does</h2>
+        <p>Controls depend on the device and what its Linux driver exposes.</p>
+      </div>
+      <div class="features" data-tabs>
+        <div class="tablist" role="tablist" aria-label="Features" aria-orientation="vertical">
+          <button class="tab" type="button" role="tab" id="tab-mic" aria-controls="panel-mic" aria-selected="true">
+            <span class="tab-text"><span class="tab-title">Microphone effects</span>
+            <span class="tab-body">Live processing with the 12 recovered PRO X 2 voice presets: high-pass, three-band EQ, noise reduction, gate, compressor, de-esser, de-popper and limiter. Character voices too: Giant, Chipmunk, Robot and Radio.</span></span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-eq" aria-controls="panel-eq" aria-selected="false" tabindex="-1">
+            <span class="tab-text"><span class="tab-title">Headset EQ</span>
+            <span class="tab-body">Playback EQ with draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. On the PRO X 2 LIGHTSPEED: battery, sidetone, sleep timer and five-band onboard EQ.</span></span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-camera" aria-controls="panel-camera" aria-selected="false" tabindex="-1">
+            <span class="tab-text"><span class="tab-title">Camera preview</span>
+            <span class="tab-body">Image controls use the ranges and modes your webcam reports over V4L2. Changes preview live; Save profile keeps them and Discard restores the camera.</span></span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-profiles" aria-controls="panel-profiles" aria-selected="false" tabindex="-1">
+            <span class="tab-text"><span class="tab-title">Device and profile controls</span>
+            <span class="tab-body">Battery, DPI, polling rate and zone lighting for supported devices. Save local profiles, import and export them as JSON, and link them to the apps you use.</span></span>
+          </button>
+        </div>
+        <div class="panels">
+          <figure class="shot panel" role="tabpanel" id="panel-mic" aria-labelledby="tab-mic">
+            <div class="shot-frame"><img src="assets/microphone.png" width="1280" height="800" loading="lazy" alt="Logilux Microphone page with voice preset and character voice controls"></div>
+            <figcaption>Microphone and character voice controls with synthetic fixture data.</figcaption>
+          </figure>
+          <figure class="shot panel" role="tabpanel" id="panel-eq" aria-labelledby="tab-eq" hidden>
+            <div class="shot-frame"><img src="assets/headphones.png" width="1280" height="800" loading="lazy" alt="Logilux Headphones page with a ten-band playback EQ graph, sidetone and auto-sleep sliders"></div>
+            <figcaption>Headphones page with synthetic fixture data.</figcaption>
+          </figure>
+          <figure class="shot panel" role="tabpanel" id="panel-camera" aria-labelledby="tab-camera" hidden>
+            <div class="shot-frame"><img src="assets/camera.png" width="1280" height="800" loading="lazy" alt="Logilux Image page with a live camera preview and brightness, contrast, saturation and sharpness sliders"></div>
+            <figcaption>Camera preview with a generated test image.</figcaption>
+          </figure>
+          <figure class="shot panel" role="tabpanel" id="panel-profiles" aria-labelledby="tab-profiles" hidden>
+            <div class="shot-frame"><img src="assets/profiles.png" width="1280" height="800" loading="lazy" alt="Logilux Profiles page with an active Example Game profile linked to an application executable"></div>
+            <figcaption>Profiles page with synthetic fixture data.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="compatibility" aria-labelledby="compat-title">
+    <div class="wrap section split">
+      <div class="split-copy">
+        <h2 id="compat-title">Check your device first</h2>
+        <p>Full device and feature compatibility is still in development. The support matrix separates working features, physical verification and unfinished work, per device.</p>
+        <p><a class="link-strong" href="https://github.com/jonasthim/logilux/blob/main/docs/parity.md">Open the support matrix →</a></p>
+      </div>
+      <dl class="facts">
+        <div><dt>Desktop</dt><dd>X11 and Wayland</dd></div>
+        <div><dt>Packages</dt><dd>x86_64, glibc 2.35 or newer, desktop graphics libraries</dd></div>
+        <div><dt>Live audio</dt><dd>PipeWire with its PulseAudio compatibility server</dd></div>
+        <div><dt>App profiles</dt><dd>X11, KDE Plasma 6 Wayland, and supported GNOME Wayland versions with the Logilux extension</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="downloads" class="band" aria-labelledby="dl-title">
+    <div class="wrap section">
+      <div class="dl-head">
+        <div class="section-head">
+          <h2 id="dl-title">Downloads</h2>
+          <p>Every format comes from the latest GitHub release, with release notes and SHA-256 checksums.</p>
+        </div>
+        <a class="btn btn-primary" href="https://github.com/jonasthim/logilux/releases/latest">Download latest release</a>
+      </div>
+      <ul class="formats">
+        <li><a class="format" data-package="deb" href="https://github.com/jonasthim/logilux/releases/latest"><span class="ext">.deb</span><span class="format-title">Debian package</span><span class="format-body">Installs the device-access policy through the package manager.</span></a></li>
+        <li><a class="format" data-package="rpm" href="https://github.com/jonasthim/logilux/releases/latest"><span class="ext">.rpm</span><span class="format-title">RPM package</span><span class="format-body">Installs the device-access policy through the package manager.</span></a></li>
+        <li><a class="format" data-package="appimage" href="https://github.com/jonasthim/logilux/releases/latest"><span class="ext">.AppImage</span><span class="format-title">AppImage</span><span class="format-body">Run the portable app and use Settings to set up device access.</span></a></li>
+        <li><a class="format" data-package="aur" href="https://github.com/jonasthim/logilux/releases/latest"><span class="ext">-aur.tar.gz</span><span class="format-title">AUR recipe</span><span class="format-body">Extract it and run <code>makepkg -si</code> to verify and install the matching binary.</span></a></li>
+      </ul>
+      <p class="small">Also on the release page: a portable .tar.gz archive and SHA256SUMS. Prefer to build it yourself? <a href="https://github.com/jonasthim/logilux#build-and-run">Build from source</a>.</p>
+    </div>
+  </section>
+
+  <section class="wrap notice-wrap" aria-labelledby="indep-title">
+    <div class="notice">
+      <h2 id="indep-title">Independent project</h2>
+      <p>Logilux is an independent open-source project. It is not an official Logitech application, and product names are used only to say which hardware it works with.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-row">
+    <span class="footer-brand"><img src="assets/logo.svg" alt="" width="20" height="20">Logilux · <a href="https://github.com/jonasthim/logilux/blob/main/LICENSE">GPL-3.0-or-later</a></span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/jonasthim/logilux">Source</a>
+      <a href="https://github.com/jonasthim/logilux/releases">Releases</a>
+      <a href="https://github.com/jonasthim/logilux/blob/main/docs/parity.md">Support matrix</a>
+      <a href="https://github.com/jonasthim/logilux/blob/main/CONTRIBUTING.md">Contributing</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
