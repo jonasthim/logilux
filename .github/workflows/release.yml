@@ -317,7 +317,7 @@ jobs:
           tar -cf target/package-validation/inputs.tar \
             dist/release \
             target/release-upgrade-baseline \
-            target/appimage-runtime-fixtures/fixture.AppImage \
+            target/appimage-runtime-fixtures \
             target/namespace-adminexec \
             target/release/examples/verification_graphs \
             target/release/examples/pipewire_policy_client
