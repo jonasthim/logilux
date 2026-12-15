@@ -33,6 +33,16 @@ private seat. Dragging the empty title bar moved the window 120 logical
 points at 125% on both GNOME versions. The trace contained the native
 Wayland move request and the window kept its original dimensions.
 
+The 0.56.0 candidate repeated the resize and title-bar checks on private
+GNOME Shell 46.0 and 50.1 at 100% and 125%. The 46.0 run used the
+checksum-verified GitHub CI executables for the release pull request.
+The first 46.0 run at 125% reached the expected startup size, then the
+fixture timed out before it received pointer focus. Both a repeat with
+the original motion and a repeat that moved the pointer into the
+window from outside passed. Every completed run reached the sizes
+in the table, exited cleanly and sent only three snapshot requests.
+[0.56.0 native CI build](https://github.com/jonasthim/logilux/actions/runs/49648284108).
+
 ## Physical PRO X 2 eligibility
 
 The same candidate's packaged helper checked the physical PRO X 2 LIGHTSPEED

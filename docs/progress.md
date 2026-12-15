@@ -9,6 +9,15 @@ link without sending any hardware writes. The Openbox fixture also verified
 the type filter and independent detail scrolling at 940 × 640.
 [Catalogue screenshots](images/catalogue-viewport/catalogue-tall.png).
 
+## Publish and verify 0.56.0
+
+All five package targets passed. The nine public downloads matched their
+published digests and the AppImage passed normal FUSE launch and cleanup.
+The stable executables retained an active recording through a 0.55.0
+service upgrade and recovered 720p preview after incomplete MJPEG frames on
+two disposable CachyOS guests.
+[0.56.0 release acceptance](research/2026-12-15-0.56.0-release-acceptance.md).
+
 ## Verify microphone meter samples and onboard profile refreshes
 
 The private microphone fixture now generates its next sample in response to a
