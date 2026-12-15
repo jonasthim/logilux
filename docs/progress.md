@@ -1,3 +1,20 @@
+## Identify the virtual microphone in the title bar
+
+The microphone stop control shows **Virtual mic** while processing goes
+through **Logilux Microphone**. The private X11 and Wayland fixtures checked
+the label and the native missing-component recovery. An isolated AppImage
+fixture exercised the same title bar alongside its direct audio setup.
+[Microphone status and screenshots](desktop-design.md#microphone-routing).
+
+## Verify the published 0.48.0 release
+
+All nine public downloads matched their digests. A downloaded AppImage
+replaced the idle 0.47.0 daemon and kept an active synthetic recording on
+its regular input in a separate handoff. The matching preview verified all
+four character voices and Off in Dilla at 48 and 96 kHz using the original
+source and output. The release includes the AUR recipe archive.
+[Release verification](research/2026-12-15-0.48.0-release-acceptance.md).
+
 ## Verify the published 0.47.0 release
 
 All nine downloads matched their published digests. The public AppImage
