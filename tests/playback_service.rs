@@ -1335,9 +1335,16 @@ fn saved_surround_formats_fall_back_after_the_late_helper_releases() {
     verify_surround_formats(SurroundStart::LateHelper);
 }
 
+#[test]
+#[ignore = "requires an owned private audio clock"]
+fn direct_surround_retains_its_curve_after_graph_rate_changes() {
+    verify_surround_formats(SurroundStart::ClockChanges);
+}
+
 enum SurroundStart {
     Export,
     Direct,
+    ClockChanges,
     LateHelper,
 }
 
@@ -1348,25 +1355,30 @@ fn verify_surround_formats(mode: SurroundStart) {
         time::{Duration, Instant},
     };
 
-    struct ForcedQuantum;
-    impl ForcedQuantum {
-        fn set(frames: &str) -> std::process::ExitStatus {
+    struct ForcedSetting(&'static str);
+    impl ForcedSetting {
+        fn set(&self, value: &str) -> std::process::ExitStatus {
             Command::new("pw-metadata")
-                .args(["-n", "settings", "0", "clock.force-quantum", frames])
+                .args(["-n", "settings", "0", self.0, value])
                 .stdout(Stdio::null())
                 .status()
                 .unwrap()
         }
     }
-    impl Drop for ForcedQuantum {
+    impl Drop for ForcedSetting {
         fn drop(&mut self) {
-            Self::set("0");
+            self.set("0");
         }
     }
 
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
-    let direct = matches!(mode, SurroundStart::Direct);
+    let clock = matches!(mode, SurroundStart::ClockChanges).then(|| {
+        let clock = ForcedSetting("clock.force-rate");
+        assert!(clock.set("48000").success());
+        clock
+    });
+    let direct = matches!(mode, SurroundStart::Direct | SurroundStart::ClockChanges);
     let wrap_helper = |script: &str| {
         let directory = tempfile::tempdir().unwrap();
         let helper = directory.path().join("helper");
@@ -1428,8 +1440,8 @@ exec "$folder/real-helper" "$@"
         directory
     });
     // Both surround periods exceed an 8 KiB pipe even at 1024 frames.
-    let _quantum = ForcedQuantum;
-    assert!(ForcedQuantum::set("2048").success());
+    let quantum = ForcedSetting("clock.force-quantum");
+    assert!(quantum.set("2048").success());
     let server = match late_helper.as_ref().or(status_helper.as_ref()) {
         Some(directory) => RunningService::start_with_helper(&directory.path().join("helper")),
         None => RunningService::start(),
@@ -1482,6 +1494,9 @@ exec "$folder/real-helper" "$@"
             "front-left,front-right,front-center,lfe,rear-left,rear-right,side-left,side-right",
         ),
     ] {
+        if clock.is_some() && layout != PlaybackLayout::Surround71 {
+            continue;
+        }
         settings.playback_layout = layout;
         profile.devices.insert(DEVICE_ID.into(), settings.clone());
         profile = save(&client, profile);
@@ -1513,7 +1528,12 @@ exec "$folder/real-helper" "$@"
         } else {
             48000
         };
-        let frames: Vec<_> = (0..source_rate * if direct { 12 } else { 4 })
+        let duration = match mode {
+            SurroundStart::ClockChanges => 22,
+            SurroundStart::Direct => 12,
+            _ => 4,
+        };
+        let frames: Vec<_> = (0..source_rate * duration)
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
                     let sample = if channel < 4 {
@@ -1740,6 +1760,48 @@ exec "$folder/real-helper" "$@"
                     std::thread::sleep(Duration::from_millis(25));
                 }
             };
+            if let Some(clock) = &clock {
+                profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+                profile = save(&client, profile);
+                for rate in [96000, 44100, 88200, 48000] {
+                    assert!(clock.set(&rate.to_string()).success());
+                    let deadline = Instant::now() + Duration::from_secs(3);
+                    loop {
+                        let dump = Command::new("pw-dump").output().unwrap();
+                        assert!(dump.status.success());
+                        let nodes: Vec<serde_json::Value> =
+                            serde_json::from_slice(&dump.stdout).unwrap();
+                        let negotiated = nodes
+                            .iter()
+                            .find(|node| node["info"]["props"]["node.name"] == server.output())
+                            .and_then(|node| node["info"]["params"]["Format"].as_array());
+                        if negotiated.is_some_and(|formats| {
+                            formats.iter().any(|format| format["rate"] == rate)
+                        }) {
+                            break;
+                        }
+                        assert!(
+                            Instant::now() < deadline,
+                            "Expected headset graph rate {rate} Hz"
+                        );
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+                    measure(after, Some(initial_level));
+                    wait_for_activity(SurroundActivity::Attached);
+                    let current = snapshot(&client).playback;
+                    assert_eq!(current.owner, applied.owner, "{current:?}");
+                    assert_eq!(current.gains, applied.gains, "{current:?}");
+                    assert_eq!(
+                        current.surround_activity,
+                        Some(SurroundActivity::Attached),
+                        "{current:?}"
+                    );
+                    assert_eq!(Some(wait_for_stream()), original_stream);
+                    assert_eq!(outputs(), before);
+                    println!("Measured the same applied surround route at {rate} Hz");
+                }
+            }
             if layout == PlaybackLayout::Surround51 {
                 let observation = status_helper.as_ref().unwrap().path().join("observation");
                 for injected in ["missing", "timeout"] {
@@ -1761,8 +1823,10 @@ exec "$folder/real-helper" "$@"
             move_stream("logilux_qa_baseline");
             wait_for_receipt("ready");
             wait_for_activity(SurroundActivity::WaitingForStream);
-            profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
-            profile = save(&client, profile);
+            if clock.is_none() {
+                profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+                profile = save(&client, profile);
+            }
             assert!(
                 update(&client, &profile, DEVICE_ID)
                     .unwrap_err()
@@ -1809,6 +1873,8 @@ exec "$folder/real-helper" "$@"
                 assert_eq!(previous.gains, applied.gains);
                 let after = fs::metadata(&capture).unwrap().len() as usize / 8;
                 measure(after, Some(initial_level));
+            }
+            if layout == PlaybackLayout::Surround51 || clock.is_some() {
                 let accepted = playback(update(&client, &profile, DEVICE_ID).unwrap());
                 assert_eq!(accepted.owner.unwrap().revision, profile.revision);
                 assert_eq!(accepted.gains[5], 9.);

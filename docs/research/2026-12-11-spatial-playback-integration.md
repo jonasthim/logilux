@@ -246,4 +246,23 @@ away and back, and Stop with the channel route and defaults retained.
 The generated 7.1 player requests a 44.1 kHz source independently of the
 graph clock. The flat measurement starts after the service accepts the
 direct graph so earlier unprocessed PCM cannot serve as the EQ reference.
+Changing the graph clock while the direct 7.1 player and stereo recorder
+were open exposed a verification problem. PipeWire resumed directional
+audio at the new rate, and the 1 kHz band kept its applied 6 dB gain.
+The converter stopped exposing the graph's controls through Props, so
+Logilux continued showing **Waiting for a matching surround stream**.
+Listening for the running state and polling the same parameters did not
+restore the control readback in the test session.
+[WirePlumber parameter API](https://pipewire.pages.freedesktop.org/wireplumber/scripting/lua_api/lua_proxies_api.html#pipewire-object).
+
+The policy now reprograms the owned graph when the selected sink
+negotiates a different rate. It confirms both ears' controls before
+reporting the route attached. The generated test moves the same 7.1
+stream through 48, 96, 44.1, 88.2 and back to 48 kHz. It measures the
+previous 6 dB gain at each rate while a saved 9 dB draft stays pending,
+then applies the saved curve through the same service. The player and
+recorder keep their selected routes. A separate generated 5.1 check
+passes through an unsupported 32 kHz clock, keeps the original routing,
+and recovers the applied gains at 96, 44.1, 88.2 and 48 kHz.
+
 Physical playback and higher graph rates remain open.

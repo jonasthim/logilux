@@ -804,7 +804,9 @@ The released DSP refused 44.1 and 96 kHz graph rates, so a matching
 player on the selected headset fell back to the virtual output. The
 development DSP converts the measured filters at setup and runs on
 44.1, 48, 88.2 or 96 kHz graphs. Private service tests measure both
-surround layouts on the original output.
+surround layouts on the original output. Changing the clock during a
+7.1 recording now verifies the same player's reattached graph and last
+applied curve.
 [Graph rate verification](research/2026-12-11-spatial-playback-integration.md#surround-on-other-graph-rates).
 
 ## Show when the selected output loses its surround stream

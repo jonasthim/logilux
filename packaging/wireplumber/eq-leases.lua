@@ -320,6 +320,7 @@ do
   for serial in pairs(applied) do recovering[serial] = true end
   local removing = {}
   local programmed = {}
+  local graph_rates = {}
   local lease, receipt
   local marker = ImplMetadata("logilux-in-place-surround-v1")
   local installed = 0
@@ -487,6 +488,23 @@ do
     }
   end
 
+  local function sink_rate(sink)
+    for pod in sink:iterate_params("Format") do
+      local parsed = pod:parse()
+      local format = parsed and parsed.properties
+      local rate = format and fixed(format.rate)
+      if type(rate) == "number" and rate > 0 and fixed(format.mediaSubtype) == "raw" then
+        return rate
+      end
+    end
+  end
+
+  local function program_graph(node, serial, rate)
+    set_graph(node, lease.instance, build_graph(lease.layout, lease.instance, lease.curve.gains))
+    programmed[serial] = lease.curve.revision
+    graph_rates[serial] = rate
+  end
+
   local function report_attachment(state, revision)
     if receipt.state ~= state or receipt.revision ~= revision then
       marker:set(0, receipt.key, nil, state and state .. ":" .. receipt.target .. ":" .. revision or nil)
@@ -535,6 +553,7 @@ do
       save()
     end
     local target_id = sink and sink["bound-id"]
+    local rate = sink and sink_rate(sink)
     local destinations = {}
     for link in links:iterate { type = "link" } do
       local source = tonumber(link.properties["link.output.node"])
@@ -556,7 +575,14 @@ do
       local graph_matches, curve_matches = false, false
       if enabled then eligible = true end
       if enabled and applied[serial] == lease.instance then
-        graph_matches, curve_matches = graph_readback(node, lease.controls)
+        if rate and graph_rates[serial] and graph_rates[serial] ~= rate then
+          -- A renegotiated converter can keep processing while its controls
+          -- disappear from readback. Reinstall this lease at the new rate.
+          program_graph(node, serial, rate)
+        else
+          graph_matches, curve_matches = graph_readback(node, lease.controls)
+          if graph_matches and not graph_rates[serial] then graph_rates[serial] = rate end
+        end
       end
       if recovering[serial] and enabled then
         recovering[serial] = nil
@@ -573,8 +599,7 @@ do
       if enabled and not applied[serial] then
         applied[serial] = lease.instance
         if save() then
-          set_graph(node, lease.instance, build_graph(lease.layout, lease.instance, lease.curve.gains))
-          programmed[serial] = lease.curve.revision
+          program_graph(node, serial, rate)
         else
           applied[serial] = nil
         end
@@ -587,6 +612,7 @@ do
           if not err then
             applied[serial] = nil
             programmed[serial] = nil
+            graph_rates[serial] = nil
             recovering[serial] = nil
             save()
             schedule()
@@ -655,10 +681,17 @@ do
     end)
   end
 
-  for _, manager in ipairs({sinks, links}) do
-    manager:connect("object-added", schedule)
-    manager:connect("object-removed", schedule)
-  end
+  links:connect("object-added", schedule)
+  links:connect("object-removed", schedule)
+  sinks:connect("object-removed", schedule)
+  sinks:connect("object-added", function (_, node)
+    node:connect("params-changed", function (_, param)
+      if param == "Format" and lease and node.properties["object.serial"] == lease.sink then
+        schedule()
+      end
+    end)
+    schedule()
+  end)
   streams:connect("object-added", function (_, node)
     node:connect("params-changed", function (_, param)
       if param == "Format" or param == "Props" and applied[node.properties["object.serial"]] then
@@ -672,6 +705,7 @@ do
     if applied[serial] then
       applied[serial] = nil
       programmed[serial] = nil
+      graph_rates[serial] = nil
       recovering[serial] = nil
       save()
       schedule()

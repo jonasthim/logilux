@@ -1109,8 +1109,9 @@ formats expose matching channels on Logilux Headphones and render them
 to the same selected physical stereo output. The running format is
 shown with the active profile revision. An already playing compatible
 stream can stay on the selected headset when the PipeWire graph runs at
-44.1, 48, 88.2 or 96 kHz. A saved format change asks the user to stop and
-start playback. Saved equalizer changes can still update a running stream
+44.1, 48, 88.2 or 96 kHz. After a clock change, the direct surround status
+follows the new graph's attachment and gain readback. A saved format
+change asks the user to stop and start playback. Saved equalizer changes can still update a running stream
 in the same format.
 
 [Private audio and desktop verification](research/2026-12-11-spatial-playback-integration.md).
