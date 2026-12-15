@@ -23,7 +23,10 @@ systems where logind or an equivalent policy hasn't granted it.
 [systemd seat rules](https://github.com/systemd/systemd/blob/main/rules.d/70-uaccess.rules.in)
 
 Generated sysfs tests cover two identical wheels, unrelated input nodes,
-permission failures, endpoint replacement and ambiguous matches. Native X11
+permission failures, endpoint replacement and ambiguous matches. A separate
+Xbox G923 case reproduces two driver layout matches for one HID interface.
+The service reads that interface once and still rejects multiple input nodes
+with usable steering axes. Native X11
 and Wayland fixtures exercise live changes, combined pedals, switching wheels
 and stopping reads on close or navigation without sending device writes.
 
