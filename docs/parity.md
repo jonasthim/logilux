@@ -184,6 +184,16 @@ a new preview reservation. [Preview reservation verification](research/2026-12-1
 When the active V4L2 descriptor reports that its device disappeared, the
 development helper releases mapped buffers and drops the old restoration
 state. The preview can be started again on the current connection.
+The development preview worker also checks the USB instance reserved at
+startup while it forwards frames. A real Unix preview lease with a generated
+producer verifies that a confirmed replacement ends the stream and releases
+its owner even when no controls are read. The same test preserves the stream
+through a temporarily unavailable USB reading.
+An emulated USB device in a disposable Linux guest exercised the real
+`uvcvideo` capture path, disconnect, retry, and 15 → 30 → 15 fps restoration.
+Changing only the USB instance reading ended the follow-up preview while
+the driver could still deliver frames.
+[Kernel UVC verification](research/2026-12-15-camera-kernel-uvc.md).
 The desktop also closes an active preview when a controls read confirms a
 new connection for the same Gear entry. Generated X11 and Wayland tests
 verify the old preview stops and a fresh one requires **Retry preview**.

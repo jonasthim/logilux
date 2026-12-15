@@ -619,6 +619,8 @@ capture during a page change. Leaving Image,
 disconnecting the selected device, minimizing with the title-bar button or closing
 the window stops preview. A confirmed camera reconnect clears the old preview
 and offers **Retry preview**, including when Gear still shows the same camera.
+The development service can detect that the USB connection changed while
+frames arrive, even when the camera controls are unavailable.
 A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
 **Retry preview**. If the camera is busy, close the other app using it and

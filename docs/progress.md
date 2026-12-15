@@ -152,6 +152,17 @@ X11 and Wayland tests verify that later edits can be restored while preview
 is stopped, then manually reopen and close the new stream.
 [Desktop preview behavior](desktop-design.md#camera-preview-0100-development).
 
+The preview worker retains the USB path and instance from its reservation
+and rechecks them once per second when it forwards frames. A generated
+producer previously kept streaming after that USB instance changed if the
+desktop never read the camera controls. The worker now stops and reaps that
+producer after it confirms a replacement. The test verifies that missing
+inventory alone leaves capture active and that retry opens the new instance.
+The kernel UVC guest also verified capture, disconnect, retry, and
+restoring 15 fps after a 30 fps preview. It independently reproduced
+the worker change while the V4L2 driver continued delivering frames.
+[Kernel UVC verification](research/2026-12-15-camera-kernel-uvc.md).
+
 ## Verify microphone polling through inventory changes
 
 The desktop regression checks the meter's own requests while the worker
