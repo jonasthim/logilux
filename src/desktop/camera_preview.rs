@@ -55,44 +55,41 @@ impl State {
     fn heading(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device, eligible: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Camera preview", 16.));
-            ui.with_layout(
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| {
-                    let phase = self.client.phase();
-                    let (enabled, button) = match phase {
-                        Phase::Starting | Phase::Live => (true, egui::Button::new("Stop preview")),
-                        Phase::Stopping => (false, egui::Button::new("Stopping…")),
-                        Phase::Off | Phase::Error => {
-                            let text = if phase == Phase::Error || self.local_error.is_some() {
-                                "Retry preview"
-                            } else {
-                                "Start preview"
-                            };
-                            (eligible, widgets::primary(text))
-                        }
-                    };
-                    let action = ui.add_enabled(enabled, button);
-                    if !action.clicked() {
-                        return;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let phase = self.client.phase();
+                let (enabled, button) = match phase {
+                    Phase::Starting | Phase::Live => (true, egui::Button::new("Stop preview")),
+                    Phase::Stopping => (false, egui::Button::new("Stopping…")),
+                    Phase::Off | Phase::Error => {
+                        let text = if phase == Phase::Error || self.local_error.is_some() {
+                            "Retry preview"
+                        } else {
+                            "Start preview"
+                        };
+                        (eligible, widgets::primary(text))
                     }
-                    // One widget keeps keyboard focus when capture changes its action.
-                    action.request_focus();
-                    match phase {
-                        Phase::Starting | Phase::Live => self.stop(),
-                        Phase::Off | Phase::Error => {
-                            self.clear_image();
-                            self.connection = None;
-                            let ctx = ui.ctx().clone();
-                            self.local_error = self
-                                .client
-                                .start(&d.id, move || ctx.request_repaint())
-                                .err()
-                                .map(|error| error.to_string());
-                        }
-                        Phase::Stopping => {}
+                };
+                let action = ui.add_enabled(enabled, button);
+                if !action.clicked() {
+                    return;
+                }
+                // One widget keeps keyboard focus when capture changes its action.
+                action.request_focus();
+                match phase {
+                    Phase::Starting | Phase::Live => self.stop(),
+                    Phase::Off | Phase::Error => {
+                        self.clear_image();
+                        self.connection = None;
+                        let ctx = ui.ctx().clone();
+                        self.local_error = self
+                            .client
+                            .start(&d.id, move || ctx.request_repaint())
+                            .err()
+                            .map(|error| error.to_string());
                     }
-                },
-            );
+                    Phase::Stopping => {}
+                }
+            });
         });
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(&d.name).small().color(MUTED));

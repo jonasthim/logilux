@@ -305,7 +305,13 @@ fn busy_capture_start_reports_retry_and_restores_owned_configuration() {
                 "the losing file descriptor never acquired capture buffers"
             );
         } else {
-            let position = |name| driver.events.iter().position(|event| event == name).unwrap();
+            let position = |name| {
+                driver
+                    .events
+                    .iter()
+                    .position(|event| event == name)
+                    .unwrap()
+            };
             assert!(position("stream-off") < position("buffers:0"));
             assert!(position("buffers:0") < position("restore-format"));
         }
