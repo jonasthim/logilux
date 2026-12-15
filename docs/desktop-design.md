@@ -1061,17 +1061,15 @@ unique/multiple/missing/unsupported output selection and saved-revision EQ/Stop.
 No user image, hardware state or physical audio is used.
 
 
-While EQ is Running or Stopping, the output label remains attached to its pinned
-target. If that target disappears, its name is marked unavailable; a replacement
-output cannot appear as the running destination. Stopped selection still chooses
-the only compatible output automatically or asks among multiple own outputs.
-USB HID discovery keys include serial and port. Discovery retains transient HID
-and USB directory identity with the same observed uevent; audio preflight rejects
-an endpoint whose identity changed while audio inventory was collected. These
-observations are neither profile data nor IPC fields.
+While EQ is running, recovering or stopping, the output label uses the
+original PipeWire identity. If the headset reconnects under the same name,
+the old output shows as unavailable and **Stop EQ** stays accessible.
+**Start EQ** asks the service to verify the identity shown when you clicked.
+Stopped selection still chooses the only compatible output automatically
+or asks you to choose among the device's outputs. The service also
+rechecks the selected USB device's association before startup.
 
-
-![Synthetic pinned output after it disappears](images/v0.14.0/headphones-pinned-unavailable.png)
+![Synthetic playback output after a same-name reconnect](images/headphones-output-reconnected.png)
 
 The synthetic Running snapshot above represents the interval before the next
 worker status arrives. It identifies the original target as unavailable and

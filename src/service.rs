@@ -2914,6 +2914,7 @@ impl Service {
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
                 sink,
+                expected_output,
                 profile_id,
                 device_id,
                 expected_revision,
@@ -2957,6 +2958,11 @@ impl Service {
                 let inventory =
                     crate::audio::pactl_until(&["--format=json", "list", "sinks"], preflight_end)?;
                 let target = crate::playback::target::OutputTarget::from_pactl(&inventory, &sink)?;
+                if target.identity() != expected_output {
+                    return Err(Error::Unavailable(
+                        "The selected audio output changed. Review the current output and try again.".into(),
+                    ));
+                }
                 let rows: Vec<serde_json::Value> = serde_json::from_slice(&inventory)?;
                 let selected = rows
                     .iter()
