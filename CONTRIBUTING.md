@@ -236,6 +236,16 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 
 [Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
 
+The direct microphone desktop fixture checks that the meter follows live
+status and that the faster requests stop outside the page and after Stop.
+
+```sh
+QA_MODE=in_place_microphone LOGILUX_UI_OUT="$PWD/target/in-place-microphone-x11" \
+  python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
+QA_MODE=in_place_microphone LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/in-place-microphone-wayland" \
+  python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
+```
+
 Use the same module and policy for direct Playback EQ. These two fixtures
 check output replacement and cleanup after interruption of the EQ helper.
 

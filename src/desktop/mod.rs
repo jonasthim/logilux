@@ -111,6 +111,8 @@ struct App {
     headphone_mode: headphones::Mode,
     microphone_selections: std::collections::BTreeMap<String, String>,
     microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
+    microphone_poll_at: Option<std::time::Instant>,
+    microphone_poll_pending: bool,
     presets_voice: bool,
     voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
@@ -395,6 +397,13 @@ impl App {
                     continue;
                 }
             };
+            if matches!(request, Some(Request::MicrophoneStatus)) {
+                self.microphone_poll_pending = false;
+                if let Ok(Response::MicrophoneStatus(status)) = result {
+                    self.editor.snapshot.voice = status;
+                }
+                continue;
+            }
             let automatic = automatic::ticket(request.as_ref());
             if let Some(ticket) = &automatic {
                 if !self.automatic.owns(ticket) {
@@ -889,6 +898,7 @@ impl App {
                     }
                     match response {
                         Response::ServiceInfo(_)
+                        | Response::MicrophoneStatus(_)
                         | Response::AutomaticHidppReadPaused { .. }
                         | Response::FirmwareVersions { .. }
                         | Response::FirmwareUpdates { .. }
@@ -1444,6 +1454,7 @@ impl eframe::App for App {
         if !self.camera_live.busy() {
             self.automatic_reads(ui.ctx());
         }
+        self.poll_microphone(ui.ctx());
         self.reconcile_camera_preview(ui.ctx());
         if let Some(id) = ui.ctx().memory(|m| m.focused())
             && let Some(r) = ui.ctx().read_response(id)

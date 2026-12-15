@@ -156,6 +156,8 @@ def verify(binary):
         assert "Ok" in result, result
         if op == "RestartMicrophone":
             return {"voice": result["Ok"]["MicrophoneRestarted"]}
+        if op == "MicrophoneStatus":
+            return {"voice": result["Ok"]["MicrophoneStatus"]}
         return result["Ok"]["Snapshot"]
 
     def defaults():
@@ -231,9 +233,10 @@ def verify(binary):
                     recorded = max(map(abs, samples)) / 32768
 
                     def active_peak():
-                        status = request("Snapshot")["voice"]
+                        status = request("MicrophoneStatus")["voice"]
                         if status["phase"] == "Processing" and status.get("in_place_meter"):
                             assert status["frames"] > 0, status
+                            assert status["settings"]["device_id"] == device, status
                             return status["peak"]
                     reported = wait_for(active_peak, "The direct microphone meter did not read the processed graph")
                     assert recorded > 0.02 and abs(recorded - reported) < 0.02, (recorded, reported)
@@ -323,7 +326,7 @@ def verify(binary):
 
             start("StartMicrophone")
             def idle():
-                status = request("Snapshot")["voice"]
+                status = request("MicrophoneStatus")["voice"]
                 if status["phase"] == "Waiting for audio":
                     return status
 

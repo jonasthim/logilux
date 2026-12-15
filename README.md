@@ -364,7 +364,9 @@ usual microphone. When the page says **Microphone effects are active on your
 selected input**, PipeWire has an active recording link and Logilux has
 verified the effects graph. With the current audio component, the level meter
 shows the peak of the signal sent to apps during recording, including when
-effects are bypassed. It uses the existing recording path. **Activity unknown** appears while Logilux checks
+effects are bypassed. The meter refreshes about four times a second while the
+Microphone page is visible and processing is running. It uses the existing
+recording path. **Activity unknown** appears while Logilux checks
 the running graph and recording connection. If PipeWire rebuilds the graph,
 Logilux tries to restore the applied effects on the same input, even while
 you are between calls or recordings. The development build retries during

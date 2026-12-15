@@ -212,6 +212,8 @@ when the selected input has an active recording link and a verified effects
 graph. When that graph reports levels, the Microphone page uses the existing
 meter and peak readout for the signal sent to the recorder. The readout clears
 when recording closes, processing stops or activity becomes unknown.
+While the Microphone page is visible, the live readout updates about four
+times a second and yields to queued device and profile actions.
 **Activity unknown** appears while Logilux checks the connection or
 restores the effects graph, including between recordings. Recovery retries
 for up to four seconds on the same input. Stop stays available in all three

@@ -48,6 +48,8 @@ impl App {
             headphone_mode: Default::default(),
             microphone_selections: Default::default(),
             microphone_retry_input: None,
+            microphone_poll_at: None,
+            microphone_poll_pending: false,
             presets_voice: true,
             voice_panel: VoicePanel::Equalizer,
             voice_advanced: None,

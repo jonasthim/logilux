@@ -33,3 +33,21 @@ peaks while the level readout stayed hidden.
 The X11 and Wayland fixtures exercise the displayed level and its removal
 when activity becomes unknown. The source is synthetic. Physical microphone
 acceptance is open.
+
+## Desktop refresh
+
+Before this change the native desktop requested a full inventory about once
+every three seconds, including while it displayed the live microphone meter.
+The development desktop requests the microphone status every 250 ms on the
+visible Microphone page while effects are running. The service reads the
+existing audio job and looks up its bound profile. Full discovery retains its
+normal cadence. One short status request can be pending at a time, and
+explicit requests use the same serial worker.
+
+The native fixture supplies a second peak exclusively through the microphone
+status request. It checks the changed readout, the polling cadence, and that
+the faster requests end away from the Microphone page and after Stop. The
+private PipeWire graph test reads the same status request and compares its
+reported peak with the original recorder's samples. In the 48 kHz Robot run
+the status and recorder both measured 0.292 before a limiter boost and 0.582
+after it, with the original recorder, source and system defaults preserved.

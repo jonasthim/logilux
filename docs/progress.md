@@ -1,3 +1,11 @@
+## Refresh the live microphone level
+
+The Microphone page requests activity and level about four times a second
+while processing is running. Active polls share the desktop's serial
+service worker with profile and device actions. Page changes and Stop
+end the fast polling. The desktop and daemon use IPC 30 for the new request.
+[Microphone meter verification](research/2026-12-15-direct-microphone-level.md#desktop-refresh).
+
 ## Publish and verify 0.50.0
 
 The stable workflow published the tested release commit after the audio and
