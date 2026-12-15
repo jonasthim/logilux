@@ -10,7 +10,7 @@ import compiled_audio
 
 class CompiledGate(unittest.TestCase):
     def run_stub(self, output, *, build_layout=False, include_profiles=True, in_place=False,
-                 policy=False, stereo_recovery=False):
+                 policy=False, playback_recovery=None):
         with tempfile.TemporaryDirectory(prefix='compiled-audio-gate-') as name:
             root = Path(name)
             deps = root / ('debug/build/logilux/owned-fixture/out' if build_layout else 'debug/deps')
@@ -22,8 +22,9 @@ class CompiledGate(unittest.TestCase):
                 path = deps / suite
                 names = (compiled_audio.EXPECTED_IN_PLACE.get(suite, []) if in_place
                          else compiled_audio.EXPECTED[suite])
-                if stereo_recovery:
-                    names = [compiled_audio.STEREO_RECOVERY] if suite == 'playback_service' else []
+                if playback_recovery is not None:
+                    names = ([compiled_audio.PLAYBACK_RECOVERY[playback_recovery]]
+                             if suite == 'playback_service' else [])
                 listing = '\n'.join(name + ': test' for name in names)
                 run_output = output or f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
                 path.write_text('#!/usr/bin/env python3\nimport sys\nprint(' + repr(listing) + " if '--list' in sys.argv else " + repr(run_output) + ')\n')
@@ -39,8 +40,8 @@ class CompiledGate(unittest.TestCase):
                        '--build-root', str(root), '--receipt', str(receipt)]
             if in_place:
                 command.append('--in-place')
-            if stereo_recovery:
-                command.append('--stereo-recovery')
+            if playback_recovery is not None:
+                command += ['--playback-recovery', playback_recovery]
             result = subprocess.run(command, env={**os.environ, 'LOGILUX_PRIVATE_AUDIO': '1',
                                     'LOGILUX_PRIVATE_EQ_LEASES': '1' if policy else '0',
                                     'XDG_RUNTIME_DIR': '/tmp/logilux-audio-qa-gate'}, capture_output=True, text=True)
@@ -79,16 +80,18 @@ class CompiledGate(unittest.TestCase):
         self.assertCountEqual([row['suite'] for row in receipts],
                               ['playback_route', 'playback_service', 'voice_route'])
 
-    def test_stereo_recovery_uses_its_own_policy_case(self):
-        fallback = self.run_stub(None, stereo_recovery=True)
+    def test_each_playback_recovery_case_uses_its_own_policy_fixture(self):
+        fallback = self.run_stub(None, playback_recovery='stereo')
         self.assertNotEqual(fallback.returncode, 0)
-        self.assertIn('--stereo-recovery requires --in-place', fallback.stderr)
-        result = self.run_stub(None, in_place=True, policy=True, stereo_recovery=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        receipts = [json.loads(line) for line in result.stdout.splitlines()
-                    if line.startswith('{"suite":')]
-        self.assertEqual(len(receipts), 1)
-        self.assertEqual(receipts[0]['tests'], [compiled_audio.STEREO_RECOVERY])
+        self.assertIn('--playback-recovery requires --in-place', fallback.stderr)
+        for layout, test in compiled_audio.PLAYBACK_RECOVERY.items():
+            with self.subTest(layout=layout):
+                result = self.run_stub(None, in_place=True, policy=True, playback_recovery=layout)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                receipts = [json.loads(line) for line in result.stdout.splitlines()
+                            if line.startswith('{"suite":')]
+                self.assertEqual(len(receipts), 1)
+                self.assertEqual(receipts[0]['tests'], [test])
 
     def test_binary_or_helper_hash_mismatch_is_rejected(self):
         with self.assertRaises(AssertionError):

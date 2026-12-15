@@ -24,6 +24,9 @@ The Arch audio rehearsal checks that recovery keeps an unresolved microphone
 record while its PipeWire server is alive and clears it after that server exits.
 A separate Arch fixture exercises late policy loading with an active generated
 recording and verifies duplicate policy detection in the installed helper.
+Three private playback recovery sessions restart WirePlumber while running
+stereo, 5.1 or 7.1 processing. Each uses the package helper, the same
+compiled input digests and a fresh PipeWire server.
 
 The workflow also verifies the portable archive from the preceding public
 stable release against GitHub's published digest. Arch QA uses that binary

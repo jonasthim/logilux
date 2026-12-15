@@ -445,6 +445,23 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
 ```
 
+The direct surround release checks replace WirePlumber separately for each
+saved layout. They verify the original stream and its applied gain when the
+policy returns. Use a fresh private session for each layout.
+
+```sh
+(
+  set -e
+  cargo build --locked --release -p logilux-pipewire-dsp
+  for layout in 51 71; do
+    LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+      --out "target/in-place-surround-$layout" --wireplumber-eq-leases --expect-wireplumber-restart -- \
+      cargo test --locked --no-default-features --test playback_service -- --ignored --exact \
+      "direct_surround_${layout}_recovers_the_last_applied_curve_after_policy_restart"
+  done
+)
+```
+
 For microphone effects, the private fixture keeps one recording stream
 connected during Start, a Blue VO!CE gain change, a switch to the Robot
 character voice, helper failure and WirePlumber restart. It measures the
