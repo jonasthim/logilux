@@ -369,7 +369,10 @@ do
     for pod in node:iterate_params("Format") do
       local parsed = pod:parse()
       local format = parsed and parsed.properties
-      if format and fixed(format.mediaSubtype) == "raw" and fixed(format.rate) == 48000
+      -- The converter negotiates the stream rate separately from the graph
+      -- rate passed to LADSPA. The renderer verifies its supported graph rates.
+      local rate = format and fixed(format.rate)
+      if type(rate) == "number" and rate > 0 and fixed(format.mediaSubtype) == "raw"
           and fixed(format.channels) == #positions and type(format.position) == "table"
           and #format.position == #positions then
         local seen = {}

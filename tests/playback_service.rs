@@ -1508,15 +1508,20 @@ exec "$folder/real-helper" "$@"
         let frequencies = [if direct { 1000.0 } else { 600.0 }, 1100.0, 1700.0, 2400.0];
         let count = positions.split(',').count();
         let data = server.state.path().join("surround.f32");
-        let frames: Vec<_> = (0..48000 * if direct { 12 } else { 4 })
+        let source_rate = if direct && layout == PlaybackLayout::Surround71 {
+            44100
+        } else {
+            48000
+        };
+        let frames: Vec<_> = (0..source_rate * if direct { 12 } else { 4 })
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
                     let sample = if channel < 4 {
                         0.
                     } else {
                         0.1 * (std::f64::consts::TAU * frame as f64 * frequencies[channel - 4]
-                            / 48000.)
-                            .sin()
+                            / f64::from(source_rate))
+                        .sin()
                     };
                     (sample as f32).to_le_bytes()
                 })
@@ -1547,7 +1552,7 @@ exec "$folder/real-helper" "$@"
                 .args([
                     "--raw",
                     "--format=float32le",
-                    "--rate=48000",
+                    &format!("--rate={source_rate}"),
                     &format!("--stream-name={stream_name}"),
                     &format!("--channels={count}"),
                     &format!("--channel-map={positions}"),
@@ -1639,14 +1644,17 @@ exec "$folder/real-helper" "$@"
                 if Instant::now() >= deadline {
                     let status = snapshot(&client).playback;
                     panic!(
-                        "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Playback status: {status:?}",
+                        "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Flat reference for gain comparison: {boost:?}. Playback status: {status:?}",
                         frames.len()
                     );
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
-        let (_, initial_level) = measure(0, None);
+        // A direct player starts before EQ attaches. Measure only frames
+        // recorded after the service has confirmed the new graph.
+        let after_start = fs::metadata(&capture).unwrap().len() as usize / 8;
+        let (_, initial_level) = measure(after_start, None);
         if !direct {
             assert_default_output();
         }

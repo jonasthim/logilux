@@ -1100,9 +1100,11 @@ Headphones places the saved playback format beside Reset curve. Stereo
 keeps the existing playback path. The headset's optional 5.1 and 7.1
 formats expose matching channels on Logilux Headphones and render them
 to the same selected physical stereo output. The running format is
-shown with the active profile revision. A saved format change asks the
-user to stop and start playback. Saved equalizer changes can still update
-a running stream in the same format.
+shown with the active profile revision. An already playing compatible
+stream can stay on the selected headset when the PipeWire graph runs at
+44.1, 48, 88.2 or 96 kHz. A saved format change asks the user to stop and
+start playback. Saved equalizer changes can still update a running stream
+in the same format.
 
 [Private audio and desktop verification](research/2026-12-11-spatial-playback-integration.md).
 

@@ -260,15 +260,16 @@ struct Instance {
 
 unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -> Handle {
     let voice_rate = u32::try_from(rate).is_ok_and(supports_direct_microphone_rate);
+    let surround_rate = u32::try_from(rate).is_ok_and(SurroundStream::supports_rate);
     let id = if ptr::eq(descriptor, &VOICE) && voice_rate {
         VOICE_ID
     } else if ptr::eq(descriptor, &STEREO_VOICE) && voice_rate {
         STEREO_VOICE_ID
     } else if ptr::eq(descriptor, &EQ) && Equalizer::supports_rate(rate as f64) {
         EQ_ID
-    } else if ptr::eq(descriptor, &SURROUND_51) && rate == 48000 {
+    } else if ptr::eq(descriptor, &SURROUND_51) && surround_rate {
         SURROUND_51_ID
-    } else if ptr::eq(descriptor, &SURROUND_71) && rate == 48000 {
+    } else if ptr::eq(descriptor, &SURROUND_71) && surround_rate {
         SURROUND_71_ID
     } else {
         return ptr::null_mut();
@@ -335,7 +336,7 @@ unsafe extern "C" fn activate(handle: Handle) {
         } else {
             (PlaybackLayout::Surround71, SURROUND_71_CHANNELS)
         };
-        SurroundStream::for_layout(layout)
+        SurroundStream::at_rate(layout, instance.rate as u32)
             .map(|stream| Processor::Surround(Box::new(stream), channels))
     };
 }
@@ -886,62 +887,64 @@ mod tests {
             ),
         ] {
             assert_eq!(descriptor.port_count as usize, channels + 2);
-            let mut planar: Vec<_> = (0..channels)
-                .map(|channel| {
-                    (0..FRAMES)
-                        .map(|frame| ((frame * (channel + 3)) as f32 * 0.031).sin() * 0.1)
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-            let input: Vec<_> = (0..FRAMES)
-                .flat_map(|frame| {
-                    planar
-                        .iter()
-                        .map(move |channel| channel[frame].to_le_bytes())
-                })
-                .flatten()
-                .collect();
-            let mut reference = SurroundStream::for_layout(layout).unwrap();
-            let expected: Vec<_> = input
-                .chunks(251 * channels * 4)
-                .flat_map(|block| reference.process_pcm(block).unwrap())
-                .collect();
-            // The test host reuses Front Left/Right for output and connects each
-            // plane for the duration of a complete run callback.
-            unsafe {
-                assert!((descriptor.instantiate)(descriptor, 44100).is_null());
-                let handle = (descriptor.instantiate)(descriptor, 48000);
-                assert!(!handle.is_null());
-                descriptor.activate.unwrap()(handle);
-                for (offset, frames) in [(0, 251), (251, 257), (508, 129)] {
-                    for (port, plane) in planar.iter_mut().enumerate() {
-                        (descriptor.connect_port)(
-                            handle,
-                            port as c_ulong,
-                            plane.as_mut_ptr().add(offset),
-                        );
+            assert!(unsafe { (descriptor.instantiate)(descriptor, 32000) }.is_null());
+            for rate in [44_100, 48_000, 88_200, 96_000] {
+                let mut planar: Vec<_> = (0..channels)
+                    .map(|channel| {
+                        (0..FRAMES)
+                            .map(|frame| ((frame * (channel + 3)) as f32 * 0.031).sin() * 0.1)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
+                let input: Vec<_> = (0..FRAMES)
+                    .flat_map(|frame| {
+                        planar
+                            .iter()
+                            .map(move |channel| channel[frame].to_le_bytes())
+                    })
+                    .flatten()
+                    .collect();
+                let mut reference = SurroundStream::at_rate(layout, rate).unwrap();
+                let expected: Vec<_> = input
+                    .chunks(251 * channels * 4)
+                    .flat_map(|block| reference.process_pcm(block).unwrap())
+                    .collect();
+                // The test host reuses Front Left/Right for output and connects each
+                // plane for the duration of a complete run callback.
+                unsafe {
+                    let handle = (descriptor.instantiate)(descriptor, rate as c_ulong);
+                    assert!(!handle.is_null());
+                    descriptor.activate.unwrap()(handle);
+                    for (offset, frames) in [(0, 251), (251, 257), (508, 129)] {
+                        for (port, plane) in planar.iter_mut().enumerate() {
+                            (descriptor.connect_port)(
+                                handle,
+                                port as c_ulong,
+                                plane.as_mut_ptr().add(offset),
+                            );
+                        }
+                        for (ear, plane) in planar[..2].iter_mut().enumerate() {
+                            (descriptor.connect_port)(
+                                handle,
+                                (channels + ear) as c_ulong,
+                                plane.as_mut_ptr().add(offset),
+                            );
+                        }
+                        (descriptor.run)(handle, frames as c_ulong);
                     }
-                    for (ear, plane) in planar[..2].iter_mut().enumerate() {
-                        (descriptor.connect_port)(
-                            handle,
-                            (channels + ear) as c_ulong,
-                            plane.as_mut_ptr().add(offset),
-                        );
-                    }
-                    (descriptor.run)(handle, frames as c_ulong);
+                    (descriptor.cleanup)(handle);
                 }
-                (descriptor.cleanup)(handle);
+                let actual: Vec<_> = (0..FRAMES)
+                    .flat_map(|frame| {
+                        [
+                            planar[0][frame].to_le_bytes(),
+                            planar[1][frame].to_le_bytes(),
+                        ]
+                    })
+                    .flatten()
+                    .collect();
+                assert_eq!(actual, expected);
             }
-            let actual: Vec<_> = (0..FRAMES)
-                .flat_map(|frame| {
-                    [
-                        planar[0][frame].to_le_bytes(),
-                        planar[1][frame].to_le_bytes(),
-                    ]
-                })
-                .flatten()
-                .collect();
-            assert_eq!(actual, expected);
         }
     }
 }

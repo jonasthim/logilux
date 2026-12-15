@@ -216,3 +216,34 @@ each setting. Use the optimized module for the release's real-time playback
 check. The comparison used generated PCM and zero hardware devices.
 
 [Hosted 0.38 package preview](https://github.com/jonasthim/logilux/actions/runs/49115456052).
+
+
+### Surround on other graph rates
+
+At 44.1 and 96 kHz, the 0.54.0 LADSPA module refused instantiation even
+when a supported surround stream already played through the selected
+headset. PipeWire reported the rejected graph rate and Logilux created
+its virtual surround output. The development module builds the binaural
+filters at 44.1, 88.2 or 96 kHz during setup. The windowed-sinc conversion
+preserves the filters' relative timing and gain. The 48 kHz path retains
+the original filter coefficients and LFE response.
+
+The filter-bank test measures peak magnitude error below 0.0001 at
+400 Hz, 1.6 kHz, 6 kHz and 12 kHz across all 18 position and ear responses
+after conversion. The energy center stays within 0.75 of a 48 kHz frame
+after accounting for the same causal offset on every filter. LADSPA tests
+also exercise both layouts and aliased audio buffers on each rate.
+
+A generated 48 kHz replay through both optimized LADSPA modules matched
+the published 0.54.0 PCM byte for byte in both layouts. On the test host,
+the 96 kHz 7.1 renderer's 256-frame callback took 309 µs at the 95th
+percentile. The replay measured the renderer on one CPU core.
+
+Private PipeWire checks generated directional 5.1 and 7.1 audio on the
+existing stereo output at 44.1, 48, 88.2 and 96 kHz. They verify the
+applied 6 dB EQ change, the last confirmed curve after the player moves
+away and back, and Stop with the channel route and defaults retained.
+The generated 7.1 player requests a 44.1 kHz source independently of the
+graph clock. The flat measurement starts after the service accepts the
+direct graph so earlier unprocessed PCM cannot serve as the EQ reference.
+Physical playback and higher graph rates remain open.

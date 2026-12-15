@@ -780,6 +780,15 @@ resumes that curve when it returns to the selected output. The saved update
 can then be applied and verified on the existing session.
 [Surround update verification](research/2026-12-11-spatial-playback-integration.md#moving-during-an-eq-update).
 
+## Keep direct surround on more PipeWire graph rates
+
+The released DSP refused 44.1 and 96 kHz graph rates, so a matching
+player on the selected headset fell back to the virtual output. The
+development DSP converts the measured filters at setup and runs on
+44.1, 48, 88.2 or 96 kHz graphs. Private service tests measure both
+surround layouts on the original output.
+[Graph rate verification](research/2026-12-11-spatial-playback-integration.md#surround-on-other-graph-rates).
+
 ## Show when the selected output loses its surround stream
 
 The direct route now rechecks WirePlumber’s attachment receipt. Headphones
