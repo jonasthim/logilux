@@ -74,6 +74,11 @@ the read is pending, then verifies that no install request was sent. The
 revised 76-command fixture passed on X11 and Wayland with generated device
 and firmware data. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49538114664/job/152524682508).
 
+The profile switch fixture now locates **Save and switch** before holding
+the background read. It captures the pending dialog during the hold and
+checks the captured text after releasing the read. The duplicate click and
+single-save assertion still run. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49542028326/job/152538815331).
+
 ## Keep microphone setup buffers moving during control checks
 
 The temporary input setup stream now returns buffers on PipeWire's audio
