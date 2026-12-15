@@ -199,7 +199,7 @@ monitors disabled, rather than your desktop's audio session:
 python3 tests/private_audio.py --out target/private-native-capture -- cargo test --locked --no-default-features --test native_capture_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-native-source -- cargo test --locked --no-default-features --test native_source_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-native-helper -- cargo test --locked --no-default-features --test native_playback_helper -- --ignored --test-threads=1 --nocapture
-python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1 --skip service_applies_saved_microphone_profiles_on_the_original_input
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback -- cargo test --locked --no-default-features --test playback_route -- --ignored --test-threads=1 --nocapture
@@ -208,6 +208,8 @@ python3 tests/private_audio.py --out target/private-playback-service -- cargo te
 
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
+The separate fixtures check which fallback reason survives Stop when the
+policy is missing or the graph rate is unsupported.
 Use your build output directory for `audio_build` if it differs from `target/debug`.
 
 ```sh
