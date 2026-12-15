@@ -1,18 +1,12 @@
-## Verify text keystrokes on the X11 macro keyboard
+## Keep direct microphone recovery visible after Stop
 
-Before typing, Logilux checks the active X11 layout against the keyboard
-that will send the events. An isolated Xorg guest with a German active
-layout and US English on the virtual keyboard received no partial input.
-After restoring German on the output, the same saved text played through
-the same virtual device. A Rust regression test covers AltGr remapped to
-the ISO key. [X11 text verification](research/2026-12-14-x11-text-macros.md).
-
-## Type text in macros on X11
-
-Logilux reads the active XKB group and lock state before typing a saved text
-step. A private Xorg guest delivered Shift, AltGr and Return to a focused
-client and refused an unmapped character without typing a prefix. Native
-Wayland text remains open. [Test and limits](research/2026-12-14-x11-text-macros.md).
+The Microphone page remembers when its last start needed the virtual input
+because WirePlumber had yet to load the Logilux policy. After Stop, native
+packages keep the sign-out instructions visible and the AppImage keeps its
+direct audio setup shortcut. X11 and Wayland verified the stopped state. The
+installed 0.45.0 package also passed Dilla’s generated microphone test at 48
+and 96 kHz on the original input and output in a fresh private audio session.
+[Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
 ## Wait for service cleanup before relaunching
 
@@ -105,6 +99,16 @@ more bytes and expires even if the remaining bytes arrive before the next
 read. The peer check, request size limit and dispatch deadlines still apply. A live private-socket regression verified that one client receives
 a reply while a second client's earlier request is incomplete, then both clients
 receive their own results when the earlier request finishes.
+
+## Measure fractional alignment at 44.1 kHz
+
+A conversion impulse comparison predicted the fractional correction used
+for each isolated Blue VO!CE stage and for Broadcaster 1. Applying those
+corrections to the packaged Logilux replay reduced the measured difference
+on both synthetic stereo inputs. The existing EQ position had the lowest
+or tied RMS error among six positions at both 44.1 and 48 kHz. Full-chain
+waveform agreement and physical speech remain open.
+[Alignment and EQ-order measurements](research/2026-12-13-microphone-capture-formats.md#conversion-delay-and-eq-order).
 
 ## Keep the direct microphone dry when all effects are off
 
@@ -1334,6 +1338,22 @@ The native onboard-profile and assignment fixtures now confirm that the UI
 observed the empty inventory before reconnecting the simulated mouse.
 This covers invalidation after a real connection change even when no
 poll lands during the fixture's initial wait.
+
+## Verify text keystrokes on the X11 macro keyboard
+
+Before typing, Logilux checks the active X11 layout against the keyboard
+that will send the events. An isolated Xorg guest with a German active
+layout and US English on the virtual keyboard received no partial input.
+After restoring German on the output, the same saved text played through
+the same virtual device. A Rust regression test covers AltGr remapped to
+the ISO key. [X11 text verification](research/2026-12-14-x11-text-macros.md).
+
+## Type text in macros on X11
+
+Logilux reads the active XKB group and lock state before typing a saved text
+step. A private Xorg guest delivered Shift, AltGr and Return to a focused
+client and refused an unmapped character without typing a prefix. Native
+Wayland text remains open. [Test and limits](research/2026-12-14-x11-text-macros.md).
 
 ## Verify manual macro playback with Linux uinput
 
