@@ -15,6 +15,7 @@ name: Release packages
       - 'tests/private_audio.py'
       - 'tests/in_place_audio.py'
       - 'tests/microphone_leases.py'
+      - 'tests/microphone_release_handoff.py'
       - 'tests/microphone_endpoint_recovery.py'
       - 'tests/microphone_graph_recovery.py'
       - 'tests/voice_route.rs'
@@ -284,8 +285,13 @@ jobs:
           cp target/appimage-tools/tools.json dist/release/APPIMAGE_TOOLS.json
       - name: Build container-only administrator authentication fixture
         run: cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
+      - name: Verify the previous stable release for upgrade testing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 scripts/stage-release-baseline.py "$GITHUB_REPOSITORY" "$VERSION" target/release-upgrade-baseline
       - name: Install and remove packages on clean distributions
-        run: scripts/validate-packages.sh dist/release
+        run: scripts/validate-packages.sh dist/release target/release-upgrade-baseline
       - name: Assemble verified release assets
         env:
           VERSION: ${{ steps.version.outputs.version }}

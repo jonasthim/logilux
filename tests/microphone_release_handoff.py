@@ -6,7 +6,9 @@ import itertools
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -39,10 +41,74 @@ def spectrum(recording, frequencies):
     return {f'{hz:.2f}': round(tone_amplitude(pcm, hz), 2) for hz in frequencies}
 
 
-def verify(old, new, profile_schemas=None, expect_virtual_fallback=False):
+def expected_profile_after_upgrade(profile, profile_schemas, expected_profile_schema):
+    if profile_schemas is not None:
+        old_schema, expected_profile_schema = profile_schemas
+        assert profile['schema_version'] == old_schema, profile['schema_version']
+    if expected_profile_schema is None:
+        return profile
+    return dict(profile, schema_version=expected_profile_schema)
+
+
+def service_peer(service):
+    credentials = struct.Struct('=iii')
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(4)
+        connection.connect(str(service))
+        peer = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, credentials.size)
+        pid, uid, _ = credentials.unpack(peer)
+        assert uid == os.getuid() and pid > 0, (pid, uid)
+        # Fields after the final parenthesis begin at field 3. Field 22 is the
+        # process start time, so comparing peers also handles PID reuse.
+        fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+        return pid, int(fields[19])
+
+
+def verify_idle_replacement(old, new, root, profile_schemas, expected_profile_schema):
+    installed = root / 'installed'
+    installed.mkdir()
+    state = root / 'idle-upgrade-state'
+    service = state / 'service.sock'
+    executable = installed / 'logilux'
+
+    def install_pair(binary):
+        for name in ('logilux', 'logilux-audio'):
+            staged = installed / f'{name}.next'
+            shutil.copy2(binary.with_name(name), staged)
+            staged.replace(installed / name)
+
+    def cli(*args):
+        result = subprocess.run([executable, *args, '--state-dir', str(state)], text=True,
+                                capture_output=True, timeout=15)
+        assert result.returncode == 0, (args, result.stderr)
+        return result.stdout
+
+    install_pair(old)
+    try:
+        cli('profiles', 'create', 'Generated idle upgrade profile')
+        [profile] = json.loads(cli('profiles', 'list'))
+        old_peer = service_peer(service)
+        original = Path(f'/proc/{old_peer[0]}/exe')
+        assert os.readlink(original) == str(executable)
+        install_pair(new)
+        assert os.readlink(original) == f'{executable} (deleted)'
+        assert service_peer(service) == old_peer
+        [loaded] = json.loads(cli('profiles', 'list'))
+        assert loaded == expected_profile_after_upgrade(profile, profile_schemas, expected_profile_schema)
+        assert service_peer(service) != old_peer
+        wait_for(lambda: not original.exists(), 'Old executable remains live after idle upgrade')
+    finally:
+        if service.is_socket():
+            cli('stop')
+
+
+def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expected_profile_schema=None,
+           check_idle_upgrade=False):
     runtime = Path(os.environ['PIPEWIRE_RUNTIME_DIR'])
     assert runtime.parent.name.startswith('logilux-audio-qa-')
     assert os.environ['LOGILUX_PRIVATE_AUDIO'] == os.environ['LOGILUX_PRIVATE_EQ_LEASES'] == '1'
+    if check_idle_upgrade:
+        verify_idle_replacement(old, new, runtime.parent, profile_schemas, expected_profile_schema)
     state = runtime.parent / 'cross-version-state'
     service = state / 'service.sock'
     source = 'logilux_upgrade_source'
@@ -132,9 +198,11 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False):
                 levels['old_robot'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['old_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
                 assert_route()
+                first_peer = service_peer(service)
                 first_inode = service.stat().st_ino
                 rejection = cli(new, 'profiles', 'list', allowed=False)
-                assert 'microphone' in rejection.lower() and service.stat().st_ino == first_inode, rejection
+                assert 'microphone' in rejection.lower(), rejection
+                assert service_peer(service) == first_peer, 'Refusal replaced the active daemon'
                 assert snapshot(old_identity, 'Snapshot')['voice']['phase'] == 'Processing'
                 levels['after_refusal'] = spectrum(recording, (375, 305, 445))
                 assert min(levels['after_refusal'][hz] for hz in ('305.00', '445.00')) > 600, levels
@@ -146,17 +214,15 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False):
                 assert levels['after_stop']['375.00'] > 3200, levels
                 assert max(levels['after_stop'][hz] for hz in ('305.00', '445.00')) < 100, levels
                 assert_route()
-                expected_profile = profile
-                if profile_schemas is not None:
-                    old_schema, new_schema = profile_schemas
-                    assert profile['schema_version'] == old_schema, profile['schema_version']
-                    expected_profile = dict(profile, schema_version=new_schema)
+                expected_profile = expected_profile_after_upgrade(profile, profile_schemas, expected_profile_schema)
                 profiles_after = json.loads(cli(new, 'profiles', 'list'))
                 assert profiles_after == [expected_profile], (expected_profile, profiles_after)
                 new_identity = identify()
                 new_version = new_identity[0]
                 assert old_identity != new_identity, 'The fixture requires a different build version or service protocol'
-                assert service.stat().st_ino != first_inode
+                next_peer = service_peer(service)
+                assert next_peer != first_peer, 'The same daemon served both versions'
+                socket_inode_reused = service.stat().st_ino == first_inode
                 after = snapshot(new_identity, 'StartMicrophone', start_for(new_identity))['voice']
                 if expect_virtual_fallback:
                     assert not after['in_place'] and after['started_without_direct_policy'], after
@@ -189,7 +255,9 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False):
                                       old_schema=profile['schema_version'],
                                       new_schema=profiles_after[0]['schema_version'],
                                       route='direct' if after['in_place'] else 'virtual',
-                                      retained_recorder=stream_serial,
+                                      retained_recorder=stream_serial, idle_replaced=check_idle_upgrade,
+                                      old_service_pid=first_peer[0], new_service_pid=next_peer[0],
+                                      socket_inode_reused=socket_inode_reused,
                                       source=source_serial, defaults_unchanged=True, levels=levels)))
         finally:
             if service.exists():
@@ -201,9 +269,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('old', type=Path, help='Path to the older Logilux executable')
     parser.add_argument('new', type=Path, help='Path to the newer Logilux executable')
-    parser.add_argument('--profile-schemas', type=int, nargs=2, metavar=('OLD', 'NEW'),
-                        help='Allow only the stated change to the profile schema number')
+    schemas = parser.add_mutually_exclusive_group()
+    schemas.add_argument('--profile-schemas', type=int, nargs=2, metavar=('OLD', 'NEW'),
+                         help='Allow only the stated change to the profile schema number')
+    schemas.add_argument('--expected-profile-schema', type=int, metavar='NEW',
+                         help='Expect the new schema number and preserve every other profile value')
     parser.add_argument('--expect-virtual-fallback', action='store_true',
                         help='Verify the virtual input when the running policy is too old for direct effects')
+    parser.add_argument('--check-idle-upgrade', action='store_true',
+                        help='Also replace the executable of an idle service and verify automatic takeover')
     args = parser.parse_args()
-    verify(args.old.resolve(), args.new.resolve(), args.profile_schemas, args.expect_virtual_fallback)
+    verify(args.old.resolve(), args.new.resolve(), args.profile_schemas, args.expect_virtual_fallback,
+           args.expected_profile_schema, args.check_idle_upgrade)

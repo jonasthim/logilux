@@ -276,6 +276,25 @@ Headphones controls have separate [native UI acceptance](docs/research/2026-12-0
 See the [backend acceptance](docs/research/2026-12-08-headphone-eq-acceptance.md)
 and [service acceptance](docs/research/2026-12-09-playback-service-acceptance.md) for actual audio boundaries.
 
+### Test a service upgrade
+
+To run the upgrade check against a previous public build, set
+`candidate_version` to the version under test and `audio_build` to the build
+output directory containing the app, helper and LADSPA module.
+
+```sh
+python3 scripts/stage-release-baseline.py jonasthim/logilux "$candidate_version" target/release-upgrade-baseline
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-release-upgrade --wireplumber-eq-leases -- \
+  python3 tests/microphone_release_handoff.py target/release-upgrade-baseline/logilux \
+  "$audio_build/logilux" --check-idle-upgrade
+```
+
+The fixture checks the default profile values against the earlier build. Use
+`--expected-profile-schema NEW` to allow a specific schema number change.
+The fixture keeps every other saved value and verifies the unchanged recorder
+and routes. See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
+
 ## Keep documentation current
 
 Every behavior, UI, requirement and packaging change must update its docs in the

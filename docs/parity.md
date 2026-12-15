@@ -129,6 +129,11 @@ recovery record after the original server exits. While the original server
 is alive and detach is unconfirmed, changing cores leaves the record intact.
 [Endpoint recovery check](../CONTRIBUTING.md#microphone-endpoint-recovery).
 
+The development release workflow stages the immediately preceding public
+stable archive by SHA-256. Its Arch check compares that executable pair
+with the installed candidate through idle daemon replacement and a retained
+recording. [Package upgrade verification](research/2026-12-15-release-upgrade-ci.md).
+
 The AppImage checks whether its staged LADSPA module, WirePlumber script
 and configuration match the running AppImage. Settings can identify a
 stale setup and a different native policy. The live audio route is

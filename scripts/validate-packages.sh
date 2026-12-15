@@ -4,6 +4,15 @@ set -euo pipefail
 engine=${CONTAINER_ENGINE:-docker}
 source_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 assets=$(realpath "${1:?release directory required}")
+baseline_mount=()
+if [[ $# -gt 1 ]]; then
+  baseline=$(realpath -- "$2")
+  if [[ ! -f "$baseline/version" && ! -f "$baseline/unavailable" ]]; then
+    printf 'Release upgrade baseline result is missing: %s\n' "$baseline" >&2
+    exit 1
+  fi
+  baseline_mount=(-v "$baseline:/release-upgrade-baseline:ro")
+fi
 
 run_check() {
   local image=$1 delay
@@ -19,7 +28,8 @@ run_check() {
       "$engine" pull "$image" </dev/null
     fi
   fi
-  "$engine" run --pull=never --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" "$image" bash -exs
+  "$engine" run --pull=never --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" \
+    "${baseline_mount[@]}" "$image" bash -exs
 }
 
 for image in ubuntu:22.04 ubuntu:24.04; do
@@ -193,6 +203,18 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
     /usr/bin/logilux || microphone_status=$?
   find "$audio_qa/microphone-graph" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0
+  previous=/release-upgrade-baseline
+  if [[ -f "$previous/version" ]]; then
+    test "$(runuser -u qa -- "$previous/logilux" --version)" = "logilux $(cat "$previous/version")"
+    profile_schema=$(sed -n 's/^pub const PROFILE_SCHEMA: u32 = \([0-9][0-9]*\);$/\1/p' /source/src/model.rs)
+    [[ "$profile_schema" =~ ^[0-9]+$ ]]
+    upgrade_status=0
+    runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/upgrade" \
+      --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_release_handoff.py \
+      "$previous/logilux" /usr/bin/logilux --expected-profile-schema "$profile_schema" --check-idle-upgrade || upgrade_status=$?
+    find "$audio_qa/upgrade" -maxdepth 1 -name tests.log -exec cat {} \;
+    test "$upgrade_status" -eq 0
+  fi
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
   pacman -R --noconfirm logilux-bin
   test ! -f /usr/bin/logilux

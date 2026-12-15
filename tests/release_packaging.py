@@ -29,6 +29,83 @@ aur_stage = importlib.util.module_from_spec(AUR_STAGE_SPEC)
 AUR_STAGE_SPEC.loader.exec_module(aur_stage)
 
 
+BASELINE_SPEC = importlib.util.spec_from_file_location('release_baseline', ROOT / 'scripts/stage-release-baseline.py')
+release_baseline = importlib.util.module_from_spec(BASELINE_SPEC)
+BASELINE_SPEC.loader.exec_module(release_baseline)
+
+
+class ReleaseBaseline(unittest.TestCase):
+    def test_selects_greatest_earlier_stable_version(self):
+        def stable(tag):
+            return {'tag_name': tag, 'draft': False, 'prerelease': False}
+
+        expected = stable('v0.10.0')
+        releases = [stable('v0.15.0'), stable('v0.9.9'), dict(stable('v0.12.0'), draft=True),
+                    dict(stable('v0.12.1'), prerelease=True), stable('v0.13.0-rc.1'), expected]
+        self.assertEqual(release_baseline.previous_stable(releases, (0, 15, 0)), expected)
+        self.assertIsNone(release_baseline.previous_stable(releases, (0, 9, 0)))
+
+    def test_stages_only_verified_executables(self):
+        tag = 'v0.46.0'
+        prefix = 'logilux-0.46.0-linux-x86_64'
+        name = f'{prefix}.tar.gz'
+        binary = b'fixture executable'
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive_path = root / name
+            for case, message in (('valid', None), ('digest', 'published digest'),
+                                  ('link', 'regular executable'), ('duplicate', 'regular executable')):
+                with self.subTest(case=case):
+                    with tarfile.open(archive_path, 'w:gz') as archive:
+                        members = [f'{prefix}/bin/logilux', f'{prefix}/bin/logilux-audio', '../outside']
+                        if case == 'duplicate':
+                            members.append(members[1])
+                        for member in members:
+                            entry = tarfile.TarInfo(member)
+                            if case == 'link' and member.endswith('/logilux-audio'):
+                                entry.type = tarfile.SYMTYPE
+                                entry.linkname = '../outside'
+                                archive.addfile(entry)
+                            else:
+                                entry.size = len(binary)
+                                archive.addfile(entry, io.BytesIO(binary))
+                    digest = '0' * 64 if case == 'digest' else hashlib.sha256(archive_path.read_bytes()).hexdigest()
+                    release = dict(tag_name=tag, draft=False, prerelease=False,
+                                   assets=[dict(name=name, state='uploaded', digest=f'sha256:{digest}')])
+                    out = root / case
+
+                    def download(arguments, *, check, timeout):
+                        self.assertTrue(check)
+                        self.assertLessEqual(timeout, 180)
+                        self.assertEqual(arguments[:-1], [
+                            'gh', 'release', 'download', tag, '--repo', 'fixture/logilux', '--pattern', name, '--dir',
+                        ])
+                        shutil.copyfile(archive_path, Path(arguments[-1]) / name)
+
+                    with patch.object(release_baseline.subprocess, 'check_output', return_value=json.dumps([[release]])), \
+                         patch.object(release_baseline.subprocess, 'run', side_effect=download):
+                        if message is not None:
+                            with self.assertRaisesRegex(ValueError, message):
+                                release_baseline.stage('fixture/logilux', '0.47.0', out)
+                            self.assertFalse(out.exists())
+                            continue
+                        release_baseline.stage('fixture/logilux', '0.47.0', out)
+                    self.assertEqual({file.name for file in out.iterdir()}, {'logilux', 'logilux-audio', 'version'})
+                    self.assertEqual((out / 'version').read_text(), '0.46.0\n')
+                    self.assertEqual((out / 'logilux-audio').read_bytes(), binary)
+                    self.assertTrue(os.access(out / 'logilux', os.X_OK))
+                    self.assertFalse((root / 'outside').exists())
+
+    def test_records_no_baseline_without_downloading(self):
+        with tempfile.TemporaryDirectory() as work:
+            out = Path(work) / 'baseline'
+            with patch.object(release_baseline.subprocess, 'check_output', return_value='[[]]'), \
+                 patch.object(release_baseline.subprocess, 'run') as download:
+                release_baseline.stage('fixture/logilux', '0.47.0', out)
+            download.assert_not_called()
+            self.assertEqual({file.name for file in out.iterdir()}, {'unavailable'})
+
+
 class AurRelease(unittest.TestCase):
     def test_stage_only_the_verified_stable_recipe_and_portable_source(self):
         repo = 'jonasthim/logilux'

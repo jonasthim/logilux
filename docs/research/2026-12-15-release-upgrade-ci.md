@@ -1,0 +1,40 @@
+# Verify installed packages against an earlier stable release
+
+The release workflow stages the highest public stable version below the
+candidate version. It checks the SHA-256 digest published by GitHub and
+extracts only the two regular executable members from that portable archive.
+A first release records that an earlier stable build is unavailable. A failed
+fetch, a mismatched digest or an invalid archive fails the build.
+
+Arch package QA runs the earlier app and the newly installed package in an
+isolated PipeWire session. The idle test replaces the installed executable
+while its earlier daemon still runs, then verifies automatic takeover and the
+saved profile. The active test keeps one recorder connected to the original
+microphone. The earlier service keeps processing until explicit Stop. The
+new service starts processing on the original source with the same profile.
+The microphone's dry and Robot signals, recorder identity, listed devices
+and audio defaults are measured throughout.
+
+Local validation staged the published 0.46.0 archive and verified its SHA-256
+`ac28e19c851c25712c6d61ab123acf28feef0ad3d2412fdd747c23e5bcbd3a70`.
+The 0.47.0 preview passed idle replacement and the active upgrade on the
+host and in an isolated Arch session, moving from service protocol 28 to 29
+with profile schema 11. A separate local run upgraded the published 0.45.0
+archive to a 0.46.0 build from main and passed both checks with protocols 27
+and 29. The tests used synthetic microphones and generated profiles.
+A disposable Arch container also built and installed the public 0.46.0 AUR
+recipe from its verified assets. The installed package passed the same
+checks against the public 0.45.0 baseline, through service protocols 27
+and 28. Removing the package cleared the staged executable and audio policy.
+The first hosted run reached the active Arch upgrade and found that the
+replacement socket could reuse its predecessor's filesystem inode. The
+fixture now checks the kernel peer credentials and process start time. It
+requires the same daemon through refusal and a different daemon after an
+explicit restart. A private rerun with the 0.46.0 and 0.47.0 binaries reported
+the same inode to both checks. The old assertion failed and the new check
+passed while preserving the recorder and direct routing.
+[Hosted upgrade run](https://github.com/jonasthim/logilux/actions/runs/49434402484).
+
+Physical audio acceptance remains separate.
+[0.46.0 baseline](https://github.com/jonasthim/logilux/releases/tag/v0.46.0)
+· [0.47.0 candidate](https://github.com/jonasthim/logilux/pull/236).
