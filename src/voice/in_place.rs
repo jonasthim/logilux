@@ -275,6 +275,7 @@ impl Route {
                     self.handoff_failure = Some(error.to_string());
                     if let Ok(mut status) = status.lock() {
                         status.phase = "Failed".into();
+                        status.applied_character = None;
                         status.error.clone_from(&self.handoff_failure);
                     }
                 })?;
@@ -533,6 +534,7 @@ impl Job {
             phase: "Waiting for audio".into(),
             in_place: true,
             effects_bypassed: config.effects_bypassed(),
+            applied_character: Some(config.applied_character()),
             ..Default::default()
         }));
         let (cancel, shared) = (stop.clone(), status.clone());
@@ -670,6 +672,7 @@ impl Job {
                                     status.input.clone_from(&current_route.source.source);
                                     status.output.clone_from(&current_route.source.source);
                                     status.effects_bypassed = change.config.effects_bypassed();
+                                    status.applied_character = Some(change.config.applied_character());
                                     status.followed_profile = change.followed_profile;
                                     current_route.config = change.config;
                                     current_route.unconfirmed = false;
@@ -681,6 +684,7 @@ impl Job {
                                 && let Ok(mut status) = shared.lock()
                             {
                                 status.phase = "Failed".into();
+                                status.applied_character = None;
                                 status.error = Some(error.clone());
                             }
                             // The caller already has the primary result. Keep ownership of any
@@ -731,6 +735,7 @@ impl Job {
                         (None, warning) => warning,
                     };
                     status.clear_direct_level();
+                    status.applied_character = None;
                     status.phase = if status.error.is_some() { "Failed" } else { "Stopped" }.into();
                 }
                 cleanup
@@ -832,6 +837,7 @@ impl Job {
                 Err(_) => {
                     if let Ok(mut status) = self.status.lock() {
                         status.phase = "Failed".into();
+                        status.applied_character = None;
                         status.error = Some("Microphone worker terminated unexpectedly".into());
                     }
                 }

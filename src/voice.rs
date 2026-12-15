@@ -9,7 +9,7 @@ mod legacy;
 mod processing;
 use crate::{
     audio_update,
-    dsp::{VoiceConfig, VoiceStream},
+    dsp::{VoiceConfig, VoiceStream, character::CharacterVoice},
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,8 @@ pub struct VoiceStatus {
     pub in_place_meter: bool,
     #[serde(default)]
     pub effects_bypassed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_character: Option<CharacterVoice>,
     #[serde(default)]
     pub started_without_direct_policy: bool,
     pub error: Option<String>,
@@ -585,6 +587,7 @@ fn replace_capture(
         status.frames = 0;
         status.peak = 0.;
         status.effects_bypassed = processor.effects_bypassed();
+        status.applied_character = Some(processor.applied_character());
         status.followed_profile = None;
         previous
     });
@@ -708,6 +711,7 @@ impl VoiceJob {
             input: input.source,
             output,
             effects_bypassed: processor.effects_bypassed(),
+            applied_character: Some(processor.applied_character()),
             started_without_direct_policy,
             ..Default::default()
         }));
@@ -747,6 +751,7 @@ impl VoiceJob {
                 .collect::<Vec<_>>()
                 .join("; ");
             if let Ok(mut state) = shared.lock() {
+                state.applied_character = None;
                 match result {
                     Ok(()) => state.phase = "Stopped".into(),
                     Err(error) => {
@@ -869,6 +874,7 @@ impl VoiceJob {
             && let Ok(mut status) = self.status.lock()
         {
             status.phase = "Failed".into();
+            status.applied_character = None;
             status.error = Some("Audio worker terminated unexpectedly".into());
         }
     }

@@ -48,6 +48,7 @@ impl Processing {
                 let previous = std::mem::replace(&mut self.current, update.processor);
                 self.fading = Some((previous, 0));
                 status.effects_bypassed = self.current.effects_bypassed();
+                status.applied_character = Some(self.current.applied_character());
                 status.followed_profile = update.profile;
                 Ok(())
             });
@@ -82,7 +83,10 @@ impl Processing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{audio_update, dsp::VoiceConfig};
+    use crate::{
+        audio_update,
+        dsp::{VoiceConfig, character::CharacterVoice},
+    };
     use std::{sync::mpsc, time::Duration};
 
     #[test]
@@ -91,8 +95,10 @@ mod tests {
             bypass: true,
             ..Default::default()
         };
-        let mut next = VoiceConfig::default();
-        next.eq[5] = 6.;
+        let next = VoiceConfig {
+            character: CharacterVoice::Radio,
+            ..Default::default()
+        };
         let old = VoiceStream::new(&baseline).unwrap();
         let next = VoiceStream::new(&next).unwrap();
         let mut processing = Processing::new(old);
@@ -110,7 +116,9 @@ mod tests {
         let measured = processing.process(&warm, &receive, &status).unwrap();
         assert_eq!(measured, warm);
         pending.wait(Duration::ZERO).unwrap();
-        assert!(!status.lock().unwrap().effects_bypassed);
+        let applied = status.lock().unwrap().clone();
+        assert!(!applied.effects_bypassed);
+        assert_eq!(applied.applied_character, Some(CharacterVoice::Radio));
         let transition = vec![0.02_f32.to_le_bytes(); FADE_FRAMES + 1].concat();
         let output = processing.process(&transition, &receive, &status).unwrap();
         assert_eq!(output.len(), transition.len());
