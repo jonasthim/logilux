@@ -1,12 +1,14 @@
+## Test opt-in GNOME text macro playback
+
+Private GNOME Shell 46.2 and 50.1 Wayland sessions exercised consent, Unicode
+insertion into a focused input method and revocation. Shell 50.1 rejected an
+isolated password field and revoked the grant when the fixture entered lock
+mode. The setup test verified the sign-out instructions and files under a
+disposable user data directory. Delivery after a focus change remains open
+because Mutter can queue input after the extension checks the current target.
+[GNOME transport](research/2026-12-15-gnome-macro-transport.md).
+
 ## Verify the published 0.47.0 release
-
-## Connect text macros to the GNOME input method
-
-GNOME Wayland gains an opt-in Shell extension and a service transport for
-existing text macros. A grant belongs to the requesting session connection
-and ends on revocation, disconnect or screen lock. Playback checks the
-focused window and eligible input method while keeping Return and Tab as
-key events. [GNOME transport](research/2026-12-15-gnome-macro-transport.md).
 
 All nine downloads matched their published digests. The public AppImage
 replaced the old 0.46.0 daemon and kept the generated profile and recording.

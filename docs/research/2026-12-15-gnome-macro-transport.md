@@ -1,8 +1,8 @@
 # GNOME Wayland text macro transport
 
 The Macros page installs the bundled **Logilux Text Macros** GNOME Shell
-extension into the current user's extensions directory. Enable it from
-GNOME Extensions. The existing **Allow text playback** action then asks
+extension into the current user's extensions directory. Sign out and back in
+so GNOME Shell discovers it, then enable it from GNOME Extensions. The existing **Allow text playback** action then asks
 GNOME Shell for permission. The Shell prompt assigns the grant to the
 requesting session bus connection. The consent dialog shows the executable
 path reported for that connection by the local D-Bus service and kernel. Denying the prompt keeps playback
@@ -40,3 +40,21 @@ Shell lock-mode transition ended the grant. After leaving lock mode,
 playback required new consent. The fixture did not exercise a physical
 lock screen. KDE's existing private portal tests and the
 GNOME installer tests also passed locally.
+
+## Delivery timing review
+
+The Shell checks the grant, focused window and input context before each
+request. Mutter queues text commits and virtual key events on the seat, so
+the destination at delivery can differ from the checked field. Both
+supported branches run the Mutter event filter before filters installed
+later by an extension. GNOME playback remains in a draft while this
+race is unresolved. The draft also rejects Shell modal focus and both
+sensitive-input hints.
+
+A separate test confirmed that the queued text event can be processed on
+an explicit input focus. The event queue also receives physical events
+from the input thread. Draining and reinserting those events can change
+input ordering, and the test does not establish a safe production path.
+Return and Tab also need a delivery-time target check and an ordering
+check across text fields. [Mutter event queue](https://github.com/GNOME/mutter/blob/46.2/clutter/clutter/clutter-event.c)
+· [Mutter event routing](https://github.com/GNOME/mutter/blob/50.1/src/core/events.c).

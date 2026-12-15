@@ -215,7 +215,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Install GNOME text integration").clicked() {
                     self.notice = Some(match crate::application_focus::gnome::install_text() {
-                        Ok(()) => ("Enable Logilux Text Macros in GNOME Extensions, then allow text playback here.".into(), false),
+                        Ok(()) => ("Sign out and back in, then enable Logilux Text Macros in GNOME Extensions.".into(), false),
                         Err(error) => (format!("Could not install GNOME text integration. {error}"), true),
                     });
                 }

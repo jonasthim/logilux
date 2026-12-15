@@ -645,8 +645,9 @@ Logilux requests keyboard access, and KDE presents its remote-control prompt.
 for text macros. Button assignments for macros made entirely of key steps
 stay armed. KDE text-only macros use the keyboard portal.
 
-On supported GNOME Wayland versions, choose **Install GNOME text integration**
-in Macros, then enable **Logilux Text Macros** in GNOME Extensions. Choose
+On GNOME Shell 46 and 50 Wayland sessions, choose **Install GNOME text integration**
+in Macros. Sign out and back in, then enable **Logilux Text Macros** in GNOME
+Extensions. Choose
 **Allow text playback** and confirm the GNOME prompt. Logilux sends text to
 a focused input-method field. It stops sending text if the target window
 changes during playback. Reopen permission after locking the desktop. On

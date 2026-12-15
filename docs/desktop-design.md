@@ -306,8 +306,8 @@ explains when permission is required and when a text step follows a key that
 is still held. The service reports unavailable characters in its diagnostics.
 On supported GNOME Wayland versions, Macros shows **Install GNOME text
 integration** when a saved macro or draft has text and permission is needed.
-Enable **Logilux Text Macros** in GNOME Extensions, then select **Allow text
-playback**. GNOME shows the requesting executable path in its confirmation dialog.
+Sign out and back in after installing it. Enable **Logilux Text Macros** in
+GNOME Extensions, then select **Allow text playback**. GNOME shows the requesting executable path in its confirmation dialog.
 **Cancel permission request**
 and **Remove keyboard access** act on the session that requested permission.
 Locking the desktop ends the grant. Key steps remain available on other

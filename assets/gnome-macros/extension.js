@@ -171,12 +171,16 @@ export default class LogiluxTextMacros extends Extension {
 
     _target(sender) {
         const input = Main.inputMethod;
+        const shellFocus = global.stage.get_key_focus();
         if (sender !== this._owner || !this._desktopAvailable() || Main.overview.visible ||
-            !global.display.focus_window || !input?._currentFocus)
+            Main.modalCount !== 0 || (shellFocus && shellFocus !== global.stage) ||
+            !global.display.focus_window || !input?._currentFocus?.is_focused())
             return 0;
         const purpose = input.content_purpose;
+        const hints = Clutter.InputContentHintFlags;
+        const protectedHints = hints.SENSITIVE_DATA | (hints.HIDDEN_TEXT ?? 0);
         if (purpose === Clutter.InputContentPurpose.PASSWORD || purpose === Clutter.InputContentPurpose.PIN ||
-            (input.content_hints & Clutter.InputContentHintFlags.SENSITIVE_DATA))
+            (input.content_hints & protectedHints))
             return 0;
         return this._targetSerial;
     }

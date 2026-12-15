@@ -1,0 +1,15 @@
+{"action":"route","query":"macros"}
+{"action":"click_text","text":"New"}
+{"action":"click_text","text":"Text"}
+{"action":"click_text","text":"Text to type"}
+{"action":"text","text":"Synthetic macro text"}
+{"action":"fixture","values":{"macro_text_access":"needs_permission"}}
+{"action":"assert_text","contains":["Install GNOME text integration","Allow text playback"]}
+{"action":"click_text","text":"Install GNOME text integration"}
+{"action":"assert_text","contains":["Sign out and back in"]}
+{"action":"assert_gnome_extension","bundle":"gnome-macros"}
+{"action":"click_text","text":"Install GNOME text integration"}
+{"action":"assert_gnome_extension","bundle":"gnome-macros"}
+{"action":"assert_ops","sequence":[],"counts":{"AuthorizeMacroText":0,"RunMacro":0}}
+{"action":"capture","path":"gnome-macro-setup.png"}
+{"action":"quit"}
