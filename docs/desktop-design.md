@@ -508,7 +508,7 @@ preview. The user can retry after the previous session finishes stopping.
 
 ![A generated preview stays live while a camera control read error is visible](images/camera-read-error.png)
 
-![Retry preview after the fixture reports a new camera connection](images/camera-preview-reconnected.png)
+![Retry preview after the fixture reports a new camera connection](images/camera-preview-controls-reconnect.png)
 
 When a driver enumerates a control without returning its current value,
 Image shows **Value unreadable** in that row. The count shows how many
