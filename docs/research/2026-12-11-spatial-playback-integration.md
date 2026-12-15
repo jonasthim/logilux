@@ -233,3 +233,83 @@ each setting. Use the optimized module for the release's real-time playback
 check. The comparison used generated PCM and zero hardware devices.
 
 [Hosted 0.38 package preview](https://github.com/jonasthim/logilux/actions/runs/49115456052).
+
+
+### Surround on other graph rates
+
+At 44.1 and 96 kHz, the 0.54.0 LADSPA module refused instantiation even
+when a supported surround stream already played through the selected
+headset. PipeWire reported the rejected graph rate and Logilux created
+its virtual surround output. The development module builds the binaural
+filters at 44.1, 88.2 or 96 kHz during setup. The windowed-sinc conversion
+preserves the filters' relative timing and gain. The 48 kHz path retains
+the original filter coefficients and LFE response.
+
+The filter-bank test measures peak magnitude error below 0.0001 at
+400 Hz, 1.6 kHz, 6 kHz and 12 kHz across all 18 position and ear responses
+after conversion. The energy center stays within 0.75 of a 48 kHz frame
+after accounting for the same causal offset on every filter. LADSPA tests
+also exercise both layouts and aliased audio buffers on each rate.
+
+A generated 48 kHz replay through both optimized LADSPA modules matched
+the published 0.54.0 PCM byte for byte in both layouts. On the test host,
+the 96 kHz 7.1 renderer's 256-frame callback took 309 µs at the 95th
+percentile. The replay measured the renderer on one CPU core.
+
+Private PipeWire checks generated directional 5.1 and 7.1 audio on the
+existing stereo output at 44.1, 48, 88.2 and 96 kHz. They verify the
+applied 6 dB EQ change, the last confirmed curve after the player moves
+away and back, and Stop with the channel route and defaults retained.
+The generated 7.1 player requests a 44.1 kHz source independently of the
+graph clock. The flat measurement starts after the service accepts the
+direct graph so earlier unprocessed PCM cannot serve as the EQ reference.
+Changing the graph clock while the direct 7.1 player and stereo recorder
+were open exposed a verification problem. PipeWire resumed directional
+audio at the new rate, and the 1 kHz band kept its applied 6 dB gain.
+The converter stopped exposing the graph's controls through Props, so
+Logilux continued showing **Waiting for a matching surround stream**.
+Listening for the running state and polling the same parameters did not
+restore the control readback in the test session.
+[WirePlumber parameter API](https://pipewire.pages.freedesktop.org/wireplumber/scripting/lua_api/lua_proxies_api.html#pipewire-object).
+
+The policy now reprograms the owned graph when the selected sink
+negotiates a different rate. It confirms both ears' controls before
+reporting the route attached. The generated test moves the same 7.1
+stream through 48, 96, 44.1, 88.2 and back to 48 kHz. It measures the
+previous 6 dB gain at each rate while a saved 9 dB draft stays pending,
+then applies the saved curve through the same service. The player and
+recorder keep their selected routes. A separate generated 5.1 check
+passes through an unsupported 32 kHz clock, keeps the original routing,
+and recovers the applied gains at 96, 44.1, 88.2 and 48 kHz.
+
+Physical playback and higher graph rates remain open.
+
+### Windows audio client under Wine
+
+A generated WASAPI client queried the selected endpoint and played float32
+PCM using Wine 11.23 on a private PipeWire 1.6.12 session. The regular
+synthetic headset output reported two channels at 48 kHz. A strict shared-mode
+request for 7.1 failed with `AUDCLNT_E_UNSUPPORTED_FORMAT`. With
+`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, Wine presented the explicitly requested
+5.1 or 7.1 channels to PipeWire on that same endpoint. The 5.1 request used
+the side pair (`0x60f`). Logilux's direct policy previously required the
+rear pair, opened a virtual output and left the already playing side-channel
+stream downmixed on the regular output.
+[WASAPI format negotiation](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-isformatsupported).
+
+The development policy accepts either full 5.1 mask and connects the observed
+surround pair to the existing 5.1 binaural inputs. The same Wine probe then
+confirmed the direct attachment and measured both test tones on both ears
+of the regular headset output, with the nearer ear about 2.7 and 3.6 times
+as strong for the two tones. The existing direct 7.1 layout also produced
+directional PCM for all four surround channels. The native regression uses
+an explicit side-channel stream, applies a gain change, and verifies that the
+route, stream and last applied curve survive a move away and back.
+
+In separate runs, the same WASAPI client discovered six or eight channels
+on the intended **Logilux Headphones** export. Opening the advertised mix
+format produced directional audio on the selected stereo sink in both cases.
+These checks use synthetic endpoints and an isolated Wine prefix. Windows
+games that choose their format from the advertised endpoint still need a
+multichannel endpoint. Physical listening and individual game compatibility
+remain open.
