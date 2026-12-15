@@ -67,7 +67,9 @@ pub(super) fn decode(format: VideoFormat, input: &[u8]) -> DecodeResult<Vec<u8>>
     let height = u32::try_from(height).map_err(|_| invalid("Invalid JPEG height"))?;
     let count = pixels(width, height)?;
     if (width, height) != (format.width, format.height) {
-        return Err(invalid("JPEG dimensions do not match the negotiated camera format").into());
+        return Err(FrameDecodeError::Damaged(invalid(
+            "JPEG dimensions do not match the negotiated camera format",
+        )));
     }
     let mut output = buffer(
         count

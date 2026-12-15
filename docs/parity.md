@@ -221,7 +221,11 @@ The development preview worker also checks the USB instance reserved at
 startup while it forwards frames. A real Unix preview lease with a generated
 producer verifies that a confirmed replacement ends the stream and releases
 its owner even when no controls are read. The same test preserves the stream
-through a temporarily unavailable USB reading.
+through a temporarily unavailable USB reading. The development helper discards
+MJPEG frames within input bounds whose dimensions differ from the negotiated
+mode. It uses the existing 32-buffer recovery limit and never displays those
+frames.
+[MJPEG frame recovery](research/2026-12-13-camera-payload-recovery.md#recover-after-an-mjpeg-resolution-mismatch).
 An emulated USB device in a disposable Linux guest exercised the real
 `uvcvideo` capture path, disconnect, retry, and 15 → 30 → 15 fps restoration.
 Changing only the USB instance reading ended the follow-up preview while
