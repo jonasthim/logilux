@@ -240,7 +240,10 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 [Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
 
 The direct microphone desktop fixture checks that the meter follows live
-status and that the faster requests stop outside the page and after Stop.
+status and that the faster requests stop outside the page and after Stop. A
+meter request advances the fixture's generated sample, and subsequent full
+refreshes see the same value. A desktop unit test checks that the meter reply
+updates the live display data without completing an unrelated request.
 
 ```sh
 QA_MODE=in_place_microphone LOGILUX_UI_OUT="$PWD/target/in-place-microphone-x11" \
@@ -793,7 +796,9 @@ Run the draft fixture on X11 and Wayland. The Wayland command uses format 7
 to check both button tables at their newer sector offsets. The fixture moves
 the trigger to another normal slot, switches layers using Tab and Enter,
 changes an alternate action, and compares
-the complete exported backup with an independently recalculated checksum.
+the complete exported backup with an independently recalculated checksum. It
+confirms both manual reads reached the private service and checks that Discard
+and re-reading each clear the draft.
 
 ```bash
 QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
