@@ -54,7 +54,7 @@ impl App {
                     }))
     }
 
-    fn microphone_owned_by_another_device(&self, device_id: &str) -> bool {
+    pub(super) fn microphone_owned_by_another_device(&self, device_id: &str) -> bool {
         self.editor
             .snapshot
             .voice
