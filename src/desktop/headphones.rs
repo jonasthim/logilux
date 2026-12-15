@@ -347,7 +347,7 @@ impl App {
                 }
             }
         });
-        self.playback_output_controls(ui);
+        self.playback_output_controls(ui, s.playback_layout);
         ui.add_space(8.);
         let height = if ui.available_width() < 500. {
             220.

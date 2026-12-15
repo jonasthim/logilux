@@ -313,3 +313,27 @@ These checks use synthetic endpoints and an isolated Wine prefix. Windows
 games that choose their format from the advertised endpoint still need a
 multichannel endpoint. Physical listening and individual game compatibility
 remain open.
+
+### Start before opening a player
+
+The desktop can now start a direct surround lease on the regular output
+before a player exists. When WirePlumber verifies the lease and reports
+that it is ready, Headphones shows **Waiting for a matching surround stream**.
+The policy verifies the new graph before Headphones reports attachment and
+allows **Update EQ**. **Stop EQ** is available while waiting. The short
+automatic attachment trial remains available to callers that omit a route
+preference. **Use Logilux Headphones** starts the owned multichannel export
+for clients that rely on the sink's advertised channels.
+
+Private PipeWire tests use the same staged DSP module for both routes. The
+direct test starts EQ on a synthetic headset, verifies the waiting state and
+unchanged output inventory, and then opens a 5.1 or 7.1 player. Both layouts
+deliver directional audio through the regular output. The tests verify a
+6 dB EQ change, return to the last verified curve after the player moves to
+another output and back, and Stop with the original playback link intact.
+The separate export case chooses **Logilux Headphones** while the policy is
+loaded and verifies directional playback in both formats. The direct case also
+switches to the export while its original player is still running and checks
+that the player's link stays intact. The X11 and Weston Wayland desktop
+fixtures verify both starts and the transition from waiting to attached.
+No physical headset, application recording or user settings were used.

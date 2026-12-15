@@ -5,8 +5,10 @@
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_playback_eq","layout":"Surround51","gains":[0,0,0,0,0,0,0,0,0,0]}
 {"action":"click_text","text":"Start EQ"}
-{"action":"assert_playback","phase":"Running","target":"qa_output","revision":2,"layout":"Surround51"}
-{"action":"assert_text","contains":["EQ is active on your selected output."]}
+{"action":"assert_playback","phase":"Running","target":"qa_output","output":"qa_output","revision":2,"layout":"Surround51","requests":[{"op":"StartPlaybackEq","count":1,"surround_outputs":["Headset"]}]}
+{"action":"assert_text","contains":["Waiting for a matching surround stream","Stop EQ"],"absent":["EQ is active on your selected output."]}
+{"action":"surround_activity","value":"Attached"}
+{"action":"assert_text","timeout_seconds":8,"contains":["EQ is active on your selected output."]}
 {"action":"click_text","text":"Bass lift"}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_playback_eq","layout":"Surround51","gains":[4,3,2,1,0,0,0,0,0,0]}

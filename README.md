@@ -505,19 +505,20 @@ verify that the previous EQ graph has been removed.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
-settings. On compatible PipeWire and WirePlumber versions, a matching
-surround stream already playing through the selected headset keeps its
-current output when you start EQ. The development build supports direct
+settings. On compatible PipeWire and WirePlumber versions, the development
+build starts EQ on the selected headset and waits if the app has yet to open
+a matching surround stream. Start playback through your regular headset.
+The development build supports direct
 surround on 44.1, 48, 88.2 and 96 kHz PipeWire graphs. If the graph switches
 between these rates while a matching stream stays on the headset, Logilux
 rechecks the new graph and restores the last applied curve.
 The development build accepts 5.1 streams with either side or rear surround
 channels, including explicit 5.1 side-channel playback through Wine.
-When the app or game needs to discover a multichannel device, start EQ before
-playing and select **Logilux Headphones**. Logilux sends the binaural mix to
-the headset's stereo output. Logilux waits for PipeWire to confirm direct surround on the selected
-output. If the check times out, Logilux can offer the virtual output after
-confirming that the direct route closed.
+When the app or game needs to discover a multichannel device, enable
+**Use Logilux Headphones** before starting EQ. Then select **Logilux Headphones**
+in that app. Logilux sends the binaural mix to the headset's stereo output.
+If direct setup is unavailable, Logilux can also start the virtual output
+after confirming that any attempted direct route closed.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. While using the regular headset output for surround, keep

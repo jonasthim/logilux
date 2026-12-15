@@ -1,6 +1,6 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
-    PLAYBACK_UPDATE_BUDGET, PlaybackConfig,
+    PLAYBACK_UPDATE_BUDGET, PlaybackConfig, SurroundOutput,
     in_place::{InPlaceRoute, Startup, StereoCleanup},
     processor::StereoEqStream,
     resources::RouteDirectory,
@@ -398,7 +398,11 @@ fn worker(
     let mut pending_start = None;
     let route = (|| {
         let setup_end = deadline - Duration::from_millis(100);
-        let started_without_direct_policy = if let Some(target) = pinned.as_ref() {
+        let direct = pinned.as_ref().filter(|_| {
+            config.layout == PlaybackLayout::Stereo
+                || config.surround_output != SurroundOutput::LogiluxHeadphones
+        });
+        let started_without_direct_policy = if let Some(target) = direct {
             match InPlaceRoute::try_start(
                 &helper,
                 target.clone(),

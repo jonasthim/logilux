@@ -4,7 +4,7 @@ use logilux::{
     client::Client,
     error::Error,
     model::{DeviceSettings, PlaybackLayout, Profile},
-    playback::{PlaybackStatus, SurroundActivity},
+    playback::{PlaybackStatus, SurroundActivity, SurroundOutput},
     protocol::{Request, Response, Snapshot},
     service::Service,
 };
@@ -132,6 +132,16 @@ fn playback(response: Response) -> PlaybackStatus {
     status
 }
 fn start(client: &Client, profile: &Profile, device: &str, sink: &str) -> Result<Response, Error> {
+    start_on(client, profile, device, sink, SurroundOutput::Automatic)
+}
+
+fn start_on(
+    client: &Client,
+    profile: &Profile,
+    device: &str,
+    sink: &str,
+    surround_output: SurroundOutput,
+) -> Result<Response, Error> {
     let expected_output = (std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref() == Ok("1"))
         .then(|| logilux::audio::sinks().unwrap())
         .and_then(|sinks| sinks.into_iter().find(|entry| entry.name == sink))
@@ -140,7 +150,14 @@ fn start(client: &Client, profile: &Profile, device: &str, sink: &str) -> Result
             index: 0,
             serial: None,
         });
-    start_observed(client, profile, device, sink, expected_output)
+    start_observed(
+        client,
+        profile,
+        device,
+        sink,
+        expected_output,
+        surround_output,
+    )
 }
 fn start_observed(
     client: &Client,
@@ -148,6 +165,7 @@ fn start_observed(
     device: &str,
     sink: &str,
     expected_output: VolumeTarget,
+    surround_output: SurroundOutput,
 ) -> Result<Response, Error> {
     client.request(Request::StartPlaybackEq {
         sink: sink.into(),
@@ -155,6 +173,7 @@ fn start_observed(
         profile_id: profile.id,
         device_id: device.into(),
         expected_revision: profile.revision,
+        surround_output,
     })
 }
 fn update(client: &Client, profile: &Profile, device: &str) -> Result<Response, Error> {
@@ -217,7 +236,14 @@ fn queued_start_rejects_a_replacement_with_the_same_output_name() {
     let replacement = identity(&client, server.output());
     assert_ne!(original.serial, replacement.serial);
 
-    let stale = start_observed(&client, &profile, DEVICE_ID, server.output(), original);
+    let stale = start_observed(
+        &client,
+        &profile,
+        DEVICE_ID,
+        server.output(),
+        original,
+        SurroundOutput::Automatic,
+    );
     let error = stale.unwrap_err().to_string();
     assert!(error.contains("selected audio output changed"), "{error}");
     let status = snapshot(&client).playback;
@@ -876,6 +902,7 @@ exec "$root/native" "$@"
             index: target.index,
             serial: Some(target.serial),
         },
+        SurroundOutput::Automatic,
     )
     .unwrap_err();
     assert!(
@@ -1348,6 +1375,12 @@ fn direct_surround_accepts_51_side_channels_on_the_original_output() {
 }
 
 #[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn direct_surround_can_start_before_a_player_opens_the_headset() {
+    verify_surround_formats(SurroundStart::BeforeStream);
+}
+
+#[test]
 #[ignore = "requires an owned private WirePlumber restart"]
 fn direct_surround_51_recovers_the_last_applied_curve_after_policy_restart() {
     verify_surround_formats(SurroundStart::PolicyRestart(PlaybackLayout::Surround51));
@@ -1362,6 +1395,7 @@ fn direct_surround_71_recovers_the_last_applied_curve_after_policy_restart() {
 enum SurroundStart {
     Export,
     Direct,
+    BeforeStream,
     ClockChanges,
     PolicyRestart(PlaybackLayout),
     LateHelper,
@@ -1405,10 +1439,14 @@ fn verify_surround_formats(mode: SurroundStart) {
         path
     });
     let side_channels = matches!(mode, SurroundStart::SideChannels);
+    let before_stream = matches!(mode, SurroundStart::BeforeStream);
     let direct = side_channels
         || matches!(
             mode,
-            SurroundStart::Direct | SurroundStart::ClockChanges | SurroundStart::PolicyRestart(_)
+            SurroundStart::Direct
+                | SurroundStart::BeforeStream
+                | SurroundStart::ClockChanges
+                | SurroundStart::PolicyRestart(_)
         );
     let wrap_helper = |script: &str| {
         let directory = tempfile::tempdir().unwrap();
@@ -1546,15 +1584,44 @@ exec "$folder/real-helper" "$@"
         if !direct {
             assert_default_output();
         }
-        let export = (!direct)
-            .then(|| playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap()));
+        let early_route = if before_stream {
+            let waiting = playback(
+                start_on(
+                    &client,
+                    &profile,
+                    DEVICE_ID,
+                    server.output(),
+                    SurroundOutput::Headset,
+                )
+                .unwrap(),
+            );
+            assert!(waiting.in_place);
+            assert_eq!(waiting.output, server.output());
+            assert_eq!(
+                waiting.surround_activity,
+                Some(SurroundActivity::WaitingForStream)
+            );
+            assert_eq!(outputs(), before);
+            Some(waiting)
+        } else if !direct {
+            let selection = if matches!(mode, SurroundStart::Export) {
+                SurroundOutput::LogiluxHeadphones
+            } else {
+                SurroundOutput::Automatic
+            };
+            Some(playback(
+                start_on(&client, &profile, DEVICE_ID, server.output(), selection).unwrap(),
+            ))
+        } else {
+            None
+        };
         if let Some(path) = helper_order {
             assert_eq!(
                 fs::read_to_string(path).unwrap(),
                 "started\nreleased\nexport\n"
             );
         }
-        let destination = export
+        let destination = early_route
             .as_ref()
             .map_or_else(|| server.output(), |active| active.output.as_str());
 
@@ -1569,7 +1636,7 @@ exec "$folder/real-helper" "$@"
         let duration = match mode {
             SurroundStart::ClockChanges => 22,
             SurroundStart::PolicyRestart(_) => 20,
-            SurroundStart::Direct | SurroundStart::SideChannels => 12,
+            SurroundStart::Direct | SurroundStart::BeforeStream | SurroundStart::SideChannels => 12,
             _ => 4,
         };
         let frames: Vec<_> = (0..source_rate * duration)
@@ -1653,9 +1720,28 @@ exec "$folder/real-helper" "$@"
             }
         };
         let original_stream = direct.then(wait_for_stream);
-        let active = export.unwrap_or_else(|| {
-            playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap())
-        });
+        let active = if before_stream {
+            let expected = early_route.unwrap();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let status = snapshot(&client).playback;
+                assert_eq!(status.owner, expected.owner);
+                assert_eq!(status.output, expected.output);
+                assert!(status.in_place && status.error.is_none(), "{status:?}");
+                if status.surround_activity == Some(SurroundActivity::Attached) {
+                    break status;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "Expected attached surround: {status:?}"
+                );
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        } else {
+            early_route.unwrap_or_else(|| {
+                playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap())
+            })
+        };
         assert_eq!(active.layout, layout);
         assert_eq!(active.in_place, direct, "{active:?}");
         if direct {
@@ -1980,6 +2066,27 @@ exec "$folder/real-helper" "$@"
         if direct {
             assert_eq!(Some(wait_for_stream()), original_stream);
         } else {
+            assert_default_output();
+        }
+        if before_stream {
+            profile.devices.get_mut(DEVICE_ID).unwrap().playback_layout = layout;
+            profile = save(&client, profile);
+            let exported = playback(
+                start_on(
+                    &client,
+                    &profile,
+                    DEVICE_ID,
+                    server.output(),
+                    SurroundOutput::LogiluxHeadphones,
+                )
+                .unwrap(),
+            );
+            assert!(!exported.in_place);
+            assert!(exported.output.starts_with("logilux_headphones_"));
+            assert_eq!(Some(wait_for_stream()), original_stream);
+            let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+            assert!(stopped.error.is_none());
+            assert_eq!(outputs(), before);
             assert_default_output();
         }
     }

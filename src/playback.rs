@@ -17,10 +17,22 @@ pub(crate) use job::FollowProfile;
 pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, SurroundActivity, recover_orphans};
 pub use spatial::SurroundStream;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SurroundOutput {
+    /// Use the regular output when a stream attaches during startup.
+    #[default]
+    Automatic,
+    /// Keep a verified direct lease while waiting for the first stream.
+    Headset,
+    /// Open the multichannel export for software that queries sink formats.
+    LogiluxHeadphones,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PlaybackConfig {
     pub gains: [f32; 10],
     pub layout: crate::model::PlaybackLayout,
+    pub surround_output: SurroundOutput,
 }
 
 /// Internal wire acknowledgement. Packages must ship the matching helper.

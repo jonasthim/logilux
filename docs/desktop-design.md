@@ -660,15 +660,17 @@ running revision.
 
 ![Headphones ready to restart EQ after a synthetic route timeout](images/headphones-eq-stopped-error.png)
 
-Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
-verifies an already playing stream on the selected headset. Starting without
-a compatible stream uses the multichannel export and displays the existing
-virtual-output guidance. The development build uses the same **5.1 surround**
-selection for a stream with side or rear surround channels. Both routes use
-the same format, profile, Update and Stop controls.
+The development build can start 5.1 and 7.1 on the regular headset before
+an application starts. **Use Logilux Headphones** under **Output** selects
+the multichannel export before Start. That option is specific to the selected
+headset and only appears for a surround format while stopped. Both routes
+use the same format, profile, Update and Stop controls. The **5.1 surround**
+selection accepts streams with side or rear surround channels.
 
-Headphones shows **Waiting for a matching surround stream** if the stream
-leaves the selected output. **Checking the surround connection…** appears if
+![Surround output choice with a synthetic headset](images/spatial-playback/headphones-surround-output.png)
+
+Headphones shows **Waiting for a matching surround stream** before the first
+stream arrives or after it leaves the selected output. **Checking the surround connection…** appears if
 Logilux temporarily cannot verify the policy’s receipt. While waiting or
 checking, the selected output stays pinned and **Stop EQ** stays available.
 Save can still record profile edits. **Update EQ** becomes available when a
@@ -679,9 +681,10 @@ saved curve available for another Update.
 ![Synthetic Headphones waiting for a matching surround stream](images/in-place-playback/surround-waiting.png)
 
 Native CI runs the surround lifecycle on X11 and Weston Wayland. The direct
-5.1 fixture checks that a saved EQ update keeps the selected output and
-advances the running profile revision before Stop. The export fixture covers
-the format change from 5.1 to 7.1 and the required restart.
+5.1 fixture starts while waiting for the first stream, then checks that a saved
+EQ update keeps the selected output and advances the running profile revision.
+The export fixture selects **Use Logilux Headphones**, changes the saved format
+from 5.1 to 7.1 and checks the new format after Stop and Start.
 
 ![Synthetic stereo EQ running on the existing output](images/in-place-playback/headphones-in-place.png)
 
@@ -1108,9 +1111,9 @@ Headphones places the saved playback format beside Reset curve. Stereo
 keeps the existing playback path. The headset's optional 5.1 and 7.1
 formats expose matching channels on Logilux Headphones and render them
 to the same selected physical stereo output. The running format is
-shown with the active profile revision. An already playing compatible
-stream can stay on the selected headset when the PipeWire graph runs at
-44.1, 48, 88.2 or 96 kHz. After a clock change, the direct surround status
+shown with the active profile revision. A compatible stream can stay on
+the selected headset when the PipeWire graph runs at 44.1, 48, 88.2 or 96 kHz.
+After a clock change, the direct surround status
 follows the new graph's attachment and gain readback. A saved format
 change asks the user to stop and start playback. Saved equalizer changes can still update a running stream
 in the same format.
@@ -1120,9 +1123,8 @@ in the same format.
 
 ![Synthetic 5.1 playback through the selected headset](images/spatial-playback/headphones-surround.png)
 
-The 25-command desktop flow passes on private X11 and Weston Wayland. It
-saves 5.1 and 7.1 formats, confirms the old route continues in its saved
-format, and checks the new format after Stop and Start.
+The desktop flow saves 5.1 and 7.1 formats, confirms the running route
+continues in its saved format, and checks the new format after Stop and Start.
 
 
 ## Active service upgrade notice
