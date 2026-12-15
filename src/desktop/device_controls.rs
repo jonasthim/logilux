@@ -190,6 +190,14 @@ impl<T> ConnectionRead<T> {
     }
 }
 
+#[derive(Default)]
+pub(super) struct WheelInputs {
+    pub pending: bool,
+    pub next: Option<std::time::Instant>,
+    pub sampled_at: Option<std::time::Instant>,
+    pub reading: ConnectionRead<crate::devices::wheel::axes::Sample>,
+}
+
 fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
     slot.name.as_deref().unwrap_or(match slot.device_type {
         1 => "Keyboard",
@@ -703,6 +711,95 @@ impl App {
                 .color(MUTED),
         );
         ui.separator();
+        egui::CollapsingHeader::new("Wheel inputs")
+            .id_salt(&device.id)
+            .show(ui, |ui| self.wheel_input_panel(ui, device));
+        ui.separator();
+    }
+
+    fn wheel_input_panel(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::devices::wheel::axes::Pedals;
+        use std::time::{Duration, Instant};
+
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            ui.label("Waiting for device inventory…");
+            return;
+        };
+        if !self.connected || self.topology_pending {
+            ui.label("Waiting for device inventory…");
+            return;
+        }
+        let now = Instant::now();
+        let reading = self.wheel_inputs.reading.result(&device.id, epoch);
+        match reading {
+            Some(Ok(sample))
+                if self
+                    .wheel_inputs
+                    .sampled_at
+                    .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2)) =>
+            {
+                let available = ui.available_width();
+                let columns = if available >= 450. { 2 } else { 1 };
+                let width = ((available - ui.spacing().item_spacing.x * (columns - 1) as f32)
+                    / columns as f32)
+                    .min(360.);
+                egui::Grid::new(("wheel-live-meters", &device.id)).show(ui, |ui| {
+                    for (index, reading) in sample.axes.iter().enumerate() {
+                        let text = format!("{} · {}%", reading.axis.label(), reading.percent);
+                        ui.add(
+                            egui::ProgressBar::new(f32::from(reading.percent) / 100.)
+                                .desired_width(width)
+                                .text(text),
+                        );
+                        if (index + 1).is_multiple_of(columns) {
+                            ui.end_row();
+                        }
+                    }
+                });
+                match sample.pedals {
+                    Pedals::Separate => {}
+                    Pedals::Combined => {
+                        ui.label("Switch to separate pedals to check each pedal.");
+                    }
+                    Pedals::UnknownMode => {
+                        ui.label("The driver hasn't reported the pedal mode.");
+                    }
+                }
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            _ => {
+                ui.label("Reading wheel inputs…");
+            }
+        };
+
+        // This panel is only drawn on the selected device. Hidden or minimized
+        // windows stop scheduling samples, and at most one sample can be queued.
+        let visible = ui.is_rect_visible(ui.min_rect())
+            && ui.ctx().input(|input| {
+                input.viewport().minimized != Some(true)
+                    && input.viewport().visible() != Some(false)
+                    && !input.viewport().close_requested()
+            });
+        if !visible || self.wheel_inputs.pending {
+            return;
+        }
+        if reading.is_some()
+            && let Some(next) = self.wheel_inputs.next.filter(|next| *next > now)
+        {
+            ui.ctx().request_repaint_after(next - now);
+        } else if self.pending == 0
+            && self
+                .tx
+                .send(Request::WheelAxes {
+                    device_id: device.id.clone(),
+                    connection_epoch: epoch,
+                })
+                .is_ok()
+        {
+            self.wheel_inputs.pending = true;
+        }
     }
 
     fn wheel_profile_range(&mut self, ui: &mut egui::Ui, device_id: &str) {

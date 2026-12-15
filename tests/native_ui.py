@@ -91,7 +91,7 @@ if os.environ.get('QA_MODE')=='lighting_effects':
   {'index':index,'location':index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
@@ -102,6 +102,15 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
+ if os.environ.get('QA_MODE')=='wheel_inputs':
+  snapshot['wheels'][g29['id']]['pedal_mode']='separate'
+  snapshot['wheel_input_fixture']={
+   g29['id']:{'pedals':'Separate','axes':[
+    {'axis':'Steering','percent':50},{'axis':'Accelerator','percent':0},
+    {'axis':'Brake','percent':56},{'axis':'Clutch','percent':0},
+   ]},
+   g920['id']:{'pedals':'Separate','axes':[{'axis':'Steering','percent':47}]},
+  }
 if os.environ.get('QA_MODE')=='wheel_driver_coverage':
  g923=device('046d:c266','STEERING_WHEEL','G923 PlayStation')
  rs50=dict(device('046d:c272','STEERING_WHEEL','RS50 DRIVE'),id='qa-rs50',
@@ -352,6 +361,11 @@ def serve():
      snapshot['button_restore_pending']=False
      assignment_mapping['flags']=0
      result={'Message':'Fixture button restored'}
+    elif op=='WheelAxes':
+     assert os.environ.get('QA_MODE')=='wheel_inputs'
+     target=req['request']['data'];assert target['connection_epoch']>0
+     sample=snapshot['wheel_input_fixture'][target['device_id']]
+     result={'WheelAxes':{'device_id':target['device_id'],'sample':sample}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
@@ -765,6 +779,11 @@ try:
    assert not any(op in requests for op in ['ApplyDevice','SetHostControl','StartMicrophone','RestartMicrophone','RunMacro']),requests
    continue
   if action=='assert_ops':
+   if quiet_for:=command.get('quiet_for'):
+    assert 0<quiet_for<=2
+    before={op:requests.count(op) for op in command['quiet_ops']}
+    time.sleep(quiet_for)
+    assert before=={op:requests.count(op) for op in before},(before,requests)
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
    if 'volume_requests' in command:
     actual=[row['data'] for row in request_details if row['op']=='SetAudioVolume']

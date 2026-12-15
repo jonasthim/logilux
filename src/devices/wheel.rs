@@ -1,4 +1,7 @@
 //! Observe and adjust settings exported by the bound Linux wheel driver.
+
+pub mod axes;
+
 use super::{Connections, Device, observation::Hid};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -266,15 +269,24 @@ fn observations<'a>(
     device: &'a Device,
     connections: &'a Connections,
 ) -> impl Iterator<Item = (BoundWheel<'a>, Settings)> {
+    bound_wheels(sysfs, device, connections).filter_map(|wheel| {
+        let settings = wheel.read()?;
+        Some((wheel, settings))
+    })
+}
+
+fn bound_wheels<'a>(
+    sysfs: &'a Path,
+    device: &'a Device,
+    connections: &'a Connections,
+) -> impl Iterator<Item = BoundWheel<'a>> {
     let drivers = Driver::for_device(device);
     connections
         .physical_interfaces(&device.id)
         .flat_map(move |(node, observed)| {
-            drivers.iter().filter_map(move |driver| {
-                let wheel = BoundWheel::new(sysfs, node, observed, driver)?;
-                let settings = wheel.read()?;
-                Some((wheel, settings))
-            })
+            drivers
+                .iter()
+                .filter_map(move |driver| BoundWheel::new(sysfs, node, observed, driver))
         })
 }
 

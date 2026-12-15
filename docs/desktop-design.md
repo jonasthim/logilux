@@ -146,6 +146,12 @@ driver reading remain valid. Applying a pedal mode can leave a new range
 staged with its **Apply range** button still available.
 [Confirmed pedal mode with a staged steering range](images/wheel-pedal-modes/wheel-independent-drafts.png).
 
+Expand **Wheel inputs** to view the current steering and pedal travel. The
+meters refresh while the panel is visible. The accelerator, brake and clutch
+appear when the driver reports separate axes. In combined mode, the panel
+shows steering and prompts the user to select separate axes to test each pedal.
+[Synthetic live inputs](images/wheel-inputs/wheel-inputs-live.png)
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft. The wheel's live reading stays visible while you edit and
 save. **Apply saved settings** sends the saved revision. Application-linked
