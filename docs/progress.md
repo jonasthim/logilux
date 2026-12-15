@@ -3413,6 +3413,16 @@ installer-owned access policy is being incorporated before release. See the
 [installer design](superpowers/specs/2026-12-08-device-access-design.md) and
 [acceptance](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
 
+## Verify Wayland profile import after resizing
+
+The native clipboard test imports the pasted profile after resizing the
+dialog to 940×640 and then 1180×740. It identifies the painted **Import
+profile** button in the current window and verifies that the service
+receives exactly one import with the original Unicode name and settings.
+The hosted test clicked fixed coordinates after resizing and sent no import
+request.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49569456823/job/152638789160).
+
 ## Native resizing candidate
 
 The old frameless window ignored an actual east-edge drag. Eight native hit
