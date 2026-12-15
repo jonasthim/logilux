@@ -367,6 +367,15 @@ still reports that effects could not be restored. The tests cover the
 retained recorder, automatic rate selection, and ALSA capture on the regular
 input. [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md#32-khz-graphs).
 
+## Keep microphones with different source rates on the original input
+
+The service previously sent a 32 or 96 kHz input to the virtual microphone
+before asking PipeWire whether direct processing was available. Start now uses
+the native helper’s live graph check. Restart still checks the requested input
+and applies settings through the verified graph. The private service test
+exercises four matching source and graph rates and a 96 kHz source on a 48 kHz
+graph. [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
+
 ## Recover direct microphone processing after graph changes
 
 The 0.37.0 build added 96 kHz PipeWire graphs through the 48 kHz

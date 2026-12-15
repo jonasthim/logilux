@@ -206,6 +206,20 @@ python3 tests/private_audio.py --out target/private-playback -- cargo test --loc
 python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
 ```
 
+Exercise direct microphone startup and restart at different source and graph
+rates with the matching LADSPA module in a second private audio session.
+Use your build output directory for `audio_build` if it differs from `target/debug`.
+
+```sh
+cargo build --locked --package logilux-pipewire-dsp
+audio_build=$(realpath target/debug)
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-voice-direct --wireplumber-eq-leases -- \
+  cargo test --locked --test voice_route \
+  service_applies_saved_microphone_profiles_on_the_original_input -- --ignored --exact
+```
+
+[Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
 integration targets in the guarded Ubuntu 22.04 container, after compilation and

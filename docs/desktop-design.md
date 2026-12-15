@@ -179,7 +179,10 @@ visible if disconnected, and a running input stays selected during processing.
 The screenshot uses a synthetic receiver and source.
 [Automatic microphone input](images/associated-microphone/automatic-microphone.png)
 
-With direct effects ready, the Microphone page shows **Waiting for audio**
+Direct effects depend on the live PipeWire graph and the installed audio
+component. A microphone advertising 32 or 96 kHz can stay selected in other
+apps when the graph supports direct effects. With direct effects ready, the
+Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
 when the selected input has an active recording link and a verified effects
 graph. **Activity unknown** appears while Logilux checks the connection or
