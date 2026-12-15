@@ -27,3 +27,23 @@ notice after the wait expired. In a separate Wayland fixture, the microphone
 returned during the wait and the app prompted the user to retry the effect.
 Each fixture observed exactly one restart request. The test data came from
 the fixture and neither session accessed host audio.
+
+## Verify the default selection after the devices return
+
+The restart check now reads the effective default input and output after
+the previous devices reappear. It tracks directions that had a regular
+default before restart. The wait covers the time between device discovery
+and restoration of the previous defaults. If a default remains different,
+the notice sends the user to sound settings. Logilux leaves default selection
+to the desktop.
+
+The regression reproduced a changed default microphone while both original
+devices were present. It now reports the changed selection. A separate
+regression makes the previous output default return after the device
+appears. Both checks use generated audio inventory.
+
+Eleven Rust restart tests passed. The private X11 fixture showed the sound
+settings notice when the default input stayed different. The Weston Wayland
+fixture confirmed recovery when the original default returned during the
+wait. Each fixture issued one restart and accessed only the test user manager
+and test audio inventory.
