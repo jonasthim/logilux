@@ -113,7 +113,15 @@ elif args.case=='missed-reconnect':
   {'action':'assert_camera_writes','count':0},
   {'action':'assert_text','contains':['connection changed','Retry camera read']},
   {'action':'click_text','text':'Retry camera read','accent':True},
-  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls'],'counts':{'CameraControls':1}},drag,hardware,discard,original,*stop]
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_text','contains':['Camera reconnected','Retry preview'],'absent':['Stop preview']},
+  drag,hardware,discard,original,
+  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls','SetCameraControl'],
+   'counts':{'CameraControls':1,'StartCameraPreview':1}},
+  {'action':'click_text','text':'Retry preview'},
+  {'action':'assert_preview','counts':{'opens':2,'active':1}},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}}]
 elif args.case=='close':
  commands += [drag,hardware,{'action':'chrome','button':'close'},
   {'action':'assert_text','contains':['Unsaved changes','Discard and close']},
