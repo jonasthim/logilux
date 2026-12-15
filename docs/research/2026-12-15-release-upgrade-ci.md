@@ -59,3 +59,20 @@ The downloaded 0.53.0 AppImage also passed idle and active replacement with
 the later combined 0.54.0 build. The same private recorder measured Robot on
 both services and dry audio between them.
 [Combined build rehearsal](2026-12-15-0.54.0-private-rehearsal.md).
+
+## Concurrent clients after a CachyOS package upgrade
+
+CachyOS built the 0.54.0 and 0.55.0 packages from the public AUR recipe
+archives and verified the recipe metadata and source checksums. The
+private upgrade fixture used the package executables and bundled
+WirePlumber policy. It replaced the idle installation while the old
+daemon still ran from its deleted executable. Eight clients, launched
+together, all returned the same saved profile and observed the same
+successor process. The previous daemon exited.
+
+The same package pair passed the active upgrade with a retained
+recording. The older service processed audio until explicit Stop, and
+the replacement resumed processing on the original input. The fixture
+used generated audio and a private state directory.
+[0.54.0 release](https://github.com/jonasthim/logilux/releases/tag/v0.54.0) ·
+[0.55.0 release](https://github.com/jonasthim/logilux/releases/tag/v0.55.0).

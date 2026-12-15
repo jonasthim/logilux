@@ -330,7 +330,9 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
   "$audio_build/logilux" --check-idle-upgrade
 ```
 
-The fixture checks the default profile values against the earlier build. Use
+The fixture checks the default profile values against the earlier build.
+During idle replacement it launches eight clients together and checks that
+they read the same saved profile from the same successor process. Use
 `--expected-profile-schema NEW` to allow a specific schema number change.
 The fixture replaces the older app and audio helper at the same private
 installation path while the recorder runs. It verifies the old daemon's
