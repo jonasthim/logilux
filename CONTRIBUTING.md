@@ -382,6 +382,8 @@ different graph and a replaced sink. The lease fixture installs the same
 separate WirePlumber component as the native packages, using private data
 and configuration directories. It checks Start, Stop, duplicate Start,
 forced helper termination and removal of the selected sink.
+The fixture feeds each playback sink continuously until shutdown so the
+selected stream stays available through clock changes on slower runners.
 
 ```sh
 cargo build --release --locked --no-default-features --example pipewire_policy_client

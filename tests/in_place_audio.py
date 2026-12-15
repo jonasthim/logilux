@@ -22,6 +22,22 @@ TARGETS = (
 PLAYBACK_SINK = "logilux_dsp_test_sink"
 OTHER_SINK = "logilux_dsp_other_sink"
 OUTPUT_DISCONNECTED = "Selected PipeWire audio output disconnected"
+TONE_WRITER = """
+import array, math, sys
+
+frames, channels = map(int, sys.argv[1:3])
+period = array.array('h', (
+    int(8000 * math.sin(2 * math.pi * i / frames))
+    for i in range(frames) for _ in range(channels)
+)).tobytes() * 32
+destination = open(sys.argv[3], 'wb', buffering=0) if len(sys.argv) > 3 else sys.stdout.buffer
+with destination:
+    try:
+        while True:
+            destination.write(period)
+    except BrokenPipeError:
+        pass
+"""
 
 
 def command(*args):
@@ -391,18 +407,6 @@ def main():
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert os.environ.get("LOGILUX_PRIVATE_AUDIO") == "1"
     assert runtime.parent.name.startswith("logilux-audio-qa-")
-    # Keep a deterministic 125 Hz signal feeding the synthetic microphone.
-    writer = """
-import array, math, sys
-period = array.array('h', (int(8000*math.sin(2*math.pi*i/384)) for i in range(384))).tobytes() * 32
-with open(sys.argv[1], 'wb', buffering=0) as fifo:
-    while True:
-        fifo.write(period)
-"""
-    tone = runtime / "tone.raw"
-    period = array.array("h", (int(8000 * math.sin(2 * math.pi * i / 48))
-                               for i in range(48) for _ in range(2)))
-    tone.write_bytes(period.tobytes() * 20000)
     fifo = runtime / "mic.fifo"
     modules = []
     children = []
@@ -420,15 +424,21 @@ with open(sys.argv[1], 'wb', buffering=0) as fifo:
             "pactl", "load-module", "module-pipe-source", "source_name=logilux_dsp_test_mic",
             f"file={fifo}", "rate=48000", "channels=1", "channel_map=mono",
             "source_properties=priority.session=-200 media.class=Audio/Source"))
-        children.append(subprocess.Popen([sys.executable, "-c", writer, str(fifo)]))
-        children.append(subprocess.Popen(
-            ["paplay", "--raw", "--format=s16le", "--rate=48000", "--channels=2",
-            f"--device={PLAYBACK_SINK}", "--property=node.name=logilux_dsp_test_player",
-             "--latency-msec=25", str(tone)]))
+        # Feed the synthetic microphone with 125 Hz and the playback sinks
+        # with 1 kHz. Keep both players alive until the measurements finish.
+        children.append(subprocess.Popen([sys.executable, "-u", "-c", TONE_WRITER, "384", "1", str(fifo)]))
+        players = [(PLAYBACK_SINK, "logilux_dsp_test_player")]
         if args.policy_client:
-            children.append(subprocess.Popen(
-                ["paplay", "--raw", "--format=s16le", "--rate=48000", "--channels=2",
-                 f"--device={OTHER_SINK}", "--latency-msec=25", str(tone)]))
+            players.append((OTHER_SINK, "logilux_dsp_other_player"))
+        for sink, name in players:
+            tone = subprocess.Popen([sys.executable, "-u", "-c", TONE_WRITER, "48", "2"],
+                                    stdout=subprocess.PIPE)
+            children.append(tone)
+            with tone.stdout as pcm:
+                children.append(subprocess.Popen(
+                    ["paplay", "--raw", "--format=s16le", "--rate=48000", "--channels=2",
+                     f"--device={sink}", f"--property=node.name={name}", "--latency-msec=25"],
+                    stdin=pcm))
         time.sleep(0.5)
         report = {}
         for (direction, target, source), graph in zip(TARGETS, graphs, strict=True):
