@@ -344,7 +344,10 @@ self.page=Page::Catalogue;
                 ui.label("Your unsaved profile edits are still available.");
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(self.pending == 0, super::widgets::primary("Save profile"))
+                        .add_enabled(
+                            self.can_save_profile(ui.ctx()),
+                            super::widgets::primary("Save profile"),
+                        )
                         .clicked()
                     {
                         self.save(ui.ctx());

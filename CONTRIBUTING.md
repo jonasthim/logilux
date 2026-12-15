@@ -454,8 +454,9 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 This checks private synthetic profiles and writes screenshots under `target/`.
 
 The profile save fixture holds an automatic camera read while saving an EQ
-draft. It verifies both the dock button and Ctrl+S and checks the requested
-curve and revision after each write. Install Weston for the Wayland run.
+draft. It uses the dock button, Ctrl+S and the disconnected-device card, and
+checks the requested curve and revision after each write. Install Weston for
+the Wayland run.
 
 ```sh
 LOGILUX_UI_BINARY="$PWD/target/release/logilux" LOGILUX_UI_OUT="$PWD/target/profile-save-background-x11" \
