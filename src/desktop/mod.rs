@@ -109,7 +109,7 @@ struct App {
     camera_live: camera_live::State,
     camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
-    microphone_selection: String,
+    microphone_selections: std::collections::BTreeMap<String, String>,
     microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
     presets_voice: bool,
     voice_panel: VoicePanel,

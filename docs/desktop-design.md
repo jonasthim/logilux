@@ -192,9 +192,13 @@ receiver and profile. [Receiver microphone](images/headset-microphone-mixer/rece
 The microphone picker shows the input associated with the selected USB
 device when there is exactly one compatible source. It prompts for a choice
 when the association is unavailable or ambiguous. Explicit choices remain
-visible if disconnected, and a running input stays selected during processing.
-The screenshot uses a synthetic receiver and source.
-[Automatic microphone input](images/associated-microphone/automatic-microphone.png)
+visible if disconnected and belong to the device page where they were made.
+A running input stays selected on its own device page. Another device page
+shows its own choice and offers **Restart microphone** when an available
+input can take over. Visiting that page leaves the running audio alone.
+Both screenshots use synthetic audio sources and devices.
+[Automatic microphone input](images/associated-microphone/automatic-microphone.png) ·
+[Another device while processing](images/associated-microphone/microphone-device-scope.png).
 
 ## Microphone routing
 

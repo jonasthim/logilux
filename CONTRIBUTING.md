@@ -769,6 +769,8 @@ input list to reflect each synthetic inventory change before selecting a source.
 cargo test --locked --lib capture_association_tests
 LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
+QA_MODE=microphone_device_scope LOGILUX_UI_OUT="$PWD/target/microphone-device-scope-x11" python3 tests/native_ui.py < tests/microphone_device_scope_ui.jsonl
+QA_MODE=microphone_device_scope LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/microphone-device-scope-wayland" python3 tests/native_ui.py < tests/microphone_device_scope_ui.jsonl
 ```
 
 ### Microphone release handoff
