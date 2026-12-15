@@ -24,7 +24,7 @@ pub(crate) struct ButtonMacro {
     pub device: Device,
     connections: Arc<Connections>,
     pub bindings: BTreeMap<u16, MacroDefinition>,
-    modes: Arc<Mutex<BTreeMap<u16, RepeatMode>>>,
+    modes: Arc<Mutex<BTreeMap<u16, TriggerBinding>>>,
     presses: Receiver<ButtonPress>,
     deferred_press: Option<ButtonPress>,
     stop: Arc<AtomicBool>,
@@ -37,10 +37,37 @@ pub(crate) struct ButtonMacro {
 pub(crate) struct ButtonPress {
     pub control_id: u16,
     pub cancel: Arc<AtomicBool>,
+    binding_active: Arc<AtomicBool>,
+}
+
+impl ButtonPress {
+    fn can_play(&self) -> bool {
+        !self.cancel.load(Ordering::Relaxed) && self.binding_active.load(Ordering::Relaxed)
+    }
+}
+
+struct TriggerBinding {
+    mode: RepeatMode,
+    active: Arc<AtomicBool>,
+}
+
+impl TriggerBinding {
+    fn new(mode: RepeatMode) -> Self {
+        Self {
+            mode,
+            active: Arc::new(AtomicBool::new(true)),
+        }
+    }
+}
+
+impl Drop for TriggerBinding {
+    fn drop(&mut self) {
+        self.active.store(false, Ordering::Relaxed);
+    }
 }
 
 struct ButtonTriggers {
-    modes: Arc<Mutex<BTreeMap<u16, RepeatMode>>>,
+    modes: Arc<Mutex<BTreeMap<u16, TriggerBinding>>>,
     held: BTreeMap<u16, Arc<AtomicBool>>,
 }
 
@@ -48,17 +75,20 @@ impl ButtonTriggers {
     fn edge(&mut self, edge: ButtonEvent) -> Option<ButtonPress> {
         match edge {
             ButtonEvent::Pressed(control_id) => {
-                let mode = self
+                let modes = self
                     .modes
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get(&control_id)
-                    .copied()?;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let binding = modes.get(&control_id)?;
                 let cancel = Arc::new(AtomicBool::new(false));
-                if mode == RepeatMode::WhileHeld {
+                if binding.mode == RepeatMode::WhileHeld {
                     self.held.insert(control_id, cancel.clone());
                 }
-                Some(ButtonPress { control_id, cancel })
+                Some(ButtonPress {
+                    control_id,
+                    cancel,
+                    binding_active: binding.active.clone(),
+                })
             }
             ButtonEvent::Released(control_id) => {
                 if let Some(cancel) = self.held.remove(&control_id) {
@@ -117,7 +147,7 @@ impl ButtonMacro {
         let modes = Arc::new(Mutex::new(
             bindings
                 .iter()
-                .map(|(&id, macro_)| (id, macro_.mode))
+                .map(|(&id, macro_)| (id, TriggerBinding::new(macro_.mode)))
                 .collect(),
         ));
         let mut triggers = ButtonTriggers {
@@ -212,11 +242,11 @@ impl ButtonMacro {
         else {
             return Ok(None);
         };
-        if press.cancel.load(Ordering::Relaxed) {
+        if !press.can_play() {
             return Ok(None);
         }
         match Self::verify_endpoint(sysfs, &self.connections, &self.device) {
-            Ok(()) => Ok((!press.cancel.load(Ordering::Relaxed)).then_some(press)),
+            Ok(()) => Ok(press.can_play().then_some(press)),
             Err(Error::HidBusy) => {
                 self.deferred_press = Some(press);
                 Ok(None)
@@ -289,7 +319,24 @@ impl ButtonMacro {
         self.modes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(control_id, mode);
+            .insert(control_id, TriggerBinding::new(mode));
+    }
+
+    pub fn remove_bindings(&mut self, matches: impl Fn(&MacroDefinition) -> bool) -> Vec<u16> {
+        let mut removed = Vec::new();
+        let mut modes = self
+            .modes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.bindings.retain(|control, binding| {
+            if !matches(binding) {
+                return true;
+            }
+            modes.remove(control);
+            removed.push(*control);
+            false
+        });
+        removed
     }
 
     pub fn shares_connection(&self, connections: &Connections, device: &Device) -> bool {
@@ -325,13 +372,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn replacing_one_binding_invalidates_only_its_queued_press() {
+        let mut triggers = ButtonTriggers {
+            modes: Arc::new(Mutex::new(
+                [
+                    (0x53, TriggerBinding::new(RepeatMode::Once)),
+                    (0x56, TriggerBinding::new(RepeatMode::WhileHeld)),
+                ]
+                .into(),
+            )),
+            held: BTreeMap::new(),
+        };
+        let raw_press = triggers.edge(ButtonEvent::Pressed(0x53)).unwrap();
+        let old_press = triggers.edge(ButtonEvent::Pressed(0x56)).unwrap();
+        triggers.modes.lock().unwrap().remove(&0x56);
+        triggers
+            .modes
+            .lock()
+            .unwrap()
+            .insert(0x56, TriggerBinding::new(RepeatMode::WhileHeld));
+        assert!(!old_press.can_play());
+        assert!(raw_press.can_play());
+        assert!(
+            triggers
+                .edge(ButtonEvent::Pressed(0x56))
+                .unwrap()
+                .can_play()
+        );
+    }
+
+    #[test]
     fn releasing_one_held_button_preserves_the_other_button_press() {
         let mut triggers = ButtonTriggers {
             modes: Arc::new(Mutex::new(
                 [
-                    (0x53, RepeatMode::WhileHeld),
-                    (0x56, RepeatMode::WhileHeld),
-                    (0xc3, RepeatMode::Toggle),
+                    (0x53, TriggerBinding::new(RepeatMode::WhileHeld)),
+                    (0x56, TriggerBinding::new(RepeatMode::WhileHeld)),
+                    (0xc3, TriggerBinding::new(RepeatMode::Toggle)),
                 ]
                 .into(),
             )),

@@ -438,6 +438,28 @@ display and opens the virtual input device explicitly. The focused client
 checks German layout key events and refusal before typing when a character is
 unmapped or the virtual keyboard uses a different keystroke.
 
+The keyboard portal tests use `dbus-daemon` to start private session buses.
+Run them with the same command used in Linux CI.
+
+```sh
+cargo test --locked --all-features --lib input::keyboard_portal::transport_tests -- --ignored
+```
+
+To verify a device trigger through the keyboard portal, build the release
+binary and its `logilux-audio` helper as above. Use the `logilux` library test
+executable printed by the first command. You can strip a copy in a scratch
+directory to reduce the guest image size.
+
+```sh
+cargo test --locked --all-features --lib --no-run
+python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
+  --version 0.46.0 --ipc 29 --hidpp-text-portal-test "$logilux_library_test"
+```
+
+This mode uses an emulated HID++ mouse and private D-Bus portal in the QEMU
+guest. Repeat with `--hidpp-macro-service` to include a key-only assignment on
+the same device and verify it survives revoking text access.
+
 Use `--weston-runtime /` in a separate run to test native Wayland delivery
 and automatic keyboard discovery. The host needs Weston with the DRM backend
 and kiosk shell, `seatd`, systemd udev, libinput data, `wayland-scanner`, XDG

@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 pub(crate) mod keyboard;
+pub(crate) mod keyboard_portal;
 #[doc(hidden)]
 pub use keyboard::layout_helper as keyboard_layout_helper;
 

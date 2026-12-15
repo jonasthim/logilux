@@ -284,17 +284,24 @@ service checks the saved revision before opening an input device.
 
 Use **+ Text** in the steps card to add a multiline text field. On X11
 the same countdown applies to a saved macro with **Text** steps.
-The macro editor explains near the playback controls when the session
-cannot play text or when a text step follows a key that is still held. The
-daemon checks the active X11 layout against the virtual macro keyboard and
-reports the first character with a differing or unavailable keystroke.
-Native Wayland still
-supports recorded key steps.
+The service checks the active X11 layout against the virtual macro keyboard
+and reports the first character with a differing or unavailable keystroke.
+
+On KDE Wayland, **Allow text playback** asks the desktop for keyboard access
+before the countdown. The Run control becomes available after approval. During
+the prompt, **Cancel permission request** closes it. After approval, **Remove
+keyboard access** stops text playback and withdraws access. The editor
+explains when permission is required and when a text step follows a key that
+is still held. The service reports unavailable characters in its diagnostics.
+On other Wayland desktops, use recorded key steps.
+
+![A saved macro awaiting keyboard permission on KDE Wayland](images/macro-text-wayland.png)
 
 ![A saved macro with a multiline text step on X11](images/macro-text-x11.png)
 
 [Macro countdown verification](research/2026-12-12-macro-playback-focus.md) ·
-[X11 text verification](research/2026-12-14-x11-text-macros.md).
+[X11 text verification](research/2026-12-14-x11-text-macros.md) ·
+[KDE Wayland text verification](research/2026-12-15-kde-wayland-text-macros.md).
 
 ## Character voice control design
 
@@ -686,7 +693,10 @@ control and a compatible saved macro under **Button macro**.
 The app enables **Arm button macro** after **Read trigger button** confirms the
 mapping for that connection. The service checks that the mapping and saved
 macro revision still match before it changes the button. The panel names the
-armed macro and button after the service confirms the session. Use **Restore
+armed macro and button after the service confirms the session. On KDE Wayland,
+grant keyboard access in **Macros** before arming a macro that contains text.
+Ending that permission stops text playback and restores its trigger buttons.
+Key-only macros can stay armed on the same device. Use **Restore
 button** in the panel or **Stop macro** in the title bar, including after
 leaving Assignments. If restoration fails, the panel offers **Retry restore**.
 Stopping or observing a changed session clears the displayed mapping. Read the

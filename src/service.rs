@@ -196,6 +196,8 @@ pub struct Service {
     profile_buttons: profile_buttons::ProfileButtons,
     profile_mappings: profile_mappings::ProfileMappings,
     macro_job: Option<MacroJob>,
+    macro_uses_portal: bool,
+    keyboard_portal: crate::input::keyboard_portal::KeyboardPortal,
     macro_id: Option<uuid::Uuid>,
     macro_status: Option<String>,
     macro_error: Option<String>,
@@ -342,6 +344,8 @@ impl Service {
             profile_buttons: Default::default(),
             profile_mappings,
             macro_job: None,
+            macro_uses_portal: false,
+            keyboard_portal: Default::default(),
             macro_id: None,
             macro_status: None,
             macro_error: None,
@@ -535,8 +539,10 @@ impl Service {
         {
             return Err(crate::store::StoreError::Conflict.into());
         }
-        Self::validate_playback_steps(&definition)?;
-        Self::require_macro_output()?;
+        self.validate_playback_steps(&definition, false)?;
+        if crate::macros::needs_uinput(&definition) {
+            Self::require_macro_output()?;
+        }
         let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
         let device = self.device_registry.resolve(&physical, device_id)?;
         let expected = proof
@@ -723,7 +729,54 @@ impl Service {
         failure.map_or(Ok(()), Err)
     }
 
+    fn stop_portal_macros(&mut self) -> Result<()> {
+        let playback = if self.macro_uses_portal {
+            self.stop_macro()
+        } else {
+            Ok(())
+        };
+        let groups = self
+            .stop_button_groups(|group| group.bindings.values().all(crate::macros::portal_text));
+        let removed: BTreeMap<_, _> = self
+            .button_macros
+            .values_mut()
+            .filter_map(|group| {
+                let controls = group.remove_bindings(crate::macros::portal_text);
+                (!controls.is_empty()).then(|| (group.device.id.clone(), controls))
+            })
+            .collect();
+        let restored = if removed.is_empty() {
+            Ok(())
+        } else {
+            self.restore_button_diversions(|record| {
+                let (device, control) = record.target();
+                removed
+                    .get(device)
+                    .is_some_and(|controls| controls.contains(&control))
+            })
+        };
+        if restored.is_err() {
+            for (device, controls) in removed {
+                for control in controls {
+                    self.profile_buttons.retry_restore(device.clone(), control);
+                }
+            }
+        }
+        groups.and(restored).and(playback)
+    }
+
     fn poll_button_macro(&mut self) {
+        let portal_playback = self.macro_uses_portal
+            || self
+                .button_macros
+                .values()
+                .any(|group| group.bindings.values().any(crate::macros::portal_text));
+        if portal_playback && self.keyboard_portal.permission().is_none() {
+            if let Err(error) = self.stop_portal_macros() {
+                self.macro_error = Some(error.to_string());
+            }
+            self.macro_status = Some("Wayland keyboard permission ended".into());
+        }
         if let Some(device_id) = self
             .button_macros
             .values()
@@ -778,9 +831,11 @@ impl Service {
                 if owns_playback && definition.mode == crate::model::RepeatMode::Toggle {
                     let _ = self.stop_macro();
                 }
-            } else if let Some(session) = self.button_macros.get(&id) {
-                session.track(press.clone());
-                self.start_macro(definition, press.cancel);
+            } else {
+                match self.start_macro(definition, press.cancel.clone()) {
+                    Ok(()) => self.button_macros[&id].track(press),
+                    Err(error) => self.macro_error = Some(error.to_string()),
+                }
             }
         }
     }
@@ -793,9 +848,22 @@ impl Service {
             .ok_or_else(|| crate::store::StoreError::NotFound.into())
     }
 
-    fn validate_playback_steps(definition: &crate::model::MacroDefinition) -> Result<()> {
-        if let Some(reason) = crate::macros::playback_limit(definition) {
+    fn validate_playback_steps(
+        &mut self,
+        definition: &crate::model::MacroDefinition,
+        manual: bool,
+    ) -> Result<()> {
+        let access = self.keyboard_portal.status();
+        let limit = if manual {
+            crate::macros::manual_playback_limit(definition, &access)
+        } else {
+            crate::macros::playback_limit(definition, &access)
+        };
+        if let Some(reason) = limit {
             return Err(Error::Unavailable(reason.into()));
+        }
+        if crate::macros::portal_text(definition) {
+            crate::input::keyboard_portal::validate_text(definition)?;
         }
         Ok(())
     }
@@ -808,11 +876,34 @@ impl Service {
         Ok(())
     }
 
-    fn start_macro(&mut self, definition: crate::model::MacroDefinition, cancel: Arc<AtomicBool>) {
+    fn start_macro(
+        &mut self,
+        definition: crate::model::MacroDefinition,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<()> {
         let id = definition.id;
         let flag = cancel.clone();
         let output = self.macro_output.clone();
+        let uses_portal = crate::macros::portal_text(&definition);
+        let portal =
+            if uses_portal {
+                Some(self.keyboard_portal.permission().ok_or_else(|| {
+                    Error::Unavailable("Wayland keyboard permission ended".into())
+                })?)
+            } else {
+                None
+            };
         let job = std::thread::spawn(move || {
+            if let Some(session) = portal.as_ref()
+                && !crate::macros::needs_uinput(&definition)
+            {
+                let mut playback = crate::input::keyboard_portal::Playback {
+                    session,
+                    keys: None,
+                    cancel: &flag,
+                };
+                return crate::macros::execute(&definition, &mut playback, &flag);
+            }
             // The worker owns the device while executing; errors/panics destroy it
             // as a final release fallback. Only a successful cleanup returns it.
             let existing = output
@@ -839,7 +930,16 @@ impl Service {
             }
             let mut playback_started = false;
             let result = (|| {
-                let output_node = crate::macros::requires_keymap(&definition)
+                if let Some(session) = portal.as_ref() {
+                    let mut playback = crate::input::keyboard_portal::Playback {
+                        session,
+                        keys: Some(&mut sink),
+                        cancel: &flag,
+                    };
+                    playback_started = true;
+                    return crate::macros::execute(&definition, &mut playback, &flag);
+                }
+                let output_node = crate::macros::has_text(&definition)
                     .then(|| sink.event_node())
                     .transpose()?;
                 let mut read_keymap = || {
@@ -873,9 +973,11 @@ impl Service {
             result
         });
         self.macro_job = Some((cancel, job));
+        self.macro_uses_portal = uses_portal;
         self.macro_id = Some(id);
         self.macro_status = Some("Macro starting / running".into());
         self.macro_error = None;
+        Ok(())
     }
 
     fn finish_macro(
@@ -883,6 +985,7 @@ impl Service {
         job: std::thread::JoinHandle<Result<crate::macros::ExecutionReport>>,
     ) -> Result<()> {
         self.macro_id = None;
+        self.macro_uses_portal = false;
         let result = job
             .join()
             .map_err(|_| Error::Protocol("Macro worker terminated unexpectedly".into()))
@@ -1773,6 +1876,7 @@ impl Service {
             playback,
             diagnostics,
             macro_status: self.macro_status.clone(),
+            macro_text_access: self.keyboard_portal.status(),
             button_macros: self
                 .button_macros
                 .values()
@@ -1815,6 +1919,10 @@ impl Service {
                 .as_ref()
                 .is_some_and(|job| !job.is_finished()),
             macro_active: !self.button_macros.is_empty()
+                || matches!(
+                    self.keyboard_portal.status(),
+                    crate::protocol::MacroTextAccess::AwaitingPermission
+                )
                 || self
                     .macro_job
                     .as_ref()
@@ -2587,6 +2695,11 @@ impl Service {
                     Response::LightingControlAcknowledged(entries)
                 });
             }
+            Request::AuthorizeMacroText => self.keyboard_portal.authorize()?,
+            Request::RevokeMacroText => {
+                self.keyboard_portal.revoke();
+                self.stop_portal_macros()?;
+            }
             Request::ArmButtonMacro {
                 id,
                 device_id,
@@ -2623,10 +2736,8 @@ impl Service {
                         "The saved macro changed before playback. Review it and try again.".into(),
                     ));
                 }
-                if let Some(reason) = crate::macros::manual_playback_limit(&definition) {
-                    return Err(Error::Unavailable(reason.into()));
-                }
-                self.start_macro(definition, Arc::new(AtomicBool::new(false)));
+                self.validate_playback_steps(&definition, true)?;
+                self.start_macro(definition, Arc::new(AtomicBool::new(false)))?;
                 return Ok(Response::Message(
                     "Macro queued; playback status appears in the macro editor".into(),
                 ));
@@ -3163,6 +3274,7 @@ impl Drop for Service {
     fn drop(&mut self) {
         self.pairing.stop();
         let _ = self.stop_button_macro();
+        self.keyboard_portal.revoke();
         self.release_profile_mappings(Instant::now() + Duration::from_secs(2));
         let _ = self.camera_controls.shutdown();
         // Keep the service lock until every preview owner is actually reaped.

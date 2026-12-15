@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 28;
+pub const VERSION: u32 = 29;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -32,6 +32,17 @@ pub enum ApplicationDetection {
     Unavailable,
     Ready,
 }
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MacroTextAccess {
+    #[default]
+    Unavailable,
+    NeedsPermission,
+    AwaitingPermission,
+    Ready,
+    Failed(String),
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Snapshot {
     pub profiles: Vec<Profile>,
@@ -59,6 +70,8 @@ pub struct Snapshot {
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
+    #[serde(default)]
+    pub macro_text_access: MacroTextAccess,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub button_macros: Vec<ArmedButtonMacro>,
     #[serde(default)]
@@ -271,6 +284,8 @@ pub enum Request {
         device_id: String,
         enabled: bool,
     },
+    AuthorizeMacroText,
+    RevokeMacroText,
     RunMacro {
         id: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
