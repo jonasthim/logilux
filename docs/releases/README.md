@@ -397,7 +397,9 @@ and packaged executables. Each stack must pass all 39 fallback cases. Each
 private session must report zero hardware devices and retain its audio defaults. The linked
 microphone and playback tests measure the processing change and restoration
 while retaining the audio endpoints. The guarded daemon child runs as part
-of its parent case.
+of its parent case. The in-place audio suite also replaces a synthetic
+playback output with another object of the same name. The old EQ stops and
+an explicit Start verifies the replacement.
 
 The Ubuntu 26.04 and Arch runs each pass the baseline `compiled-inputs.json`
 to `--compare-receipt`. A changed app, helper or test hash fails the check.

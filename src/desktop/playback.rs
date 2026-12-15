@@ -211,8 +211,11 @@ impl App {
                 }
             );
         }
-        if active.error.is_some() {
+        if active.phase == "Failed" {
             return "EQ failed · Stop to retry cleanup".into();
+        }
+        if active.error.is_some() {
+            return "EQ stopped after an error".into();
         }
         saved
             .map(|p| format!("Saved revision {} · EQ stopped", p.revision))
@@ -362,12 +365,10 @@ impl App {
     }
     pub(super) fn playback_stop_visible(&self) -> bool {
         self.playback_ui.pending.is_some()
-            || self.playback_ui.error.is_some()
             || matches!(
                 self.editor.snapshot.playback.phase.as_str(),
-                "Running" | "Recovering" | "Stopping"
+                "Running" | "Recovering" | "Stopping" | "Failed"
             )
-            || self.editor.snapshot.playback.error.is_some()
     }
     pub(super) fn playback_intent(&self) -> std::result::Result<Pending, String> {
         if !self.connected
@@ -447,7 +448,7 @@ impl App {
         if active.phase == "Recovering" {
             return Err("Wait for EQ to restore, or choose Stop EQ.".into());
         }
-        if active.error.is_some() || active.phase == "Stopping" {
+        if matches!(active.phase.as_str(), "Failed" | "Stopping") {
             return Err("Stop EQ to finish cleanup before starting again.".into());
         }
         let sink = self.playback_output_for_device(&device.id)?.name.clone();
@@ -697,6 +698,12 @@ mod tests {
         assert_eq!(a.playback_summary(), "Stopping EQ…");
         a.editor.snapshot.playback.phase = "Failed".into();
         assert_eq!(a.playback_summary(), "EQ failed · Stop to retry cleanup");
+        assert!(a.playback_stop_visible());
+        assert!(a.playback_intent().is_err());
+        a.editor.snapshot.playback.phase = "Stopped".into();
+        assert_eq!(a.playback_summary(), "EQ stopped after an error");
+        assert!(!a.playback_stop_visible());
+        assert!(matches!(a.playback_intent(), Ok(Pending::Start { .. })));
     }
 
     fn reply(a: &mut App, events: &Sender<worker::Event>, request: Request, response: Response) {

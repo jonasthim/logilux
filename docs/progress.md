@@ -1,3 +1,11 @@
+## Retry playback EQ after the old route closes
+
+Playback EQ keeps the failure visible after cleanup and offers Start on a
+compatible output. Direct and virtual PipeWire tests replace the output
+with another object of the same name and verify a deliberate restart on
+the new object. A failed cleanup still needs Stop.
+[Verification](research/2026-12-15-playback-eq-retry.md).
+
 ## Verify the published 0.47.0 release
 
 All nine downloads matched their published digests. The public AppImage

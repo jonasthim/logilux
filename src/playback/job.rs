@@ -464,6 +464,7 @@ fn worker(
         status.error = result.as_ref().err().map(ToString::to_string);
     }
     let cleanup = route.close(shared.cleanup_deadline());
+    let cleanup_failed = cleanup.is_err();
     let watch_result = watch.map_or(Ok(()), JoinHandle::join);
     let error = match (result, cleanup, watch_result) {
         (Ok(()), Ok(()), Ok(())) => None,
@@ -474,7 +475,7 @@ fn worker(
         _ => Some("Playback output monitor ended unexpectedly".into()),
     };
     if let Ok(mut status) = shared.status.lock() {
-        status.phase = if error.is_some() { "Failed" } else { "Stopped" }.into();
+        status.phase = if cleanup_failed { "Failed" } else { "Stopped" }.into();
         status.error = error;
         status.peak = 0.;
     }

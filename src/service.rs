@@ -1133,7 +1133,7 @@ impl Service {
         self.playback_follow_notice = None;
         if let Some(mut job) = self.playback_job.take() {
             self.last_playback_status = job.stop();
-        } else if self.last_playback_status.error.is_some() {
+        } else if self.last_playback_status.phase == "Failed" {
             match crate::playback::recover_orphans(&self.state_dir) {
                 Ok(()) => {
                     self.last_playback_status.error = None;
@@ -1142,6 +1142,8 @@ impl Service {
                 }
                 Err(error) => self.last_playback_status.error = Some(error.to_string()),
             }
+        } else if self.last_playback_status.phase == "Stopped" {
+            self.last_playback_status.error = None;
         }
     }
     fn playback_status(&mut self) -> crate::playback::PlaybackStatus {
