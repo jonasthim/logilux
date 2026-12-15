@@ -212,6 +212,7 @@ def serve():
   try:c,_=listener.accept()
   except socket.timeout:continue
   with c:
+   op='read request'
    try:
     line=c.makefile('r').readline()
     if not line:continue
@@ -251,7 +252,12 @@ def serve():
      sink['volume']=data['percent']
      result={'Snapshot':snapshot}
     elif op=='AutomaticReadDevice':
-     target=next(d for d in snapshot['devices'] if d['id']==req['request']['data']['device_id'])
+     device_id=req['request']['data']['device_id']
+     target=next((d for d in snapshot['devices'] if d['id']==device_id),None)
+     if target is None:
+      error={'kind':'Unavailable','message':'Device is disconnected or its receiver identity changed'}
+      reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
+      c.sendall(json.dumps(reply).encode()+b'\n');continue
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':camera_connection(),'controls':controls}}
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
@@ -532,7 +538,7 @@ def serve():
    except (BrokenPipeError,ConnectionResetError) as e:
     if op=='StartCameraPreview':preview.increment('cancelled_replies')
     else:errors.append(str(e))
-   except Exception as e:errors.append(str(e))
+   except Exception as e:errors.append(f'{op}: {e!r}')
 session=app=log=None;completed=False;commands_processed=0
 backend=os.environ.get('LOGILUX_UI_BACKEND','x11')
 def cleanup():
