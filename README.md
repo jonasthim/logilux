@@ -514,9 +514,9 @@ settings. On compatible PipeWire and WirePlumber versions, the development
 build starts EQ on the selected headset and waits if the app has yet to open
 a matching surround stream. Start playback through your regular headset.
 The development build supports direct
-surround on 44.1, 48, 88.2 and 96 kHz PipeWire graphs. If the graph switches
-between these rates while a matching stream stays on the headset, Logilux
-rechecks the new graph and restores the last applied curve.
+surround on 44.1, 48, 88.2, 96, 176.4 and 192 kHz PipeWire graphs. If the
+graph switches between these rates while a matching stream stays on the
+headset, Logilux rechecks it and restores the last applied curve.
 The development build accepts 5.1 streams with either side or rear surround
 channels, including explicit 5.1 side-channel playback through Wine.
 When the app or game needs to discover a multichannel device, enable
