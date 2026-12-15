@@ -140,6 +140,15 @@ fn start(client: &Client, profile: &Profile, device: &str, sink: &str) -> Result
             index: 0,
             serial: None,
         });
+    start_observed(client, profile, device, sink, expected_output)
+}
+fn start_observed(
+    client: &Client,
+    profile: &Profile,
+    device: &str,
+    sink: &str,
+    expected_output: VolumeTarget,
+) -> Result<Response, Error> {
     client.request(Request::StartPlaybackEq {
         sink: sink.into(),
         expected_output,
@@ -208,13 +217,7 @@ fn queued_start_rejects_a_replacement_with_the_same_output_name() {
     let replacement = identity(&client, server.output());
     assert_ne!(original.serial, replacement.serial);
 
-    let stale = client.request(Request::StartPlaybackEq {
-        sink: server.output().into(),
-        expected_output: original,
-        profile_id: profile.id,
-        device_id: DEVICE_ID.into(),
-        expected_revision: profile.revision,
-    });
+    let stale = start_observed(&client, &profile, DEVICE_ID, server.output(), original);
     let error = stale.unwrap_err().to_string();
     assert!(error.contains("selected audio output changed"), "{error}");
     let status = snapshot(&client).playback;
@@ -862,7 +865,23 @@ exec "$root/native" "$@"
     }
     let pending = playback(client.request(Request::StopPlaybackEq).unwrap());
     assert_eq!(pending.phase, "Failed", "{pending:?}");
-    assert!(start(&client, &profile, DEVICE_ID, server.output()).is_err());
+    // The desktop already observed this output before WirePlumber was paused.
+    let target = active.target.as_ref().unwrap();
+    let blocked = start_observed(
+        &client,
+        &profile,
+        DEVICE_ID,
+        &target.name,
+        VolumeTarget {
+            index: target.index,
+            serial: Some(target.serial),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        blocked.to_string().contains("to finish cleanup"),
+        "{blocked}"
+    );
     assert!(client.request(Request::ShutdownIfIdle).is_err());
     let refused = client.request(Request::Shutdown).unwrap_err();
     assert!(

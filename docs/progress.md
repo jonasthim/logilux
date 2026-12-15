@@ -61,6 +61,9 @@ allocating playback. If a replacement uses the same name, the running
 session shows its original output as unavailable. A private PipeWire
 test replaced the actual output under the same name, verified the stale
 Start was refused and started EQ on the fresh identity.
+The private cleanup test queues Start with the identity it observed before
+pausing WirePlumber. It verifies the service's cleanup refusal while the
+microphone stays active.
 [Headphones reconnect behavior](desktop-design.md#headphones-09-candidate).
 
 ## Keep KWin focus profiles tied to the observed process
