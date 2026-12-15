@@ -92,9 +92,12 @@ view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) 
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
-the available height. Scroll the model list to reach the final entry. Search
-and device-type changes start at the first matching result. The detail pane
-scrolls independently, including at the minimum window size.
+the available height. Tab and Shift+Tab bring the focused model into view.
+Enter opens its details. Search and device-type changes start at the first
+matching result. The detail pane scrolls independently, including at the
+minimum window size.
+
+![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 
 The **Device** page shows **Model unconfirmed** when the USB connection
 is visible and the exact catalogue model is unresolved. The device overview's

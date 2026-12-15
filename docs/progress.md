@@ -1,3 +1,11 @@
+## Keep the focused Catalogue model visible
+
+The published 0.48.0 AppImage let Tab move focus below the Catalogue list
+at 940 × 640. The development build scrolls the focused row into view.
+X11 and Weston fixtures tab forward to BRIO 505 and backward to BRIO 4K
+STREAM. Both activate the focused row with Enter, and the details change
+only on activation. [Catalogue screenshot](images/catalogue-keyboard-focus.png).
+
 ## Identify the virtual microphone in the title bar
 
 The microphone stop control shows **Virtual mic** while processing goes
@@ -49,6 +57,15 @@ destination after the service has saved the source draft.
 The published build also dropped Save macro during the same overlap. Native
 fixtures verify that Save macro and Ctrl+S each save one revision and preserve
 the recorded steps while changing the repeat mode.
+
+## Keep the package EQ test streams active through clock changes
+
+The Arch package check timed out while waiting for the selected sink to
+return to 48 kHz. A delayed local run reproduced the missing clock after
+the fixture's finite tones ended. The fixture now feeds both sinks until
+the test finishes. The delayed run measured the same selected stream
+after returning to 48 kHz and still checked that the other sink's signal
+was unchanged.
 
 ## Queue receiver gain changes during device refresh
 
