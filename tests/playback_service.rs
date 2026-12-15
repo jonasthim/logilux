@@ -730,7 +730,7 @@ exec "$root/native" "$@"
     };
     let policy = private_pid("/usr/bin/wireplumber", None);
     let original = private_pid(native, Some(server.output()));
-    let doomed = if interrupt_replacement {
+    if interrupt_replacement {
         fs::write(fixture.path().join("hold-next"), "").unwrap();
         assert_eq!(unsafe { libc::kill(original, libc::SIGKILL) }, 0);
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -752,16 +752,12 @@ exec "$root/native" "$@"
         }
         let replacement = private_pid(native, Some(server.output()));
         assert_ne!(replacement, original);
-        replacement
-    } else {
-        original
-    };
+        assert_eq!(snapshot(&client).playback.phase, "Recovering");
+    }
     assert_eq!(unsafe { libc::kill(policy, libc::SIGSTOP) }, 0);
     let paused = ResumePolicy(policy);
-    assert_eq!(unsafe { libc::kill(doomed, libc::SIGKILL) }, 0);
     if interrupt_replacement {
         fs::remove_file(fixture.path().join("hold-next")).unwrap();
-        assert_eq!(snapshot(&client).playback.phase, "Recovering");
         let refused = client.request(Request::Shutdown).unwrap_err();
         assert!(
             refused
@@ -772,6 +768,8 @@ exec "$root/native" "$@"
             progressing_microphone(&client, microphone.frames).output,
             microphone.output
         );
+    } else {
+        assert_eq!(unsafe { libc::kill(original, libc::SIGKILL) }, 0);
     }
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
