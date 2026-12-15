@@ -220,7 +220,10 @@ server quantum. The optimized Rust build keeps up with the PCM stream.
 
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
-The service test includes generated mono and stereo inputs at 16 and 24 kHz.
+The service test includes generated mono and stereo inputs at 16, 22.05,
+24, 88.2, 176.4 and 192 kHz. The Arch package workflow runs the character
+voices on the original ALSA PipeWire input with 88.2, 176.4 and 192 kHz
+graphs in addition to the earlier rates.
 The separate fixtures check which fallback reason survives Stop when the
 policy is missing or the graph runs at an unsupported rate such as 12 kHz.
 Use your build output directory for `audio_build` if it differs from `target/debug`.
@@ -235,6 +238,16 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 ```
 
 [Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
+
+The direct microphone desktop fixture checks that the meter follows live
+status and that the faster requests stop outside the page and after Stop.
+
+```sh
+QA_MODE=in_place_microphone LOGILUX_UI_OUT="$PWD/target/in-place-microphone-x11" \
+  python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
+QA_MODE=in_place_microphone LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/in-place-microphone-wayland" \
+  python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
+```
 
 Use the same module and policy for direct Playback EQ. These two fixtures
 check output replacement and cleanup after interruption of the EQ helper.
@@ -430,7 +443,10 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
 ```
 
 Pass `--aux` after the helper path to exercise the one-channel AUX0 profile
-reported by the PRO X 2 receiver.
+reported by the PRO X 2 receiver. To use the PipeWire ALSA PCM with tones
+generated at the graph clock, omit `--expect-wireplumber-restart` and pass
+`--alsa --aux --graph-rate 192000` after the helper path.
+[ALSA measurement evidence](docs/research/2026-12-15-microphone-source-rates.md#alsa-measurement-stimulus).
 
 #### Microphone endpoint recovery
 

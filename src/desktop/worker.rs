@@ -788,6 +788,43 @@ mod tests {
     }
 
     #[test]
+    fn microphone_status_requests_and_hotplug_have_independent_refreshes() {
+        let (tx, events, trigger, join, calls) = fixture(Duration::from_secs(60));
+        for _ in 0..4 {
+            tx.send(Request::MicrophoneStatus).unwrap();
+            assert!(matches!(
+                events.recv_timeout(Duration::from_secs(1)).unwrap(),
+                Event::Reply {
+                    request: Some(Request::MicrophoneStatus),
+                    ..
+                }
+            ));
+        }
+        trigger.send(&[1]).unwrap();
+        assert!(matches!(
+            events.recv_timeout(Duration::from_secs(1)).unwrap(),
+            Event::DevicesChanged(_)
+        ));
+        assert!(matches!(
+            events.recv_timeout(Duration::from_secs(1)).unwrap(),
+            Event::Reply { request: None, .. }
+        ));
+        drop(tx);
+        join.join().unwrap();
+        assert!(matches!(
+            calls.lock().unwrap().as_slice(),
+            [
+                Request::Snapshot,
+                Request::MicrophoneStatus,
+                Request::MicrophoneStatus,
+                Request::MicrophoneStatus,
+                Request::MicrophoneStatus,
+                Request::Snapshot,
+            ]
+        ));
+    }
+
+    #[test]
     fn hotplug_wakes_idle_worker_and_coalesces_events_before_three_second_poll() {
         let (tx, events, trigger, join, calls) = fixture(Duration::from_secs(3));
         let start = Instant::now();

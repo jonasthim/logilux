@@ -14,11 +14,15 @@ pub const CONTROL_VERSION: f32 = 1.;
 pub const fn direct_microphone_rate_ratio(rate: u32) -> Option<(usize, usize)> {
     match rate {
         16000 => Some((1, 3)),
+        22050 => Some((147, 320)),
         24000 => Some((1, 2)),
         32000 => Some((2, 3)),
         44100 => Some((147, 160)),
         48000 => Some((1, 1)),
+        88200 => Some((147, 80)),
         96000 => Some((2, 1)),
+        176400 => Some((147, 40)),
+        192000 => Some((4, 1)),
         _ => None,
     }
 }

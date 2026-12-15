@@ -1131,6 +1131,47 @@ impl Service {
             .map(|job| job.status())
             .unwrap_or_else(|| self.last_voice_status.clone())
     }
+    fn describe_voice_settings(
+        &self,
+        voice: &mut crate::voice::VoiceStatus,
+        profile: Option<&crate::model::Profile>,
+    ) {
+        if voice.running()
+            && let (Some(job), Some(binding)) = (&self.voice_job, &self.voice_binding)
+        {
+            let update_pending = profile.is_some_and(|profile| {
+                let already_following = voice.followed_profile.as_ref().is_some_and(|active| {
+                    active.id == profile.id && active.revision == profile.revision
+                });
+                !already_following
+                    && profile
+                        .devices
+                        .get(&binding.device_id)
+                        .is_some_and(|settings| &settings.voice != job.baseline_config())
+            });
+            voice.settings = Some(crate::voice::VoiceSettingsStatus {
+                profile_id: binding.profile.id,
+                device_id: binding.device_id.clone(),
+                revision: binding.profile.revision,
+                update_pending,
+            });
+        }
+    }
+
+    fn microphone_status(&mut self) -> Result<crate::voice::VoiceStatus> {
+        let mut voice = self.voice_status();
+        if voice.running()
+            && let Some(binding) = &self.voice_binding
+        {
+            let profile = match self.store.profile(binding.profile.id) {
+                Ok(profile) => Some(profile),
+                Err(crate::store::StoreError::NotFound) => None,
+                Err(error) => return Err(error.into()),
+            };
+            self.describe_voice_settings(&mut voice, profile.as_ref());
+        }
+        Ok(voice)
+    }
     fn stop_playback(&mut self) {
         self.playback_follow_notice = None;
         if let Some(mut job) = self.playback_job.take() {
@@ -1839,29 +1880,11 @@ impl Service {
         }
         self.decorate_headset_batteries(&connections, &mut devices);
         let profiles = self.store.profiles()?;
-        if voice.running()
-            && let (Some(job), Some(binding)) = (&self.voice_job, &self.voice_binding)
-        {
-            let update_pending = profiles
-                .iter()
-                .find(|p| p.id == binding.profile.id)
-                .is_some_and(|profile| {
-                    let already_following = voice.followed_profile.as_ref().is_some_and(|active| {
-                        active.id == profile.id && active.revision == profile.revision
-                    });
-                    !already_following
-                        && profile
-                            .devices
-                            .get(&binding.device_id)
-                            .is_some_and(|settings| &settings.voice != job.baseline_config())
-                });
-            voice.settings = Some(crate::voice::VoiceSettingsStatus {
-                profile_id: binding.profile.id,
-                device_id: binding.device_id.clone(),
-                revision: binding.profile.revision,
-                update_pending,
-            });
-        }
+        let voice_profile = self
+            .voice_binding
+            .as_ref()
+            .and_then(|binding| profiles.iter().find(|p| p.id == binding.profile.id));
+        self.describe_voice_settings(&mut voice, voice_profile);
         let persistent_profile = self.store.persistent_profile()?;
         let (application_detection, foreground_profile) =
             self.application_focus.as_ref().map_or_else(
@@ -2075,6 +2098,9 @@ impl Service {
                 return Ok(Response::Message("Device service stopped".into()));
             }
             Request::Snapshot => {}
+            Request::MicrophoneStatus => {
+                return Ok(Response::MicrophoneStatus(self.microphone_status()?));
+            }
             Request::StartCameraPreview {
                 device_id,
                 session_id,

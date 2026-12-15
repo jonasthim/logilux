@@ -60,6 +60,7 @@ demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'On
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
+microphone_poll_peak=None
 receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
 pairing_session=os.environ.get('QA_MODE')=='pairing_session'
 unpair_session=os.environ.get('QA_MODE')=='unpair_session'
@@ -227,6 +228,11 @@ def serve():
      service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
     elif op=='StartCameraPreview':result={'CameraPreviewSession':preview.start(req['request']['data'],snapshot['devices'])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
+    elif op=='MicrophoneStatus':
+     status=dict(snapshot['voice'])
+     if microphone_poll_peak is not None and status['phase']=='Processing':
+      status.update(in_place_meter=True,peak=microphone_poll_peak,frames=49152)
+     result={'MicrophoneStatus':status}
     elif op=='SetAudioVolume':
      data=req['request']['data']
      sink=next(row for row in snapshot['audio'] if row['name']==data['sink'])
@@ -812,7 +818,23 @@ try:
    assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio','Activity unknown')
    snapshot['voice']['phase']={True:'Processing',False:'Waiting for audio',None:'Activity unknown'}[command['active']]
    peak=command.get('peak') if command['active'] else None
+   microphone_poll_peak=None
    snapshot['voice'].update(in_place_meter=peak is not None,peak=peak or 0.,frames=49152 if peak is not None else 0)
+   continue
+  if action=='microphone_poll_peak':
+   assert snapshot['voice']['phase']=='Processing'
+   microphone_poll_peak=command['peak']
+   continue
+  if action=='assert_microphone_polling':
+   # Allow a read queued just before a route change to finish.
+   time.sleep(.2)
+   start=len(requests)
+   time.sleep(1.25)
+   recent=requests[start:]
+   if command['active']:
+    assert 2<=recent.count('MicrophoneStatus')<=6,recent
+   else:
+    assert 'MicrophoneStatus' not in recent,recent
    continue
   if action=='assert_voice_preset':
    presets=json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text())

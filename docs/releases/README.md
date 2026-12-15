@@ -12,6 +12,10 @@ units allow 30 seconds for shutdown so a lighting request can finish its
 bounded recovery before the service exits.
 The installed package checks run `logilux --version`. The AppImage check
 compares the executable version with the release version.
+The package build and validation job has a 60-minute limit. The first
+0.51.0 publication attempt reached the previous 45-minute limit during
+Ubuntu dependency downloads, after the compiled audio checks had passed.
+[0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
 The Arch audio rehearsal checks that recovery keeps an unresolved microphone
 record while its PipeWire server is alive and clears it after that server exits.
 A separate Arch fixture exercises late policy loading with an active generated
