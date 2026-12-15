@@ -442,6 +442,8 @@ control row. The HDR menu uses options provided by the driver.
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
 
+[Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
+
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
 128px letterboxed stage above an independent control scroll pane. Start/Stop,

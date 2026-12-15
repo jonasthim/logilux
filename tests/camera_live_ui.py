@@ -84,6 +84,7 @@ elif args.case=='compact':
   {'action':'assert_camera_hardware','id':10094861,'value':100},*stop]
 elif args.case=='modes':
  commands += [{'action':'move','x':1140,'y':570},{'action':'scroll','count':6},
+  {'action':'assert_text','contains':['Framerate']},
   {'action':'click_text','text':'Aperture Priority Mode'},
   {'action':'click_text','text':'Manual Mode'},
   {'action':'assert_camera_hardware','id':10094849,'value':1},
