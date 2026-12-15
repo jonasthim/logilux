@@ -247,7 +247,8 @@ def serve():
      else:
       assert target['device_id']==headset['id']
       result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
-       {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None},
+       {'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'},
+        {'kind':2,'name':'Device code','version':'0xFF'}],'issue':None},
        {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0

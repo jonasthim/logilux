@@ -615,7 +615,9 @@ exact saved values, explicit request counts and the separate audio evidence.
 The Device tab reads installed versions on first visit for eligible HID
 connections. **Refresh versions** retries a read. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
-contact. A connection change invalidates the displayed result.
+contact. **Hardware revision · Device code** displays the raw hexadecimal
+value from Device Information when available. A connection change
+invalidates the displayed result.
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
 inventory and upgrade metadata. The button for that device shows
