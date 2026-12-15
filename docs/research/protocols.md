@@ -10,6 +10,10 @@ REA CLI6.7.0 analyzed desktop IPC boundaries (evidence ev_2df64d6fb1b1f3013c7219
 
 Public-key capsule decoding verified plaintext SHA256 before JSON parsing:54 decoded files plus13 plain definitions yielded150 unique model records. Twelve encrypted files lacked matching public keys and were left unresolved. `data/device-catalog.json` contains normalized functional identifiers, USB IDs, names, categories and capability names with source provenance. It does not contain proprietary implementations.
 
+The Catalogue can also match documented product names. The BRIO 4K Stream
+Edition search alias resolves to the existing model identified by USB ID
+`046d:086b`. [Logitech product specifications](https://support.logi.com/hc/en-001/articles/360023463373-BRIO-4K-Stream-Edition-Technical-Specifications).
+
 ## Centurion / PRO X2
 
 Pinned references: [HeadsetControl4303f5744de9cbeaee87c5ba85e8f37968865b5a](https://github.com/Sapd/HeadsetControl/tree/4303f5744de9cbeaee87c5ba85e8f37968865b5a), [Solaar e7304c4c451cc9bb4f206a914844525e67856a28](https://github.com/pwr-Solaar/Solaar/tree/e7304c4c451cc9bb4f206a914844525e67856a28), [Logitech cpg-docs f9107a4e3190d798f9be8c5d596f255f5e5741d2](https://github.com/Logitech/cpg-docs/tree/f9107a4e3190d798f9be8c5d596f255f5e5741d2).
