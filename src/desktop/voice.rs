@@ -70,6 +70,11 @@ impl App {
                 .is_some_and(|p| p.id == settings.profile_id)
     }
     pub(super) fn microphone_restart_needed(&self) -> bool {
+        let voice = &self.editor.snapshot.voice;
+        let active_serial = voice
+            .settings
+            .as_ref()
+            .and_then(|settings| settings.automatic_source_serial);
         self.voice_running()
             && (self.microphone_changes_pending()
                 || self
@@ -78,7 +83,8 @@ impl App {
                     .as_deref()
                     .is_some_and(|device| {
                         self.microphone_input(device).is_some_and(|input| {
-                            input.name() != self.editor.snapshot.voice.input
+                            input.name() != voice.input
+                                || input.automatic_serial() != active_serial
                                 || self.microphone_owned_by_another_device(device)
                         })
                     }))
@@ -100,15 +106,26 @@ impl App {
         if let Some((device, input)) = &self.microphone_retry_input
             && device == device_id
         {
-            return Some(input.clone());
+            return match input {
+                CaptureChoice::Named(_) => Some(input.clone()),
+                CaptureChoice::Device { .. } => self.automatic_microphone_input(device_id),
+            };
         }
-        let live = &self.editor.snapshot.voice.input;
+        let voice = &self.editor.snapshot.voice;
         if self.voice_running()
-            && !live.is_empty()
+            && !voice.input.is_empty()
             && !self.microphone_owned_by_another_device(device_id)
+            && voice
+                .settings
+                .as_ref()
+                .is_none_or(|settings| settings.automatic_source_serial.is_none())
         {
-            return Some(live.clone().into());
+            return Some(voice.input.clone().into());
         }
+        self.automatic_microphone_input(device_id)
+    }
+
+    fn automatic_microphone_input(&self, device_id: &str) -> Option<CaptureChoice> {
         let (source, serial) =
             unique_device_source(&self.editor.snapshot.audio_sources, device_id)?;
         Some(CaptureChoice::Device {
@@ -140,6 +157,23 @@ impl App {
         });
         let status = &self.editor.snapshot.voice;
         let running = self.voice_running();
+        let reconnect_help = status
+            .settings
+            .as_ref()
+            .filter(|settings| {
+                settings.device_id == device.id
+                    && !self.microphone_selections.contains_key(&device.id)
+            })
+            .and_then(|settings| settings.automatic_source_serial)
+            .and_then(|active_serial| match self.microphone_input(&device.id) {
+                None => Some(
+                    "Automatic input is unavailable. Reconnect the device or choose another input.",
+                ),
+                Some(CaptureChoice::Device { serial, .. }) if serial != active_serial => {
+                    Some("The microphone reconnected. Choose Restart microphone to use it.")
+                }
+                _ => None,
+            });
         let guidance = if !running {
             if config.bypass {
                 "Turn on Processing and save to use your microphone effects."
@@ -148,6 +182,8 @@ impl App {
             }
         } else if self.microphone_owned_by_another_device(&device.id) {
             "Microphone processing uses another device’s settings."
+        } else if let Some(help) = reconnect_help {
+            help
         } else if status.in_place {
             if status.effects_bypassed {
                 "Microphone effects are bypassed on your selected input."
