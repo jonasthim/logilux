@@ -444,6 +444,12 @@ request. The desktop now defers automatic reads while the confirmation
 is open on the selected device. The scheduler regression verifies that a
 due read waits and resumes after dismissal.
 
+A later Wayland run lost the **Install** click before the confirmation
+opened. The version review opens during an automatic device read, and
+the confirm button waits for that read to finish. The native fixtures
+hold a camera read and verify that the review opens and the installation
+only starts after the read finishes and the user confirms.
+
 ## Keep explicit service restart approval with the queued action
 
 The desktop now queues each approved restart with its inspected service peer.

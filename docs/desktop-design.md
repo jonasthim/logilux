@@ -606,10 +606,10 @@ commands stay available. Cameras and audio devices can use this check without
 a HID interface. It shows available versions, an empty result, or why the
 device could not be matched. If fwupd changes the matching entry or installed
 version during the lookup, run **Check for updates** again. Select an offered
-version, review the device and both versions, then choose **Confirm firmware
-update**. Automatic device reads wait while the confirmation is visible, so
-they cannot disable the button during the click. **Back** dismisses the
-confirmation and resumes normal reads. The title bar shows **Updating
+version to open the review, even during an automatic device read. Review the
+device and both versions, then choose **Confirm firmware update** after any
+ongoing read finishes. New automatic reads wait while the review is visible.
+**Back** dismisses the confirmation and resumes normal reads. The title bar shows **Updating
 firmware** while the background service runs the operation. The service keeps
 status available during the update. Device operations and service restart wait
 until the update finishes. A verified result shows the installed version. A

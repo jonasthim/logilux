@@ -834,7 +834,9 @@ including Stop for running macros. The CLI equivalent is
 In the development build, **Device → Check for updates** offers an install
 button when fwupd supplies a supported upgrade for a direct Logitech USB
 device. Review the installed and target versions and choose **Confirm firmware
-update**. Automatic device reads pause while the confirmation is visible.
+update**. You can open the review during an automatic device read. That read
+finishes before confirmation becomes available, and new automatic reads wait
+while the confirmation is visible.
 Keep the device connected and follow any system prompts. Logilux
 shows the operation in the title bar and verifies the installed version after
 updating. If fwupd stages the upgrade or the device reconnects, run **Check for
