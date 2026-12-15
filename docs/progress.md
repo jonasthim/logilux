@@ -1,3 +1,12 @@
+## Make Catalogue types and product names searchable
+
+Catalogue results, details and filters use readable names such as Racing
+wheel and Charging pad. The BRIO 4K Stream Edition's documented product name
+finds its existing `046d:086b` entry. Search and keyboard navigation passed
+on private X11 and Weston Wayland displays. The Openbox fixture also verified
+the type filter and independent detail scrolling at 940 × 640.
+[Catalogue screenshots](images/catalogue-viewport/catalogue-tall.png).
+
 ## Verify microphone meter samples and onboard profile refreshes
 
 The private microphone fixture now generates its next sample in response to a

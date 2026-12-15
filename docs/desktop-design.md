@@ -108,7 +108,10 @@ Catalogue keeps search and the result count visible while the model list fills
 the available height. Tab and Shift+Tab bring the focused model into view.
 Enter opens its details. Search and device-type changes start at the first
 matching result. The detail pane scrolls independently, including at the
-minimum window size.
+minimum window size. The type filter, result rows and details use names such
+as **Racing wheel** and **Charging pad**. Search accepts these names alongside
+the catalogue codes, USB IDs and recorded product names such as **BRIO 4K
+Stream Edition**.
 
 ![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 
