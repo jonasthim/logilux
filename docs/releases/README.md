@@ -27,10 +27,12 @@ recording and verifies duplicate policy detection in the installed helper.
 
 The workflow also verifies the portable archive from the preceding public
 stable release against GitHub's published digest. Arch QA uses that binary
-pair to test idle replacement and a recording that stays open during an
-upgrade to the newly installed package. The test preserves the saved profile,
-recorder, original input and audio defaults. It checks the operating system's
-identity for each daemon. A first release has no earlier stable baseline. [Upgrade verification](../research/2026-12-15-release-upgrade-ci.md).
+pair to test idle and active upgrades. In both tests, the app and audio helper
+are replaced at the same path while the older daemon still runs. For an active
+upgrade, the test verifies that the old daemon keeps the recording processed
+until explicit Stop, then verifies takeover by the new executable. The recorder,
+saved profile, original input and audio defaults are checked throughout.
+A first release has no earlier stable baseline. [Upgrade verification](../research/2026-12-15-release-upgrade-ci.md).
 
 [AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 

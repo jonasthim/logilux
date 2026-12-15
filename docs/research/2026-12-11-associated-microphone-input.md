@@ -14,8 +14,10 @@ association and serial using the same inventory that supplies the capture
 target. A disconnected, ambiguous or replaced source stops the request
 before the capture helper starts. The helper also proves it linked to the
 selected PipeWire object. Explicit input choices continue to use their named
-source. While processing runs, the picker keeps the active input unless
-the user chooses a different one.
+source. When processing uses Automatic input, its status carries the verified
+source serial. The desktop uses a fresh association for the same USB device
+on restart and checks that the reply confirms that source. An input from
+another device with the same name is unavailable for automatic restart.
 
 A read-only service snapshot on the development host matched the connected
 PRO X 2 receiver (`046d:0af7`) to its single ALSA `aux0` capture input.

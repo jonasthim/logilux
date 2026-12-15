@@ -64,6 +64,13 @@ def service_peer(service):
         return pid, int(fields[19])
 
 
+def install_pair(binary, destination):
+    for name in ('logilux', 'logilux-audio'):
+        staged = destination / f'{name}.next'
+        shutil.copy2(binary.with_name(name), staged)
+        staged.replace(destination / name)
+
+
 def verify_idle_replacement(old, new, root, profile_schemas, expected_profile_schema):
     installed = root / 'installed'
     installed.mkdir()
@@ -71,26 +78,20 @@ def verify_idle_replacement(old, new, root, profile_schemas, expected_profile_sc
     service = state / 'service.sock'
     executable = installed / 'logilux'
 
-    def install_pair(binary):
-        for name in ('logilux', 'logilux-audio'):
-            staged = installed / f'{name}.next'
-            shutil.copy2(binary.with_name(name), staged)
-            staged.replace(installed / name)
-
     def cli(*args):
         result = subprocess.run([executable, *args, '--state-dir', str(state)], text=True,
                                 capture_output=True, timeout=15)
         assert result.returncode == 0, (args, result.stderr)
         return result.stdout
 
-    install_pair(old)
+    install_pair(old, installed)
     try:
         cli('profiles', 'create', 'Generated idle upgrade profile')
         [profile] = json.loads(cli('profiles', 'list'))
         old_peer = service_peer(service)
         original = Path(f'/proc/{old_peer[0]}/exe')
         assert os.readlink(original) == str(executable)
-        install_pair(new)
+        install_pair(new, installed)
         assert os.readlink(original) == f'{executable} (deleted)'
         assert service_peer(service) == old_peer
         [loaded] = json.loads(cli('profiles', 'list'))
@@ -109,6 +110,10 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
     assert os.environ['LOGILUX_PRIVATE_AUDIO'] == os.environ['LOGILUX_PRIVATE_EQ_LEASES'] == '1'
     if check_idle_upgrade:
         verify_idle_replacement(old, new, runtime.parent, profile_schemas, expected_profile_schema)
+    installed = runtime.parent / 'active-installed'
+    installed.mkdir()
+    install_pair(old, installed)
+    executable = installed / 'logilux'
     state = runtime.parent / 'cross-version-state'
     service = state / 'service.sock'
     source = 'logilux_upgrade_source'
@@ -116,8 +121,8 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
     device = 'fixture-headset'
     requests = itertools.count(1)
 
-    def cli(binary, *args, allowed=True):
-        call = subprocess.run([binary, *args, '--state-dir', str(state)], text=True,
+    def cli(*args, allowed=True):
+        call = subprocess.run([executable, *args, '--state-dir', str(state)], text=True,
                               capture_output=True, timeout=15)
         assert (call.returncode == 0) == allowed, (args, call.stderr)
         return call.stdout if allowed else call.stderr
@@ -159,10 +164,10 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
         original_endpoints = endpoints()
         original_defaults = default_names()
         source_serial = properties(source)['object.serial']
-        cli(old, 'profiles', 'create', 'Private microphone upgrade')
+        cli('profiles', 'create', 'Private microphone upgrade')
         old_identity = identify()
         old_version = old_identity[0]
-        profile = json.loads(cli(old, 'profiles', 'list'))[0]
+        profile = json.loads(cli('profiles', 'list'))[0]
         voice = voice_config(0.)
         voice['character'] = 'robot'
         profile['devices'][device] = dict(
@@ -200,7 +205,13 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                 assert_route()
                 first_peer = service_peer(service)
                 first_inode = service.stat().st_ino
-                rejection = cli(new, 'profiles', 'list', allowed=False)
+                old_executable = Path(f'/proc/{first_peer[0]}/exe')
+                assert os.readlink(old_executable) == str(executable)
+                install_pair(new, installed)
+                assert os.readlink(old_executable) == f'{executable} (deleted)'
+                assert service_peer(service) == first_peer
+
+                rejection = cli('profiles', 'list', allowed=False)
                 assert 'microphone' in rejection.lower(), rejection
                 assert service_peer(service) == first_peer, 'Refusal replaced the active daemon'
                 assert snapshot(old_identity, 'Snapshot')['voice']['phase'] == 'Processing'
@@ -208,20 +219,22 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                 assert min(levels['after_refusal'][hz] for hz in ('305.00', '445.00')) > 600, levels
                 assert_route()
 
-                cli(new, 'stop')
+                cli('stop')
                 wait_for(lambda: not service.exists(), 'Old service did not exit after explicit Stop')
+                wait_for(lambda: not old_executable.exists(), 'Old executable remains live after Stop')
                 levels['after_stop'] = spectrum(recording, (375, 305, 445))
                 assert levels['after_stop']['375.00'] > 3200, levels
                 assert max(levels['after_stop'][hz] for hz in ('305.00', '445.00')) < 100, levels
                 assert_route()
                 expected_profile = expected_profile_after_upgrade(profile, profile_schemas, expected_profile_schema)
-                profiles_after = json.loads(cli(new, 'profiles', 'list'))
+                profiles_after = json.loads(cli('profiles', 'list'))
                 assert profiles_after == [expected_profile], (expected_profile, profiles_after)
                 new_identity = identify()
                 new_version = new_identity[0]
                 assert old_identity != new_identity, 'The fixture requires a different build version or service protocol'
                 next_peer = service_peer(service)
                 assert next_peer != first_peer, 'The same daemon served both versions'
+                assert os.readlink(f'/proc/{next_peer[0]}/exe') == str(executable)
                 socket_inode_reused = service.stat().st_ino == first_inode
                 after = snapshot(new_identity, 'StartMicrophone', start_for(new_identity))['voice']
                 if expect_virtual_fallback:
@@ -256,12 +269,13 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                                       new_schema=profiles_after[0]['schema_version'],
                                       route='direct' if after['in_place'] else 'virtual',
                                       retained_recorder=stream_serial, idle_replaced=check_idle_upgrade,
+                                      active_executable_replaced=True,
                                       old_service_pid=first_peer[0], new_service_pid=next_peer[0],
                                       socket_inode_reused=socket_inode_reused,
                                       source=source_serial, defaults_unchanged=True, levels=levels)))
         finally:
             if service.exists():
-                cli(new, 'stop')
+                cli('stop')
                 wait_for(lambda: not service.exists(), 'Private service did not exit')
 
 

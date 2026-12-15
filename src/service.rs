@@ -42,6 +42,7 @@ const PROFILE_BUTTON_DISCOVERY_BUDGET: Duration = Duration::from_millis(1200);
 struct VoiceBinding {
     profile: crate::voice::VoiceProfile,
     device_id: String,
+    automatic_source_serial: Option<u64>,
 }
 
 struct HeadsetBattery {
@@ -1188,6 +1189,7 @@ impl Service {
                 device_id: binding.device_id.clone(),
                 revision: binding.profile.revision,
                 update_pending,
+                automatic_source_serial: binding.automatic_source_serial,
             });
         }
     }
@@ -2906,6 +2908,7 @@ impl Service {
                         revision: expected_revision,
                     },
                     device_id,
+                    automatic_source_serial: source.automatic_serial(),
                 });
             }
             Request::RestartMicrophone {
@@ -2930,22 +2933,16 @@ impl Service {
                     source.verify(&self.sysfs, &device_id, rows)
                 })?;
                 self.last_voice_status = job.status();
-                let mut status = self.last_voice_status.clone();
-                if status.running() {
-                    status.settings = Some(crate::voice::VoiceSettingsStatus {
-                        profile_id,
-                        device_id: device_id.clone(),
-                        revision: expected_revision,
-                        update_pending: false,
-                    });
-                }
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
                         revision: expected_revision,
                     },
                     device_id,
+                    automatic_source_serial: source.automatic_serial(),
                 });
+                let mut status = self.last_voice_status.clone();
+                self.describe_voice_settings(&mut status, None);
                 return Ok(Response::MicrophoneRestarted(status));
             }
             Request::StopMicrophone => self.stop_voice(),

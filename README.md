@@ -451,9 +451,11 @@ An audio session can keep an older WirePlumber policy after Logilux updates.
 the current USB headset or microphone. When none or several match, choose an
 input in the list. A manual choice applies to that device page and remains
 available when you return to it. Choose **Automatic input** to clear it.
-While processing runs, automatic selection keeps the active input on its
-own device page. Opening another device shows that device’s input. Choose
-**Restart microphone** to switch processing to it.
+While processing runs, automatic selection stays with its USB device. If its
+input reconnects, **Restart microphone** uses the freshly verified input.
+If the service has already stopped processing, choose **Start microphone**.
+Opening another device shows that device’s input. Choose **Restart microphone**
+to switch processing to it.
 [Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
 
 If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
@@ -799,7 +801,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-The current source uses database and profile schema 11 and service protocol 29. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database and profile schema 11 and service protocol 32. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
