@@ -124,8 +124,7 @@ context.modules = [
         yield
 
 
-def expect_activity(lease, active):
-    expected = '1' if active else '0'
+def expect_activity(lease, expected):
     observed = None
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline:
@@ -134,7 +133,7 @@ def expect_activity(lease, active):
         ready, _, _ = select.select([lease.stdout], [], [], 1)
         assert ready, 'Microphone activity query timed out'
         observed = lease.stdout.read(1)
-        assert observed in ('0', '1'), ('Invalid microphone activity reply', observed)
+        assert observed in ('0', '1', expected), ('Invalid microphone activity reply', observed)
         if observed == expected:
             return
         time.sleep(.075)
@@ -143,7 +142,7 @@ def expect_activity(lease, active):
 
 def verify_activity(helper, spec, recorder, recorder_env, endpoints_before):
     with effect_lease(helper, 'start-mic', spec) as lease:
-        expect_activity(lease, False)
+        expect_activity(lease, '0')
         setup_name = 'logilux_microphone_setup'
         source = spec['source']['source']
         setup = [*capture_command(source), f'--property=node.name={setup_name}']
@@ -163,11 +162,11 @@ def verify_activity(helper, spec, recorder, recorder_env, endpoints_before):
             # Keep the setup stream attached across several activity observations.
             for _ in range(3):
                 time.sleep(.075)
-                expect_activity(lease, False)
+                expect_activity(lease, '0')
         with running_client(recorder, env=recorder_env, stdout=subprocess.DEVNULL):
-            expect_activity(lease, True)
+            expect_activity(lease, '1')
             assert endpoints() == endpoints_before
-        expect_activity(lease, False)
+        expect_activity(lease, '0')
         assert endpoints() == endpoints_before
 
 
@@ -344,10 +343,10 @@ def main(helper, auxiliary, alsa, graph_rate):
             restart_request = os.environ.get("LOGILUX_PRIVATE_WP_RESTART")
             if restart_request:
                 restarted["graph"] = uuid.uuid4().hex
-                with effect_lease(helper, "start-mic", restarted, disconnected=True) as lease:
+                with effect_lease(helper, "start-mic", restarted) as lease:
                     assert 1.85 < sample() / baseline < 2.10
                     Path(restart_request).touch(exist_ok=False)
-                    assert lease.wait(timeout=5) == 1
+                    expect_activity(lease, '2')
                     deadline = time.monotonic() + 6
                     while not command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes"):
                         assert time.monotonic() < deadline, "WirePlumber did not restore the policy"

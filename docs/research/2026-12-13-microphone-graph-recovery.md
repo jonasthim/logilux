@@ -143,3 +143,8 @@ The focused private regression passed with a saved edit pending. It verified
 the last applied boost on both the meter and recorded samples after restart,
 a fresh lease on the same source, and unchanged recorder and audio defaults.
 The existing forced and unforced graph-rate checks also passed.
+
+The helper-level package fixture verifies the missing-graph activity reply
+after the restart. Closing the helper's input then confirms detachment and
+the recorder returns to its dry signal. The separate duplicate-policy
+fixture still rejects overlapping policy owners.
