@@ -152,6 +152,7 @@ fn control(
 }
 impl App {
     pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
+        let compact = ui.available_width() < 850.;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Image");
             let read_action = if self.readings.cameras.contains_key(&d.id) {
@@ -165,15 +166,13 @@ impl App {
             {
                 self.read_device(d);
             }
+            if compact && let Some(controls) = self.readings.cameras.get(&d.id) {
+                ui.label(RichText::new(read_count(controls)).small().color(MUTED));
+            }
         });
-        if ui.available_width() < 850.
-            && let Some(controls) = self.readings.cameras.get(&d.id)
-        {
-            ui.label(RichText::new(read_count(controls)).small().color(MUTED));
-        }
         let eligible = self.camera_preview_device(ui.ctx()).as_deref() == Some(&d.id);
         ui.add_space(12.);
-        if ui.available_width() >= 850. {
+        if !compact {
             let controls_height = ui.available_height();
             ui.columns(2, |columns| {
                 self.preview.show(&mut columns[0], d, eligible, false);
@@ -221,9 +220,21 @@ impl App {
                     },
                     18.,
                 ));
-                ui.label(
-                    "Controls are read automatically. Use Retry camera read above to try again.",
-                );
+                if let Some(error) = self.readings.error_detail(&d.id) {
+                    ui.colored_label(DANGER, error);
+                } else {
+                    ui.label("The camera’s hardware controls are read automatically.");
+                }
+                if self.readings.last_read(&d.id).is_some() {
+                    ui.label(
+                        RichText::new(format!(
+                            "Last successful read: {}",
+                            self.readings.time_label(&d.id)
+                        ))
+                        .small()
+                        .color(MUTED),
+                    );
+                }
                 if widgets::action(ui, self.pending == 0, "Retry camera read").clicked() {
                     self.read_device(d);
                 }

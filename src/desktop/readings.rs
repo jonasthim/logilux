@@ -110,7 +110,7 @@ impl Readings {
             .map(|(id, _)| id.clone())
             .collect();
         for id in &targets {
-            if self.times.contains_key(id) {
+            if self.times.contains_key(id) || self.errors.contains_key(id) {
                 self.retire(id, "Device connection changed · reading again");
             }
             self.next_epoch = self.next_epoch.wrapping_add(1);
@@ -321,7 +321,12 @@ impl Readings {
                     .iter()
                     .map(|d| (d.id.clone(), Connection::from(d)))
                     .collect();
-                let read_ids: Vec<_> = self.times.keys().cloned().collect();
+                let read_ids: BTreeSet<_> = self
+                    .times
+                    .keys()
+                    .chain(self.errors.keys())
+                    .cloned()
+                    .collect();
                 for id in read_ids {
                     match connections.get(&id) {
                         None => self.retire(&id, "Connection interrupted · read again"),
@@ -674,6 +679,34 @@ mod tests {
         assert!(readings.current_stamp(&d.id).is_none());
         assert_eq!(readings.last_read(&d.id), Some(at(2)));
     }
+    #[test]
+    fn camera_reconnection_retires_errors_from_before_its_first_successful_read() {
+        let mut camera = device("046d:086b:usb-path:abcd:devices/pci/usb1/1-2", None);
+        camera.kind = "CAMERA".into();
+        camera.hid_path = None;
+        camera.hidpp = None;
+        for observed_hotplug in [false, true] {
+            let mut readings = Readings::default();
+            readings.observe(&snapshot(vec![camera.clone()]), at(1));
+            readings.failed(&camera.id, "Permission denied");
+            assert_eq!(readings.error_detail(&camera.id), Some("Permission denied"));
+            assert!(readings.last_read(&camera.id).is_none());
+            let old_epoch = readings.connection_epoch(&camera.id);
+            if observed_hotplug {
+                assert!(readings.topology_changed(
+                    &["/sys/devices/pci/usb1/1-2".into()],
+                    &[],
+                    false
+                ));
+            } else {
+                readings.observe(&snapshot(vec![]), at(2));
+            }
+            readings.observe(&snapshot(vec![camera.clone()]), at(3));
+            assert_ne!(readings.connection_epoch(&camera.id), old_epoch);
+            assert!(readings.error_detail(&camera.id).is_none());
+        }
+    }
+
     #[test]
     fn topology_matching_uses_path_components_and_preserves_a_neighbor_camera() {
         let mut a = device("046d:086b:usb-path:abcd:devices/pci/usb1/1-2", None);

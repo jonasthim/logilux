@@ -32,6 +32,15 @@ absence of the spring settings and Apply control on the G920.
 [Centering spring evidence](research/2026-12-15-wheel-centering-spring.md) ·
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49538293213/job/152525580225).
 
+## Keep camera read errors with the controls
+
+The Image page displays the last failed read in the camera controls pane.
+Retry can recover controls during an active preview. Connection changes retire
+the old error, including failures before the first successful read.
+Private X11 and Wayland tests verified retry while the same generated preview
+remained active, and Rust tests covered both inventory and hot-plug reconnects.
+[Image page and generated example](desktop-design.md#camera-preview-0100-development).
+
 ## Test all 12 factory microphone presets against the captured signal
 
 Each preset now runs through the production Rust microphone stream with the

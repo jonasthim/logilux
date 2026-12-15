@@ -365,6 +365,10 @@ self.page=Page::Catalogue;
             }
             return;
         };
+        if device.kind == "CAMERA" && self.tab == DeviceTab::Image {
+            self.camera_controls(ui, &device);
+            return;
+        }
         if self.automatic.paused(&device.id) {
             ui.label(
                 RichText::new(
@@ -399,10 +403,6 @@ self.page=Page::Catalogue;
         }
         if self.tab == DeviceTab::Overview {
             self.overview(ui, &device);
-            return;
-        }
-        if device.kind == "CAMERA" && self.tab != DeviceTab::Identity {
-            self.camera_controls(ui, &device);
             return;
         }
         if device.hidpp.is_some() {

@@ -567,7 +567,10 @@ additional. See the [preset notes](assets/bluevoice/README.md).
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 
-![Camera read recovery](docs/images/v0.8.4/camera-read-failed-940.png)
+Image shows a failed control read beside **Retry camera read**. You can keep a
+running preview open while retrying the controls.
+
+![A synthetic camera with live preview and a control read error](docs/images/camera-read-error.png)
 
 Logitech USB webcams are discovered through Linux video interfaces as well as HID.
 This includes the catalogue's BRIO 4K Stream Edition (`046d:086b`), even when it
