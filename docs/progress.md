@@ -1,3 +1,13 @@
+## Measure character voices in an open Firefox recording
+
+Firefox 162.0 kept the original default microphone and the same recording
+open while Logilux restarted its processing with all four character voices
+and Off. The measured PCM confirmed each effect. The isolated test used
+generated audio and the checksum-verified AppImage from the exact 0.54.0
+package preview. The DEB, RPM, portable archive and AppImage also carried the
+same app, helper and DSP binaries. Physical speech remains open.
+[Firefox microphone verification](research/2026-12-15-firefox-microphone-recording.md).
+
 ## Verify the default input and output after an audio restart
 
 When the previous devices reappear, Logilux checks whether they are still

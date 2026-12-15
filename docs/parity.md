@@ -90,6 +90,13 @@ metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a
 separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
 
+Firefox 162.0 kept one browser track and one PulseAudio recording stream
+on the original default microphone through all four character voices and
+Off. The measured PCM confirmed each preset using generated audio and the
+exact 0.54.0 candidate AppImage. The listed endpoints and default devices
+stayed stable throughout the test. A second recording verified Robot after
+graph changes between 192, 96 and 48 kHz. [Firefox microphone verification](research/2026-12-15-firefox-microphone-recording.md).
+
 The development desktop keeps manual microphone choices on their device
 pages and uses the selected device’s automatic input when moving between
 devices. X11 and Wayland verify that the existing session remains active
