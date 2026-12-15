@@ -38,6 +38,7 @@ pub(super) fn portable_restart_available() -> bool {
 pub(super) enum DevicesAfterRestart {
     Returned,
     WaitingForPrevious,
+    DefaultsChanged,
     PreviousUnknown,
 }
 
@@ -83,50 +84,88 @@ pub(super) fn restart(program: &str, installer: Option<&Installer>) -> Result<De
 struct PreviousDevices {
     sinks: Vec<String>,
     sources: Vec<String>,
+    defaults: AudioDefaults,
+}
+
+#[derive(Deserialize, Default)]
+struct AudioDefaults {
+    default_sink_name: Option<String>,
+    default_source_name: Option<String>,
+}
+
+impl AudioDefaults {
+    fn read(call: &mut impl FnMut(&[&str]) -> Result<Vec<u8>>) -> Result<Self> {
+        Ok(serde_json::from_slice(&call(&["--format=json", "info"])?)?)
+    }
 }
 
 impl PreviousDevices {
     fn read(mut call: impl FnMut(&[&str]) -> Result<Vec<u8>>) -> Option<Self> {
-        #[derive(Deserialize, Default)]
-        struct Defaults {
-            default_sink_name: Option<String>,
-            default_source_name: Option<String>,
-        }
-        let defaults: Defaults = call(&["--format=json", "info"])
-            .ok()
-            .and_then(|output| serde_json::from_slice(&output).ok())
-            .unwrap_or_default();
-        let sinks =
-            previous_device_names("sinks", defaults.default_sink_name, regular_sink, &mut call)
-                .ok()?;
+        let reported = AudioDefaults::read(&mut call).unwrap_or_default();
+        let defaults = AudioDefaults {
+            default_sink_name: reported.default_sink_name.filter(|name| regular_sink(name)),
+            default_source_name: reported
+                .default_source_name
+                .filter(|name| regular_source(name)),
+        };
+        let sinks = previous_device_names(
+            "sinks",
+            defaults.default_sink_name.as_deref(),
+            regular_sink,
+            &mut call,
+        )
+        .ok()?;
         let sources = previous_device_names(
             "sources",
-            defaults.default_source_name,
+            defaults.default_source_name.as_deref(),
             regular_source,
             &mut call,
         )
         .ok()?;
-        (!sinks.is_empty() || !sources.is_empty()).then_some(Self { sinks, sources })
+        (!sinks.is_empty() || !sources.is_empty()).then_some(Self {
+            sinks,
+            sources,
+            defaults,
+        })
     }
 
-    fn returned(&self, list: &mut impl FnMut(&[&str]) -> Result<Vec<u8>>) -> bool {
-        let mut present = |kind, expected: &[String]| {
-            expected.is_empty()
-                || list_device_names(kind, list)
-                    .is_ok_and(|names| names.iter().any(|name| expected.contains(name)))
+    fn after_restart(
+        &self,
+        list: &mut impl FnMut(&[&str]) -> Result<Vec<u8>>,
+    ) -> Result<DevicesAfterRestart> {
+        let mut present = |kind, expected: &[String]| -> Result<bool> {
+            Ok(expected.is_empty()
+                || list_device_names(kind, list)?
+                    .iter()
+                    .any(|name| expected.contains(name)))
         };
-        present("sinks", &self.sinks) && present("sources", &self.sources)
+        if !present("sinks", &self.sinks)? || !present("sources", &self.sources)? {
+            return Ok(DevicesAfterRestart::WaitingForPrevious);
+        }
+        let expected_sink = self.defaults.default_sink_name.as_deref();
+        let expected_source = self.defaults.default_source_name.as_deref();
+        if expected_sink.is_none() && expected_source.is_none() {
+            return Ok(DevicesAfterRestart::Returned);
+        }
+        let current = AudioDefaults::read(list)?;
+        if expected_sink.is_some_and(|name| current.default_sink_name.as_deref() != Some(name))
+            || expected_source
+                .is_some_and(|name| current.default_source_name.as_deref() != Some(name))
+        {
+            return Ok(DevicesAfterRestart::DefaultsChanged);
+        }
+        Ok(DevicesAfterRestart::Returned)
     }
 }
 
 fn previous_device_names(
     kind: &str,
-    default: Option<String>,
+    default: Option<&str>,
     regular: fn(&str) -> bool,
     call: &mut impl FnMut(&[&str]) -> Result<Vec<u8>>,
 ) -> Result<Vec<String>> {
-    if let Some(name) = default.filter(|name| regular(name)) {
-        return Ok(vec![name]);
+    if let Some(name) = default {
+        return Ok(vec![name.into()]);
     }
     let mut names = list_device_names(kind, call)?;
     names.retain(|name| regular(name));
@@ -164,12 +203,13 @@ fn wait_for_devices(
     mut list: impl FnMut(&[&str]) -> Result<Vec<u8>>,
     mut retry: impl FnMut() -> bool,
 ) -> DevicesAfterRestart {
+    let mut last = DevicesAfterRestart::PreviousUnknown;
     loop {
-        if before.returned(&mut list) {
-            return DevicesAfterRestart::Returned;
+        if let Ok(observed) = before.after_restart(&mut list) {
+            last = observed;
         }
-        if !retry() {
-            return DevicesAfterRestart::WaitingForPrevious;
+        if last == DevicesAfterRestart::Returned || !retry() {
+            return last;
         }
     }
 }
@@ -322,9 +362,13 @@ mod tests {
         let mut retries = 0;
         let result = wait_for_devices(
             &before,
-            |args| match args[3] {
-                "sinks" => Ok(br#"[{"name":"usb_headset"}]"#.to_vec()),
-                "sources" => sources.pop_front().unwrap(),
+            |args| match args.last().copied() {
+                Some("info") => Ok(
+                    br#"{"default_source_name":"usb_mic","default_sink_name":"usb_headset"}"#
+                        .to_vec(),
+                ),
+                Some("sinks") => Ok(br#"[{"name":"usb_headset"}]"#.to_vec()),
+                Some("sources") => sources.pop_front().unwrap(),
                 _ => panic!("unexpected inventory query"),
             },
             || {
@@ -359,6 +403,63 @@ mod tests {
     }
 
     #[test]
+    fn returned_devices_do_not_confirm_a_changed_default() {
+        let before = PreviousDevices::read(|_| {
+            Ok(br#"{"default_source_name":"usb_mic","default_sink_name":"usb_headset"}"#.to_vec())
+        })
+        .unwrap();
+        let mut sinks = VecDeque::from([
+            Ok(br#"[{"name":"usb_headset"}]"#.to_vec()),
+            Err(Error::Timeout),
+        ]);
+        let mut retries = 0;
+        let result = wait_for_devices(
+            &before,
+            |args| match args.last().copied() {
+                Some("info") => Ok(
+                    br#"{"default_source_name":"laptop_mic","default_sink_name":"usb_headset"}"#
+                        .to_vec(),
+                ),
+                Some("sinks") => sinks.pop_front().unwrap(),
+                Some("sources") => Ok(br#"[{"name":"usb_mic"},{"name":"laptop_mic"}]"#.to_vec()),
+                _ => panic!("unexpected audio query"),
+            },
+            || {
+                retries += 1;
+                retries == 1
+            },
+        );
+        assert_eq!(result, DevicesAfterRestart::DefaultsChanged);
+        assert!(sinks.is_empty());
+    }
+
+    #[test]
+    fn waits_for_the_default_to_return_after_devices_reappear() {
+        let defaults = br#"{"default_source_name":"usb_mic","default_sink_name":"usb_headset"}"#;
+        let before = PreviousDevices::read(|_| Ok(defaults.to_vec())).unwrap();
+        let mut current = VecDeque::from([
+            Ok(
+                br#"{"default_source_name":"usb_mic","default_sink_name":"different_sink"}"#
+                    .to_vec(),
+            ),
+            Err(Error::Timeout),
+            Ok(defaults.to_vec()),
+        ]);
+        let result = wait_for_devices(
+            &before,
+            |args| match args.last().copied() {
+                Some("info") => current.pop_front().unwrap(),
+                Some("sinks") => Ok(br#"[{"name":"usb_headset"}]"#.to_vec()),
+                Some("sources") => Ok(br#"[{"name":"usb_mic"}]"#.to_vec()),
+                _ => panic!("unexpected audio query"),
+            },
+            || true,
+        );
+        assert_eq!(result, DevicesAfterRestart::Returned);
+        assert!(current.is_empty());
+    }
+
+    #[test]
     fn distinguishes_no_observable_devices_from_a_playback_only_session() {
         let none = PreviousDevices::read(|args| match args.last().copied() {
             Some("sinks") => Ok(br#"[{"name":"auto_null"}]"#.to_vec()),
@@ -378,9 +479,12 @@ mod tests {
         assert!(output_only.sources.is_empty());
         let result = wait_for_devices(
             &output_only,
-            |args| {
-                assert_eq!(args, ["--format=json", "list", "short", "sinks"]);
-                Ok(br#"[{"name":"hdmi"}]"#.to_vec())
+            |args| match args.last().copied() {
+                Some("info") => {
+                    Ok(br#"{"default_sink_name":"hdmi","default_source_name":null}"#.to_vec())
+                }
+                Some("sinks") => Ok(br#"[{"name":"hdmi"}]"#.to_vec()),
+                _ => panic!("unexpected audio query"),
             },
             || false,
         );

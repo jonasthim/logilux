@@ -223,8 +223,12 @@ impl App {
                         "Audio services restarted. Check sound settings for your previous input and output.".into(),
                         true,
                     ),
+                    Ok(DevicesAfterRestart::DefaultsChanged) => (
+                        "Default audio selection changed. Check the input and output in sound settings.".into(),
+                        true,
+                    ),
                     Ok(DevicesAfterRestart::PreviousUnknown) => (
-                        "Audio services restarted. Check that your input and output are available in sound settings.".into(),
+                        "Audio services restarted. Check your default input and output in sound settings.".into(),
                         false,
                     ),
                     Err(error) => (format!("Could not verify the audio restart. {error}"), true),

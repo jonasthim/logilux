@@ -1,3 +1,11 @@
+## Verify the default input and output after an audio restart
+
+When the previous devices reappear, Logilux checks whether they are still
+the default input and output. A changed selection points the user to sound
+settings. If the last inventory query times out, Logilux keeps the result
+of its last complete check.
+[Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
+
 ## Publish and verify 0.52.0
 
 All nine downloads matched their published digests. The public AppImage passed
