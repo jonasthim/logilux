@@ -1,6 +1,6 @@
-# GNOME Wayland text macro transport
+# Draft GNOME Wayland text macro transport
 
-The Macros page installs the bundled **Logilux Text Macros** GNOME Shell
+In the draft build, the Macros page installs the bundled **Logilux Text Macros** GNOME Shell
 extension into the current user's extensions directory. Sign out and back in
 so GNOME Shell discovers it, then enable it from GNOME Extensions. The existing **Allow text playback** action then asks
 GNOME Shell for permission. The Shell prompt assigns the grant to the

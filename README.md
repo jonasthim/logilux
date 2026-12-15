@@ -651,12 +651,12 @@ playback use `/dev/uinput`. The GNOME text prototype is in a draft.
 Tests found that a focus change can drop queued text or send a queued
 Return to the next window. [GNOME delivery tests](docs/research/2026-12-15-gnome-macro-transport.md#focus-changes-during-dispatch).
 
-From the CLI, use `logilux macros authorize-text`, then check for `"ready"`
+On KDE Wayland, use `logilux macros authorize-text`, then check for `"ready"`
 with `logilux macros text-status`. Use `logilux macros revoke-text` to
 remove access.
 [X11 text playback verification](docs/research/2026-12-14-x11-text-macros.md) ·
 [KDE Wayland playback verification](docs/research/2026-12-15-kde-wayland-text-macros.md) ·
-[GNOME text workflow](docs/research/2026-12-15-gnome-macro-transport.md).
+[GNOME text draft notes](docs/research/2026-12-15-gnome-macro-transport.md).
 
 To delete a macro that a saved profile references, remove its assignments and
 save the affected profiles first.
