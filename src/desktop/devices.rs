@@ -1,6 +1,11 @@
 use super::*;
 use egui::Sense;
 impl App {
+    fn refresh_gear(&mut self) {
+        self.refresh_device_access();
+        self.send(Request::Snapshot);
+    }
+
     pub(super) fn home(&mut self, ui: &mut egui::Ui) {
         use presentation::{HomeView, Section};
         let devices = self.editor.snapshot.devices.clone();
@@ -18,7 +23,7 @@ impl App {
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("↻  Refresh").clicked() {
-                    self.send(Request::Snapshot);
+                    self.refresh_gear();
                 }
                 let before = self.preferences.home_view;
                 widgets::segmented(
@@ -84,7 +89,7 @@ impl App {
                         }
                     }
                 } else if ui.button("Retry connection").clicked() {
-                    self.send(Request::Snapshot);
+                    self.refresh_gear();
                 }
             });
         } else if devices.is_empty() {
@@ -97,7 +102,7 @@ impl App {
                 );
                 ui.add_space(20.);
                 if ui.add(widgets::primary("Refresh devices")).clicked() {
-                    self.send(Request::Snapshot);
+                    self.refresh_gear();
                 }
                 ui.add_space(12.);
                 ui.label(label(format!(

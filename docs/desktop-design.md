@@ -900,8 +900,15 @@ intact. Success refreshes inventory and automatic getters; it never applies
 profile settings or restarts audio. Administrative masks are shown with their
 path for review. The GUI and session service stay unprivileged.
 
+Opening or refocusing Gear or Settings refreshes the installed policy status.
+Gear's **Refresh** checks policy along with devices. **Set up device access**
+checks again before asking for authentication so a package installed in the
+meantime clears the setup prompt. **Repair device access** remains available
+for reapplying a current policy.
+
 Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
-[Settings at 940×640](images/v0.8.4/device-access-settings-940.png).
+[Settings at 940×640](images/v0.8.4/device-access-settings-940.png) ·
+[Settings after refreshing an installed policy](images/device-access-current.png).
 
 Settings also offers **Repair device access** to reapply an installed policy
 after deferred activation, with explicit administrator authentication. A missing HID++ ownership socket

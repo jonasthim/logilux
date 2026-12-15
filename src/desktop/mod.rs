@@ -1366,7 +1366,7 @@ impl eframe::App for App {
             macro_recording::clipboard_shortcuts(ui.ctx());
         }
         self.reconcile_camera_preview(ui.ctx());
-        self.poll_device_access();
+        self.poll_device_access(ui.ctx().input(|input| input.focused));
         self.poll_portable_audio(ui.ctx());
         if let Some(d) = self
             .editor
