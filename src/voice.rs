@@ -118,11 +118,11 @@ impl SessionJob {
         pending_cleanup: &mut Vec<DirectCleanup>,
     ) -> Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(4);
-        let (input, compatible) = input_for_service(source, deadline, verify)?;
-        let availability = if compatible {
-            in_place::availability(helper, &input, config, deadline, &AtomicBool::new(false))?
-        } else {
+        let input = selected_input(source, deadline, verify)?;
+        let availability = if input.monitor {
             in_place::Availability::Unsupported
+        } else {
+            in_place::availability(helper, &input, config, deadline, &AtomicBool::new(false))?
         };
         if availability == in_place::Availability::Ready {
             return Ok(Self(SessionRoute::InPlace(Box::new(in_place::Job::start(
@@ -155,9 +155,9 @@ impl SessionJob {
         match &mut self.0 {
             SessionRoute::Virtual(job) => job.restart_verified(source, config, verify),
             SessionRoute::InPlace(job) => {
-                let (input, compatible) =
-                    input_for_service(source, Instant::now() + Duration::from_secs(1), verify)?;
-                if !compatible {
+                let input =
+                    selected_input(source, Instant::now() + Duration::from_secs(1), verify)?;
+                if input.monitor {
                     return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
                 }
                 job.restart(input, config)
@@ -395,29 +395,6 @@ fn selected_input(
         source,
         verify,
     )
-}
-
-fn input_for_service(
-    source: &str,
-    deadline: Instant,
-    verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
-) -> Result<(crate::capture::SourceTarget, bool)> {
-    let mut at_voice_rate = false;
-    let input = selected_input(source, deadline, |rows| {
-        verify(rows)?;
-        at_voice_rate = rows.iter().any(|row| {
-            row["name"] == source
-                && matches!(
-                    row["sample_specification"]
-                        .as_str()
-                        .and_then(|spec| spec.split_whitespace().last()),
-                    Some("44100Hz" | "48000Hz")
-                )
-        });
-        Ok(())
-    })?;
-    let compatible = at_voice_rate && !input.monitor;
-    Ok((input, compatible))
 }
 
 struct Replacement {

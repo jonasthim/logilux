@@ -199,29 +199,29 @@ monitors disabled, rather than your desktop's audio session:
 python3 tests/private_audio.py --out target/private-native-capture -- cargo test --locked --no-default-features --test native_capture_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-native-source -- cargo test --locked --no-default-features --test native_source_helper -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-native-helper -- cargo test --locked --no-default-features --test native_playback_helper -- --ignored --test-threads=1 --nocapture
-python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1 --skip service_applies_saved_microphone_profiles_on_the_original_input
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback -- cargo test --locked --no-default-features --test playback_route -- --ignored --test-threads=1 --nocapture
 python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
 ```
 
-To run the upgrade check against a previous public build, set
-`candidate_version` to the version under test and `audio_build` to the build
-output directory containing the app, helper and LADSPA module.
+Exercise direct microphone startup and restart at different source and graph
+rates with the matching LADSPA module in a second private audio session.
+The separate fixtures check which fallback reason survives Stop when the
+policy is missing or the graph rate is unsupported.
+Use your build output directory for `audio_build` if it differs from `target/debug`.
 
 ```sh
-python3 scripts/stage-release-baseline.py jonasthim/logilux "$candidate_version" target/release-upgrade-baseline
+cargo build --locked --package logilux-pipewire-dsp
+audio_build=$(realpath target/debug)
 LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
-  --out target/private-release-upgrade --wireplumber-eq-leases -- \
-  python3 tests/microphone_release_handoff.py target/release-upgrade-baseline/logilux \
-  "$audio_build/logilux" --check-idle-upgrade
+  --out target/private-voice-direct --wireplumber-eq-leases -- \
+  cargo test --locked --test voice_route \
+  service_applies_saved_microphone_profiles_on_the_original_input -- --ignored --exact
 ```
 
-The fixture checks the default profile values against the earlier build. Use
-`--expected-profile-schema NEW` to allow a specific schema number change.
-The fixture keeps every other saved value and verifies the unchanged recorder
-and routes. See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
+[Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
 
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
@@ -260,6 +260,25 @@ database, saved revisions, microphone isolation and daemon restart recovery.
 Headphones controls have separate [native UI acceptance](docs/research/2026-12-09-headphones-ui-acceptance.md).
 See the [backend acceptance](docs/research/2026-12-08-headphone-eq-acceptance.md)
 and [service acceptance](docs/research/2026-12-09-playback-service-acceptance.md) for actual audio boundaries.
+
+### Test a service upgrade
+
+To run the upgrade check against a previous public build, set
+`candidate_version` to the version under test and `audio_build` to the build
+output directory containing the app, helper and LADSPA module.
+
+```sh
+python3 scripts/stage-release-baseline.py jonasthim/logilux "$candidate_version" target/release-upgrade-baseline
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-release-upgrade --wireplumber-eq-leases -- \
+  python3 tests/microphone_release_handoff.py target/release-upgrade-baseline/logilux \
+  "$audio_build/logilux" --check-idle-upgrade
+```
+
+The fixture checks the default profile values against the earlier build. Use
+`--expected-profile-schema NEW` to allow a specific schema number change.
+The fixture keeps every other saved value and verifies the unchanged recorder
+and routes. See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
 
 ## Keep documentation current
 

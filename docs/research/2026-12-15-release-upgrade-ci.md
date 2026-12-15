@@ -22,6 +22,10 @@ host and in an isolated Arch session, moving from service protocol 28 to 29
 with profile schema 11. A separate local run upgraded the published 0.45.0
 archive to a 0.46.0 build from main and passed both checks with protocols 27
 and 29. The tests used synthetic microphones and generated profiles.
+A disposable Arch container also built and installed the public 0.46.0 AUR
+recipe from its verified assets. The installed package passed the same
+checks against the public 0.45.0 baseline, through service protocols 27
+and 28. Removing the package cleared the staged executable and audio policy.
 Physical audio acceptance remains separate.
 [0.46.0 baseline](https://github.com/jonasthim/logilux/releases/tag/v0.46.0)
 · [0.47.0 candidate](https://github.com/jonasthim/logilux/pull/236).

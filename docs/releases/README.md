@@ -43,8 +43,9 @@ The release workflow pins Node.js 24 versions of the cache and artifact
 actions. The package build uploads its files as an archived workflow
 artifact. The publication jobs download that artifact before publishing
 to GitHub or AUR. [GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
-Pull requests affecting packaging build and install packages and exercise the
-GUI with synthetic devices and private IPC, without publication or AUR secrets.
+Pull requests affecting packaging or direct microphone routing build and
+install packages and exercise the GUI with synthetic devices and private IPC.
+The preview also checks microphone routing and recovery with generated audio.
 Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
