@@ -1,5 +1,13 @@
 ## Verify the published 0.47.0 release
 
+## Connect text macros to the GNOME input method
+
+GNOME Wayland gains an opt-in Shell extension and a service transport for
+existing text macros. A grant belongs to the requesting session connection
+and ends on revocation, disconnect or screen lock. Playback checks the
+focused window and eligible input method while keeping Return and Tab as
+key events. [GNOME transport](research/2026-12-15-gnome-macro-transport.md).
+
 All nine downloads matched their published digests. The public AppImage
 replaced the old 0.46.0 daemon and kept the generated profile and recording.
 The published audio files match the preview that passed Dilla on the

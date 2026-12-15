@@ -279,7 +279,10 @@ fn a_closed_or_revoked_session_stops_later_keys() {
     closed.tap(64).unwrap();
     block_on(fixture.server.emit_signal(
         None::<&str>,
-        &closed.path,
+        match &closed.route {
+            SessionRoute::Portal(path) => path,
+            SessionRoute::Gnome => panic!("the mock portal returned a GNOME session"),
+        },
         SESSION,
         "Closed",
         &(Reply::new(),),
