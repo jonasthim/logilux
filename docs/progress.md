@@ -394,6 +394,11 @@ The local archive rehearsal preserved all nine 0.53.0 files and fixture
 permissions, and both unpack steps rejected a damaged archive. The Fedora
 target installed the published RPM, ran the GUI fixture and removed the
 package in a disposable container.
+The first hosted matrix passed Fedora, Arch and AppImage administrator
+checks. Both Ubuntu runners reached the runtime tests and found the fixture
+manifest missing. The build now includes the entire fixture directory.
+The repaired archive passed all 12 runtime fixture checks locally using the
+verified 0.53.0 AppImage runtime.
 [Release procedure](releases/README.md).
 
 ## Verify the published 0.53.0 downloads and active upgrade

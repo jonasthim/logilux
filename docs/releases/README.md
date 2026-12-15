@@ -53,8 +53,9 @@ up a release. Publication requires a successful build, and the AUR job also
 requires successful GitHub publication.
 The release workflow pins Node.js 24 versions of the cache and artifact
 actions. The build uploads `logilux-package-validation` with the packages,
-compiled fixtures and upgrade baseline. The package matrix verifies its
-checksum and the release file checksums before running. After validation,
+compiled fixtures and upgrade baseline. The AppImage runtime fixtures travel
+as a directory with their manifest and all companion images. Each package job
+verifies the archive digest and release file checksums before running. After validation,
 the staging job uploads `logilux-release`. GitHub publication reads that
 artifact, and the AUR job reads the published recipe.
 [GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
