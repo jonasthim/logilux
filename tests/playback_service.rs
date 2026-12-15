@@ -1341,11 +1341,18 @@ fn direct_surround_retains_its_curve_after_graph_rate_changes() {
     verify_surround_formats(SurroundStart::ClockChanges);
 }
 
+#[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn direct_surround_accepts_51_side_channels_on_the_original_output() {
+    verify_surround_formats(SurroundStart::SideChannels);
+}
+
 enum SurroundStart {
     Export,
     Direct,
     ClockChanges,
     LateHelper,
+    SideChannels,
 }
 
 fn verify_surround_formats(mode: SurroundStart) {
@@ -1378,7 +1385,9 @@ fn verify_surround_formats(mode: SurroundStart) {
         assert!(clock.set("48000").success());
         clock
     });
-    let direct = matches!(mode, SurroundStart::Direct | SurroundStart::ClockChanges);
+    let side_channels = matches!(mode, SurroundStart::SideChannels);
+    let direct =
+        side_channels || matches!(mode, SurroundStart::Direct | SurroundStart::ClockChanges);
     let wrap_helper = |script: &str| {
         let directory = tempfile::tempdir().unwrap();
         let helper = directory.path().join("helper");
@@ -1487,14 +1496,20 @@ exec "$folder/real-helper" "$@"
     for (layout, positions) in [
         (
             PlaybackLayout::Surround51,
-            "front-left,front-right,front-center,lfe,rear-left,rear-right",
+            if side_channels {
+                "front-left,front-right,front-center,lfe,side-left,side-right"
+            } else {
+                "front-left,front-right,front-center,lfe,rear-left,rear-right"
+            },
         ),
         (
             PlaybackLayout::Surround71,
             "front-left,front-right,front-center,lfe,rear-left,rear-right,side-left,side-right",
         ),
     ] {
-        if clock.is_some() && layout != PlaybackLayout::Surround71 {
+        if (clock.is_some() && layout != PlaybackLayout::Surround71)
+            || (side_channels && layout != PlaybackLayout::Surround51)
+        {
             continue;
         }
         settings.playback_layout = layout;
@@ -1530,7 +1545,7 @@ exec "$folder/real-helper" "$@"
         };
         let duration = match mode {
             SurroundStart::ClockChanges => 22,
-            SurroundStart::Direct => 12,
+            SurroundStart::Direct | SurroundStart::SideChannels => 12,
             _ => 4,
         };
         let frames: Vec<_> = (0..source_rate * duration)

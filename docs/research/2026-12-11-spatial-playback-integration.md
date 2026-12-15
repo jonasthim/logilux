@@ -266,3 +266,33 @@ passes through an unsupported 32 kHz clock, keeps the original routing,
 and recovers the applied gains at 96, 44.1, 88.2 and 48 kHz.
 
 Physical playback and higher graph rates remain open.
+
+### Windows audio client under Wine
+
+A generated WASAPI client queried the selected endpoint and played float32
+PCM using Wine 11.23 on a private PipeWire 1.6.12 session. The regular
+synthetic headset output reported two channels at 48 kHz. A strict shared-mode
+request for 7.1 failed with `AUDCLNT_E_UNSUPPORTED_FORMAT`. With
+`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, Wine presented the explicitly requested
+5.1 or 7.1 channels to PipeWire on that same endpoint. The 5.1 request used
+the side pair (`0x60f`). Logilux's direct policy previously required the
+rear pair, opened a virtual output and left the already playing side-channel
+stream downmixed on the regular output.
+[WASAPI format negotiation](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-isformatsupported).
+
+The development policy accepts either full 5.1 mask and connects the observed
+surround pair to the existing 5.1 binaural inputs. The same Wine probe then
+confirmed the direct attachment and measured both test tones on both ears
+of the regular headset output, with the nearer ear about 2.7 and 3.6 times
+as strong for the two tones. The existing direct 7.1 layout also produced
+directional PCM for all four surround channels. The native regression uses
+an explicit side-channel stream, applies a gain change, and verifies that the
+route, stream and last applied curve survive a move away and back.
+
+In separate runs, the same WASAPI client discovered six or eight channels
+on the intended **Logilux Headphones** export. Opening the advertised mix
+format produced directional audio on the selected stereo sink in both cases.
+These checks use synthetic endpoints and an isolated Wine prefix. Windows
+games that choose their format from the advertised endpoint still need a
+multichannel endpoint. Physical listening and individual game compatibility
+remain open.

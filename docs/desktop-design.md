@@ -663,8 +663,9 @@ running revision.
 Starting in 0.23.0, the same guidance applies to 5.1 and 7.1 when the service
 verifies an already playing stream on the selected headset. Starting without
 a compatible stream uses the multichannel export and displays the existing
-virtual-output guidance. Both routes use the same format, profile, Update
-and Stop controls.
+virtual-output guidance. The development build uses the same **5.1 surround**
+selection for a stream with side or rear surround channels. Both routes use
+the same format, profile, Update and Stop controls.
 
 Headphones shows **Waiting for a matching surround stream** if the stream
 leaves the selected output. **Checking the surround connection…** appears if
