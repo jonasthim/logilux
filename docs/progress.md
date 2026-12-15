@@ -1,3 +1,12 @@
+## Restore automatic discovery after the device-event socket stops
+
+The desktop retries the udev subscription and keeps periodic discovery
+available between attempts. A kernel event queue overflow invalidates the
+cached readings and requires a fresh inventory. The worker fixture exercises
+both startup failure and runtime recovery. It also checks that a second USB
+event invalidates an in-flight recovery snapshot and that Stop still works.
+[Device-event recovery evidence](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+
 ## Measure character voices in an open Firefox recording
 
 Firefox 162.0 kept the original default microphone and the same recording

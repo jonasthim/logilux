@@ -206,20 +206,11 @@ pub(super) fn spawn(
     std::thread::Builder::new()
         .name("logilux-service".into())
         .spawn(move || {
-            // Subscribe before the first snapshot: devices arriving during discovery
-            // remain queued on the monitor rather than slipping through startup.
-            let monitor = match hotplug::Monitor::new() {
-                Ok(monitor) => Some(monitor),
-                Err(error) => {
-                    eprintln!("Device events unavailable; using periodic discovery: {error}");
-                    None
-                }
-            };
             let client = Client::new(&state);
             run_worker(
                 rx,
                 wake,
-                monitor,
+                hotplug::Monitor::new,
                 out,
                 (Duration::from_secs(3), Some(background)),
                 |command| {
@@ -263,9 +254,20 @@ struct HotplugState<M> {
     pending: hotplug::Debounce,
     topology: TopologyChanges,
     failed: bool,
+    recovering_inventory: bool,
     generation: u64,
 }
 impl<M: DeviceMonitor> HotplugState<M> {
+    fn invalidate_inventory(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.recovering_inventory = true;
+        self.topology = TopologyChanges {
+            all: true,
+            ..Default::default()
+        };
+        self.pending = Default::default();
+    }
+
     fn consume(&mut self, changed: io::Result<Vec<DeviceChange>>) -> bool {
         match changed {
             Ok(changes) if !changes.is_empty() => {
@@ -278,14 +280,10 @@ impl<M: DeviceMonitor> HotplugState<M> {
             }
             Ok(_) => false,
             Err(error) => {
-                self.generation = self.generation.wrapping_add(1);
                 eprintln!("Device events stopped; using periodic discovery: {error}");
                 self.monitor = None;
                 self.failed = true;
-                self.topology = TopologyChanges {
-                    all: true,
-                    ..Default::default()
-                };
+                self.invalidate_inventory();
                 true
             }
         }
@@ -337,17 +335,28 @@ struct PendingFirmware {
 fn run_worker<M: DeviceMonitor>(
     rx: Receiver<WorkerCommand>,
     mut wake: UnixStream,
-    monitor: Option<M>,
+    mut subscribe: impl FnMut() -> io::Result<M>,
     out: Sender<Event>,
     (interval, background): (Duration, Option<BackgroundFirmware>),
     mut execute: impl FnMut(WorkerCommand) -> Result<Response, Failure>,
     repaint: impl Fn(),
 ) {
+    // Subscribe before the first snapshot, including after a lost socket.
+    let monitor = subscribe()
+        .inspect_err(|error| {
+            eprintln!("Device events unavailable; using periodic discovery: {error}");
+        })
+        .ok();
+    let mut next_subscribe = Instant::now();
+    if monitor.is_none() {
+        next_subscribe += interval;
+    }
     let mut hotplug = HotplugState {
         monitor,
         pending: Default::default(),
         topology: Default::default(),
         failed: false,
+        recovering_inventory: false,
         generation: 0,
     };
     let publish = |pending, result| {
@@ -405,8 +414,13 @@ fn run_worker<M: DeviceMonitor>(
             let drained = hotplug.drain();
             drained || !hotplug.topology.empty()
         };
+        let recovery_snapshot =
+            hotplug.recovering_inventory && matches!(&pending, None | Some(Request::Snapshot));
+        let generation = hotplug.generation;
         let mut result = if queued_change {
             Err("Device topology changed before this adjustment; refresh controls before continuing.".into())
+        } else if device_bound && hotplug.recovering_inventory {
+            Err("Refreshing device inventory after an interruption. Try again when the device is ready.".into())
         } else {
             execute(WorkerCommand::Request(
                 pending.clone().unwrap_or(Request::Snapshot),
@@ -416,6 +430,19 @@ fn run_worker<M: DeviceMonitor>(
             let drained = hotplug.drain();
             drained || !hotplug.topology.empty()
         };
+        if recovery_snapshot {
+            hotplug.drain();
+            if hotplug.generation != generation {
+                result = Err(
+                    "Device topology changed during this refresh; checking devices again.".into(),
+                );
+            } else if matches!(&result, Ok(Response::Snapshot(_))) {
+                hotplug.recovering_inventory = false;
+            }
+            if !hotplug.publish(&out) {
+                return false;
+            }
+        }
         if queued_change || changed {
             // Reject conservatively even for a simultaneous change on another
             // interface: no observation from before queued hotplug becomes fresh.
@@ -437,6 +464,14 @@ fn run_worker<M: DeviceMonitor>(
     let mut firmware: Option<PendingFirmware> = None;
 
     loop {
+        if hotplug.monitor.is_none() && Instant::now() >= next_subscribe {
+            next_subscribe = Instant::now() + interval;
+            if let Ok(monitor) = subscribe() {
+                hotplug.monitor = Some(monitor);
+                hotplug.invalidate_inventory();
+                next_status = Instant::now();
+            }
+        }
         if std::mem::take(&mut hotplug.failed) {
             next_status = Instant::now();
         }
@@ -479,7 +514,7 @@ fn run_worker<M: DeviceMonitor>(
                     Err("A firmware update check is already running.".into())
                 } else {
                     hotplug.drain();
-                    if !hotplug.topology.empty() {
+                    if hotplug.recovering_inventory || !hotplug.topology.empty() {
                         if !hotplug.publish(&out) {
                             return;
                         }
@@ -542,7 +577,9 @@ fn run_worker<M: DeviceMonitor>(
         let deadline = hotplug
             .pending
             .deadline()
-            .map_or(next_status, |due| due.min(next_status));
+            .into_iter()
+            .chain(hotplug.monitor.is_none().then_some(next_subscribe))
+            .fold(next_status, Instant::min);
         let mut descriptors = [
             libc::pollfd {
                 fd: wake.as_raw_fd(),
@@ -629,6 +666,14 @@ mod tests {
             }
         }
     }
+    fn monitor_once(monitor: UnixDatagram) -> impl FnMut() -> io::Result<FakeMonitor> {
+        let mut monitor = Some(FakeMonitor(monitor));
+        move || monitor.take().ok_or_else(monitor_unavailable)
+    }
+
+    fn monitor_unavailable() -> io::Error {
+        io::Error::other("fixture monitor unavailable")
+    }
     type Fixture = (
         RequestSender,
         Receiver<Event>,
@@ -647,7 +692,7 @@ mod tests {
             run_worker(
                 rx,
                 wake,
-                Some(FakeMonitor(monitor)),
+                monitor_once(monitor),
                 out,
                 (interval, None),
                 move |command| {
@@ -680,7 +725,7 @@ mod tests {
         run_worker::<FakeMonitor>(
             rx,
             wake,
-            None,
+            || Err(monitor_unavailable()),
             out,
             (Duration::from_secs(60), None),
             |command| {
@@ -733,7 +778,7 @@ mod tests {
             run_worker(
                 rx,
                 wake,
-                Some(FakeMonitor(monitor)),
+                monitor_once(monitor),
                 out,
                 (Duration::from_secs(60), Some(background)),
                 |command| match expected_request(command) {
@@ -932,7 +977,7 @@ mod tests {
             run_worker(
                 rx,
                 wake,
-                Some(FakeMonitor(monitor)),
+                monitor_once(monitor),
                 out,
                 (Duration::from_secs(60), None),
                 move |command| {
@@ -1041,7 +1086,7 @@ mod tests {
             run_worker(
                 rx,
                 wake,
-                Some(FakeMonitor(monitor)),
+                monitor_once(monitor),
                 out,
                 (Duration::from_secs(60), None),
                 move |command| {
@@ -1136,6 +1181,171 @@ mod tests {
         );
         assert!(command_seen);
     }
+
+    #[test]
+    fn event_subscription_retries_after_startup_failure() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let (subscribed, subscription) = mpsc::channel();
+        let join = std::thread::spawn(move || {
+            let mut attempts = [Err(monitor_unavailable()), Ok(FakeMonitor(monitor))].into_iter();
+            run_worker(
+                rx,
+                wake,
+                move || {
+                    let result = attempts.next().unwrap();
+                    if result.is_ok() {
+                        subscribed.send(()).unwrap();
+                    }
+                    result
+                },
+                out,
+                (Duration::from_millis(40), None),
+                |_| Ok(Response::Snapshot(Box::default())),
+                || {},
+            );
+        });
+        let next = || events.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Ok(_)
+            }
+        ));
+        subscription.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            next(),
+            Event::DevicesChanged(TopologyChanges { all: true, .. })
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Ok(_)
+            }
+        ));
+        trigger.send(&[1]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Event::DevicesChanged(changes) = next() {
+                assert!(!changes.all);
+                assert_eq!(changes.nodes, [PathBuf::from("/dev/fixture")]);
+                break;
+            }
+            assert!(Instant::now() < deadline);
+        }
+        drop(tx);
+        join.join().unwrap();
+    }
+
+    #[test]
+    fn reconnects_and_rejects_inventory_from_before_a_new_usb_event() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, lost) = UnixDatagram::pair().unwrap();
+        let (replacement, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        replacement.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let (reading, entered) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let join = std::thread::spawn(move || {
+            let mut attempts = [monitor, replacement].into_iter();
+            let mut snapshots = 0;
+            run_worker(
+                rx,
+                wake,
+                move || {
+                    attempts
+                        .next()
+                        .map(FakeMonitor)
+                        .ok_or_else(monitor_unavailable)
+                },
+                out,
+                (Duration::from_secs(60), None),
+                move |command| match expected_request(command) {
+                    Request::Snapshot => {
+                        snapshots += 1;
+                        if snapshots == 2 {
+                            reading.send(()).unwrap();
+                            resume.recv_timeout(Duration::from_secs(2)).unwrap();
+                        }
+                        Ok(Response::Snapshot(Box::default()))
+                    }
+                    Request::StopMicrophone => Ok(Response::Message("stopped".into())),
+                    other => panic!("Stale device adjustment reached the service: {other:?}"),
+                },
+                || {},
+            );
+        });
+        let next = || events.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Ok(_)
+            }
+        ));
+        lost.send(&[255]).unwrap();
+        assert!(matches!(
+            next(),
+            Event::DevicesChanged(TopologyChanges { all: true, .. })
+        ));
+        entered.recv_timeout(Duration::from_secs(2)).unwrap();
+        trigger.send(&[1]).unwrap();
+        tx.send(wheel_range_request()).unwrap();
+        tx.send(Request::StopMicrophone).unwrap();
+        release.send(()).unwrap();
+        assert!(matches!(
+            next(),
+            Event::DevicesChanged(TopologyChanges { all: false, .. })
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Err(_)
+            }
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: Some(Request::AdjustWheel { .. }),
+                result: Err(_)
+            }
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: Some(Request::StopMicrophone),
+                result: Ok(_)
+            }
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Ok(_)
+            }
+        ));
+        trigger.send(&[1]).unwrap();
+        assert!(matches!(
+            next(),
+            Event::DevicesChanged(TopologyChanges { all: false, .. })
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Ok(_)
+            }
+        ));
+        drop(tx);
+        join.join().unwrap();
+    }
+
     #[test]
     fn topology_metadata_coalesces_duplicates_and_overflow_requests_full_invalidation() {
         let mut changes = TopologyChanges::default();
