@@ -206,6 +206,20 @@ python3 tests/private_audio.py --out target/private-playback -- cargo test --loc
 python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
 ```
 
+To exercise late policy loading, build the matching desktop app, audio
+helper and LADSPA module. Start a private session without the bundled audio
+component. The fixture loads one copy after recording starts, then checks
+that duplicate policy markers are rejected.
+
+```sh
+cargo build --locked --all-features -p logilux -p logilux-pipewire-dsp
+audio_build=$(realpath target/debug)
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-policy-activation -- \
+  python3 tests/microphone_policy_late_activation.py "$audio_build/logilux-audio"
+```
+
+[Policy ownership verification](docs/research/2026-12-15-wireplumber-policy-ownership.md).
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
 integration targets in the guarded Ubuntu 22.04 container, after compilation and

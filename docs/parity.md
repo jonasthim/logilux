@@ -70,6 +70,11 @@ Linux kernels verify the error and the empty inventory. Physical receiver
 behavior remains open.
 [Receiver rejection evidence](research/2026-12-12-lightspeed-pairing-reference.md#receiver-rejection-reasons).
 
+The development audio helper reports a policy conflict if separate PipeWire
+metadata objects advertise the same Logilux effect. A private session with
+an existing recorder measured direct microphone effects after loading a
+separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
+
 Switching between compatible direct microphone inputs keeps the verified
 replacement after the previous helper is reaped on timeout. Worker tests and
 a private PipeWire server cover the handoff, retained recorders and Stop.

@@ -17,6 +17,7 @@ name: Release packages
       - 'tests/microphone_leases.py'
       - 'tests/microphone_endpoint_recovery.py'
       - 'tests/wireplumber_eq_recovery.py'
+      - 'tests/microphone_policy_late_activation.py'
       - 'examples/pipewire_policy_client.rs'
       - 'tests/test_private_audio.py'
       - 'tests/compiled_audio.py'
