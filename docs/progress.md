@@ -16,6 +16,15 @@ old service lock without a socket reproduced the same startup failure. The
 startup path now waits for the lock or connects to an instance that becomes
 available during that wait. A private CLI test verifies the restart window.
 
+## Verify the published 0.46.0 release
+
+All nine downloads matched their published digests. The public AppImage
+replaced the old 0.45.0 service and preserved the generated profile. Private
+verification confirmed the microphone handoff and signed firmware installation,
+including recovery when the firmware reply is lost. Dilla passed on its
+original input and output at 48 and 96 kHz. The public AUR recipe passed
+staging. [Release verification](research/2026-12-15-0.46.0-release-acceptance.md).
+
 ## Verify the published 0.45.0 release
 
 All nine downloads matched their published digests. The public AppImage
