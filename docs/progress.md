@@ -1,3 +1,10 @@
+## Check wheel buttons and D-pad directions
+
+The Wheel inputs panel shows held game-controller buttons and D-pad
+directions on the selected wheel. The check uses the driver’s current
+state and keeps the existing read-only connection checks.
+[Wheel button verification](research/2026-12-15-live-wheel-inputs.md#wheel-buttons-and-d-pad).
+
 ## Adjust wheel centering spring strength
 
 The Device page reads the centering spring strength from the bound

@@ -152,6 +152,12 @@ appear when the driver reports separate axes. In combined mode, the panel
 shows steering and prompts the user to select separate axes to test each pedal.
 [Synthetic live inputs](images/wheel-inputs/wheel-inputs-live.png)
 
+Hold a wheel button or D-pad direction to check its live state. The panel
+shows the held controls and clears them after release. Button numbers
+follow the driver’s advertised game-controller order.
+[Synthetic wheel button check](images/wheel-inputs/wheel-buttons-held.png)
+
+
 For drivers that expose centering, the Device page shows the current spring
 strength. **New spring strength** edits a draft. **Apply spring strength**
 writes that setting and updates the current value after the driver confirms

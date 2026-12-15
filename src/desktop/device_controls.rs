@@ -858,6 +858,20 @@ impl App {
                         ui.label("The driver hasn't reported the pedal mode.");
                     }
                 }
+                if let Some(buttons) = &sample.buttons {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Wheel buttons");
+                        if buttons.is_empty() {
+                            ui.label(
+                                RichText::new("Hold a button or D-pad direction to check it.")
+                                    .color(MUTED),
+                            );
+                        }
+                        for button in buttons {
+                            ui.label(RichText::new(button.label()).color(ACCENT));
+                        }
+                    });
+                }
             }
             Some(Err(issue)) => {
                 ui.colored_label(CAUTION, issue);

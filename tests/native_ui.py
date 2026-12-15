@@ -107,7 +107,7 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
  if os.environ.get('QA_MODE')=='wheel_inputs':
   snapshot['wheels'][g29['id']]['pedal_mode']='separate'
   snapshot['wheel_input_fixture']={
-   g29['id']:{'pedals':'Separate','axes':[
+   g29['id']:{'pedals':'Separate','buttons':[],'axes':[
     {'axis':'Steering','percent':50},{'axis':'Accelerator','percent':0},
     {'axis':'Brake','percent':56},{'axis':'Clutch','percent':0},
    ]},
