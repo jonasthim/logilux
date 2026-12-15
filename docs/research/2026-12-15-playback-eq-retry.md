@@ -39,3 +39,8 @@ error and used the enabled Start control after retirement. The full X11
 sequence also passed at 940 × 640, where the direct output guidance is now
 above the graph. The screenshots use a synthetic headset.
 [Headphones design and screenshot](../desktop-design.md#headphones-09-candidate).
+
+The routing guidance moved the surround-format menu while EQ was running.
+The saved-format and direct-surround fixtures now open the menu from its
+label and check the same saved format, restart and update requests. Both
+fixtures passed on private X11 and Weston sessions.

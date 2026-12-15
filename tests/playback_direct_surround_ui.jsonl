@@ -1,7 +1,7 @@
 {"action":"route","query":"pro x 2 headphones"}
 {"action":"assert_text","contains":["Playback EQ","PLAYBACK FORMAT","Stereo"]}
-{"action":"click","x":590,"y":645}
-{"action":"click","x":590,"y":726}
+{"action":"click_text","text":"PLAYBACK FORMAT","offset":[100,0]}
+{"action":"click_text","text":"5.1 surround"}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_playback_eq","layout":"Surround51","gains":[0,0,0,0,0,0,0,0,0,0]}
 {"action":"click_text","text":"Start EQ"}
