@@ -18,6 +18,17 @@ at 176.4 and 192 kHz. The isolated 30 kHz tone produced less than 0.09%
 alias at 18 kHz on each of the four graphs.
 [Conversion and full-preset measurements](research/2026-12-15-microphone-source-rates.md#upper-passband-on-fast-graphs).
 
+## Keep 5.1 side-channel playback on the regular output
+
+A 5.1 WASAPI stream through Wine remained downmixed on its original output
+while Logilux started a separate export. Direct surround now accepts both
+standard 5.1 pairs and maps the side-labelled pair to the 5.1 renderer.
+A second run kept the explicitly opened Wine stream on the original stereo
+output and measured directional audio there. A client using the endpoint's
+advertised mix format still discovers six or eight channels through
+**Logilux Headphones**.
+[WASAPI and generated playback checks](research/2026-12-11-spatial-playback-integration.md#windows-audio-client-under-wine).
+
 ## Verify an open browser call and live camera edits
 
 A local Chrome WebRTC call stayed open as Logilux started microphone
@@ -807,6 +818,17 @@ curve after WirePlumber confirms that the graph has detached. The same player
 resumes that curve when it returns to the selected output. The saved update
 can then be applied and verified on the existing session.
 [Surround update verification](research/2026-12-11-spatial-playback-integration.md#moving-during-an-eq-update).
+
+## Keep direct surround on more PipeWire graph rates
+
+The released DSP refused 44.1 and 96 kHz graph rates, so a matching
+player on the selected headset fell back to the virtual output. The
+development DSP converts the measured filters at setup and runs on
+44.1, 48, 88.2 or 96 kHz graphs. Private service tests measure both
+surround layouts on the original output. Changing the clock during a
+7.1 recording now verifies the same player's reattached graph and last
+applied curve.
+[Graph rate verification](research/2026-12-11-spatial-playback-integration.md#surround-on-other-graph-rates).
 
 ## Verify direct surround when WirePlumber restarts
 

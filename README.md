@@ -508,9 +508,14 @@ verify that the previous EQ graph has been removed.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
-settings. Starting in 0.23.0, Logilux can process a matching 48 kHz surround
-stream already playing through the selected headset when you start EQ.
-On compatible PipeWire and WirePlumber, that stream keeps its current output.
+settings. On compatible PipeWire and WirePlumber versions, a matching
+surround stream already playing through the selected headset keeps its
+current output when you start EQ. The development build supports direct
+surround on 44.1, 48, 88.2 and 96 kHz PipeWire graphs. If the graph switches
+between these rates while a matching stream stays on the headset, Logilux
+rechecks the new graph and restores the last applied curve.
+The development build accepts 5.1 streams with either side or rear surround
+channels, including explicit 5.1 side-channel playback through Wine.
 When the app or game needs to discover a multichannel device, start EQ before
 playing and select **Logilux Headphones**. Logilux sends the binaural mix to
 the headset's stereo output. Logilux waits for PipeWire to confirm direct surround on the selected
