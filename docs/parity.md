@@ -162,6 +162,13 @@ A camera preview verifies the USB connection from its reservation before and
 after opening the capture node. A replacement with the same catalogue ID needs
 a new preview reservation. [Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
 
+When the active V4L2 descriptor reports that its device disappeared, the
+development helper releases mapped buffers and drops the old restoration
+state. The preview can be started again on the current connection.
+Scripted driver and generated X11 and Wayland checks cover this path.
+Physical unplug and replug during capture remain open.
+[Preview disconnect verification](research/2026-12-15-camera-preview-disconnect.md).
+
 The direct surround startup tests cover a late audio helper, a temporarily
 missing attachment receipt and a failed release. The worker proceeds to the
 multichannel export after a verified release.

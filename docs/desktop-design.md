@@ -497,6 +497,14 @@ and choose **Retry preview**. The next attempt records the new connection.
 
 [Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
 
+When a running preview loses its capture device, the disconnect error clears
+the image. Reconnect the camera and use **Retry preview** if Image is still
+open, or open Image and choose **Start preview** again.
+
+![Retry after disconnecting a generated webcam preview](images/camera-preview-disconnected.png)
+
+[Disconnect recovery verification](research/2026-12-15-camera-preview-disconnect.md).
+
 Starting preview picks a rate from the Linux driver's advertised intervals
 for the negotiated format. Drivers without interval enumeration use their
 own rate. [Camera preview negotiation](research/2026-12-11-preview-frame-intervals.md)

@@ -1,3 +1,11 @@
+## Release camera preview buffers after device removal
+
+A simulated V4L2 disconnect reproduced a preview cleanup failure with
+`ENODEV`. The capture owner now stops issuing ioctls to the removed device
+and still unmaps its local buffers. The preview clears the image and offers
+Retry. The driver fixture and generated desktop checks verify cleanup and
+the next preview. [Disconnect verification](research/2026-12-15-camera-preview-disconnect.md).
+
 ## Publish and verify 0.50.0
 
 The stable workflow published the tested release commit after the audio and
