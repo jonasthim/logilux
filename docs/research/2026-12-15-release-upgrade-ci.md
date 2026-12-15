@@ -54,3 +54,8 @@ All audio in these checks was generated.
 Physical audio acceptance remains separate.
 [0.46.0 baseline](https://github.com/jonasthim/logilux/releases/tag/v0.46.0)
 · [0.47.0 candidate](https://github.com/jonasthim/logilux/pull/236).
+
+The downloaded 0.53.0 AppImage also passed idle and active replacement with
+the later combined 0.54.0 build. The same private recorder measured Robot on
+both services and dry audio between them.
+[Combined build rehearsal](2026-12-15-0.54.0-private-rehearsal.md).
