@@ -1,11 +1,12 @@
-## Verify the published 0.46.0 release
+## Keep direct microphone recovery visible after Stop
 
-All nine downloads matched their published digests. The public AppImage
-replaced the old 0.45.0 service and preserved the generated profile. Private
-verification confirmed the microphone handoff and signed firmware installation,
-including recovery when the firmware reply is lost. Dilla passed on its
-original input and output at 48 and 96 kHz. The public AUR recipe passed
-staging. [Release verification](research/2026-12-15-0.46.0-release-acceptance.md).
+The Microphone page remembers when its last start needed the virtual input
+because WirePlumber had yet to load the Logilux policy. After Stop, native
+packages keep the sign-out instructions visible and the AppImage keeps its
+direct audio setup shortcut. X11 and Wayland verified the stopped state. The
+installed 0.45.0 package also passed Dilla’s generated microphone test at 48
+and 96 kHz on the original input and output in a fresh private audio session.
+[Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
 ## Wait for service cleanup before relaunching
 
@@ -14,6 +15,15 @@ when its CLI tried to relaunch the service between test phases. Holding the
 old service lock without a socket reproduced the same startup failure. The
 startup path now waits for the lock or connects to an instance that becomes
 available during that wait. A private CLI test verifies the restart window.
+
+## Verify the published 0.46.0 release
+
+All nine downloads matched their published digests. The public AppImage
+replaced the old 0.45.0 service and preserved the generated profile. Private
+verification confirmed the microphone handoff and signed firmware installation,
+including recovery when the firmware reply is lost. Dilla passed on its
+original input and output at 48 and 96 kHz. The public AUR recipe passed
+staging. [Release verification](research/2026-12-15-0.46.0-release-acceptance.md).
 
 ## Verify the published 0.45.0 release
 
