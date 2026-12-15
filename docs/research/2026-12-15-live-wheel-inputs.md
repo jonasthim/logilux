@@ -34,3 +34,25 @@ The wheel input request uses IPC 31. Profile storage is unchanged.
 
 Physical steering and pedal measurements, calibration, force feedback and
 controls on separately connected pedal adapters remain open.
+
+
+## Wheel buttons and D-pad
+
+Hold a wheel button or D-pad direction while the Wheel inputs panel is
+open. Pressed wheel buttons use numbers in the driver's game-controller
+order. Digital and analog D-pad directions use the same labels, so a
+driver that reports a direction twice shows one entry.
+[Logitech G923 guide](https://www.logitech.com/assets/70204/g923_wheel_and_pedals_for_pc_qsg.pdf#page=11) ·
+[Linux gamepad event conventions](https://docs.kernel.org/input/gamepad.html#events)
+
+The button state query runs on the same connection-checked input node
+as the steering read. It first verifies that the node advertises only
+game-controller buttons. If a node also advertises keyboard or mouse
+keys, Logilux skips its button bitmap and uses the D-pad axes when
+present. Samples describe the controls held at the time of each read.
+
+Unit tests verify game-button numbering, release, rejection of mixed
+keyboard interfaces and matching digital and analog directions. Both
+private desktop fixtures verify a held button and D-pad direction, then
+confirm that the indication clears. The fixtures use generated data and
+send no settings writes.

@@ -138,6 +138,7 @@ struct App {
     wheel_inputs: device_controls::WheelInputs,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
+    wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
     topology_pending: bool,
     device_access: device_access::Setup,
     portable_audio: portable_audio::Setup,
@@ -685,6 +686,7 @@ impl App {
                 match change {
                     Adjustment::Range(_) => self.wheel_range_draft = None,
                     Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
+                    Adjustment::CenteringSpring(_) => self.wheel_centering_draft = None,
                 }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
@@ -706,6 +708,9 @@ impl App {
                                 format!("Driver reported {}°", settings.range_degrees)
                             }
                             Adjustment::Pedals(_) => "Driver confirmed pedal mode.".into(),
+                            Adjustment::CenteringSpring(_) => {
+                                "Driver confirmed centering spring strength.".into()
+                            }
                         };
                         self.notice = Some((confirmation, false));
                     } else {

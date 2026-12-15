@@ -1,0 +1,22 @@
+{"action":"route","query":"g29 device"}
+{"action":"assert_text","contains":["Centering spring","25%","New spring strength","Apply spring strength"]}
+{"action":"click_text","text":"New spring strength","offset":[89,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"50"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["Centering spring: 25%","50%"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0}}
+{"action":"click_text","text":"Apply spring strength","hold_before_release":0.1}
+{"action":"assert_text","contains":["Centering spring: 50%","Driver confirmed centering spring strength"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-centering-spring.png"}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"click_text","text":"New spring strength","offset":[89,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"0"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply spring strength","hold_before_release":0.1}
+{"action":"assert_text","contains":["Centering spring: 0%"],"timeout_seconds":5}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["Steering range: 900"],"absent":["Centering spring","Apply spring strength"]}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":2,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"quit"}

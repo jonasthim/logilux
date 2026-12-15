@@ -73,6 +73,7 @@ impl App {
             wheel_inputs: Default::default(),
             wheel_range_draft: None,
             wheel_pedal_draft: None,
+            wheel_centering_draft: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),
