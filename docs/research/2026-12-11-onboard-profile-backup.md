@@ -140,6 +140,10 @@ publishing Apply.
 
 ## Apply through the device service
 
+The draft uses service protocol 30 for approvals and write requests. Reopen
+the desktop to replace an older idle service before using these controls.
+Saved profiles keep schema 11.
+
 The development branch connects the editor to the service on a directly
 connected USB `046d:c09b` PRO X Superlight 2 with the supported format-7
 geometry. A fresh, checksum-verified read grants a one-use approval for that
