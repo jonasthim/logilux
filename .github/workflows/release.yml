@@ -91,7 +91,7 @@ jobs:
     needs: published-tag
     if: needs.published-tag.outputs.build_needed == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
       source_sha: ${{ steps.version.outputs.source_sha }}

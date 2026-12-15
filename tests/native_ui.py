@@ -835,7 +835,6 @@ try:
     assert 2<=recent.count('MicrophoneStatus')<=6,recent
    else:
     assert 'MicrophoneStatus' not in recent,recent
-   assert recent.count('Snapshot')<=1,recent
    continue
   if action=='assert_voice_preset':
    presets=json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text())

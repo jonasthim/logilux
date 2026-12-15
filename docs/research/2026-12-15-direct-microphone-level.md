@@ -51,3 +51,10 @@ private PipeWire graph test reads the same status request and compares its
 reported peak with the original recorder's samples. In the 48 kHz Robot run
 the status and recorder both measured 0.292 before a limiter boost and 0.582
 after it, with the original recorder, source and system defaults preserved.
+
+Hosted X11 recorded zero microphone status requests after Stop and two
+inventory requests in the same interval. The desktop test checks the meter's
+requests directly. A separate worker test verifies that four meter reads add
+no inventory requests while the periodic poll is idle, then delivers a fake
+device event and verifies the immediate inventory refresh.
+[Hosted diagnostic run](https://github.com/jonasthim/logilux/actions/runs/49525235827/job/152480384042).

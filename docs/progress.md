@@ -1,3 +1,12 @@
+## Verify microphone polling through inventory changes
+
+The desktop regression checks the meter's own requests while the worker
+test verifies that device events can refresh inventory independently. The
+package job now has a 60-minute limit after the first 0.51.0 attempt timed
+out downloading Ubuntu QA dependencies.
+[Meter polling verification](research/2026-12-15-direct-microphone-level.md#desktop-refresh) ·
+[Release job limit](releases/README.md).
+
 ## Verify the 0.52.0 candidate with Dilla at 192 kHz
 
 Dilla 0.2.0alpha39 kept its original capture and playback streams while
@@ -11,6 +20,11 @@ kept processing through the initial upgrade refusal. The original recorder
 stayed connected through Stop and service replacement. The saved profile,
 device and defaults were preserved across protocol 29 to 30. Robot resumed
 on the original input and returned to dry audio after Stop.
+
+The 0.51.0 package preview AppImage passed the same rehearsal after its
+downloaded checksums were verified. The artifact records the pull request's
+test merge commit. The stable publication retry builds from `main`.
+[0.51.0 package preview](https://github.com/jonasthim/logilux/actions/runs/49512951417).
 
 ## Keep microphone setup buffers moving during control checks
 
