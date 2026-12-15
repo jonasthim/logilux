@@ -35,3 +35,40 @@ reconnect notice and restored the driver to 15 fps.
 
 Both native executable pairs matched their GitHub artifact checksums.
 Physical unplug and replug on a supported Logitech camera remain open.
+
+## Busy camera and retry in the 0.56.0 candidate
+
+The checksum-verified 0.56.0 GitHub CI executables passed the generated UVC
+scenario in disposable CachyOS 7.3.8 and 6.18.67 LTS guests. An independent
+V4L2 client held the camera open and recorded frames while Logilux opened
+its preview. Logilux reported that the camera was busy and released its
+preview reservation. The original client kept streaming with the same
+driver format. After it exited, retry delivered 320 × 240 RGB frames.
+
+During the fresh preview, brightness changed from 0 to 32 and back to 0.
+The same preview stream delivered mean RGB levels of 119, 156 and 119.
+Both guests also rejected stale control values and stale USB reservations,
+ended the old preview after an observed USB instance change, and restored
+the original 15 fps format after stopping a 30 fps preview.
+[0.56.0 native CI build](https://github.com/jonasthim/logilux/actions/runs/49648284108).
+
+## MJPEG interrupted frames and recovery
+
+The same 0.56.0 native CI binaries (merge preview
+`11926d4dcb329a48887b0c25ac18649ba4b04fbb`) ran on CachyOS kernels
+`7.3.8-1-cachyos` and `6.18.67-1-cachyos-lts` using an emulated 320 × 240
+MJPEG camera. Each kernel delivered four incomplete JPEGs in sequence through
+`uvcvideo`. The open Logilux preview skipped them and displayed the next
+complete image on the same connection. Its mean RGB value changed from 88
+to 184 as the test pattern changed.
+
+When incomplete frames continued, Logilux reported “Camera returned too many
+damaged or empty frames,” released the preview reservation and restored the
+driver to 15 fps. A fresh preview decoded complete frames and ran at 30 fps.
+Explicit Stop restored 15 fps again. Both guests exited successfully.
+The same check passed at 1280 × 720 with the end of each incomplete JPEG
+cut off. The rendered mean RGB value changed from 83.7 to 179.7 on the same
+session after the four incomplete frames. Sustained loss and the subsequent
+retry restored the same 15 → 30 → 15 → 30 → 15 fps sequence. The camera
+patterns and frame loss were generated entirely inside disposable guests.
+Physical MJPEG recovery remains open.

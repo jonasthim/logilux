@@ -194,3 +194,16 @@ check. The script creates no trust roots or update history on the host.
 Physical installation and recovery remain open.
 [fwupd cabinet detail construction](https://github.com/fwupd/fwupd/blob/2.1.10/src/fu-engine.c#L4978-L5018) ·
 [Synthetic confirmation](../images/firmware-inventory/camera-firmware-confirm.png).
+
+## Logilux 0.56.0 candidate
+
+On CachyOS with fwupd 2.1.10, the candidate discovered a connected StreamCam
+and PRO X 2 LIGHTSPEED. The read-only `firmware-updates` command returned
+`not_listed` for both because fwupd supplied no exact match for either
+observed USB model. The isolated Logilux service stopped cleanly after both
+queries. Physical installation remains unverified.
+
+The same optimized candidate passed both real-daemon fixtures under
+Bubblewrap, using fwupd's synthetic camera and a local HTTPS source. The
+normal path installed and read back version 1.2.4. The lost-reply path kept
+the installation reservation active until the original fwupd daemon exited.
