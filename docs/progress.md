@@ -5,14 +5,6 @@ the private upgrade test against the 0.53.0 candidate, with the original
 recorder and sound defaults preserved.
 [0.52.0 release acceptance](research/2026-12-15-0.52.0-release-acceptance.md).
 
-## Test package replacement during an active recording
-
-The upgrade fixture replaces the app and audio helper at the same installed
-path while the old daemon processes audio. The public 0.52.0 AppImage and
-0.53.0 build passed against the combined 0.54.0 candidate with the same
-synthetic recorder, profile and audio defaults.
-[Upgrade test evidence](research/2026-12-15-release-upgrade-ci.md#replace-the-installed-executable-during-an-active-recording).
-
 ## Identify the wheel in driver confirmations
 
 Wheel Apply confirmations name the device whose setting changed. The hosted
@@ -53,6 +45,14 @@ Logilux checks for the previous microphone and output after systemd
 reports the new process. A session with a dummy output or missing
 microphone shows a recovery notice instead of prompting the user to
 start effects. [Audio restart recovery](research/2026-12-15-audio-restart-device-recovery.md).
+
+## Test package replacement during an active recording
+
+The upgrade fixture replaces the app and audio helper at the same installed
+path while the old daemon processes audio. The public 0.52.0 AppImage and
+0.53.0 build passed against the combined 0.54.0 candidate with the same
+synthetic recorder, profile and audio defaults.
+[Upgrade test evidence](research/2026-12-15-release-upgrade-ci.md#replace-the-installed-executable-during-an-active-recording).
 
 ## Publish and verify 0.51.0
 
