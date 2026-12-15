@@ -1,3 +1,12 @@
+## Verify the combined 0.47.0 candidate locally
+
+Private X11 and KDE Wayland clients verified text playback. KDE stopped a
+macro during its delay when keyboard access ended. A private upgrade from
+0.46.0 preserved the profile and a retained recording. The combined fixture
+also checks the fallback reason before and after Stop when audio policy is
+missing or the graph rate is unsupported.
+[Candidate acceptance](research/2026-12-15-0.47.0-candidate-acceptance.md).
+
 ## Keep direct microphone recovery visible after Stop
 
 The Microphone page remembers when its last start needed the virtual input
@@ -118,6 +127,17 @@ on both synthetic stereo inputs. The existing EQ position had the lowest
 or tied RMS error among six positions at both 44.1 and 48 kHz. Full-chain
 waveform agreement and physical speech remain open.
 [Alignment and EQ-order measurements](research/2026-12-13-microphone-capture-formats.md#conversion-delay-and-eq-order).
+
+## Compare Wayland text macro delivery on KDE and GNOME
+
+The isolated KDE keyboard portal granted one session and delivered text, a
+euro sign, an emoji and Return to a focused GTK field. Dismissing a later
+prompt left the field intact. GNOME 50.1 granted keyboard access and accepted
+the keysym calls. Two runs dropped the initial letter and emoji. A complete
+Shift press and release restored the initial letter, while the emoji still
+produced zero events. These were isolated keyboard probes. Physical desktop
+acceptance remains open.
+[Wayland portal verification](research/2026-12-14-wayland-text-portal.md).
 
 ## Keep the direct microphone dry when all effects are off
 

@@ -455,7 +455,8 @@ directory to reduce the guest image size.
 ```sh
 cargo test --locked --all-features --lib --no-run
 python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
-  --version 0.46.0 --ipc 29 --hidpp-text-portal-test "$logilux_library_test"
+  --version "$logilux_version" --ipc "$logilux_protocol" \
+  --hidpp-text-portal-test "$logilux_library_test"
 ```
 
 This mode uses an emulated HID++ mouse and private D-Bus portal in the QEMU
