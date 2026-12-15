@@ -27,7 +27,7 @@ pub(crate) fn is_desktop() -> bool {
     })
 }
 
-fn display_path(runtime: Option<&Path>, display: &OsStr) -> Option<PathBuf> {
+pub(crate) fn display_path(runtime: Option<&Path>, display: &OsStr) -> Option<PathBuf> {
     let path = Path::new(display);
     if path.is_absolute() {
         return Some(path.to_path_buf());
@@ -97,7 +97,7 @@ fn observe_session(
 #[cfg(feature = "desktop")]
 mod installation;
 #[cfg(feature = "desktop")]
-pub(crate) use installation::install;
+pub(crate) use installation::{install, install_text};
 
 #[cfg(test)]
 mod tests {

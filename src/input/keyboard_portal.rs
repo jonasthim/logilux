@@ -1,4 +1,4 @@
-//! Keyboard-only desktop portal sessions used by text macros on KDE Wayland.
+//! Desktop permission and text macro playback on Wayland.
 use crate::{
     error::{Error, Result},
     macros::{self, EventSink},
@@ -20,6 +20,8 @@ use std::{
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, MessageStream, Proxy, connection::Builder, message::Type};
 
+mod gnome;
+
 const DESKTOP: &str = "org.freedesktop.portal.Desktop";
 const DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
 const REMOTE: &str = "org.freedesktop.portal.RemoteDesktop";
@@ -34,11 +36,12 @@ type Reply = HashMap<String, OwnedValue>;
 
 pub(crate) fn desktop_supported() -> bool {
     crate::application_focus::wayland_session()
-        && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
-            desktop
-                .split(':')
-                .any(|name| name.eq_ignore_ascii_case("KDE"))
-        })
+        && (crate::application_focus::gnome::is_desktop()
+            || std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+                desktop
+                    .split(':')
+                    .any(|name| name.eq_ignore_ascii_case("KDE"))
+            }))
 }
 
 fn desktop_id() -> &'static str {
@@ -84,6 +87,7 @@ pub(crate) struct Playback<'a> {
     pub(crate) session: &'a KeyboardSession,
     pub(crate) keys: Option<&'a mut super::LinuxInputSink>,
     pub(crate) cancel: &'a AtomicBool,
+    pub(crate) gnome_target: Option<u32>,
 }
 
 impl EventSink for Playback<'_> {
@@ -95,6 +99,11 @@ impl EventSink for Playback<'_> {
     }
 
     fn text(&mut self, text: &str) -> Result<u32> {
+        if matches!(self.session.route, SessionRoute::Gnome) {
+            return self
+                .session
+                .type_gnome(text, self.cancel, &mut self.gnome_target);
+        }
         let mut events = 0;
         for character in macros::text_chars(text) {
             if self.cancel.load(Ordering::Acquire) {
@@ -187,7 +196,11 @@ impl KeyboardPortal {
             .name("logilux-keyboard-consent".into())
             .spawn(move || {
                 let builder = Builder::session().map_err(portal_error)?;
-                block_on(KeyboardSession::authorize(builder, &worker_cancel))
+                if crate::application_focus::gnome::is_desktop() {
+                    block_on(KeyboardSession::authorize_gnome(builder, &worker_cancel))
+                } else {
+                    block_on(KeyboardSession::authorize(builder, &worker_cancel))
+                }
             })?;
         self.error = None;
         self.grant = Some(Grant { cancel, job });
@@ -235,10 +248,15 @@ impl Drop for KeyboardPortal {
     }
 }
 
+enum SessionRoute {
+    Portal(OwnedObjectPath),
+    Gnome,
+}
+
 pub(crate) struct KeyboardSession {
     connection: Connection,
     owner: zbus::names::OwnedUniqueName,
-    path: OwnedObjectPath,
+    route: SessionRoute,
     live: Arc<AtomicBool>,
     _closed: zbus::Task<()>,
 }
@@ -373,7 +391,7 @@ impl KeyboardSession {
         Ok(Self {
             connection,
             owner,
-            path,
+            route: SessionRoute::Portal(path),
             live,
             _closed,
         })
@@ -384,11 +402,15 @@ impl KeyboardSession {
     }
 
     fn close(&self) {
+        let SessionRoute::Portal(path) = &self.route else {
+            self.close_gnome();
+            return;
+        };
         block_on(async {
             if let Ok(proxy) = Proxy::new(
                 &self.connection,
                 self.owner.as_str(),
-                self.path.as_str(),
+                path.as_str(),
                 SESSION,
             )
             .await
@@ -399,6 +421,9 @@ impl KeyboardSession {
     }
 
     pub(crate) fn tap(&self, keysym: i32) -> Result<()> {
+        let SessionRoute::Portal(path) = &self.route else {
+            return Err(portal_error("the portal keyboard is unavailable"));
+        };
         if !self.active() {
             return Err(portal_error("the desktop closed keyboard access"));
         }
@@ -407,16 +432,10 @@ impl KeyboardSession {
                 Proxy::new(&self.connection, self.owner.as_str(), DESKTOP_PATH, REMOTE).await?;
             let options = Options::new();
             let press: zbus::Result<()> = proxy
-                .call(
-                    "NotifyKeyboardKeysym",
-                    &(&self.path, &options, keysym, 1u32),
-                )
+                .call("NotifyKeyboardKeysym", &(path, &options, keysym, 1u32))
                 .await;
             let release: zbus::Result<()> = proxy
-                .call(
-                    "NotifyKeyboardKeysym",
-                    &(&self.path, &options, keysym, 0u32),
-                )
+                .call("NotifyKeyboardKeysym", &(path, &options, keysym, 0u32))
                 .await;
             press.and(release)
         });

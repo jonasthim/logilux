@@ -504,7 +504,7 @@ try:
  listener=socket.socket(socket.AF_UNIX);listener.bind(str(state/'service.sock'));(state/'service.sock').chmod(0o600);listener.listen();listener.settimeout(.2)
  thread=threading.Thread(target=serve,daemon=True);thread.start()
  session=NativeSession(qa,state,backend,desktop=os.environ.get("LOGILUX_UI_DESKTOP")=="1");session.start();env=session.app_env
- if os.environ.get('QA_MODE')=='gnome_setup':
+ if os.environ.get('QA_MODE') in ('gnome_setup','gnome_macro_text'):
   env['XDG_CURRENT_DESKTOP']='GNOME'
  if os.environ.get('QA_MODE')=='appimage_audio':
   fixture_home=state/'audio-fixture-home';fixture_home.mkdir(mode=0o700)
@@ -1037,7 +1037,9 @@ try:
   elif action=='profile_name':
    snapshot['profiles'][0]['name']=command['name'];time.sleep(2.5)
   elif action=='assert_gnome_extension':
-   assets=root/'assets/gnome-focus'
+   bundle=command.get('bundle','gnome-focus')
+   assert bundle in ('gnome-focus','gnome-macros'),bundle
+   assets=root/'assets'/bundle
    uuid=json.loads((assets/'metadata.json').read_text())['uuid']
    installed=Path(env['XDG_DATA_HOME'])/'gnome-shell/extensions'/uuid
    for name in ('metadata.json','extension.js'):

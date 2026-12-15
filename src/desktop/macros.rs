@@ -204,6 +204,24 @@ impl App {
                 .macros
                 .iter()
                 .any(crate::macros::has_text);
+        if has_text
+            && crate::application_focus::wayland_session()
+            && crate::application_focus::gnome::is_desktop()
+            && matches!(
+                access,
+                MacroTextAccess::NeedsPermission | MacroTextAccess::Failed(_)
+            )
+        {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Install GNOME text integration").clicked() {
+                    self.notice = Some(match crate::application_focus::gnome::install_text() {
+                        Ok(()) => ("Sign out and back in, then enable Logilux Text Macros in GNOME Extensions.".into(), false),
+                        Err(error) => (format!("Could not install GNOME text integration. {error}"), true),
+                    });
+                }
+                ui.label(RichText::new("Enable Logilux Text Macros in GNOME Extensions to use text playback.").color(MUTED));
+            });
+        }
         let (message, action, request, color) = match access {
             MacroTextAccess::NeedsPermission if has_text => (
                 "Wayland asks for keyboard access before Logilux can type text.",

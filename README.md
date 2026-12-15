@@ -644,13 +644,19 @@ session needs the KDE desktop portal and an installed Logilux desktop entry.
 Logilux requests keyboard access, and KDE presents its remote-control prompt.
 **Remove keyboard access** stops text playback and restores the buttons armed
 for text macros. Button assignments for macros made entirely of key steps
-stay armed. KDE text-only macros use the keyboard portal. Key steps and X11
-text playback require `/dev/uinput`. On other Wayland desktops, use key steps.
-From the CLI, use `logilux macros authorize-text`, then check for `"ready"`
+stay armed. KDE text-only macros use the keyboard portal.
+
+Use key steps on GNOME and other Wayland desktops. Key steps and X11 text
+playback use `/dev/uinput`. The GNOME text prototype is in a draft.
+Tests found that a focus change can drop queued text or send a queued
+Return to the next window. [GNOME delivery tests](docs/research/2026-12-15-gnome-macro-transport.md#focus-changes-during-dispatch).
+
+On KDE Wayland, use `logilux macros authorize-text`, then check for `"ready"`
 with `logilux macros text-status`. Use `logilux macros revoke-text` to
 remove access.
 [X11 text playback verification](docs/research/2026-12-14-x11-text-macros.md) ·
-[KDE Wayland playback verification](docs/research/2026-12-15-kde-wayland-text-macros.md).
+[KDE Wayland playback verification](docs/research/2026-12-15-kde-wayland-text-macros.md) ·
+[GNOME text draft notes](docs/research/2026-12-15-gnome-macro-transport.md).
 
 To delete a macro that a saved profile references, remove its assignments and
 save the affected profiles first.

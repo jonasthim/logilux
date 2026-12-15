@@ -1,0 +1,7 @@
+{
+  "uuid": "logilux-text-macros@jonasthim.github.io",
+  "name": "Logilux Text Macros",
+  "description": "Authorizes Logilux text macro playback in the focused GNOME Wayland application.",
+  "shell-version": ["46", "50"],
+  "url": "https://github.com/jonasthim/logilux"
+}

@@ -903,6 +903,7 @@ impl Service {
                     session,
                     keys: None,
                     cancel: &flag,
+                    gnome_target: None,
                 };
                 return crate::macros::execute(&definition, &mut playback, &flag);
             }
@@ -937,6 +938,7 @@ impl Service {
                         session,
                         keys: Some(&mut sink),
                         cancel: &flag,
+                        gnome_target: None,
                     };
                     playback_started = true;
                     return crate::macros::execute(&definition, &mut playback, &flag);
