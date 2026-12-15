@@ -15,6 +15,15 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
+## Keep the package EQ test streams active through clock changes
+
+The Arch package check timed out while waiting for the selected sink to
+return to 48 kHz. A delayed local run reproduced the missing clock after
+the fixture's finite tones ended. The fixture now feeds both sinks until
+the test finishes. The delayed run measured the same selected stream
+after returning to 48 kHz and still checked that the other sink's signal
+was unchanged.
+
 ## Queue receiver gain changes during device refresh
 
 A hosted Wayland run lost an Apply input gain click when an automatic device
