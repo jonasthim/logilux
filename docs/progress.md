@@ -1,3 +1,12 @@
+## Verify the published 0.47.0 release
+
+All nine downloads matched their published digests. The public AppImage
+replaced the old 0.46.0 daemon and kept the generated profile and recording.
+The published audio files match the preview that passed Dilla on the
+original input and output at 32 and 96 kHz. The public app passed the macro
+text editor fixture on X11 and Wayland. The AUR recipe staged from the
+published archive. [Release verification](research/2026-12-15-0.47.0-release-acceptance.md).
+
 ## Verify the combined 0.47.0 candidate locally
 
 Private X11 and KDE Wayland clients verified text playback. KDE stopped a
