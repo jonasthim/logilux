@@ -1669,6 +1669,13 @@ Wayland flows each verified three edits and three readback-confirmed restores.
 The host StreamCam inventory did not expose these controls.
 [Image processing verification](research/2026-12-12-camera-image-processing.md).
 
+## Make camera switch states readable
+
+The Image page now shows **On** or **Off** for camera switches and wraps
+long driver control names. The image processing fixture checks both switch
+labels during preview and after Discard restores their original values.
+[Camera control checks](research/2026-12-12-camera-image-processing.md).
+
 ## Direct audio setup in the AppImage
 
 The AppImage includes the archive installer's user-scoped audio

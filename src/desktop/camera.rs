@@ -78,7 +78,13 @@ fn control(
         ui.spacing_mut().item_spacing.y = 4.;
         ui.horizontal_wrapped(|ui| {
             let label_width = (ui.available_width() * 0.38).clamp(130., 220.);
-            ui.add_sized([label_width, 32.], egui::Label::new(&c.name).truncate());
+            let name = egui::WidgetText::from(c.name.as_str()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                label_width,
+                egui::FontSelection::Default,
+            );
+            ui.add_sized([label_width, 32.], egui::Label::new(name));
             let Some(value) = value.as_mut() else {
                 ui.label(RichText::new("Value unreadable").small().color(FAINT));
                 return;
@@ -86,7 +92,7 @@ fn control(
             ui.add_enabled_ui(c.writable() && blocked_dependency.is_none(), |ui| {
                 if c.kind == 2 {
                     let mut checked = *value != 0;
-                    if widgets::toggle(ui, &mut checked, "Enabled").changed() {
+                    if widgets::state_toggle(ui, &mut checked, &c.name).changed() {
                         *value = i32::from(checked);
                     }
                 } else if matches!(c.kind, 3 | 9) {
