@@ -22,8 +22,8 @@ add('click_text',text='Import');add('click',x=450,y=350);key('Control_L','v')
 add('capture',path='wayland-import-1280.png');add('resize',width=940,height=640);add('capture',path='wayland-import-940.png')
 add('resize',width=1180,height=740);add('capture',path='wayland-import-restored.png')
 add('assert_text',contains=['Existing IDs will not be overwritten'])
-# The modal heading repeats the action label. Locate the painted button.
-add('click_text',text='Import profile',accent=True)
+# Automatic device reads can keep the import button disabled briefly.
+add('click_text',text='Import profile',accent=True,timeout_seconds=5)
 add('assert_text',contains=['Profiles'],absent=['Existing IDs will not be overwritten'])
 add('assert_profiles',names=['Desktop','Åäö — imported'])
 add('assert_ops',sequence=['ExportProfile','ImportProfile'],counts={'ExportProfile':1,'ImportProfile':1,'SaveProfile':0,'ApplyDevice':0,'RunMacro':0,'StartMicrophone':0,'RestartMicrophone':0})

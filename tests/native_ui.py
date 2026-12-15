@@ -1062,12 +1062,19 @@ try:
     scale=1
     found=find_sparse_text(qa/'click-target.png',command['text'],ignore_case=command.get('ignore_case',False))
    if not found and not crop:
-    for region in accent_regions(qa/'click-target.png'):
-     candidate_x,candidate_y,width,height=region
-     subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-crop',f'{width}x{height}+{candidate_x}+{candidate_y}','+repage','-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
-     tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','--psm','7','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
-     rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
-     if found:scale=2;offset_x=candidate_x;offset_y=candidate_y;break
+    timeout=float(command.get('timeout_seconds',0))
+    assert 0<=timeout<=10 and (command.get('accent') or timeout==0)
+    deadline=time.monotonic()+timeout
+    while True:
+     for region in accent_regions(qa/'click-target.png'):
+      candidate_x,candidate_y,width,height=region
+      subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),'-crop',f'{width}x{height}+{candidate_x}+{candidate_y}','+repage','-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
+      tsv=subprocess.check_output(['tesseract',str(image_path),'stdout','--psm','7','-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+      rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
+      if found:scale=2;offset_x=candidate_x;offset_y=candidate_y;break
+     if found or time.monotonic()>=deadline:break
+     time.sleep(.15)
+     capture('click-target.png')
    assert found,('Text target missing',command['text'],[r['text'] for r in rows])
    left=min(int(r['left']) for r in found);top=min(int(r['top']) for r in found);right=max(int(r['left'])+int(r['width']) for r in found);bottom=max(int(r['top'])+int(r['height']) for r in found)
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
