@@ -57,7 +57,11 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
     'service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores',
  ]}
 SUITES = tuple(EXPECTED)
-STEREO_RECOVERY = 'direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart'
+PLAYBACK_RECOVERY = {
+    'stereo': 'direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart',
+    'surround-51': 'direct_surround_51_recovers_the_last_applied_curve_after_policy_restart',
+    'surround-71': 'direct_surround_71_recovers_the_last_applied_curve_after_policy_restart',
+}
 EXPECTED_IN_PLACE = {
     'playback_route': ['direct_eq_stops_on_output_replacement_and_allows_explicit_retry'],
     'playback_service': [
@@ -87,13 +91,13 @@ def main():
     parser.add_argument('--build-root', type=Path, default=Path('/build'))
     parser.add_argument('--compare-receipt', type=Path, help='Require identical old-stack inputs before execution')
     parser.add_argument('--in-place', action='store_true', help='Run the service tests that need Logilux WirePlumber policy')
-    parser.add_argument('--stereo-recovery', action='store_true',
-                        help='Run stereo recovery in a separate private WirePlumber restart session')
+    parser.add_argument('--playback-recovery', choices=tuple(PLAYBACK_RECOVERY),
+                        help='Run one playback recovery case in a private WirePlumber restart session')
     parser.add_argument('--legacy-microphone', choices=('all', 'skip', 'only'), default='all',
                         help='Run the retained legacy microphone fixture in a separate private server')
     args = parser.parse_args()
-    if args.stereo_recovery and not args.in_place:
-        parser.error('--stereo-recovery requires --in-place')
+    if args.playback_recovery and not args.in_place:
+        parser.error('--playback-recovery requires --in-place')
     if args.in_place and args.legacy_microphone != 'all':
         parser.error('--legacy-microphone requires the fallback suite')
     assert os.environ.get('LOGILUX_PRIVATE_AUDIO') == '1', 'Use tests/private_audio.py'
@@ -132,8 +136,8 @@ def main():
     results = []
     args.receipt.parent.mkdir(parents=True, exist_ok=True)
     expected = EXPECTED_IN_PLACE if args.in_place else EXPECTED
-    if args.stereo_recovery:
-        expected = {'playback_service': [STEREO_RECOVERY]}
+    if args.playback_recovery:
+        expected = {'playback_service': [PLAYBACK_RECOVERY[args.playback_recovery]]}
     if args.legacy_microphone == 'only':
         expected = {'voice_route': [LEGACY_MICROPHONE]}
     elif args.legacy_microphone == 'skip':
@@ -150,7 +154,8 @@ def main():
         else:
             command += ['--skip', 'embedded_audio_service_entry']
             if name == 'playback_service':
-                command += ['--skip', STEREO_RECOVERY]
+                for recovery_test in PLAYBACK_RECOVERY.values():
+                    command += ['--skip', recovery_test]
             if name == 'voice_route' and args.legacy_microphone == 'skip':
                 command += ['--skip', LEGACY_MICROPHONE]
             for in_place_test in EXPECTED_IN_PLACE.get(name, []):

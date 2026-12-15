@@ -820,6 +820,13 @@ surround layouts on the original output. Changing the clock during a
 applied curve.
 [Graph rate verification](research/2026-12-11-spatial-playback-integration.md#surround-on-other-graph-rates).
 
+## Verify direct surround when WirePlumber restarts
+
+Private 5.1 and 7.1 sessions replace WirePlumber while the original player
+and PipeWire server stay open. The release checks verify that the same
+player and output retain the applied 6 dB curve while a saved 9 dB draft
+remains pending. [Surround policy recovery](research/2026-12-11-spatial-playback-integration.md#recover-after-a-wireplumber-restart).
+
 ## Show when the selected output loses its surround stream
 
 The direct route now rechecks WirePlumber’s attachment receipt. Headphones

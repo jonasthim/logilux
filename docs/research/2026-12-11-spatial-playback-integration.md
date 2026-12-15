@@ -148,6 +148,23 @@ on the same stream before checking the policy receipt. If the route is
 unchanged, it retries the move within two seconds. Physical listening and
 broader player compatibility remain open.
 
+### Recover after a WirePlumber restart
+
+Separate private 5.1 and 7.1 cases start the actual Logilux service with
+generated 48 kHz audio and the optimized release module. Each applies
+6 dB to the 1 kHz band, then saves 9 dB without applying it. The fixture
+replaces only WirePlumber, waits for new policy metadata and verifies
+directional PCM with the original 6 dB gain. The same player, selected
+output, confirmed profile revision and route inventory are retained.
+The new curve can still be applied explicitly. Stop removes the processing
+while the player stays on the selected output.
+
+The Arch package workflow runs these cases in separate private sessions.
+Physical playback after a policy restart remains open. With the published
+0.54.0 DSP and the same generated 5.1 player, forcing the graph to
+44.1 kHz or 96 kHz selected the virtual output. Direct surround at those
+graph rates remains open.
+
 ### Moving during an EQ update
 
 The fixture forwards the live EQ command to the native helper only after
