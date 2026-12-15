@@ -354,3 +354,23 @@ The release fixture replaces the output once while waiting and once while
 a 5.1 stream is attached. Both disconnects return to Stopped, reject a Start
 using the removed node's serial and permit an explicit Start on the new
 serial. It uses owned synthetic PipeWire outputs.
+
+### Two 7.1 players on the same output
+
+Two mpv 0.42 players sent independent generated 7.1 signals to the same
+synthetic headset in PipeWire 1.6.12 and WirePlumber 0.5.21. The 0.56.0
+package candidate's DSP passed at 48 kHz. A [follow-up build](https://github.com/jonasthim/logilux/pull/317)
+passed at 192 kHz and during a switch from 48 to 176.4, 192 and back to
+48 kHz. The live test checked the negotiated sink clocks.
+
+Both players preserved their stream identities, original output and
+applied 6 dB EQ while a saved 9 dB draft stayed pending across the clock
+changes. Restarting the private WirePlumber process created a new policy
+object, and both players recovered the 6 dB response on the same streams.
+Comparing 6 dB with flat yielded amplitude ratios of 1.995 and 1.970
+at the two players' distinct test frequencies. One player
+moved to a second output while the other kept its directional signal
+on the headset. Returning the first restored both signals. Stop left
+both streams on the original output and the audio defaults stayed
+the same. The tests used explicit multichannel playback with generated
+signals and no physical devices.
