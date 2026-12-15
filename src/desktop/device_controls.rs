@@ -1344,7 +1344,7 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         let reading = self.readings.hidpp.get(&d.id);
         let zones = reading.and_then(|state| state.lighting.as_ref());
         let supported = |effect: LightingEffect| {
-            effect.hidpp_id().is_some()
+            !effect.hidpp_ids().is_empty()
                 && (reading.is_none() || zones.is_some_and(|zones| zones.supports_effect(effect)))
         };
         let options: Vec<_> = [

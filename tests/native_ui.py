@@ -81,9 +81,14 @@ if os.environ.get('QA_MODE')=='lighting_effects':
  profile['devices'][mouse['id']]=copy.deepcopy(settings)
  wave_available=os.environ.get('QA_LIGHTING_WAVE')=='1'
  profile['devices'][mouse['id']]['lighting'].update(effect='Static' if wave_available else 'Wave',brightness=50,period_ms=20000)
+ second_zone_effects=[0,1,10]
+ if wave_available:
+  second_zone_effects.extend([0x16,0x15])
+ else:
+  second_zone_effects.append(0x04)
  lighting_state={'lighting':{'feature_id':0x8070,'readable':True,'zones':[
   {'index':index,'location':index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
-  for index,effects in enumerate([[0,1,3,0x16],[0,1,10,0x16 if wave_available else 0x04]])]}}
+  for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  snapshot.update(devices=[mouse])
 if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')

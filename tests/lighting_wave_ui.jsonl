@@ -1,10 +1,17 @@
 {"action":"route","query":"g502 x lighting"}
 {"action":"assert_text","contains":["2 zones read","Static"],"timeout_seconds":4}
 {"action":"click_text","text":"Static"}
+{"action":"assert_text","contains":["Cycle","Wave"]}
+{"action":"click_text","text":"Cycle"}
+{"action":"assert_text","contains":["Cycle","BRIGHTNESS","PERIOD"],"absent":["COLOUR","Saved effect unavailable"]}
+{"action":"capture","path":"lighting-cycle.png"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_lighting_effect","value":"Cycle"}
+{"action":"click_text","text":"Cycle"}
 {"action":"click_text","text":"Wave"}
 {"action":"assert_text","contains":["Wave","BRIGHTNESS","PERIOD"],"absent":["COLOUR","Saved effect unavailable"]}
 {"action":"capture","path":"lighting-wave.png"}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_lighting_effect","value":"Wave"}
-{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0,"SetHostControl":0}}
+{"action":"assert_ops","sequence":["SaveProfile","SaveProfile"],"counts":{"SaveProfile":2,"ApplyDevice":0,"SetHostControl":0}}
 {"action":"quit"}

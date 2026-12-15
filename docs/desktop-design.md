@@ -81,9 +81,12 @@ the zone count next to the heading. A saved effect outside that list stays
 selected with an availability message. Only settings used by the selected
 effect appear in the editor. The device illustration shows the colour and
 brightness for Static and Breathing. Off, Cycle and Wave use neutral artwork.
+Cycle shows brightness and period when each zone advertises either supported
+Cycle variant. The editor uses one saved Cycle setting across those zones.
 Wave shows brightness and period when every zone supports the same variant.
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
+[Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
