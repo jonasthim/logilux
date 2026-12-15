@@ -761,6 +761,17 @@ exec "$root/native" "$@"
     assert_eq!(unsafe { libc::kill(doomed, libc::SIGKILL) }, 0);
     if interrupt_replacement {
         fs::remove_file(fixture.path().join("hold-next")).unwrap();
+        assert_eq!(snapshot(&client).playback.phase, "Recovering");
+        let refused = client.request(Request::Shutdown).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains("Playback EQ cleanup is still unverified")
+        );
+        assert_eq!(
+            progressing_microphone(&client, microphone.frames).output,
+            microphone.output
+        );
     }
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {

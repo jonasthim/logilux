@@ -2049,8 +2049,12 @@ impl Service {
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
-                self.playback_status();
-                if self.playback_stereo_cleanup.is_some() {
+                let playback = self.playback_status();
+                let stop_playback_first = self.playback_stereo_cleanup.is_some()
+                    || (self.playback_job.is_some()
+                        && playback.in_place
+                        && playback.layout == crate::model::PlaybackLayout::Stereo);
+                if stop_playback_first {
                     self.stop_playback();
                     self.require_stereo_cleanup_for_shutdown()?;
                 }
@@ -2060,8 +2064,9 @@ impl Service {
                         "Microphone cleanup is still unverified. Keep the service open and retry Stop microphone.".into(),
                     ));
                 }
-                self.stop_playback();
-                self.require_stereo_cleanup_for_shutdown()?;
+                if !stop_playback_first {
+                    self.stop_playback();
+                }
                 self.pairing.stop();
                 self.restore_profile_cameras();
                 self.camera_controls.shutdown()?;
