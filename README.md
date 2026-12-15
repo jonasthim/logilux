@@ -348,7 +348,7 @@ On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
 WirePlumber component loaded, compatible PipeWire inputs run EQ, signal cleanup
 and character voices on the microphone already selected in your apps.
-Logilux supports 32, 44.1, 48, and 96 kHz graphs. The development build
+The development build supports 16, 24, 32, 44.1, 48, and 96 kHz graphs. It
 uses the live PipeWire graph rate to check whether effects can run on your
 usual microphone, even when the device advertises a different rate. Stereo cleanup
 links the gate, compressor and limiter across both channels. If the current audio session still has an older WirePlumber
