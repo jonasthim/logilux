@@ -366,6 +366,26 @@ installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
+## Give each package validation target its own release job
+
+The package workflow archives the exact candidate and compiled test fixtures
+once. Separate Ubuntu 22.04, Ubuntu 24.04, Fedora, Arch and AppImage
+administrator jobs verify the archive and release file digests before running
+their existing checks. A failure leaves the other jobs running for diagnosis.
+All five must pass before the workflow stages the public release artifact.
+The local archive rehearsal preserved all nine 0.53.0 files and fixture
+permissions, and both unpack steps rejected a damaged archive. The Fedora
+target installed the published RPM, ran the GUI fixture and removed the
+package in a disposable container.
+[Release procedure](releases/README.md).
+
+## Verify the published 0.53.0 downloads and active upgrade
+
+All nine downloads match their published digests. The released AppImage passed
+idle and active same-path upgrades to the local 0.54.0 candidate, keeping a
+generated recorder connected while the old processor stopped and the new
+processor started. [Release acceptance](research/2026-12-15-0.53.0-release-acceptance.md).
+
 ## Gate release upgrades against the preceding public build
 
 Release QA now verifies the preceding portable archive before using its app
