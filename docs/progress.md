@@ -1,3 +1,19 @@
+## Publish and verify 0.52.0
+
+All nine downloads matched their published digests. The public AppImage passed
+the private upgrade test against the 0.53.0 candidate, with the original
+recorder and sound defaults preserved.
+[0.52.0 release acceptance](research/2026-12-15-0.52.0-release-acceptance.md).
+
+## Identify the wheel in driver confirmations
+
+Wheel Apply confirmations name the device whose setting changed. The hosted
+centering spring test mistook the previous wheel's confirmation for a spring
+control on the G920. The test now checks the confirmed wheel name and the
+absence of the spring settings and Apply control on the G920.
+[Centering spring evidence](research/2026-12-15-wheel-centering-spring.md) ·
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49538293213/job/152525580225).
+
 ## Test all 12 factory microphone presets against the captured signal
 
 Each preset now runs through the production Rust microphone stream with the

@@ -161,7 +161,8 @@ follow the driver’s advertised game-controller order.
 For drivers that expose centering, the Device page shows the current spring
 strength. **New spring strength** edits a draft. **Apply spring strength**
 writes that setting and updates the current value after the driver confirms
-it. A driver that allows reads only shows the value without an editor.
+it. Wheel confirmations name the device whose setting changed. A driver that
+allows reads only shows the value without an editor.
 [Synthetic centering spring](images/wheel-centering-spring/wheel-centering-spring.png)
 
 

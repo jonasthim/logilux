@@ -21,7 +21,8 @@ worker as steering range and pedal modes. The worker checks the USB and
 HID connection, attribute identity, and previous strength before writing,
 then requires exact driver readback. When more than one interface reports
 a value, the app only displays it if the values agree. It withholds writes
-for ambiguous or read-only interfaces.
+for ambiguous or read-only interfaces. The confirmation names the wheel,
+so it still identifies the correct device if you navigate to another wheel.
 
 IPC 32 carries this setting. Physical spring behavior, calibration and
 broader force-feedback tuning remain open.

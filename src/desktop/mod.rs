@@ -698,6 +698,12 @@ impl App {
                         && !self.topology_pending
                         && previous.is_some_and(|settings| change.matches_before(settings))
                         && change.matches_after(*settings)
+                        && let Some(device) = self
+                            .editor
+                            .snapshot
+                            .devices
+                            .iter()
+                            .find(|device| &device.id == device_id)
                     {
                         self.editor
                             .snapshot
@@ -707,12 +713,12 @@ impl App {
                             Adjustment::Range(_) => {
                                 format!("Driver reported {}°", settings.range_degrees)
                             }
-                            Adjustment::Pedals(_) => "Driver confirmed pedal mode.".into(),
+                            Adjustment::Pedals(_) => "Driver confirmed pedal mode".into(),
                             Adjustment::CenteringSpring(_) => {
-                                "Driver confirmed centering spring strength.".into()
+                                "Driver confirmed centering spring strength".into()
                             }
                         };
-                        self.notice = Some((confirmation, false));
+                        self.notice = Some((format!("{confirmation} on {}.", device.name), false));
                     } else {
                         self.notice = Some((
                             "Wheel confirmation could not be matched. Refresh wheel.".into(),
