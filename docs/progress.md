@@ -65,6 +65,15 @@ downloaded checksums were verified. The artifact records the pull request's
 test merge commit. The stable publication retry builds from `main`.
 [0.51.0 package preview](https://github.com/jonasthim/logilux/actions/runs/49512951417).
 
+## Verify firmware confirmation during a pending device read
+
+The hosted X11 fixture reached its held-reply timeout while locating the
+firmware controls. The revised test locates both buttons on the rendered UI
+before it holds the reply. It opens the confirmation and presses Confirm while
+the read is pending, then verifies that no install request was sent. The
+revised 76-command fixture passed on X11 and Wayland with generated device
+and firmware data. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49538114664/job/152524682508).
+
 ## Keep microphone setup buffers moving during control checks
 
 The temporary input setup stream now returns buffers on PipeWire's audio

@@ -658,6 +658,7 @@ try:
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected','lighting_effects':'1 devices detected','dpi_steps':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
+ saved_text_targets={}
  for line in sys.stdin:
   command=json.loads(line);action=command['action']
   commands_processed+=1
@@ -986,8 +987,16 @@ try:
   elif action=='click_last_text_target':
    # Reuse an actually OCR-located button without another slow OCR roundtrip.
    # The caller proves the action by its resulting state and exact RPC counts.
-   assert last_text_target is not None,'No previously observed text target'
-   motion(*last_text_target);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   target=saved_text_targets[command['target']] if 'target' in command else last_text_target
+   assert target is not None,'No previously observed text target'
+   hold_seconds=float(command.get('hold_before_release',0))
+   assert 0<=hold_seconds<=1
+   motion(*target)
+   xtst.XTestFakeButtonEvent(display,1,1,0)
+   if hold_seconds:
+    x11.XFlush(display)
+    time.sleep(hold_seconds)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='move':
    motion(command['x'],command['y']);x11.XFlush(display)
   elif action=='drag':
@@ -997,7 +1006,7 @@ try:
    for step in range(1,steps+1):
     motion(round(x+(end_x-x)*step/steps),round(y+(end_y-y)*step/steps));x11.XFlush(display);time.sleep(.025)
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
-  elif action in ('click_text','drag_from_text'):
+  elif action in ('locate_text','click_text','drag_from_text'):
    capture('click-target.png');scale=2;image_path=qa/'click-normalized.png'
    crop=[];offset_x=offset_y=0
    if command.get('region') is not None:
@@ -1028,6 +1037,10 @@ try:
    x=offset_x+(left+right)//(2*scale);y=offset_y+(top+bottom)//(2*scale)
    dx,dy=command.get('offset',[0,0]);x+=int(dx);y+=int(dy)
    last_text_target=(x,y)
+   if 'remember_as' in command:
+    saved_text_targets[command['remember_as']]=last_text_target
+   if action=='locate_text':
+    continue
    expect_read=command.get('expect_read')
    request_start=len(requests)
    if expect_read is not None:
