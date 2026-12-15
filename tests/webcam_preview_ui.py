@@ -157,7 +157,7 @@ elif args.case=='no-profile':
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1},'minimum':{'frames':3}},
   {'action':'capture','path':'preview-no-profile.png'},
-  {'action':'click_text','text':'Stop preview'},
+  {'action':'click_text','text':'Stop preview','region':[500,135,118,46]},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
  ]
