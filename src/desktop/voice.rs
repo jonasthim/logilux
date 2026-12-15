@@ -2,7 +2,37 @@ use super::*;
 use crate::audio::{CaptureChoice, unique_device_source};
 use crate::dsp::VoiceConfig;
 use crate::dsp::bluevoice::BlueVoiceStream;
+use std::time::{Duration, Instant};
+
 impl App {
+    pub(super) fn poll_microphone(&mut self, ctx: &egui::Context) {
+        if self.page != Page::Device
+            || self.tab != DeviceTab::Microphone
+            || !self.connected
+            || !self.voice_running()
+            || ctx.input(|input| input.viewport().visible() == Some(false))
+        {
+            self.microphone_poll_at = None;
+            return;
+        }
+        let interval = Duration::from_millis(250);
+        let now = Instant::now();
+        if self.pending == 0
+            && !self.microphone_poll_pending
+            && self.microphone_poll_at.is_none_or(|due| now >= due)
+        {
+            self.microphone_poll_at = Some(now + interval);
+            // Share the serial worker so a meter sample cannot overtake Stop or
+            // a snapshot. Keep the read out of busy/disabled control state.
+            self.microphone_poll_pending = self.tx.send(Request::MicrophoneStatus).is_ok();
+        }
+        ctx.request_repaint_after(
+            self.microphone_poll_at
+                .and_then(|due| due.checked_duration_since(now))
+                .unwrap_or(interval),
+        );
+    }
+
     pub(super) fn microphone_input_available(&self) -> bool {
         self.editor.selected_device.as_deref().is_some_and(|id| {
             self.microphone_input(id).is_some_and(|input| {

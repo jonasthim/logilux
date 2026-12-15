@@ -1,3 +1,40 @@
+## Keep microphone setup buffers moving during control checks
+
+The temporary input setup stream now returns buffers on PipeWire's audio
+thread. Isolated 176.4 and 192 kHz runs verified zero setup-stream errors
+with the helper's control poll delayed. The 192 kHz recorder stayed
+connected through handoff, processing and Stop.
+[Setup-stream verification](research/2026-12-13-direct-microphone-activity.md#setup-buffers-during-a-slow-control-check).
+
+The ALSA measurement generates its stimulus at the PipeWire graph clock.
+The original assertions passed at 32, 44.1, 48, 88.2, 176.4 and 192 kHz.
+[Stimulus diagnosis and verification](research/2026-12-15-microphone-source-rates.md#alsa-measurement-stimulus).
+
+## Reduce CPU use during stereo microphone conversion
+
+The stereo converter reads each filter coefficient once for the frame. The
+channel histories and accumulation order are independent. Generated mono and
+stereo PCM matched word for word against the previous plugin. The high-rate
+CPU benchmark measures the complete microphone callback as well as the
+converter. [Callback measurements](research/2026-12-15-microphone-source-rates.md#stereo-conversion-callback-cost).
+
+## Keep microphone effects on more PipeWire graph rates
+
+The direct microphone supports 22.05, 88.2, 176.4 and 192 kHz through its
+48 kHz voice chain. The private graph test keeps the original recorder
+through live rate changes. REA and guarded native captures establish
+reference support for these rates. The 88.2 kHz measurements also isolate
+routing, conversion and combined preset behavior.
+[Graph rate and reference evidence](research/2026-12-15-microphone-source-rates.md#882-khz-graphs).
+
+## Refresh the live microphone level
+
+The Microphone page requests activity and level about four times a second
+while processing is running. Active polls share the desktop's serial
+service worker with profile and device actions. Page changes and Stop
+end the fast polling. The desktop and daemon use IPC 30 for the new request.
+[Microphone meter verification](research/2026-12-15-direct-microphone-level.md#desktop-refresh).
+
 ## Publish and verify 0.50.0
 
 The stable workflow published the tested release commit after the audio and

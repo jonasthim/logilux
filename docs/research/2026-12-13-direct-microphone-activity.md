@@ -44,3 +44,31 @@ restored the dry input and kept the replacement recorder connected. The
 session ended with its original endpoints and defaults.
 
 [Desktop workflow](../desktop-design.md).
+
+## Setup buffers during a slow control check
+
+The temporary microphone setup stream returns discarded buffers on PipeWire's
+audio thread. Its callback only dequeues and returns the available buffer.
+Routing verification and control replies still run on the helper's control
+loop. PipeWire owns the stream and stops its callbacks during destruction.
+[PipeWire capture stream lifecycle](https://docs.pipewire.org/audio-capture_8c-example.html).
+
+In an isolated PipeWire 1.6.12 session with WirePlumber 0.5.21, the test
+delayed the helper's control poll by 40 ms while holding an open microphone
+handoff. The graph quantum was 1,024 frames. The table shows the last
+observed cumulative setup-stream error counter in each run, sampled with
+`pw-top`.
+
+| Running graph | Previous helper | Development helper |
+| --- | ---: | ---: |
+| 176.4 kHz | 890 | 0 |
+| 192 kHz | 983 | 0 |
+| 192 kHz with the original recorder connected | 998 | 0 |
+
+With the original recorder connected, its error counter stayed at zero
+in both implementations. The helper identified that recorder during
+handoff. The generated PCM measured about twice its baseline level with a
+6 dB limiter boost. Stop returned the signal to its dry level while
+keeping the recorder, device list and defaults. A separate diagnosis traced
+an intermittent tone-check failure to the fixture's player.
+[ALSA stimulus verification](2026-12-15-microphone-source-rates.md#alsa-measurement-stimulus).
