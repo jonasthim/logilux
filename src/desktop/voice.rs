@@ -137,11 +137,11 @@ impl App {
         }
         if status.started_without_direct_policy {
             let help = if !running && self.portable_audio.available() {
-                "At the last start, direct audio was unavailable. Open direct audio setup, then sign out and back in. Start the microphone again to use your usual input."
+                "At the last start, direct audio was unavailable. Load the component from Settings. Start the microphone again to use your usual input."
             } else if !running {
                 "At the last start, direct audio was unavailable. Sign out and back in to load the Logilux audio component, then start the microphone again."
             } else if self.portable_audio.available() {
-                "Direct audio was unavailable at startup. After setup, sign out and back in, then start the microphone again."
+                "Direct audio was unavailable at startup. Load the component from Settings, then stop and start the microphone."
             } else {
                 "Direct audio was unavailable at startup. After installing or updating Logilux, sign out and back in, then start the microphone again."
             };

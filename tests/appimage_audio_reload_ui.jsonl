@@ -1,0 +1,17 @@
+{"action":"route","query":"settings"}
+{"action":"assert_text","contains":["Direct audio setup","Update the audio files to match this AppImage"],"absent":["Restart audio session"]}
+{"action":"click_text","text":"Update direct audio setup"}
+{"action":"assert_text","contains":["Audio files match this AppImage","Restart audio session"],"timeout_seconds":5}
+{"action":"capture","path":"settings-direct-audio.png"}
+{"action":"click_text","text":"Restart audio session..."}
+{"action":"assert_text","contains":["Restart audio session?","user service manager","restart PipeWire","PulseAudio service","briefly interrupt calls, recordings and playback"]}
+{"action":"capture","path":"restart-appimage-audio.png"}
+{"action":"key","keys":["Escape"]}
+{"action":"assert_text","contains":["Audio files match this AppImage","Restart audio session"],"absent":["briefly interrupt calls, recordings and playback"]}
+{"action":"click_text","text":"Restart audio session..."}
+{"action":"assert_text","contains":["Restart audio session?","user service manager"]}
+{"action":"external_remove_audio_setup"}
+{"action":"click_text","text":"Restart audio","accent":true}
+{"action":"assert_text","contains":["Set up direct audio","Audio setup changed."],"absent":["Restart audio session","Remove setup"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":[],"counts":{"StartMicrophone":0,"StartPlaybackEq":0,"Shutdown":0}}
+{"action":"quit"}
