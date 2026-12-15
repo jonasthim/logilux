@@ -64,3 +64,21 @@ the editor advertised. Requesting keyboard access before the focus
 countdown keeps the permission dialog out of playback. The session can
 close between consent and playback. The GNOME delivery differences,
 and physical desktop acceptance remain open.
+
+## GNOME input-method follow-up
+
+Disposable GNOME Shell 46.2 and 50.1 Wayland sessions exercised the Shell
+input method with a temporary test extension. In both sessions, a focused
+GTK 4 text editor using its default input method received Latin letters,
+a euro sign, an emoji, Japanese text and an embedded line break exactly.
+The wrapper called `Main.inputMethod.commit(text)` once, with the whole
+string. [Mutter InputMethod API](https://gnome.pages.gitlab.gnome.org/mutter/clutter/class.InputMethod.html).
+
+Starting the same editor with `GTK_IM_MODULE=simple` left its buffer empty
+on both versions. The temporary method still returned success because
+`commit()` has no delivery result. A Shell method call therefore cannot
+confirm that a target's input method received text. These runs used private
+GNOME sessions without a host clipboard or user data. The released macro
+transport is unchanged. GNOME macro playback still needs a path that can
+handle an application without a compositor text-input context and report
+unsupported targets before sending partial text.
