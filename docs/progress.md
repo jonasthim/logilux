@@ -387,6 +387,14 @@ the recorded steps while changing the repeat mode. The Save macro fixture
 reads the label in the footer during the held camera request. A hosted run's
 full-window OCR exceeded the fixture's reply deadline.
 
+## Report the linked microphone capture when package validation fails
+
+The generated microphone profile test reports recent capture levels and
+quiet runs when the expected gain fails to converge. Sixteen private
+Ubuntu 22.04 repeats with the released helper passed, including eight
+under CPU contention. The first 0.54.0 release attempt's intermittent
+failure remains unexplained. [Release fixture evidence](research/2026-12-15-linked-microphone-release-diagnostics.md).
+
 ## Keep the package EQ test streams active through clock changes
 
 The Arch package check timed out while waiting for the selected sink to

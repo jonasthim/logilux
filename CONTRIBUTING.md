@@ -869,6 +869,12 @@ For the microphone route, substitute
 `service::tests::linked_microphone_changes_processing_without_replacing_capture_or_source`
 as the exact test name. This measures a generated voice-band tone and
 verifies that both native helpers and the virtual source stay connected.
+If the level fails to converge, the test log shows the expected RMS and
+the most recent full 125 ms capture windows after the profile selection.
+Each window records RMS, peak and the longest quiet run. Compare those
+with the service's reported peak to distinguish silent spans from a
+continuous signal at the wrong gain.
+[Release fixture evidence](docs/research/2026-12-15-linked-microphone-release-diagnostics.md).
 
 To check the desktop picker with installed-app fixtures, run:
 

@@ -4919,10 +4919,11 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             .unwrap();
         children.0.push(producer);
 
+        const WINDOW_FRAMES: usize = 6000;
         let capture_len = || fs::metadata(&captured).unwrap().len() as usize;
         let mut measure = |foreground, expected: f32, after: usize| {
+            let expected_rms = expected * std::f32::consts::FRAC_1_SQRT_2;
             let deadline = Instant::now() + Duration::from_secs(4);
-            let mut last_rms = 0.;
             loop {
                 service.reconcile_profile_microphone(foreground, Instant::now());
                 let status = service.voice_status();
@@ -4930,17 +4931,17 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 let bytes = fs::read(&captured).unwrap();
                 let total_frames = bytes.len() / 4;
                 let followed = status.followed_profile.as_ref().map(|profile| profile.id);
-                if total_frames >= after / 4 + 12000 && followed == foreground {
-                    let tail = &bytes[(total_frames - 6000) * 4..total_frames * 4];
-                    last_rms = (tail
+                if total_frames >= after / 4 + 2 * WINDOW_FRAMES && followed == foreground {
+                    let tail = &bytes[(total_frames - WINDOW_FRAMES) * 4..total_frames * 4];
+                    let rms = (tail
                         .as_chunks::<4>()
                         .0
                         .iter()
                         .map(|frame| f32::from_le_bytes(*frame).powi(2))
                         .sum::<f32>()
-                        / 6000.)
+                        / WINDOW_FRAMES as f32)
                         .sqrt();
-                    if (last_rms - expected * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.006 {
+                    if (rms - expected_rms).abs() < 0.006 {
                         assert_eq!(status.input, source);
                         assert_eq!(status.output, output);
                         assert_eq!(known_source(), exported);
@@ -4948,10 +4949,33 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                         return status.frames;
                     }
                 }
-                assert!(
-                    Instant::now() < deadline,
-                    "linked microphone did not converge: {status:?}, rms {last_rms}"
-                );
+                if Instant::now() >= deadline {
+                    let captured_after = total_frames.saturating_sub(after / 4);
+                    let window_count = (captured_after / WINDOW_FRAMES).min(8);
+                    let first_frame = total_frames - window_count * WINDOW_FRAMES;
+                    let recent = &bytes[first_frame * 4..total_frames * 4];
+                    eprintln!(
+                        "Linked microphone expected RMS {expected_rms:.6}. Frames since profile selection: {captured_after}."
+                    );
+                    let (windows, _) = recent.as_chunks::<{ WINDOW_FRAMES * 4 }>();
+                    for (index, window) in windows.iter().enumerate() {
+                        let (mut squared, mut peak) = (0., 0_f32);
+                        let (mut quiet, mut longest_quiet) = (0, 0);
+                        for &frame in window.as_chunks::<4>().0 {
+                            let sample = f32::from_le_bytes(frame).abs();
+                            squared += sample.powi(2);
+                            peak = peak.max(sample);
+                            quiet = if sample < 1e-8 { quiet + 1 } else { 0 };
+                            longest_quiet = longest_quiet.max(quiet);
+                        }
+                        let rms = (squared / WINDOW_FRAMES as f32).sqrt();
+                        let start = first_frame + index * WINDOW_FRAMES - after / 4;
+                        eprintln!(
+                            "capture +{start} frames: RMS {rms:.6}, peak {peak:.6}, longest quiet run {longest_quiet} frames"
+                        );
+                    }
+                    panic!("linked microphone did not converge: {status:?}");
+                }
                 std::thread::sleep(Duration::from_millis(40));
             }
         };
