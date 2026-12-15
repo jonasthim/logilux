@@ -447,6 +447,14 @@ Dilla’s generated microphone test at 48 and 96 kHz on the original input and
 output. The AUR recipe staged from its public archive. The hosted AUR registry upload was skipped.
 [Release verification](research/2026-12-14-0.45.0-release-acceptance.md).
 
+## Rehearse the combined 0.54.0 upgrade and Dilla microphone
+
+The public 0.53.0 AppImage passed idle and active installed-path upgrades to
+the combined local 0.54.0 candidate. Dilla kept its original capture stream
+and playback route through Start, all four character voices and Off on a
+generated 192 kHz PipeWire graph.
+[Private rehearsal](research/2026-12-15-0.54.0-private-rehearsal.md).
+
 ## Verify the published 0.44.0 packages and Arch audio upgrade
 
 All nine public downloads matched their recorded digests. The public
