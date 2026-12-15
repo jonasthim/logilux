@@ -795,14 +795,14 @@ fn verify_detached(
     }
     if detached.state.target.is_some() {
         detached.bind_target()?;
-        // A suspended microphone can hide its controls even while it has a
-        // configured effect. Use the actual running adapter for the readback.
+        // Suspension can hide controls while the adapter still has the
+        // graph configured. Read them while the adapter stays running.
         let mut warmup = None;
         loop {
-            if !microphone || detached.state.playing {
+            if detached.state.playing {
                 let generation = detached.state.playing_generation;
                 detached.read_curve()?;
-                if (!microphone || detached.state.playing_generation == generation)
+                if detached.state.playing_generation == generation
                     && detached.state.values.iter().all(Option::is_none)
                 {
                     break;

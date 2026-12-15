@@ -22,7 +22,8 @@ in an isolated PipeWire session. The idle service was replaced, and a
 separate active upgrade retained the original recorder and direct input.
 An ALSA PipeWire client measured Giant, Chipmunk, Robot and Radio at 48 and
 96 kHz on a generated microphone. The native X11 and Wayland fixtures also
-exercised Playback EQ retry and the virtual microphone status.
+exercised Playback EQ retry and the virtual microphone status. A separate
+private check verified the direct EQ cleanup guard on a suspended output.
 [Release upgrade verification](research/2026-12-15-release-upgrade-ci.md).
 
 ## Verify the combined 0.47.0 candidate locally

@@ -452,7 +452,9 @@ attempt. A disconnected output requires starting EQ on the new connection.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
 reports the timeout. After the route closes, use **Start EQ** to try again.
-If cleanup still needs attention, use **Stop EQ** to retry it.
+If cleanup still needs attention, use **Stop EQ** to retry it. When a direct
+output is suspended, Logilux temporarily wakes it with silence so it can
+verify that the previous EQ graph has been removed.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game

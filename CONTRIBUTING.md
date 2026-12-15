@@ -202,8 +202,17 @@ python3 tests/private_audio.py --out target/private-native-helper -- cargo test 
 python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1 --skip service_applies_saved_microphone_profiles_on_the_original_input
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
-python3 tests/private_audio.py --out target/private-playback -- cargo test --locked --no-default-features --test playback_route -- --ignored --test-threads=1 --nocapture
-python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback -- \
+  cargo test --locked --no-default-features --test playback_route -- \
+  --ignored --test-threads=1 --nocapture \
+  --skip direct_eq_stops_on_output_replacement_and_allows_explicit_retry
+python3 tests/private_audio.py --out target/private-playback-service -- \
+  cargo test --locked --no-default-features --test playback_service -- \
+  --ignored --test-threads=1 --skip direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper \
+  --skip direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart \
+  --skip service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output \
+  --skip saved_surround_formats_use_existing_multichannel_streams_and_update_live \
+  --skip embedded_audio_service_entry
 ```
 
 Exercise direct microphone startup and restart at different source and graph
@@ -222,6 +231,20 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 ```
 
 [Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
+
+Use the same module and policy for direct Playback EQ. These two fixtures
+check output replacement and cleanup after interruption of the EQ helper.
+
+```sh
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-playback-direct --wireplumber-eq-leases -- \
+  cargo test --locked --test playback_route \
+  direct_eq_stops_on_output_replacement_and_allows_explicit_retry -- --ignored --exact
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-playback-detach --wireplumber-eq-leases -- \
+  cargo test --locked --test playback_service \
+  direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper -- --ignored --exact
+```
 
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six

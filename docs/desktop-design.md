@@ -553,7 +553,8 @@ If the processing route fails, Headphones shows **Stopping EQ** and the
 reported failure while it releases the route. Once cleanup finishes, the
 page shows **EQ stopped after an error**, keeps the cause visible and offers
 **Start EQ** for a compatible output. If cleanup is pending, **Stop EQ**
-retries it. The Headphones page shows Start and Update confirmation with the
+retries it. Direct EQ on an idle headset verifies cleanup after the output
+wakes, so **Start EQ** stays unavailable until that check succeeds. The Headphones page shows Start and Update confirmation with the
 running revision.
 
 ![Headphones stopping after a synthetic route timeout](images/headphones-eq-stopping.png)
