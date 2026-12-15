@@ -141,6 +141,13 @@ updates after the driver confirms the request. The extended pedal option
 appears when the driver exposes the corresponding interface.
 [Synthetic pedal mode](images/wheel-pedal-modes/wheel-pedal-mode-confirmed.png)
 
+Expand **Wheel inputs** to view the current steering and pedal travel. The
+meters refresh while the panel is visible. The accelerator, brake and clutch
+appear when the driver reports separate axes. In combined mode, the panel
+shows steering and prompts the user to select separate axes to test each pedal.
+[Synthetic live inputs](images/wheel-inputs/wheel-inputs-live.png)
+
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft. The wheel's live reading stays visible while you edit and
 save. **Apply saved settings** sends the saved revision. Application-linked

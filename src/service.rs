@@ -1973,6 +1973,7 @@ impl Service {
         let target = match &request {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
+            | Request::WheelAxes { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
@@ -2590,6 +2591,16 @@ impl Service {
                     self.headset_mic
                         .request(self.sysfs.clone(), device_id.clone(), change)?;
                 return Ok(Response::HeadsetMic { device_id, state });
+            }
+            Request::WheelAxes { device_id, .. } => {
+                let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
+                let sample = crate::devices::wheel::axes::read(
+                    &self.sysfs,
+                    &devices,
+                    &connections,
+                    &device_id,
+                )?;
+                return Ok(Response::WheelAxes { device_id, sample });
             }
             Request::AdjustWheel { device_id, change } => {
                 if matches!(change, crate::devices::wheel::Adjustment::Range(_))

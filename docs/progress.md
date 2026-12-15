@@ -4277,3 +4277,13 @@ same Ubuntu-built test executable and audio helper passed all nine on Ubuntu
 22.04 (PipeWire 0.3.48) and Arch (PipeWire 1.6.12), including output
 replacement, persistent server stalls and bounded Stop. The test sessions
 kept their original audio defaults.
+
+
+## Live wheel inputs
+
+The Device page can check steering and individual pedal travel on the
+selected Linux wheel. The service associates the input node with the
+wheel’s current USB and driver connection. It drops a sample if the
+connection or pedal mode changes during the read. The panel stops polling
+when closed or when the user leaves the page.
+[Implementation and verification](research/2026-12-15-live-wheel-inputs.md).
