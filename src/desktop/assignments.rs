@@ -137,10 +137,9 @@ impl ButtonMacroPicker {
                         .filter(|row| row.supports_macro_trigger())
                 };
                 let macros = || {
-                    snapshot
-                        .macros
-                        .iter()
-                        .filter(|m| crate::macros::supports_linux_playback(m))
+                    snapshot.macros.iter().filter(|m| {
+                        crate::macros::playback_limit(m, &snapshot.macro_text_access).is_none()
+                    })
                 };
                 if !controls().any(|row| self.control == Some(row.id)) {
                     self.control = controls().next().map(|row| row.id);

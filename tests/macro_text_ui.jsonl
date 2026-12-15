@@ -1,0 +1,14 @@
+{"action":"route","query":"macros"}
+{"action":"click_text","text":"New"}
+{"action":"click_text","text":"Text"}
+{"action":"click_text","text":"Text to type"}
+{"action":"text","text":"Hello from Logilux"}
+{"action":"key","keys":["Return"]}
+{"action":"text","text":"Second line"}
+{"action":"assert_text","contains":["Hello from Logilux"]}
+{"action":"click_text","text":"Save macro"}
+{"action":"assert_text","contains":["No unsaved edits"]}
+{"action":"assert_macros","names":["New macro","Push to mute"],"saved":{"name":"New macro","revision":1,"steps":[{"Text":"Hello from Logilux\nSecond line"}]}}
+{"action":"assert_ops","sequence":["SaveMacro"],"counts":{"SaveMacro":1,"RunMacro":0}}
+{"action":"capture","path":"macro-text.png"}
+{"action":"quit"}

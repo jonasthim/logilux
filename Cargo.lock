@@ -1899,8 +1899,10 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "logilux"
 version = "0.46.0"
 dependencies = [
+ "async-io",
  "eframe",
  "egui_extras",
+ "futures-lite",
  "image",
  "libc",
  "libspa-sys",
@@ -1921,6 +1923,8 @@ dependencies = [
  "ureq",
  "uuid",
  "x11rb",
+ "xkbcommon-dl",
+ "xkeysym",
  "zbus",
 ]
 

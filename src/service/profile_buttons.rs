@@ -223,8 +223,10 @@ impl Service {
     ) -> Result<()> {
         self.require_native_mapping_idle(device_id, control_id)?;
         let definition = self.saved_macro(macro_id)?;
-        Self::validate_playback_steps(&definition)?;
-        Self::require_macro_output()?;
+        self.validate_playback_steps(&definition, false)?;
+        if crate::macros::needs_uinput(&definition) {
+            Self::require_macro_output()?;
+        }
         let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
         let device = self.resolve_profile_button_device(&physical, &connections, device_id)?;
         let deadline = Instant::now() + ARM_BUDGET;
