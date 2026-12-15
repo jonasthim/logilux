@@ -1,3 +1,11 @@
+## Keep KWin focus profiles tied to the observed process
+
+The foreground monitor keeps the process directory from KWin's focus
+event. A generated process replacement verified that a reused ID cannot
+change the executable or Steam profile associated with an older focus
+observation. Private KWin and X11 profile checks passed.
+[Process identity verification](research/2026-12-11-steam-profile-links.md#keeping-a-kwin-focus-observation-tied-to-one-process).
+
 ## Publish and verify 0.50.0
 
 The stable workflow published the tested release commit after the audio and

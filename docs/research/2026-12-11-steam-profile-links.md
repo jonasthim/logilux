@@ -38,3 +38,19 @@ The KWin fixture queries the compositor and observes the focus script
 before connecting to the service. Then each verifies the Steam-linked
 profile. The checks failed against the previous build and passed after the
 service began configuring its monitor at launch.
+
+## Keeping a KWin focus observation tied to one process
+
+The service opens the process directory when KWin reports the focused
+window. Subsequent samples for that observation read the executable and
+Steam ID through the same directory descriptor. When the original process
+exits, its link becomes unavailable until KWin reports the new focus.
+
+A Rust fixture replaced a generated process directory with a second
+process at the same path. The original observation retained its executable
+and Steam ID while its directory remained readable, then returned no match
+when the directory was removed. A new observation resolved the replacement.
+The private KWin 6.8.4 session verified executable and Steam profile
+selection, fallback after exit, and recovery after compositor and service
+restarts. The private X11 foreground fixture also passed. Physical desktop
+and Steam game launches remain open.
