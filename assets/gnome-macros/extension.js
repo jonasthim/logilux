@@ -32,6 +32,27 @@ function reply(invocation, signature, value) {
     invocation.return_value(new GLib.Variant(signature, [value]));
 }
 
+function requestingProgram(sender) {
+    return new Promise((resolve, reject) => {
+        Gio.DBus.session.call('org.freedesktop.DBus', '/org/freedesktop/DBus',
+            'org.freedesktop.DBus', 'GetConnectionUnixProcessID',
+            new GLib.Variant('(s)', [sender]), new GLib.VariantType('(u)'),
+            Gio.DBusCallFlags.NONE, 1500, null, (connection, result) => {
+                try {
+                    const [pid] = connection.call_finish(result).deep_unpack();
+                    if (pid === 0 || GLib.file_read_link(`/proc/${pid}/ns/pid`) !==
+                        GLib.file_read_link('/proc/self/ns/pid'))
+                        throw new Error('Requester is outside the desktop process namespace');
+                    const path = GLib.file_read_link(`/proc/${pid}/exe`);
+                    // Present the kernel's executable path as plain text in the dialog.
+                    resolve(path.replace(/\p{C}/gu, '?').slice(0, 512));
+                } catch (error) {
+                    reject(error);
+                }
+            });
+    });
+}
+
 export default class LogiluxTextMacros extends Extension {
     enable() {
         this._owner = null;
@@ -90,7 +111,7 @@ export default class LogiluxTextMacros extends Extension {
         return GLib.getenv('WAYLAND_DISPLAY') ?? '';
     }
 
-    RequestConsentV1Async(_args, invocation) {
+    async RequestConsentV1Async(_args, invocation) {
         const sender = invocation.get_sender();
         if (this._owner === sender || this._pending === sender) {
             reply(invocation, '(b)', true);
@@ -100,21 +121,37 @@ export default class LogiluxTextMacros extends Extension {
             reply(invocation, '(b)', false);
             return;
         }
+        this._pending = sender;
+        let program;
+        try {
+            program = await requestingProgram(sender);
+        } catch (_error) {
+            if (this._pending === sender)
+                this._finish(false);
+            reply(invocation, '(b)', false);
+            return;
+        }
+        if (this._pending !== sender || !this._desktopAvailable()) {
+            if (this._pending === sender)
+                this._finish(false);
+            reply(invocation, '(b)', false);
+            return;
+        }
         const dialog = new ModalDialog.ModalDialog();
         dialog.contentLayout.add_child(new Dialog.MessageDialogContent({
             title: 'Allow text playback?',
-            description: 'A process is requesting keyboard access for Logilux text macros. Allow only if you started this request in Logilux.',
+            description: `${program} is requesting keyboard access. Allow only if you started this request in Logilux.`,
         }));
         dialog.setButtons([
             {label: 'Cancel', key: Clutter.KEY_Escape, action: () => this._finish(false)},
             {label: 'Allow', action: () => this._finish(true)},
         ]);
         if (!dialog.open()) {
+            this._finish(false);
             dialog.destroy();
             reply(invocation, '(b)', false);
             return;
         }
-        this._pending = sender;
         this._dialog = dialog;
         reply(invocation, '(b)', true);
     }

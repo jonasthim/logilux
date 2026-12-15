@@ -4,7 +4,8 @@ The Macros page installs the bundled **Logilux Text Macros** GNOME Shell
 extension into the current user's extensions directory. Enable it from
 GNOME Extensions. The existing **Allow text playback** action then asks
 GNOME Shell for permission. The Shell prompt assigns the grant to the
-requesting session bus connection. Denying the prompt keeps playback
+requesting session bus connection. The consent dialog shows the executable
+path reported for that connection by the local D-Bus service and kernel. Denying the prompt keeps playback
 unavailable. The connection ending, disabling the extension, revoking
 access, or screen lock clears the grant.
 
@@ -34,6 +35,8 @@ A separate headless GNOME Shell 50.1 session ran the same Logilux service
 against a native GTK 4 editor. It denied and granted access in the Shell
 prompt, replaced the selected text with the full Unicode string, rejected a
 second D-Bus connection, and refused playback after revocation. This case
-used a generated editor and did not exercise Return, an application switch,
-or a physical lock screen. KDE's existing private portal tests and the
+used a generated editor. It refused a password field, and a simulated
+Shell lock-mode transition ended the grant. After leaving lock mode,
+playback required new consent. The fixture did not exercise a physical
+lock screen. KDE's existing private portal tests and the
 GNOME installer tests also passed locally.

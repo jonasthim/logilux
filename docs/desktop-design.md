@@ -307,7 +307,8 @@ is still held. The service reports unavailable characters in its diagnostics.
 On supported GNOME Wayland versions, Macros shows **Install GNOME text
 integration** when a saved macro or draft has text and permission is needed.
 Enable **Logilux Text Macros** in GNOME Extensions, then select **Allow text
-playback**. GNOME shows a confirmation dialog. **Cancel permission request**
+playback**. GNOME shows the requesting executable path in its confirmation dialog.
+**Cancel permission request**
 and **Remove keyboard access** act on the session that requested permission.
 Locking the desktop ends the grant. Key steps remain available on other
 Wayland desktops.
@@ -315,6 +316,8 @@ Wayland desktops.
 ![A saved macro awaiting keyboard permission on KDE Wayland](images/macro-text-wayland.png)
 
 ![The GNOME text playback confirmation in a private desktop fixture](images/macro-text-gnome-consent.png)
+
+The fixture shows the loader used to run Logilux in the private GNOME session.
 
 ![A saved macro with a multiline text step on X11](images/macro-text-x11.png)
 
