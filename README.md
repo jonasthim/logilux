@@ -10,7 +10,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 
 ## Available now
 
-- Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation. Catalogue results use the available window height and scroll independently of model details.
+- Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation. Catalogue results use the available window height and scroll independently of model details. Tab and Shift+Tab bring the focused model into view, and Enter opens its details.
 - When a USB ID belongs to several catalogue models, the **Device** page shows **Model unconfirmed** until Logilux can identify the model. The PRO Racing Wheel and RS50 base can be distinguished using their documented USB product names, including the Xbox RS50 in PC mode. **Open catalogue** on the device overview searches for the shared USB ID.
 - Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
@@ -211,6 +211,9 @@ validation errors, revision conflicts and service failures keep the draft open.
 A save is confirmed only when its returned content and next revision match the
 submitted profile. Missing or altered confirmations keep the edits open.
 If newer edits arrive during the save, those edits also remain open.
+**Save profile**, Ctrl+S and **Save and switch** accept one save while
+automatic device settings are being read. The save runs as soon as the
+read finishes.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity
@@ -335,6 +338,8 @@ On the PRO X 2 **Microphone** page, **Receiver microphone** shows the USB
 receiver's input gain and mute status. Set **Input gain** and choose
 **Apply input gain**, or use **Mute input** and **Unmute input**. These changes
 take effect across apps using that receiver and work without a profile.
+If a background device read is running, the adjustment waits for that read
+before Logilux checks the receiver and applies the change.
 If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
@@ -452,7 +457,9 @@ attempt. A disconnected output requires starting EQ on the new connection.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
 reports the timeout. After the route closes, use **Start EQ** to try again.
-If cleanup still needs attention, use **Stop EQ** to retry it.
+If cleanup still needs attention, use **Stop EQ** to retry it. When a direct
+output is suspended, Logilux temporarily wakes it with silence so it can
+verify that the previous EQ graph has been removed.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
@@ -598,10 +605,11 @@ and [service acceptance](docs/research/2026-12-09-camera-preview-service-accepta
 A physical StreamCam restored its 15 fps baseline after Stop or a client
 close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
-Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
-write. Discard waits while operations are pending, so it cannot restore an old
-base underneath a save. A macro is marked saved only after its content and next revision are
-confirmed; failures and newer edits remain open.
+**Save macro** and Ctrl+S can queue one save behind an automatic device
+settings read.
+Discard waits for pending operations so it uses the latest saved version.
+A macro is marked saved after the service confirms its content and next
+revision. Failures and newer edits leave the draft open.
 
 Logilux ships its own active-desktop-session access policy for Logitech HID and
 camera controls and uinput macro playback. Solaar is not required. AppImage users

@@ -29,6 +29,11 @@ for the exact successful save response. Failures, conflicts, removed destination
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
 Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
+Save profile in the dock and on the disconnected-device card shares its
+eligibility check with Ctrl+S.
+An automatic device read lets one save queue from the dock, card or switch
+dialog. The dock shows an unsaved draft and the dialog shows a pending save
+until the service confirms the submitted revision and content.
 
 Explicit successful reads replace hardware observations and their timestamps.
 Failed reads, observed disconnection or changed USB/HID identity retire cached
@@ -90,9 +95,12 @@ view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) 
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
 Catalogue keeps search and the result count visible while the model list fills
-the available height. Scroll the model list to reach the final entry. Search
-and device-type changes start at the first matching result. The detail pane
-scrolls independently, including at the minimum window size.
+the available height. Tab and Shift+Tab bring the focused model into view.
+Enter opens its details. Search and device-type changes start at the first
+matching result. The detail pane scrolls independently, including at the
+minimum window size.
+
+![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 
 The **Device** page shows **Model unconfirmed** when the USB connection
 is visible and the exact catalogue model is unresolved. The device overview's
@@ -170,7 +178,8 @@ The microphone graph calculates the draft high-pass/peaking-filter response at 4
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and
 mute status alongside voice processing. **Apply input gain** sends the selected
-level. **Mute input** and **Unmute input** act immediately. A failure clears the
+level. **Mute input** and **Unmute input** apply to the receiver. A click
+can queue behind a background device read. A failure clears the
 displayed readback and offers a refresh. A reconnect invalidates readings
 and queued edits for the previous connection. The screenshot uses a synthetic
 receiver and profile. [Receiver microphone](images/headset-microphone-mixer/receiver-microphone.png)
@@ -276,7 +285,8 @@ versions and compositor-specific limits.
 ## Save confirmation quality iteration
 
 Profile and macro saves require exact persisted content and next-revision
-confirmation. Macro Save/Ctrl+S share the dirty/pending/modal guard. Deleting
+confirmation. Save macro and Ctrl+S share a guard that can queue one dirty
+macro draft behind an automatic read. Deleting
 an assigned macro reports a saved profile that still uses it. The user can
 remove the assignment and save the profile before trying again. Clean
 shortcuts do not write. The existing controls and layout are retained; native
@@ -558,7 +568,8 @@ If the processing route fails, Headphones shows **Stopping EQ** and the
 reported failure while it releases the route. Once cleanup finishes, the
 page shows **EQ stopped after an error**, keeps the cause visible and offers
 **Start EQ** for a compatible output. If cleanup is pending, **Stop EQ**
-retries it. The Headphones page shows Start and Update confirmation with the
+retries it. Direct EQ on an idle headset verifies cleanup after the output
+wakes, so **Start EQ** stays unavailable until that check succeeds. The Headphones page shows Start and Update confirmation with the
 running revision.
 
 ![Headphones stopping after a synthetic route timeout](images/headphones-eq-stopping.png)

@@ -202,9 +202,21 @@ python3 tests/private_audio.py --out target/private-native-helper -- cargo test 
 python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1 --skip service_applies_saved_microphone_profiles_on_the_original_input
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
-python3 tests/private_audio.py --out target/private-playback -- cargo test --locked --no-default-features --test playback_route -- --ignored --test-threads=1 --nocapture
-python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback -- \
+  cargo test --locked --no-default-features --test playback_route -- \
+  --ignored --test-threads=1 --nocapture \
+  --skip direct_eq_stops_on_output_replacement_and_allows_explicit_retry
+python3 tests/private_audio.py --out target/private-playback-service -- \
+  cargo test --release --locked --no-default-features --test playback_service -- \
+  --ignored --test-threads=1 --skip direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper \
+  --skip direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart \
+  --skip service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output \
+  --skip saved_surround_formats_use_existing_multichannel_streams_and_update_live \
+  --skip embedded_audio_service_entry
 ```
+
+The playback service suite measures continuous surround audio at a forced
+server quantum. The optimized Rust build keeps up with the PCM stream.
 
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
@@ -222,6 +234,20 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 ```
 
 [Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
+
+Use the same module and policy for direct Playback EQ. These two fixtures
+check output replacement and cleanup after interruption of the EQ helper.
+
+```sh
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-playback-direct --wireplumber-eq-leases -- \
+  cargo test --locked --test playback_route \
+  direct_eq_stops_on_output_replacement_and_allows_explicit_retry -- --ignored --exact
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-playback-detach --wireplumber-eq-leases -- \
+  cargo test --locked --test playback_service \
+  direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper -- --ignored --exact
+```
 
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
@@ -356,6 +382,8 @@ different graph and a replaced sink. The lease fixture installs the same
 separate WirePlumber component as the native packages, using private data
 and configuration directories. It checks Start, Stop, duplicate Start,
 forced helper termination and removal of the selected sink.
+The fixture feeds each playback sink continuously until shutdown so the
+selected stream stays available through clock changes on slower runners.
 
 ```sh
 cargo build --release --locked --no-default-features --example pipewire_policy_client
@@ -426,6 +454,23 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
+
+The profile save fixture holds an automatic camera read while saving an EQ
+draft. It uses the dock button, Ctrl+S and the disconnected-device card, and
+checks the requested curve and revision after each write. Install Weston for
+the Wayland run.
+
+```sh
+LOGILUX_UI_BINARY="$PWD/target/release/logilux" LOGILUX_UI_OUT="$PWD/target/profile-save-background-x11" \
+  python3 tests/native_ui.py < tests/profile_save_background_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_BINARY="$PWD/target/release/logilux" \
+  LOGILUX_UI_OUT="$PWD/target/profile-save-background-wayland" \
+  python3 tests/native_ui.py < tests/profile_save_background_ui.jsonl
+```
+
+For the macro editor, use `tests/macro_save_background_ui.jsonl` with the same
+commands and dedicated output directories. It checks the stored repeat mode
+and replays the save inputs while the read is held to check deduplication.
 
 The macro recording fixture sends synthetic keyboard events to a private
 window. It checks cancel, a modifier chord, timed steps and the exact saved
