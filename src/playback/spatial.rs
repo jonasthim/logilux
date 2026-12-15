@@ -1,4 +1,4 @@
-//! Convolve multichannel PCM with measured left/right ear responses at 48 kHz.
+//! Convolve multichannel PCM with left/right ear responses measured at 48 kHz.
 use crate::{
     error::{Error, Result},
     model::PlaybackLayout,
@@ -33,7 +33,10 @@ impl SurroundStream {
     }
 
     pub fn supports_rate(rate: u32) -> bool {
-        matches!(rate, 44_100 | NATIVE_RATE | 88_200 | 96_000)
+        matches!(
+            rate,
+            44_100 | NATIVE_RATE | 88_200 | 96_000 | 176_400 | 192_000
+        )
     }
 
     pub fn at_rate(layout: PlaybackLayout, rate: u32) -> Option<Self> {
@@ -222,7 +225,7 @@ mod tests {
         };
         let layout = PlaybackLayout::Surround71;
         let native = SurroundStream::for_layout(layout).unwrap();
-        for rate in [44_100, 88_200, 96_000] {
+        for rate in [44_100, 88_200, 96_000, 176_400, 192_000] {
             let converted = SurroundStream::at_rate(layout, rate).unwrap();
             let ratio = f64::from(rate) / f64::from(NATIVE_RATE);
             for (original, resampled) in native

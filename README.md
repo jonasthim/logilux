@@ -91,10 +91,10 @@ disconnect release the camera and restore its original video format at 30 fps.
 [StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
 
 Webcam preview skips short runs of damaged or empty buffers. The development
-build also recovers from truncated MJPEG and YUYV frames when a valid frame
-arrives within the same preview session and deadline. If the camera reconnects
-while preview is starting, refresh devices and choose **Retry preview** to open
-a new session on the current connection.
+build also skips truncated frames and MJPEG frames at an old resolution while
+waiting for a valid frame within the same session and deadline. If the camera
+reconnects while preview is starting, refresh devices and choose **Retry
+preview** to open a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 If the camera disconnects during preview, reconnect it and start preview
@@ -514,9 +514,9 @@ settings. On compatible PipeWire and WirePlumber versions, the development
 build starts EQ on the selected headset and waits if the app has yet to open
 a matching surround stream. Start playback through your regular headset.
 The development build supports direct
-surround on 44.1, 48, 88.2 and 96 kHz PipeWire graphs. If the graph switches
-between these rates while a matching stream stays on the headset, Logilux
-rechecks the new graph and restores the last applied curve.
+surround on 44.1, 48, 88.2, 96, 176.4 and 192 kHz PipeWire graphs. If the
+graph switches between these rates while a matching stream stays on the
+headset, Logilux rechecks it and restores the last applied curve.
 The development build accepts 5.1 streams with either side or rear surround
 channels, including explicit 5.1 side-channel playback through Wine.
 When the app or game needs to discover a multichannel device, enable
