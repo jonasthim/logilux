@@ -122,6 +122,53 @@ cargo build --locked --release -p logilux-pipewire-dsp
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py --out target/service-direct-surround --wireplumber-eq-leases -- cargo --config profile.test.package.logilux.opt-level=3 test --locked --no-default-features --test playback_service saved_surround_formats -- --ignored --test-threads=1
 ```
 
+### Surround activity after a stream moves
+
+The worker checks the attachment receipt for the selected sink, layout and
+lease. A ready lease without an attached stream reports **Waiting for a
+matching surround stream**. A temporarily missing or unconfirmed receipt
+reports **Checking the surround connection…**. The user can save a profile
+or stop playback in either state. When a matching stream returns, the page
+shows the verified attachment and offers updates again.
+
+The private 5.1 and 7.1 service fixture moves the original player to a
+second output and verifies the waiting state through the Logilux service
+socket. An update made while the stream is away preserves the last verified
+revision. The same player returns and resumes the verified curve. A scripted status
+helper also returns a missing receipt and times out on separate observations.
+Both cases enter **Checking** and return to **Attached** with the same
+player, verified gains and saved revision. Stop clears the activity report
+and preserves the output inventory. A separate
+export test verifies that the waiting status belongs to direct playback.
+The X11 and Weston Wayland desktop fixture checks the waiting and checking
+messages, Stop availability, and Update after the stream returns. During
+repeated tests, the Pulse move sometimes returned success while the original
+stream stayed linked to the headset. The fixture now checks the actual route
+on the same stream before checking the policy receipt. If the route is
+unchanged, it retries the move within two seconds. Physical listening and
+broader player compatibility remain open.
+
+### Moving during an EQ update
+
+The fixture forwards the live EQ command to the native helper only after
+the original 5.1 player has moved to the second output. Previously the helper
+exited because WirePlumber could no longer verify the new gains, and the
+service released the direct session.
+
+When no compatible stream is attached and graph removal has finished,
+WirePlumber now acknowledges the latest requested revision as ready. An
+attached receipt still requires gain readback from the playing graph. If an
+update receives a ready receipt for its own revision, the helper restores the
+last verified gains and waits for the restoration receipt before deferring
+the update. The helper uses its own attachment receipt and reserves 150 ms
+for restoration within the service’s 600 ms update budget. An unconfirmed
+restoration still reports a route failure.
+
+The private test verified that the direct session kept the earlier saved
+revision, then measured that curve after the same player returned. It
+retried the saved update and verified the new gains on the existing session.
+The test used generated audio and no physical devices.
+
 ### Recovering from a late surround helper
 
 The service gives the direct surround helper a bounded trial before it starts

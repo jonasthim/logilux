@@ -1,3 +1,12 @@
+## Publish and verify 0.50.0
+
+The stable workflow published the tested release commit after the audio and
+clean-distribution package checks. All nine public assets matched their
+published digests. The AppImage mounted through FUSE, cleaned up its mount,
+and passed Dilla’s private character voice checks at 96 kHz on the original
+microphone and output. The AUR recipe is available as a release download.
+[Public release acceptance](research/2026-12-15-0.50.0-release-acceptance.md).
+
 ## Rehearse the 0.50.0 upgrade
 
 The local 0.50.0 build replaced the downloaded 0.49.0 AppImage’s idle
@@ -444,6 +453,25 @@ home. Settings now identifies missing or different staged payloads and
 offers an update. It also identifies a different native policy in standard
 system locations. [Portable setup checks](research/2026-12-13-portable-audio-setup.md).
 
+## Keep the last verified surround curve if a stream moves during Update
+
+A generated 5.1 player moved after the service checked its attachment but
+before the active helper received the saved update. The helper used to stop
+when it could no longer verify the new curve. It now restores the previous
+curve after WirePlumber confirms that the graph has detached. The same player
+resumes that curve when it returns to the selected output. The saved update
+can then be applied and verified on the existing session.
+[Surround update verification](research/2026-12-11-spatial-playback-integration.md#moving-during-an-eq-update).
+
+## Show when the selected output loses its surround stream
+
+The direct route now rechecks WirePlumber’s attachment receipt. Headphones
+shows when a compatible stream is missing or the receipt cannot be checked.
+The saved profile remains editable and Stop stays available. A private
+service check moves the original 5.1 and 7.1 streams to another output and
+back, verifying that the last applied gains return on the same stream.
+[Direct surround activity checks](research/2026-12-11-spatial-playback-integration.md#surround-activity-after-a-stream-moves).
+
 ## Allow time for the direct surround receipt
 
 The helper can acknowledge its lease while a separate PipeWire connection
@@ -577,6 +605,16 @@ activity query expires, while saved updates and Stop remain available.
 A direct input disconnect reports which endpoint was lost. A synthetic
 replacement with the same name keeps its dry signal until explicit Start.
 [Microphone activity checks](research/2026-12-13-direct-microphone-activity.md).
+
+## Show the processed level on the regular microphone
+
+The existing level readout takes its peak from the PipeWire effects graph.
+Logilux shows the level while a recorder uses the regular input, including in
+bypass. Each recovered graph receives a fresh meter, and Stop clears the
+readout. The private graph test compares the reading with the original
+recorder’s PCM and checks a live limiter change. Older DSP modules continue
+processing with the readout hidden.
+[Direct microphone level verification](research/2026-12-15-direct-microphone-level.md).
 
 ## Recover from a brief microphone graph interruption
 

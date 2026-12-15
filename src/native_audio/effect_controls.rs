@@ -78,14 +78,16 @@ struct SurroundInput {
     reader: File,
     bytes: [u8; 40],
     buffered: usize,
+    confirmed: [f32; 10],
 }
 
 impl SurroundInput {
-    fn new() -> Result<Self> {
+    fn new(confirmed: [f32; 10]) -> Result<Self> {
         Ok(Self {
             reader: File::from(io::stdin().as_fd().try_clone_to_owned()?),
             bytes: [0; 40],
             buffered: 0,
+            confirmed,
         })
     }
 
@@ -105,11 +107,13 @@ impl SurroundInput {
             self.buffered = 0;
             let (words, _) = self.bytes.as_chunks();
             let gains = std::array::from_fn(|band| f32::from_le_bytes(words[band]));
-            let status = if gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
-                session.update_surround_curve(&gains)?;
+            let status = if !gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
+                "Curve rejected\n"
+            } else if session.update_surround_curve(&gains, &self.confirmed)? {
+                self.confirmed = gains;
                 logilux::playback::SURROUND_CURVE_VERIFIED
             } else {
-                "Curve rejected\n"
+                logilux::playback::SURROUND_CURVE_DEFERRED
             };
             io::stdout().write_all(status.as_bytes())?;
             io::stdout().flush()?;
@@ -170,6 +174,7 @@ struct Effect {
     graph: Uuid,
     kind: Kind,
     expected: Vec<f32>,
+    meter: bool,
 }
 
 #[derive(Default)]
@@ -247,6 +252,7 @@ impl Effect {
             graph: spec.graph,
             kind: Kind::Playback,
             expected: spec.gains.into(),
+            meter: false,
         })
     }
 
@@ -263,6 +269,7 @@ impl Effect {
             graph: spec.graph,
             kind: Kind::Microphone(spec.source.layout),
             expected: pipewire::voice_controls(&spec.config).into(),
+            meter: std::env::var_os(logilux::dsp::direct_meter::HELPER_ENV).is_some(),
         })
     }
 
@@ -292,6 +299,21 @@ impl Effect {
         Ok(effect)
     }
 
+    fn microphone_controls(&self, values: &[f32]) -> serde_json::Map<String, serde_json::Value> {
+        use logilux::dsp::direct_meter;
+
+        let mut controls = pipewire::microphone_control_object(values);
+        if self.meter {
+            controls.extend(
+                direct_meter::PORTS
+                    .into_iter()
+                    .zip(direct_meter::controls(self.graph))
+                    .map(|(name, value)| (name.into(), value.into())),
+            );
+        }
+        controls
+    }
+
     fn microphone_parameters(&self, values: &[f32]) -> String {
         let name = pipewire::microphone_instance_name(self.graph);
         let stereo = matches!(
@@ -308,7 +330,7 @@ impl Effect {
             "name": name,
             "label": label,
             "plugin": "liblogilux_pipewire_dsp",
-            "control": pipewire::microphone_control_object(values)
+            "control": self.microphone_controls(values)
         }] });
         if stereo {
             graph["inputs"] =
@@ -520,6 +542,7 @@ pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
 }
 
 pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
+    let confirmed = spec.gains;
     let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;
     session.bind_target()?;
@@ -531,7 +554,7 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     session.wait_for_receipt(true)?;
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    let mut input = SurroundInput::new()?;
+    let mut input = SurroundInput::new(confirmed)?;
     session.hold_lease(|session| input.request(session))?;
 
     // Listen before ending ownership so Stop can verify that the policy clears
@@ -674,8 +697,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
             ("logilux.mic.instance", effect.graph.simple().to_string()),
             (
                 "logilux.mic.controls",
-                serde_json::Value::Object(pipewire::microphone_control_object(&effect.expected))
-                    .to_string(),
+                serde_json::Value::Object(effect.microphone_controls(&effect.expected)).to_string(),
             ),
         ])?;
         // Publish on the same core only after reporting its cookie.
@@ -1580,23 +1602,39 @@ impl Session {
         }
     }
 
-    fn update_surround_curve(&mut self, gains: &[f32; 10]) -> Result<()> {
+    fn update_surround_curve(&mut self, gains: &[f32; 10], previous: &[f32; 10]) -> Result<bool> {
+        // The helper owns both requests. Keep time for restoring the curve
+        // and for returning the reply before the service's update expires.
+        let deadline =
+            Instant::now() + logilux::playback::PLAYBACK_UPDATE_BUDGET - Duration::from_millis(50);
+        let draft_deadline = deadline - Duration::from_millis(150);
+        if self.request_surround_curve(gains, draft_deadline)? {
+            return Ok(true);
+        }
+        // The stream moved during the update. Restore the last verified
+        // curve before returning so a later stream cannot inherit the draft.
+        self.request_surround_curve(previous, deadline)
+            .map_err(|error| {
+                unavailable(&format!(
+                    "Could not restore the last verified surround EQ curve ({error})"
+                ))
+            })?;
+        Ok(false)
+    }
+
+    fn request_surround_curve(&mut self, gains: &[f32; 10], deadline: Instant) -> Result<bool> {
         let revision = Uuid::new_v4();
         let properties =
             Properties::new(&[("logilux.surround.curve", curve_property(revision, gains))])?;
         unsafe { properties.update_core(self.core)? };
-        let deadline = Instant::now() + Duration::from_millis(450);
         while Instant::now() < deadline {
             self.watch_receipt()?;
             self.iterate()?;
             if self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
-                && self
-                    .state
-                    .receipt
-                    .as_ref()
-                    .is_some_and(|receipt| receipt.attached && receipt.curve == revision)
+                && let Some(receipt) = &self.state.receipt
+                && receipt.curve == revision
             {
-                return Ok(());
+                return Ok(receipt.attached);
             }
         }
         Err(unavailable(

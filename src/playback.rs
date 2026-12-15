@@ -14,7 +14,7 @@ pub mod target;
 mod transfer;
 pub(crate) use in_place::StereoCleanup;
 pub(crate) use job::FollowProfile;
-pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, recover_orphans};
+pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, SurroundActivity, recover_orphans};
 pub use spatial::SurroundStream;
 
 #[derive(Clone, Copy, Default)]
@@ -27,6 +27,10 @@ pub(crate) struct PlaybackConfig {
 pub const HELPER_READY: &str = concat!("READY ", env!("CARGO_PKG_VERSION"), " 1\n");
 #[doc(hidden)]
 pub const SURROUND_CURVE_VERIFIED: &str = "Curve verified\n";
+#[doc(hidden)]
+pub const SURROUND_CURVE_DEFERRED: &str = "Curve deferred\n";
+#[doc(hidden)]
+pub const PLAYBACK_UPDATE_BUDGET: std::time::Duration = std::time::Duration::from_millis(600);
 pub const EQ_POLICY: &str = concat!("EQ_POLICY ", env!("CARGO_PKG_VERSION"), " 1");
 
 /// Installed binaries and the portable AppDir keep the helper beside the app.

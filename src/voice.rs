@@ -44,6 +44,8 @@ pub struct VoiceStatus {
     pub peak: f32,
     #[serde(default)]
     pub in_place: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_place_meter: bool,
     #[serde(default)]
     pub effects_bypassed: bool,
     #[serde(default)]
@@ -64,6 +66,12 @@ pub struct VoiceSettingsStatus {
 }
 
 impl VoiceStatus {
+    fn clear_direct_level(&mut self) {
+        self.in_place_meter = false;
+        self.frames = 0;
+        self.peak = 0.;
+    }
+
     pub(crate) fn running(&self) -> bool {
         matches!(
             self.phase.as_str(),

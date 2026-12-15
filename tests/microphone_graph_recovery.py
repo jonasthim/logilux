@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify microphone processing and status while a private PipeWire graph changes rate."""
+import array
 import itertools
 import json
 import os
@@ -185,8 +186,10 @@ def verify(binary):
             target = dict(source=source, profile_id=profile["id"], device_id=device)
             capture = [*capture_command(source), "--channel-map=aux0", f"--property=node.name={recorder}"]
 
-            def save(character):
+            def save(character, boost=0., bypass=False):
                 voice["character"] = character
+                voice["bypass"] = bypass
+                voice["blue_voice"]["hard_limiter"]["boost"] = boost
                 saved = request("SaveProfile", dict(profile=profile, expected_revision=profile["revision"]))
                 profile["revision"] = saved["profiles"][0]["revision"]
                 target["expected_revision"] = profile["revision"]
@@ -198,7 +201,10 @@ def verify(binary):
             def wait_for_failed_graph():
                 def failed():
                     status = request("Snapshot")["voice"]
-                    return status["error"] if status["phase"] == "Failed" else None
+                    if status["phase"] == "Failed":
+                        assert not status.get("in_place_meter") and status["peak"] == 0, status
+                        return status["error"]
+                    return None
                 error = wait_for(failed, "The service did not report the lost effects graph")
                 assert "Could not restore the PipeWire microphone effects" in error, error
 
@@ -215,12 +221,31 @@ def verify(binary):
                     levels = measure()
                     assert levels["375.00"] > 3200 and max(levels["305.00"], levels["445.00"]) < 100, levels
 
+                def verify_peak():
+                    # Wait out any PCM queued before the latest effects update.
+                    measure()
+                    end = os.fstat(recording.fileno()).st_size & ~1
+                    samples = array.array("h", os.pread(recording.fileno(), 19200, end - 19200))
+                    if sys.byteorder != "little":
+                        samples.byteswap()
+                    recorded = max(map(abs, samples)) / 32768
+
+                    def active_peak():
+                        status = request("Snapshot")["voice"]
+                        if status["phase"] == "Processing" and status.get("in_place_meter"):
+                            assert status["frames"] > 0, status
+                            return status["peak"]
+                    reported = wait_for(active_peak, "The direct microphone meter did not read the processed graph")
+                    assert recorded > 0.02 and abs(recorded - reported) < 0.02, (recorded, reported)
+                    return dict(recorded=recorded, reported=reported)
+
                 def processed(previous_lease=None):
                     def observe():
                         status = request("Snapshot")["voice"]
                         assert status["phase"] != "Failed", status
                         levels = measure()
-                        if status["phase"] == "Processing" and min(levels["305.00"], levels["445.00"]) > 600:
+                        if (status["phase"] == "Processing" and status.get("in_place_meter")
+                                and status["peak"] > 0 and min(levels["305.00"], levels["445.00"]) > 600):
                             instance = lease_instance(source)
                             if instance != previous_lease:
                                 return instance
@@ -234,12 +259,24 @@ def verify(binary):
                 request("StopMicrophone")
 
                 graph_rate(48000)
-                save("off")
+                save("off", bypass=True)
                 start("StartMicrophone")
                 dry()
+                dry_peak = verify_peak()
+                assert request("Snapshot")["voice"]["effects_bypassed"]
                 save("robot")
                 start("RestartMicrophone")
                 initial_lease = processed()
+                character_peak = verify_peak()
+                save("robot", boost=6.)
+                start("RestartMicrophone")
+                boosted_peak = verify_peak()
+                assert 1.85 < boosted_peak["reported"] / character_peak["reported"] < 2.10, (
+                    character_peak, boosted_peak,
+                )
+                assert lease_instance(source) == initial_lease
+                save("robot")
+                start("RestartMicrophone")
                 graph_rate(96000)
                 high_rate_lease = processed(initial_lease)
                 graph_rate(48000)
@@ -279,13 +316,19 @@ def verify(binary):
                 started_stop = time.monotonic()
                 stopped = request("StopMicrophone")["voice"]
                 assert stopped["phase"] == "Stopped" and time.monotonic() - started_stop < 2, stopped
+                assert not stopped.get("in_place_meter") and stopped["peak"] == 0, stopped
                 graph_rate(48000)
                 dry()
                 assert lease_instance(source) is None
 
             start("StartMicrophone")
-            wait_for(lambda: request("Snapshot")["voice"]["phase"] == "Waiting for audio",
-                     "The microphone did not settle with the recorder closed")
+            def idle():
+                status = request("Snapshot")["voice"]
+                if status["phase"] == "Waiting for audio":
+                    return status
+
+            waiting = wait_for(idle, "The microphone did not settle with the recorder closed")
+            assert not waiting.get("in_place_meter") and waiting["peak"] == 0, waiting
             command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(UNSUPPORTED_RATE))
             wait_for_failed_graph()
             assert serial(source) == source_identity
@@ -293,6 +336,8 @@ def verify(binary):
             print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": UNSUPPORTED_RATE,
                               "supported_rates": [*LOW_GRAPH_RATES, 48000, 96000], "dry_after_stop": True,
                               "lost_idle_graph_reported": True, "missing_clock_reported": True,
+                              "direct_meter_dry": dry_peak, "direct_meter_robot": character_peak,
+                              "direct_meter_boosted_robot": boosted_peak,
                               "transient_recovery": True, "recovery_cancelled_by_stop": True}))
         finally:
             stop_service()

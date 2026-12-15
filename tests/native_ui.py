@@ -438,7 +438,7 @@ def serve():
      assert req['request']['data']=={'id':demo_macro['id'],'expected_revision':demo_macro['revision']}
      snapshot['macro_status']='Macro running';result={'Snapshot':snapshot}
     elif op=='StopMicrophone':
-     snapshot['voice'].update(phase='',settings=None)
+     snapshot['voice'].update(phase='',settings=None,in_place_meter=False,frames=0,peak=0.)
      voice_baseline=None
      result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
@@ -468,7 +468,7 @@ def serve():
         phase='Waiting for audio'
       snapshot['voice'].update(phase=phase,input=source,output=source if in_place else 'Logilux Microphone',
                                effects_bypassed=voice_baseline['bypass'] or empty_effects,
-                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,
+                               frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,in_place_meter=False,
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],
                                              revision=saved['revision'],update_pending=False))
@@ -485,14 +485,14 @@ def serve():
       assert any(sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_') for sink in snapshot['audio'])
       mode=os.environ.get('QA_MODE')
       in_place=(mode=='in_place_playback' and layout=='Stereo') or (mode=='in_place_surround' and layout!='Stereo')
-      snapshot['playback'].update(in_place=in_place,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'},
+      snapshot['playback'].update(in_place=in_place,surround_activity='Attached' if in_place and layout!='Stereo' else None,output=data['sink'] if in_place else 'logilux_headphones_fixture',target={'name':data['sink'],'index':7,'serial':31,'layout':'Stereo'},
                                   started_without_direct_policy=mode in ('missing_playback_policy','appimage_audio') and layout=='Stereo')
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
       assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'
      snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),layout=layout,error=None)
      result={'Playback':snapshot['playback']}
-    elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None);result={'Playback':snapshot['playback']}
+    elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None,surround_activity=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
     c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
    except (BrokenPipeError,ConnectionResetError) as e:
@@ -811,6 +811,8 @@ try:
   if action=='microphone_activity':
    assert snapshot['voice']['in_place'] and snapshot['voice']['phase'] in ('Processing','Waiting for audio','Activity unknown')
    snapshot['voice']['phase']={True:'Processing',False:'Waiting for audio',None:'Activity unknown'}[command['active']]
+   peak=command.get('peak') if command['active'] else None
+   snapshot['voice'].update(in_place_meter=peak is not None,peak=peak or 0.,frames=49152 if peak is not None else 0)
    continue
   if action=='assert_voice_preset':
    presets=json.loads((root/'assets/bluevoice/pro-x2-presets.json').read_text())
@@ -858,6 +860,16 @@ try:
    active=snapshot['playback']
    assert active['in_place'] and active['phase'] in ('Running','Recovering'),active
    active['phase']='Recovering' if command['active'] else 'Running'
+   continue
+  if action=='surround_activity':
+   active=snapshot['playback']
+   assert active['in_place'] and active['phase']=='Running' and active['layout'] in ('Surround51','Surround71'),active
+   active['surround_activity']=command['value']
+   first_request=len(requests)
+   deadline=time.monotonic()+7
+   while 'Snapshot' not in requests[first_request:]:
+    assert time.monotonic()<deadline, 'Headphones did not request the updated surround state'
+    time.sleep(.025)
    continue
   if action=='assert_playback':
    active=snapshot['playback'];assert active['phase']==command['phase'],active

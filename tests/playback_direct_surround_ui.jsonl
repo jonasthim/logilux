@@ -10,6 +10,13 @@
 {"action":"click_text","text":"Bass lift"}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_playback_eq","layout":"Surround51","gains":[4,3,2,1,0,0,0,0,0,0]}
+{"action":"surround_activity","value":"WaitingForStream"}
+{"action":"assert_text","timeout_seconds":6,"contains":["Waiting for a matching surround stream","Stop EQ"],"absent":["EQ is active on your selected output."]}
+{"action":"capture","path":"surround-waiting.png"}
+{"action":"surround_activity","value":"Checking"}
+{"action":"assert_text","timeout_seconds":6,"contains":["Checking the surround connection","Stop EQ"],"absent":["EQ is active on your selected output."]}
+{"action":"surround_activity","value":"Attached"}
+{"action":"assert_text","timeout_seconds":6,"contains":["EQ is active on your selected output.","Update EQ"]}
 {"action":"click_text","text":"Update EQ"}
 {"action":"assert_playback","phase":"Running","target":"qa_output","revision":3,"layout":"Surround51","gains":[4,3,2,1,0,0,0,0,0,0]}
 {"action":"assert_text","contains":["EQ is active on your selected output."]}

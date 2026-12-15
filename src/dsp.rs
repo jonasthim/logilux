@@ -1,6 +1,8 @@
 //! Rust audio processing with captured component comparisons for high-pass, gating/compression and default limiting.
 pub mod bluevoice;
 pub mod character;
+#[doc(hidden)]
+pub mod direct_meter;
 mod dynamics;
 mod highpass;
 pub mod native_gating;

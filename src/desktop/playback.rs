@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     model::PlaybackLayout,
-    playback::{PlaybackOwner, PlaybackStatus},
+    playback::{PlaybackOwner, PlaybackStatus, SurroundActivity},
 };
 
 #[derive(Default)]
@@ -136,6 +136,14 @@ fn is_request(request: Option<&Request>) -> bool {
         )
     )
 }
+fn surround_wait(activity: Option<SurroundActivity>) -> Option<&'static str> {
+    match activity {
+        Some(SurroundActivity::WaitingForStream) => Some("Waiting for a matching surround stream"),
+        Some(SurroundActivity::Checking) => Some("Checking the surround connection…"),
+        Some(SurroundActivity::Attached) | None => None,
+    }
+}
+
 impl App {
     pub(super) fn playback_summary(&self) -> String {
         if let Some(pending) = &self.playback_ui.pending {
@@ -152,6 +160,11 @@ impl App {
         }
         if active.phase == "Recovering" {
             return "Restoring EQ on the selected output…".into();
+        }
+        if active.phase == "Running"
+            && let Some(guidance) = surround_wait(active.surround_activity)
+        {
+            return guidance.into();
         }
         if active.phase == "Running"
             && let Some(followed) = &active.followed_profile
@@ -334,7 +347,10 @@ impl App {
             );
         }
         ui.label(RichText::new(self.playback_summary()).small().color(MUTED));
-        if same_owner && active.phase == "Running" {
+        if same_owner
+            && active.phase == "Running"
+            && surround_wait(active.surround_activity).is_none()
+        {
             let guidance = if active.in_place {
                 "EQ is active on your selected output."
             } else {
@@ -436,6 +452,9 @@ impl App {
             }
             if active.layout != layout {
                 return Err("Stop playback and start again to change its format.".into());
+            }
+            if let Some(guidance) = surround_wait(active.surround_activity) {
+                return Err(guidance.into());
             }
             if active.owner.as_ref() == Some(&owner) && active.gains == gains {
                 return Err("The running saved EQ revision is current.".into());

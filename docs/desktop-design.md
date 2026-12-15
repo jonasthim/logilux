@@ -209,7 +209,10 @@ graph supports direct effects. With direct effects ready, the
 Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
 when the selected input has an active recording link and a verified effects
-graph. **Activity unknown** appears while Logilux checks the connection or
+graph. When that graph reports levels, the Microphone page uses the existing
+meter and peak readout for the signal sent to the recorder. The readout clears
+when recording closes, processing stops or activity becomes unknown.
+**Activity unknown** appears while Logilux checks the connection or
 restores the effects graph, including between recordings. Recovery retries
 for up to four seconds on the same input. Stop stays available in all three
 states and cancels recovery.
@@ -230,7 +233,7 @@ current rate. **Stop microphone** ends either route from the same controls.
 
 ![Synthetic direct microphone ready for a recording app](images/in-place-microphone/microphone-waiting-for-audio.png)
 
-![Synthetic microphone processing on an existing input](images/in-place-microphone/microphone-in-place.png)
+![Synthetic microphone processing and level meter on an existing input](images/in-place-microphone/microphone-in-place.png)
 
 ![Synthetic microphone activity status after the check times out](images/in-place-microphone/microphone-activity-unknown.png)
 
@@ -595,6 +598,17 @@ verifies an already playing stream on the selected headset. Starting without
 a compatible stream uses the multichannel export and displays the existing
 virtual-output guidance. Both routes use the same format, profile, Update
 and Stop controls.
+
+Headphones shows **Waiting for a matching surround stream** if the stream
+leaves the selected output. **Checking the surround connection…** appears if
+Logilux temporarily cannot verify the policy’s receipt. While waiting or
+checking, the selected output stays pinned and **Stop EQ** stays available.
+Save can still record profile edits. **Update EQ** becomes available when a
+matching stream returns and the graph is verified. If the stream moves
+mid-update, the page keeps the last verified running revision and leaves the
+saved curve available for another Update.
+
+![Synthetic Headphones waiting for a matching surround stream](images/in-place-playback/surround-waiting.png)
 
 Native CI runs the surround lifecycle on X11 and Weston Wayland. The direct
 5.1 fixture checks that a saved EQ update keeps the selected output and

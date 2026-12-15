@@ -4,7 +4,7 @@ mod voice_rate;
 use libc::{c_char, c_int, c_ulong, c_void};
 use logilux::{
     dsp::{
-        Equalizer, SmoothEqualizer, VoiceStream,
+        Equalizer, SmoothEqualizer, VoiceStream, direct_meter,
         pipewire::{
             EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
             supports_direct_microphone_rate, voice_config,
@@ -24,9 +24,10 @@ const SURROUND_51_ID: c_ulong = 0x4c5803;
 const SURROUND_71_ID: c_ulong = 0x4c5804;
 const STEREO_VOICE_ID: c_ulong = 0x4c5805;
 const AUDIO_PORTS: usize = 2;
-const VOICE_PORTS: usize = AUDIO_PORTS + VOICE_CONTROL_COUNT;
+const VOICE_PORTS: usize = AUDIO_PORTS + VOICE_CONTROL_COUNT + direct_meter::PORTS.len();
 const STEREO_VOICE_AUDIO_PORTS: usize = 4;
-const STEREO_VOICE_PORTS: usize = STEREO_VOICE_AUDIO_PORTS + VOICE_CONTROL_COUNT;
+const STEREO_VOICE_PORTS: usize =
+    STEREO_VOICE_AUDIO_PORTS + VOICE_CONTROL_COUNT + direct_meter::PORTS.len();
 const EQ_PORTS: usize = AUDIO_PORTS + EQ_C_NAMES.len();
 const SURROUND_51_CHANNELS: usize = 6;
 const SURROUND_71_CHANNELS: usize = 8;
@@ -112,16 +113,28 @@ const fn surround_descriptors<const N: usize>() -> [c_int; N] {
     ports
 }
 
-const fn stereo_voice_names() -> PortNames<STEREO_VOICE_PORTS> {
-    let mut names = [ptr::null(); STEREO_VOICE_PORTS];
-    names[0] = c"Left In".as_ptr();
-    names[1] = c"Right In".as_ptr();
-    names[2] = c"Left Out".as_ptr();
-    names[3] = c"Right Out".as_ptr();
+const fn voice_names<const N: usize>(stereo: bool) -> PortNames<N> {
+    let mut names = [ptr::null(); N];
+    let controls = if stereo {
+        names[0] = c"Left In".as_ptr();
+        names[1] = c"Right In".as_ptr();
+        names[2] = c"Left Out".as_ptr();
+        names[3] = c"Right Out".as_ptr();
+        STEREO_VOICE_AUDIO_PORTS
+    } else {
+        names[0] = c"In".as_ptr();
+        names[1] = c"Out".as_ptr();
+        AUDIO_PORTS
+    };
     let mut index = 0;
     while index < VOICE_CONTROL_COUNT {
-        names[STEREO_VOICE_AUDIO_PORTS + index] = VOICE_CONTROL_C_NAMES[index];
+        names[controls + index] = VOICE_CONTROL_C_NAMES[index];
         index += 1;
+    }
+    let mut meter = 0;
+    while meter < direct_meter::C_PORTS.len() {
+        names[controls + index + meter] = direct_meter::C_PORTS[meter];
+        meter += 1;
     }
     PortNames(names)
 }
@@ -135,8 +148,8 @@ const fn stereo_voice_descriptors() -> [c_int; STEREO_VOICE_PORTS] {
     ports
 }
 
-static VOICE_NAMES: PortNames<VOICE_PORTS> = port_names(VOICE_CONTROL_C_NAMES);
-static STEREO_VOICE_NAMES: PortNames<STEREO_VOICE_PORTS> = stereo_voice_names();
+static VOICE_NAMES: PortNames<VOICE_PORTS> = voice_names(false);
+static STEREO_VOICE_NAMES: PortNames<STEREO_VOICE_PORTS> = voice_names(true);
 static STEREO_VOICE_DESCRIPTORS: [c_int; STEREO_VOICE_PORTS] = stereo_voice_descriptors();
 static EQUALIZER_NAMES: PortNames<EQ_PORTS> = port_names(&EQ_C_NAMES);
 static VOICE_DESCRIPTORS: [c_int; VOICE_PORTS] = port_descriptors();
@@ -242,6 +255,7 @@ struct Instance {
     rate: c_ulong,
     ports: [*mut f32; STEREO_VOICE_PORTS],
     processor: Option<Processor>,
+    meter: Option<direct_meter::Meter>,
 }
 
 unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -> Handle {
@@ -264,6 +278,7 @@ unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -
         rate,
         ports: [ptr::null_mut(); STEREO_VOICE_PORTS],
         processor: None,
+        meter: None,
     }))
     .cast()
 }
@@ -282,27 +297,31 @@ unsafe extern "C" fn activate(handle: Handle) {
     instance.processor = if matches!(instance.id, VOICE_ID | STEREO_VOICE_ID) {
         let channels = if instance.id == STEREO_VOICE_ID { 2 } else { 1 };
         let start = 2 * channels;
-        unsafe {
-            read_controls::<VOICE_CONTROL_COUNT>(
-                &instance.ports[start..start + VOICE_CONTROL_COUNT],
+        let meter = start + VOICE_CONTROL_COUNT;
+        instance.meter = unsafe {
+            read_controls::<{ direct_meter::PORTS.len() }>(
+                &instance.ports[meter..meter + direct_meter::PORTS.len()],
             )
         }
-        .and_then(|values| voice_config(&values))
-        .and_then(|config| {
-            if config.effects_bypassed() {
-                return None;
-            }
-            let voice = VoiceStream::for_channels(&config, channels).ok()?;
-            Some(if instance.rate != 48000 {
-                Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
-                    voice,
-                    channels,
-                    instance.rate as u32,
-                )))
-            } else {
-                Processor::Voice(Box::new(voice))
+        .and_then(direct_meter::graph_id)
+        .and_then(direct_meter::Meter::connect);
+        unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..meter]) }
+            .and_then(|values| voice_config(&values))
+            .and_then(|config| {
+                if config.effects_bypassed() {
+                    return None;
+                }
+                let voice = VoiceStream::for_channels(&config, channels).ok()?;
+                Some(if instance.rate != 48000 {
+                    Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
+                        voice,
+                        channels,
+                        instance.rate as u32,
+                    )))
+                } else {
+                    Processor::Voice(Box::new(voice))
+                })
             })
-        })
     } else if instance.id == EQ_ID {
         let controls = unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) };
         let rate = instance.rate as f64;
@@ -401,10 +420,15 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
             }
             eq.process_in_place(samples)
         }
-        None | Some(Processor::Surround(..)) => return,
+        None => Ok(()),
+        Some(Processor::Surround(..)) => return,
     };
     if result.is_err() {
         samples.fill(0.);
+    }
+    if let Some(meter) = &instance.meter {
+        let peak = samples.iter().map(|sample| sample.abs()).fold(0., f32::max);
+        meter.publish(count, peak);
     }
 }
 
@@ -412,6 +436,7 @@ unsafe fn run_stereo_voice(instance: &mut Instance, count: usize) {
     let inputs = &instance.ports[..2];
     let outputs = &instance.ports[2..4];
     let mut buffer = [0.0; 128];
+    let mut peak: f32 = 0.;
     for first in (0..count).step_by(buffer.len() / 2) {
         let frames = (count - first).min(buffer.len() / 2);
         let samples = &mut buffer[..frames * 2];
@@ -434,6 +459,11 @@ unsafe fn run_stereo_voice(instance: &mut Instance, count: usize) {
         if processed.is_err() {
             samples.fill(0.0);
         }
+        if instance.meter.is_some() {
+            for sample in samples.iter() {
+                peak = peak.max(sample.abs());
+            }
+        }
         for (frame, samples) in samples.as_chunks::<2>().0.iter().enumerate() {
             for (&sample, &output) in samples.iter().zip(outputs) {
                 if !output.is_null() {
@@ -441,6 +471,9 @@ unsafe fn run_stereo_voice(instance: &mut Instance, count: usize) {
                 }
             }
         }
+    }
+    if let Some(meter) = &instance.meter {
+        meter.publish(count, peak);
     }
 }
 
@@ -467,12 +500,15 @@ mod tests {
         controls: &mut [f32],
         samples: &mut [f32],
     ) {
-        let descriptor = match id {
-            VOICE_ID => &VOICE,
-            EQ_ID => &EQ,
+        let (descriptor, optional_ports) = match id {
+            VOICE_ID => (&VOICE, direct_meter::PORTS.len()),
+            EQ_ID => (&EQ, 0),
             _ => panic!("Unknown test descriptor"),
         };
-        assert_eq!(descriptor.port_count as usize, AUDIO_PORTS + controls.len());
+        assert_eq!(
+            descriptor.port_count as usize,
+            AUDIO_PORTS + controls.len() + optional_ports
+        );
         // Exercise the host's supported in-place buffer layout across calls.
         unsafe {
             let handle = (descriptor.instantiate)(descriptor, rate);

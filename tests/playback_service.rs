@@ -3,7 +3,7 @@ use logilux::{
     client::Client,
     error::Error,
     model::{DeviceSettings, Profile},
-    playback::PlaybackStatus,
+    playback::{PlaybackStatus, SurroundActivity},
     protocol::{Request, Response, Snapshot},
     service::Service,
 };
@@ -1297,7 +1297,7 @@ fn verify_surround_formats(mode: SurroundStart) {
     let _serial = SERIAL.lock().unwrap();
     assert_private_audio();
     let direct = matches!(mode, SurroundStart::Direct);
-    let late_helper = matches!(mode, SurroundStart::LateHelper).then(|| {
+    let wrap_helper = |script: &str| {
         let directory = tempfile::tempdir().unwrap();
         let helper = directory.path().join("helper");
         std::os::unix::fs::symlink(
@@ -1305,8 +1305,12 @@ fn verify_surround_formats(mode: SurroundStart) {
             directory.path().join("real-helper"),
         )
         .unwrap();
-        fs::write(
-            &helper,
+        fs::write(&helper, script).unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        directory
+    };
+    let late_helper = matches!(mode, SurroundStart::LateHelper).then(|| {
+        wrap_helper(
             r#"#!/bin/sh
 set -eu
 folder=${0%/*}
@@ -1328,14 +1332,35 @@ esac
 exec "$folder/real-helper" "$@"
 "#,
         )
+    });
+    let status_helper = direct.then(|| {
+        let directory = wrap_helper(
+            r#"#!/bin/sh
+set -eu
+folder=${0%/*}
+if [ "$1" = status-surround ] && [ -f "$folder/observation" ]; then
+    case "$(cat "$folder/observation")" in
+        missing) printf 'inactive\n'; exit 0 ;;
+        timeout) exec sleep 1 ;;
+    esac
+fi
+if [ "$1" = start-surround ]; then
+    exec python3 "$folder/surround_update_proxy.py" "$folder/real-helper" "$@"
+fi
+exec "$folder/real-helper" "$@"
+"#,
+        );
+        fs::write(
+            directory.path().join("surround_update_proxy.py"),
+            include_str!("support/surround_update_proxy.py"),
+        )
         .unwrap();
-        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
         directory
     });
     // Both surround periods exceed an 8 KiB pipe even at 1024 frames.
     let _quantum = ForcedQuantum;
     assert!(ForcedQuantum::set("2048").success());
-    let server = match &late_helper {
+    let server = match late_helper.as_ref().or(status_helper.as_ref()) {
         Some(directory) => RunningService::start_with_helper(&directory.path().join("helper")),
         None => RunningService::start(),
     };
@@ -1358,7 +1383,7 @@ exec "$folder/real-helper" "$@"
         assert!(result.status.success(), "{result:?}");
         assert_eq!(result.stdout, b"logilux_qa_baseline\n");
     };
-    let associated_sink = direct.then(|| {
+    let sink_index = |name: &str| {
         let result = Command::new("pactl")
             .args(["--format=json", "list", "sinks"])
             .output()
@@ -1367,10 +1392,11 @@ exec "$folder/real-helper" "$@"
         let sinks: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
         sinks
             .iter()
-            .find(|sink| sink["name"] == server.output())
+            .find(|sink| sink["name"] == name)
             .and_then(|sink| sink["index"].as_u64())
-            .expect("Associated headset sink")
-    });
+            .unwrap_or_else(|| panic!("Missing fixture sink {name}"))
+    };
+    let associated_sink = direct.then(|| sink_index(server.output()));
     let mut profile = Profile::new("Surround playback").unwrap();
     let mut settings = DeviceSettings {
         playback_layout: PlaybackLayout::Surround51,
@@ -1412,7 +1438,7 @@ exec "$folder/real-helper" "$@"
         let frequencies = [if direct { 1000.0 } else { 600.0 }, 1100.0, 1700.0, 2400.0];
         let count = positions.split(',').count();
         let data = server.state.path().join("surround.f32");
-        let frames: Vec<_> = (0..48000 * if direct { 8 } else { 4 })
+        let frames: Vec<_> = (0..48000 * if direct { 12 } else { 4 })
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
                     let sample = if channel < 4 {
@@ -1465,21 +1491,25 @@ exec "$folder/real-helper" "$@"
                 .spawn()
                 .unwrap(),
         );
+        let stream_route = || {
+            let result = Command::new("pactl")
+                .args(["--format=json", "list", "sink-inputs"])
+                .output()
+                .unwrap();
+            assert!(result.status.success());
+            let entries: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
+            entries.iter().find_map(|entry| {
+                (entry["properties"]["media.name"] == stream_name)
+                    .then(|| (entry["index"].clone(), entry["sink"].clone()))
+            })
+        };
         let wait_for_stream = || {
             let deadline = Instant::now() + Duration::from_secs(2);
             loop {
-                let result = Command::new("pactl")
-                    .args(["--format=json", "list", "sink-inputs"])
-                    .output()
-                    .unwrap();
-                assert!(result.status.success());
-                let entries: Vec<serde_json::Value> =
-                    serde_json::from_slice(&result.stdout).unwrap();
-                if let Some(entry) = entries.iter().find(|entry| {
-                    entry["properties"]["media.name"] == stream_name
-                        && entry["sink"].as_u64() == associated_sink
-                }) {
-                    return (entry["index"].clone(), entry["sink"].clone());
+                if let Some((index, sink)) = stream_route()
+                    && sink.as_u64() == associated_sink
+                {
+                    return (index, sink);
                 }
                 assert!(
                     Instant::now() < deadline,
@@ -1496,7 +1526,10 @@ exec "$folder/real-helper" "$@"
         assert_eq!(active.in_place, direct, "{active:?}");
         if direct {
             assert_eq!(active.output, server.output());
+            assert_eq!(active.surround_activity, Some(SurroundActivity::Attached));
             assert_eq!(outputs(), before);
+        } else {
+            assert_eq!(active.surround_activity, None);
         }
 
         let measure = |after, boost: Option<f64>| {
@@ -1551,7 +1584,7 @@ exec "$folder/real-helper" "$@"
             profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
             profile = save(&client, profile);
             let applied = playback(update(&client, &profile, DEVICE_ID).unwrap());
-            assert_eq!(applied.owner.unwrap().revision, profile.revision);
+            assert_eq!(applied.owner.as_ref().unwrap().revision, profile.revision);
             assert_eq!(applied.gains[5], 6.);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
             measure(after, Some(initial_level));
@@ -1560,11 +1593,33 @@ exec "$folder/real-helper" "$@"
 
             let stream_index = original_stream.as_ref().unwrap().0.to_string();
             let move_stream = |destination| {
-                let result = Command::new("pactl")
-                    .args(["move-sink-input", &stream_index, destination])
-                    .output()
-                    .unwrap();
-                assert!(result.status.success(), "{result:?}");
+                let expected_sink = sink_index(destination);
+                let original_index = &original_stream.as_ref().unwrap().0;
+                let deadline = Instant::now() + Duration::from_secs(2);
+                loop {
+                    let result = Command::new("pactl")
+                        .args(["move-sink-input", &stream_index, destination])
+                        .output()
+                        .unwrap();
+                    assert!(result.status.success(), "{result:?}");
+                    // A successful Pulse request can leave WirePlumber's
+                    // route unchanged. Verify the move before testing the lease.
+                    let attempt = deadline.min(Instant::now() + Duration::from_millis(200));
+                    while Instant::now() < attempt {
+                        if let Some((index, sink)) = stream_route()
+                            && &index == original_index
+                            && sink.as_u64() == Some(expected_sink)
+                        {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(15));
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "The original player did not move to {destination}; observed {:?}",
+                        stream_route()
+                    );
+                }
             };
             let wait_for_receipt = |state: &str| {
                 let deadline = Instant::now() + Duration::from_secs(2);
@@ -1579,12 +1634,55 @@ exec "$folder/real-helper" "$@"
                     if metadata.contains(&prefix) {
                         break;
                     }
-                    assert!(Instant::now() < deadline, "Expected {state}: {metadata}");
+                    if Instant::now() >= deadline {
+                        let inputs = Command::new("pactl")
+                            .args(["--format=json", "list", "sink-inputs"])
+                            .output()
+                            .unwrap();
+                        panic!(
+                            "Expected {state}: {metadata}\nPlayback stream routes: {}",
+                            String::from_utf8_lossy(&inputs.stdout)
+                        );
+                    }
                     std::thread::sleep(Duration::from_millis(10));
                 }
             };
+            let wait_for_activity = |expected| {
+                let deadline = Instant::now() + Duration::from_secs(3);
+                loop {
+                    let status = snapshot(&client).playback;
+                    assert_eq!(status.phase, "Running", "{status:?}");
+                    if status.surround_activity == Some(expected) {
+                        return;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "Expected surround activity {expected:?}; got {status:?}"
+                    );
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            };
+            if layout == PlaybackLayout::Surround51 {
+                let observation = status_helper.as_ref().unwrap().path().join("observation");
+                for injected in ["missing", "timeout"] {
+                    fs::write(&observation, injected).unwrap();
+                    wait_for_activity(SurroundActivity::Checking);
+                    let checking = snapshot(&client).playback;
+                    assert!(checking.error.is_none(), "{checking:?}");
+                    assert_eq!(checking.gains, applied.gains);
+                    assert_eq!(checking.owner, applied.owner);
+                    assert_eq!(Some(wait_for_stream()), original_stream);
+                    fs::remove_file(&observation).unwrap();
+                    wait_for_activity(SurroundActivity::Attached);
+                    let resumed = snapshot(&client).playback;
+                    assert_eq!(resumed.gains, applied.gains);
+                    assert_eq!(resumed.owner, applied.owner);
+                    assert_eq!(outputs(), before);
+                }
+            }
             move_stream("logilux_qa_baseline");
             wait_for_receipt("ready");
+            wait_for_activity(SurroundActivity::WaitingForStream);
             profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
             profile = save(&client, profile);
             assert!(
@@ -1599,9 +1697,44 @@ exec "$folder/real-helper" "$@"
             assert_eq!(waiting.owner.unwrap().revision + 1, profile.revision);
             move_stream(server.output());
             wait_for_receipt("attached");
+            wait_for_activity(SurroundActivity::Attached);
             assert_eq!(Some(wait_for_stream()), original_stream);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
             measure(after, Some(initial_level));
+            if layout == PlaybackLayout::Surround51 {
+                let marker = status_helper
+                    .as_ref()
+                    .unwrap()
+                    .path()
+                    .join("move-before-update");
+                let request = (
+                    stream_index.parse::<u64>().unwrap(),
+                    sink_index("logilux_qa_baseline"),
+                );
+                fs::write(&marker, serde_json::to_string(&request).unwrap()).unwrap();
+                let error = update(&client, &profile, DEVICE_ID).unwrap_err();
+                assert!(
+                    !marker.exists(),
+                    "The test did not reach the native curve writer"
+                );
+                assert!(
+                    error.to_string().contains("matching surround stream"),
+                    "{error}"
+                );
+                wait_for_activity(SurroundActivity::WaitingForStream);
+                assert_eq!(snapshot(&client).playback.owner, applied.owner);
+                move_stream(server.output());
+                wait_for_activity(SurroundActivity::Attached);
+                assert_eq!(Some(wait_for_stream()), original_stream);
+                let previous = snapshot(&client).playback;
+                assert_eq!(previous.owner, applied.owner);
+                assert_eq!(previous.gains, applied.gains);
+                let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+                measure(after, Some(initial_level));
+                let accepted = playback(update(&client, &profile, DEVICE_ID).unwrap());
+                assert_eq!(accepted.owner.unwrap().revision, profile.revision);
+                assert_eq!(accepted.gains[5], 9.);
+            }
         }
 
         profile.devices.get_mut(DEVICE_ID).unwrap().playback_layout = PlaybackLayout::Stereo;
@@ -1616,6 +1749,7 @@ exec "$folder/real-helper" "$@"
         assert_eq!(snapshot(&client).playback.layout, layout);
         let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
         assert!(stopped.error.is_none());
+        assert_eq!(stopped.surround_activity, None);
         assert_eq!(outputs(), before);
         if direct {
             assert_eq!(Some(wait_for_stream()), original_stream);

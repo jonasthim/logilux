@@ -1,6 +1,6 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
-    PlaybackConfig,
+    PLAYBACK_UPDATE_BUDGET, PlaybackConfig,
     in_place::{InPlaceRoute, Startup, StereoCleanup},
     processor::StereoEqStream,
     resources::RouteDirectory,
@@ -31,6 +31,13 @@ pub struct PlaybackOwner {
     pub device_id: String,
     pub revision: u64,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SurroundActivity {
+    Attached,
+    WaitingForStream,
+    Checking,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlaybackStatus {
     pub phase: String,
@@ -40,6 +47,8 @@ pub struct PlaybackStatus {
     pub output: String,
     #[serde(default)]
     pub in_place: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surround_activity: Option<SurroundActivity>,
     #[serde(default)]
     pub started_without_direct_policy: bool,
     pub target: Option<OutputTarget>,
@@ -253,7 +262,7 @@ fn apply_update(
         }
         Route::InPlace(route) => {
             let mut failed = None;
-            command.execute_bounded(Duration::from_millis(600), |(gains, change), deadline| {
+            command.execute_bounded(PLAYBACK_UPDATE_BUDGET, |(gains, change), deadline| {
                 validate_update(&shared.status(), shared, &change)?;
                 if !route
                     .update(gains, deadline, &shared.cancel)
@@ -306,7 +315,14 @@ fn run_loop(
                 } else {
                     Duration::ZERO
                 };
-                if let Err(error) = update.and_then(|()| route.tick()) {
+                let result = update.and_then(|()| route.tick(&shared.cancel));
+                if let Ok(Some(activity)) = result
+                    && let Ok(mut status) = shared.status.lock()
+                    && !shared.cancel.load(Ordering::Acquire)
+                {
+                    status.surround_activity = Some(activity);
+                }
+                if let Err(error) = result {
                     let ended = route.stereo_helper_ended(Instant::now() + grace, &shared.cancel);
                     if shared.cancel.load(Ordering::Acquire) {
                         break;
@@ -460,6 +476,10 @@ fn worker(
         status.output = route.output().into();
         status.target = Some(route.endpoint().clone());
         status.in_place = matches!(route, Route::InPlace(_));
+        status.surround_activity = match &route {
+            Route::InPlace(route) => route.initial_surround_activity(),
+            Route::Virtual(_) => None,
+        };
         status.started_without_direct_policy = started_without_direct_policy;
         status.gains = config.gains;
         status.layout = config.layout;
@@ -502,6 +522,7 @@ fn worker(
         status.phase = if cleanup_failed { "Failed" } else { "Stopped" }.into();
         status.error = error;
         status.peak = 0.;
+        status.surround_activity = None;
     }
 }
 fn await_start(
