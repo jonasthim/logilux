@@ -1,3 +1,12 @@
+## Verify the combined 0.47.0 candidate locally
+
+Private X11 and KDE Wayland clients verified text playback. KDE stopped a
+macro during its delay when keyboard access ended. A private upgrade from
+0.46.0 preserved the profile and a retained recording. The combined fixture
+also checks the fallback reason before and after Stop when audio policy is
+missing or the graph rate is unsupported.
+[Candidate acceptance](research/2026-12-15-0.47.0-candidate-acceptance.md).
+
 ## Keep direct microphone recovery visible after Stop
 
 The Microphone page remembers when its last start needed the virtual input
