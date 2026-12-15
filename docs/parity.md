@@ -171,6 +171,9 @@ a new preview reservation. [Preview reservation verification](research/2026-12-1
 When the active V4L2 descriptor reports that its device disappeared, the
 development helper releases mapped buffers and drops the old restoration
 state. The preview can be started again on the current connection.
+The desktop also closes an active preview when a controls read confirms a
+new connection for the same Gear entry. Generated X11 and Wayland tests
+verify the old preview stops and a fresh one requires **Retry preview**.
 Scripted driver and generated X11 and Wayland checks cover this path.
 Physical unplug and replug during capture remain open.
 [Preview disconnect verification](research/2026-12-15-camera-preview-disconnect.md).

@@ -613,7 +613,9 @@ Frames stay in memory; preview does not record or save images. Navigation and
 preview subscription are synchronized, so a delayed start cannot authorize
 capture during a page change. Leaving Image,
 disconnecting the selected device, minimizing with the title-bar button or closing
-the window stops preview. A reported hidden/minimized viewport also stops it;
+the window stops preview. A confirmed camera reconnect clears the old preview
+and offers **Retry preview**, including when Gear still shows the same camera.
+A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
 **Retry preview**. If the camera is busy, close the other app using it and
 retry. Automatic camera modes
