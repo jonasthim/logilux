@@ -865,7 +865,11 @@ impl App {
                         && let Some(voice) = microphone_reply
                     {
                         self.mic_start_pending = false;
-                        let wrong_input = voice.running() && voice.input != source.name();
+                        let wrong_input = voice.running()
+                            && (voice.input != source.name()
+                                || voice.settings.as_ref().is_some_and(|settings| {
+                                    settings.automatic_source_serial != source.automatic_serial()
+                                }));
                         if voice.running()
                             && !wrong_input
                             && voice.settings.as_ref().is_none_or(|settings| {

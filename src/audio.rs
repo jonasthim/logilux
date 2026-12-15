@@ -26,6 +26,13 @@ impl CaptureChoice {
         }
     }
 
+    pub(crate) fn automatic_serial(&self) -> Option<u64> {
+        match self {
+            Self::Named(_) => None,
+            Self::Device { serial, .. } => Some(*serial),
+        }
+    }
+
     pub(crate) fn verify(
         &self,
         sysfs: &std::path::Path,

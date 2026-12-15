@@ -474,9 +474,11 @@ def serve():
      result={'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
      data=req['request']['data'];source=data['source']
+     automatic_source_serial=None
      if isinstance(source,dict):
       matches=[row for row in snapshot['audio_sources'] if row.get('association',{}).get('device_id')==data['device_id'] and not row['monitor'] and not row['processed']]
       assert len(matches)==1 and (matches[0]['name'],matches[0]['association']['serial'])==(source['device_source'],source['serial']),('Stale attached source',source,matches)
+      automatic_source_serial=source['serial']
       source=source['device_source']
      mode=os.environ.get('QA_MODE')
      in_place=mode in ('in_place_microphone', 'microphone_device_scope')
@@ -502,7 +504,8 @@ def serve():
                                frames=0 if in_place else 53248,peak=0. if in_place else .63,in_place=in_place,in_place_meter=False,
                                started_without_direct_policy=mode in ('missing_microphone_policy', 'appimage_audio'),
                                settings=dict(profile_id=saved['id'],device_id=data['device_id'],
-                                             revision=saved['revision'],update_pending=False))
+                                             revision=saved['revision'],update_pending=False,
+                                             automatic_source_serial=automatic_source_serial))
      result={'MicrophoneRestarted':snapshot['voice']} if op=='RestartMicrophone' and protocol_version>=25 else {'Snapshot':snapshot}
     elif op in ('StartPlaybackEq','UpdatePlaybackEq'):
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])

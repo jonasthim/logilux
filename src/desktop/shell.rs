@@ -1118,6 +1118,7 @@ mod tests {
             device_id: "headset".into(),
             revision: 1,
             update_pending: false,
+            automatic_source_serial: None,
         });
         (app, requests, events, t)
     }
@@ -1578,6 +1579,71 @@ mod tests {
     }
 
     #[test]
+    fn automatic_microphone_restart_uses_the_reconnected_source_identity() {
+        use crate::audio::{CaptureAssociation, CaptureChoice};
+        let (mut app, requests, _events, _state) = app();
+        app.microphone_selections.remove("headset");
+        app.editor
+            .snapshot
+            .voice
+            .settings
+            .as_mut()
+            .unwrap()
+            .automatic_source_serial = Some(41);
+        app.editor.snapshot.audio_sources[0].association = Some(CaptureAssociation {
+            device_id: "headset".into(),
+            serial: 41,
+        });
+        assert!(!app.microphone_restart_needed());
+
+        let association = app.editor.snapshot.audio_sources[0]
+            .association
+            .as_mut()
+            .unwrap();
+        association.device_id = "another-device".into();
+        assert!(!app.microphone_input_available());
+        app.restart_voice();
+        assert!(requests.try_recv().is_err());
+
+        app.editor.snapshot.audio_sources[0].association = Some(CaptureAssociation {
+            device_id: "headset".into(),
+            serial: 42,
+        });
+        assert!(app.microphone_restart_needed());
+        app.restart_voice();
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(Request::RestartMicrophone {
+                source: CaptureChoice::Device { device_source, serial: 42 },
+                ..
+            }) if device_source == "synthetic"
+        ));
+    }
+
+    #[test]
+    fn automatic_microphone_retry_refreshes_its_source_identity() {
+        use crate::audio::{CaptureAssociation, CaptureChoice};
+        let (mut app, _requests, _events, _state) = app();
+        app.microphone_selections.remove("headset");
+        app.microphone_retry_input = Some((
+            "headset".into(),
+            CaptureChoice::Device {
+                device_source: "synthetic".into(),
+                serial: 41,
+            },
+        ));
+        assert!(!app.microphone_input_available());
+        app.editor.snapshot.audio_sources[0].association = Some(CaptureAssociation {
+            device_id: "headset".into(),
+            serial: 42,
+        });
+        assert!(matches!(
+            app.microphone_input("headset"),
+            Some(CaptureChoice::Device { serial: 42, .. })
+        ));
+    }
+
+    #[test]
     fn switching_device_settings_on_the_same_input_requires_a_saved_profile_entry() {
         let (mut app, requests, _events, _state) = app();
         let profile_id = app.editor.draft.as_ref().unwrap().id;
@@ -1711,6 +1777,7 @@ mod tests {
             "rejected",
             "wrong reply",
             "wrong source",
+            "wrong source serial",
             "wrong profile",
             "wrong revision",
             "missing settings",
@@ -1718,6 +1785,21 @@ mod tests {
             "stopped",
         ] {
             let (mut a, requests, events, _t) = app();
+            if failure == "wrong source serial" {
+                a.microphone_selections.remove("headset");
+                a.editor.snapshot.audio_sources[0].association =
+                    Some(crate::audio::CaptureAssociation {
+                        device_id: "headset".into(),
+                        serial: 41,
+                    });
+                a.editor
+                    .snapshot
+                    .voice
+                    .settings
+                    .as_mut()
+                    .unwrap()
+                    .automatic_source_serial = Some(41);
+            }
             set_microphone_update_pending(&mut a.editor.snapshot.voice, true);
             a.restart_voice();
             let request = requests.recv().unwrap();
@@ -1729,6 +1811,15 @@ mod tests {
                 "wrong reply" => Ok(Response::Message("unexpected reply".into())),
                 "wrong source" => {
                     snapshot.voice.input = "another source".into();
+                    Ok(Response::MicrophoneRestarted(snapshot.voice))
+                }
+                "wrong source serial" => {
+                    snapshot
+                        .voice
+                        .settings
+                        .as_mut()
+                        .unwrap()
+                        .automatic_source_serial = Some(999);
                     Ok(Response::MicrophoneRestarted(snapshot.voice))
                 }
                 "wrong profile" => {
@@ -1776,8 +1867,16 @@ mod tests {
             }
             a.restart_voice();
             let retry = requests.recv().unwrap();
-            assert!(matches!(retry, Request::RestartMicrophone { .. }));
+            let Request::RestartMicrophone { source, .. } = &retry else {
+                panic!("expected a microphone restart");
+            };
             let mut ready = a.editor.snapshot.clone();
+            ready
+                .voice
+                .settings
+                .as_mut()
+                .unwrap()
+                .automatic_source_serial = source.automatic_serial();
             ready.voice.input = "synthetic".into();
             ready.voice.phase = "Waiting for audio".into();
             set_microphone_update_pending(&mut ready.voice, false);
@@ -2522,6 +2621,7 @@ mod tests {
                 device_id: "headset".into(),
                 revision: 1,
                 update_pending: false,
+                automatic_source_serial: None,
             });
             events
                 .send(worker::Event::Reply {
