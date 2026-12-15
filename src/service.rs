@@ -794,11 +794,8 @@ impl Service {
     }
 
     fn validate_playback_steps(definition: &crate::model::MacroDefinition) -> Result<()> {
-        if !crate::macros::supports_linux_playback(definition) {
-            return Err(Error::Unavailable(
-                "Text playback needs a keyboard-layout adapter; key-code sequences are supported"
-                    .into(),
-            ));
+        if let Some(reason) = crate::macros::playback_limit(definition) {
+            return Err(Error::Unavailable(reason.into()));
         }
         Ok(())
     }
@@ -840,8 +837,35 @@ impl Service {
                     ..Default::default()
                 });
             }
-            let result = crate::macros::execute(&definition, &mut sink, &flag);
-            if result.is_ok() {
+            let mut playback_started = false;
+            let result = (|| {
+                let output_node = crate::macros::requires_keymap(&definition)
+                    .then(|| sink.event_node())
+                    .transpose()?;
+                let mut read_keymap = || {
+                    let node = output_node
+                        .as_deref()
+                        .ok_or_else(|| Error::Protocol("Missing X11 output identity".into()))?;
+                    crate::input::keyboard::session_layout(node, &flag)
+                };
+                let keymap = if output_node.is_some() {
+                    let layout = read_keymap();
+                    if flag.load(Ordering::Relaxed) {
+                        return Ok(crate::macros::ExecutionReport {
+                            cancelled: true,
+                            ..Default::default()
+                        });
+                    }
+                    crate::macros::validate_text_steps(&definition, &layout?)?;
+                    Some(&mut read_keymap as &mut dyn FnMut() -> Result<_>)
+                } else {
+                    None
+                };
+                playback_started = true;
+                crate::macros::execute_with_keymap(&definition, &mut sink, &flag, keymap)
+            })();
+            // A preflight refusal has sent no keys and can safely keep the virtual keyboard.
+            if !playback_started || result.is_ok() {
                 *output
                     .lock()
                     .map_err(|_| Error::Protocol("Macro output lock failed".into()))? = Some(sink);

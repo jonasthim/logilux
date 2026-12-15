@@ -76,6 +76,7 @@ def stage_xorg(root, module_dir):
     programs = {
         server: 'usr/lib/Xorg',
         Path('/usr/bin/xkbcomp'): 'usr/bin/xkbcomp',
+        Path('/usr/bin/setxkbmap'): 'usr/bin/setxkbmap',
         Path(shutil.which('udevadm') or '/usr/bin/udevadm'): 'usr/bin/udevadm',
         Path('/bin/sh'): 'bin/sh',
     }
@@ -85,14 +86,24 @@ def stage_xorg(root, module_dir):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    keyboard_libraries = []
+    for name in ('libxkbcommon.so.0', 'libxkbcommon-x11.so.0'):
+        library = next((base / name for base in map(Path, ('/usr/lib', '/usr/lib/x86_64-linux-gnu'))
+                        if (base / name).is_file()), None)
+        if library is None:
+            raise RuntimeError(f'Install {name} for Xorg text macro acceptance')
+        target = root / library.relative_to('/')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(library, target)
+        keyboard_libraries.append(library)
     for name in ('run', 'var/lib/xkb', 'usr/share/X11', 'etc/X11'):
         (root / name).mkdir(parents=True, exist_ok=True)
     shutil.copytree('/usr/share/X11/xkb', root / 'usr/share/X11/xkb')
     shutil.copy2(FIXTURES / 'macro_uinput_xorg.conf', root / 'etc/X11/xorg.conf')
     client = root / 'usr/bin/logilux-xorg-capture'
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2',
-                    FIXTURES / 'macro_uinput_xorg_client.c', '-o', client, '-lX11'], check=True)
-    return [*programs, client]
+                    FIXTURES / 'macro_uinput_xorg_client.c', '-o', client, '-lX11', '-lXtst'], check=True)
+    return [*programs, *keyboard_libraries, client]
 
 
 def stage_weston(root, runtime, shell_protocol):

@@ -395,18 +395,16 @@ module. The test needs readable kernel and module files, a system Python,
 `zstd`. The app and its sibling audio helper run from a temporary
 initramfs. The guest has no host input devices, disks or network attached.
 
-From the repository checkout, point `image` at the executable 0.25.0
-AppImage download.
+From the same source revision as the installed files under test, pass the
+Logilux executable, its expected version and the service protocol version.
+The audio helper must be beside the executable. For an AppImage, extract
+`usr/bin/logilux*` before running the fixture.
 
 ```sh
-image=$(realpath /path/to/Logilux-0.25.0-x86_64.AppImage)
-macro_qa_dir=$(mktemp -d)
-(cd "$macro_qa_dir" && "$image" --appimage-extract 'usr/bin/logilux*')
 python3 tests/macro_uinput_acceptance.py \
-  --binary "$macro_qa_dir/squashfs-root/usr/bin/logilux" --version 0.25.0 --ipc 21
+  --binary "$logilux_path" --version "$logilux_version" --ipc "$logilux_protocol"
 ```
 
-For a source build, pass its executable and expected build and IPC versions.
 Use `--kernel-release` to boot another installed kernel. To test packages
 without installing them, extract the kernel and its matching modules into a
 private directory. Ensure its `lib/modules` points to the package's module
@@ -419,9 +417,12 @@ reuse of the output and removal on shutdown.
 
 Add `--xorg-module-dir /usr/lib/xorg/modules` to repeat the run with a
 focused X11 client inside the guest. The directory needs the Xorg dummy
-video and evdev input drivers. The host also needs Xorg, `xkbcomp`, XKeyboard
-Config data, `udevadm` and Xlib development headers. The guest Xorg server
-has a software display and opens the test's virtual input device explicitly.
+video and evdev input drivers. The host also needs Xorg, `xkbcomp`,
+`setxkbmap`, XKeyboardConfig data, `udevadm`, `libxkbcommon` and its X11
+library, and Xlib and XTest development headers. The guest uses a software
+display and opens the virtual input device explicitly. The focused client
+checks German layout key events and refusal before typing when a character is
+unmapped or the virtual keyboard uses a different keystroke.
 
 Use `--weston-runtime /` in a separate run to test native Wayland delivery
 and automatic keyboard discovery. The host needs Weston with the DRM backend

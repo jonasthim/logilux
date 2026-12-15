@@ -1921,6 +1921,7 @@ dependencies = [
  "ureq",
  "uuid",
  "x11rb",
+ "xkbcommon-dl",
  "zbus",
 ]
 
