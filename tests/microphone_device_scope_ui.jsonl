@@ -1,7 +1,12 @@
 {"action":"route","query":"pro x 2 microphone"}
 {"action":"click_text","text":"LIGHTSPEED input"}
 {"action":"click_text","text":"Camera microphone"}
-{"action":"click_text","text":"Start microphone"}
+{"action":"locate_text","text":"Start microphone"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
+{"action":"click_last_text_target"}
+{"action":"release"}
 {"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1},"voice_start_source":{"selected_source":"qa_camera","serial":51},"voice_input":"qa_camera"}
 {"action":"route","query":"yeti microphone"}
 {"action":"assert_text","contains":["Yeti USB input"],"absent":["Camera microphone"]}
