@@ -9,8 +9,8 @@ const BLOCK: usize = 256;
 const BANDS: usize = 32;
 const RATE: usize = 48_000;
 const STARTUP_GROUPS: usize = 8;
-const STARTUP_WINDOW_HOPS: usize = 12;
-const STARTUP_WINDOWS: usize = 4;
+const STARTUP_WINDOW_HOPS: usize = 8;
+const STARTUP_WINDOWS: usize = 3;
 pub(super) const REFERENCE_RELEASE_MS: f32 = 270.;
 #[derive(Clone, Copy, Default)]
 struct Complex {
@@ -200,9 +200,8 @@ impl StartupNoise {
             return false;
         }
         self.active = false;
-        // Compare four consecutive power averages. Their combined duration
-        // is 512 ms. Ignore groups far below the peak and require the
-        // remaining groups to stay within about 4 dB.
+        // Compare consecutive power averages over 256 ms. Groups far below
+        // the peak are ignored. Require the remaining groups to stay within 4 dB.
         let peak = self.maximum.iter().copied().fold(0., f64::max);
         peak > 0.
             && self
@@ -393,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_startup_noise_requires_four_stable_windows() {
+    fn steady_startup_noise_requires_all_windows_to_be_stable() {
         for stable in [true, false] {
             let mut probe = StartupNoise::new(
                 Envelope::new(-60., 5000., 1250.),
