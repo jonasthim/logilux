@@ -85,8 +85,9 @@ all lighting writes are complete.
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
 immediately. **Save profile** keeps previewed settings;
 **Discard** restores previous camera values before clearing the draft. It
-stays available during an automatic device read and restores the camera when
-that read finishes. Close and profile switching wait for restoration. If a
+stays available during an automatic device read. The development build also
+accepts Discard during a live camera write and restores the values after the
+request finishes. Close and profile switching wait for restoration. If a
 camera disconnects or a value has changed externally, the draft stays open
 with a restoration error and an explicit
 choice to leave camera changes. A failed or uncertain write requires refreshing
@@ -707,9 +708,12 @@ the window stops preview. A confirmed camera reconnect clears the old preview
 and offers **Retry preview**, including when Gear still shows the same camera.
 The development service can detect that the USB connection changed while
 frames arrive, even when the camera controls are unavailable.
-A reported hidden/minimized viewport also stops it;
-compositor visibility reporting varies. An error clears the old image and offers
-**Retry preview**. If Logilux reports that the camera is busy when opening it
+A reported hidden or minimized window also stops preview. When a compositor
+hides the window by withholding redraws, the development build stops preview
+after three seconds without a redraw. Restoring the window leaves preview off
+until you press **Start preview**.
+[Compositor verification](docs/research/2026-12-16-camera-preview-external-minimize.md).
+An error clears the old image and offers **Retry preview**. If Logilux reports that the camera is busy when opening it
 or starting capture, close the other app using it and choose **Retry preview**.
 Press Enter or Space when the preview control has focus to retry or stop capture.
 Automatic camera modes

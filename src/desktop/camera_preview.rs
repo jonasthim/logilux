@@ -1,9 +1,16 @@
 use super::*;
 use crate::camera::preview_client::{Phase, PreviewClient};
+use std::time::{Duration, Instant};
+
+// Wayland may stop providing redraws without reporting that the window is hidden.
+// Allow a temporary rendering delay before cancelling the preview.
+const REDRAW_GRACE: Duration = Duration::from_secs(3);
+
 pub(super) struct State {
     pub client: PreviewClient,
     texture: Option<egui::TextureHandle>,
     dimensions: Option<[usize; 2]>,
+    last_draw: Option<Instant>,
     // The controls observation can distinguish instances that share a Gear ID.
     connection: Option<String>,
     local_error: Option<String>,
@@ -14,6 +21,7 @@ impl State {
             client: PreviewClient::new(root),
             texture: None,
             dimensions: None,
+            last_draw: None,
             connection: None,
             local_error: None,
         }
@@ -25,6 +33,15 @@ impl State {
     pub fn stop(&mut self) {
         self.client.stop();
         self.clear_image();
+    }
+    pub fn stop_without_redraw(&mut self, now: Instant) {
+        if matches!(self.client.phase(), Phase::Starting | Phase::Live)
+            && self
+                .last_draw
+                .is_some_and(|last| now.saturating_duration_since(last) >= REDRAW_GRACE)
+        {
+            self.stop();
+        }
     }
     fn poll(&mut self, ctx: &egui::Context) {
         self.client.poll();
@@ -49,7 +66,7 @@ impl State {
             self.client.phase(),
             Phase::Starting | Phase::Live | Phase::Stopping
         ) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(20));
+            ctx.request_repaint_after(Duration::from_millis(20));
         }
     }
     fn heading(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device, eligible: bool) {
@@ -152,6 +169,7 @@ impl State {
         eligible: bool,
         compact: bool,
     ) {
+        self.last_draw = Some(Instant::now());
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             if compact {
@@ -244,6 +262,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use super::{Duration, Instant, REDRAW_GRACE};
     use crate::camera::preview_client::Phase;
     fn app() -> (App, tempfile::TempDir) {
         let root = tempfile::tempdir().unwrap();
@@ -344,6 +363,25 @@ mod tests {
         output.textures_delta.clear();
         assert!(app.camera_preview_device(&ctx).is_none());
     }
+    #[test]
+    fn preview_tolerates_a_delayed_redraw_then_releases_capture() {
+        let (mut app, _root) = app();
+        let now = Instant::now();
+        app.preview.client.start("generated-camera", || {}).unwrap();
+        app.preview.last_draw = Some(now);
+        app.preview
+            .stop_without_redraw(now + REDRAW_GRACE - Duration::from_millis(1));
+        assert_eq!(app.preview.client.phase(), Phase::Starting);
+
+        let next_draw = now + Duration::from_secs(2);
+        app.preview.last_draw = Some(next_draw);
+        app.preview.stop_without_redraw(now + REDRAW_GRACE);
+        assert_eq!(app.preview.client.phase(), Phase::Starting);
+
+        app.preview.stop_without_redraw(next_draw + REDRAW_GRACE);
+        assert_eq!(app.preview.client.phase(), Phase::Stopping);
+    }
+
     #[test]
     fn minimize_intent_cancels_even_without_compositor_visibility_feedback() {
         let (mut app, _root) = app();

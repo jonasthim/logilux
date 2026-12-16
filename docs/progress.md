@@ -1,16 +1,11 @@
-## Check native package files against the release AppImage
+## Keep camera Discard available during a live write
 
-Package checks now extract the checksummed AppImage inside each disposable
-container that needs its files. The validation bundle omits the unpacked build
-directory. Rebundling the hosted 0.65.0 preview kept every release checksum and
-reduced the validation archive by 56 MB before compression and 21 MB with gzip.
-The private extraction initially prevented the Ubuntu test account from
-running the portable device-access check. The package check now grants
-traversal to the reference directories only. The public 0.65.0 image
-then ran the status command as the test user on Ubuntu 22.04 and 24.04.
-Both containers matched the installed executable and DSP byte-for-byte
-against the staged AppImage files.
-[Package verification](releases/README.md#creating-a-release).
+The camera dock now uses the same Discard readiness check as the restoration
+handler. A private test held a contrast write, clicked Discard once and
+verified that the dialog waited for readback. The app restored contrast and
+an earlier brightness edit before clearing the draft. The 0.65.0 preview
+AppImage dropped the same click. The candidate passed on X11 and Wayland.
+[Trace and screenshot](research/2026-12-16-camera-discard-during-write.md).
 
 ## Report which device-access activation step failed
 
@@ -20,6 +15,17 @@ ownership service. Setup reports with deferred activation appear as a
 warning in the desktop app. Setup refreshes the inventory after
 authorization so users can try their connected devices.
 [CachyOS traces and forced-step tests](research/2026-12-16-device-access-activation-stage.md).
+
+## Release camera capture when KDE minimizes Logilux
+
+A private KWin Wayland session showed that an external minimize could leave
+preview capturing after the compositor stopped requesting redraws. Preview now
+uses a three-second redraw deadline. The generated camera stopped after 3.39
+seconds and stayed off when the window returned. A visible preview kept running
+while another window had focus. GNOME Shell 46.0 and 50.1 confirmed the same
+failure and the new capture release. Start and Stop worked again after
+restoring on KDE and GNOME.
+[Verification](research/2026-12-16-camera-preview-external-minimize.md).
 
 ## Switch to the AppImage after removing a native install
 
@@ -40,6 +46,14 @@ now locate both buttons before holding a read. They capture the queued state
 and check for zero requests before releasing the read, then recognize the
 saved frame. The final request counts and verified results remain checked.
 [Receiver fixture evidence](research/2026-12-12-lightspeed-pairing-reference.md#verify-queued-pairing-under-slow-screen-recognition).
+
+## Verify microphone restart after returning to the active profile
+
+The hosted Wayland fixture detected the Restart microphone button, sent a
+press and release in the same compositor millisecond, and observed no restart
+request. The fixture now holds the located button for 80 ms and verifies one
+restart on the original input and the applied Robot effect.
+[Trace and reruns](research/2026-12-16-microphone-profile-restart-test.md).
 
 ## Queue a firmware version refresh during an automatic read
 
@@ -318,6 +332,20 @@ mouse or keyboard after the last reply. Generated HID++ tests replace the
 paired unit after successful device replies and verify that leaving the
 linked application schedules no fallback write for the displaced unit.
 [Automatic HID++ acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
+## Check native package files against the release AppImage
+
+Package checks now extract the checksummed AppImage inside each disposable
+container that needs its files. The validation bundle omits the unpacked build
+directory. Rebundling the hosted 0.65.0 preview kept every release checksum and
+reduced the validation archive by 56 MB before compression and 21 MB with gzip.
+The private extraction initially prevented the Ubuntu test account from
+running the portable device-access check. The package check now grants
+traversal to the reference directories only. The public 0.65.0 image
+then ran the status command as the test user on Ubuntu 22.04 and 24.04.
+Both containers matched the installed executable and DSP byte-for-byte
+against the staged AppImage files.
+[Package verification](releases/README.md#creating-a-release).
 
 ## Check release downloads from the public URLs
 

@@ -311,9 +311,10 @@ opens no camera, plus generated preview UI flows. Run
 candidate AppImage; use `APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
 Use `--out-root target/packaged-preview` to retain separate source/package results.
 Keep fixture build/IPC defaults matched to the candidate source. The flows verify
-all nine cases, including actual moving pixels while dragging/saving a lower
-synthetic camera control at minimum size with Stop still visible. Start/Stop,
-retry, navigation/close-only late cancellation and owned
+moving pixels while dragging and saving a lower synthetic camera control at
+minimum size with Stop still visible. On Wayland, a short redraw delay keeps the
+preview active and a sustained delay releases capture. Start/Stop, retry,
+navigation/close-only late cancellation and owned
 cleanup without opening hardware. Physical camera acceptance is
 recorded separately.
 The native harness assigns each session its own TMPDIR and command file and

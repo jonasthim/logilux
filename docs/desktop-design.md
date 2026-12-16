@@ -660,9 +660,12 @@ The selected camera must actually remain in the snapshot; the disconnected
 device display fallback cannot retain capture. Leaving Image, disconnect, close
 intent and the custom minimize button stop preview without saving/discarding a
 draft or changing microphone state. Logic also reconciles reported viewport
-visibility while hidden. External compositor visibility reporting varies; this
-does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
-close dialog keeps the draft and leaves preview Off until explicitly started.
+visibility while hidden. If a compositor withholds redraws without reporting
+visibility, the development build allows three seconds before stopping preview.
+A visible, unfocused window can keep preview running while redraws continue.
+Restoring the window or cancelling a dirty close dialog leaves preview Off until
+explicitly started. The draft stays open when you cancel the dialog.
+[External minimize verification](research/2026-12-16-camera-preview-external-minimize.md).
 
 **Discard and close** accepts the click during an automatic read. The app
 waits for camera restoration before closing and offers recovery if restoration
@@ -1120,8 +1123,10 @@ after its exact acknowledgement. Discard, Discard and switch, and Discard and cl
 restore camera values in reverse order before clearing edits or leaving. A visible
 restoration dialog offers Keep editing, refresh/retry, and an explicit choice to
 leave camera changes when restoration fails. It keeps Stop preview available.
-Discard opens the restoration dialog even during an automatic device read.
-The camera write waits for the read to finish.
+Discard opens the restoration dialog during an automatic device read or a
+live camera write. Restoration waits for the request to finish and reverses the
+confirmed edits before clearing the draft.
+[Discard during a camera write](research/2026-12-16-camera-discard-during-write.md).
 Restoration checks the last previewed value, preserves detected external changes,
 and never sends an old connection's queued writes to a reconnected device. A crash
 or power loss cannot guarantee restoration; the camera may retain its last value.
