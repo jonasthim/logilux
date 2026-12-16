@@ -3078,6 +3078,19 @@ state during a helper write. The Rust fixture and Python helper now replace
 that file atomically, so a concurrent reader sees one complete observation.
 The fixture passed 30 repeated runs of its reconnect and restoration assertions.
 
+## Verify foreground profiles on a physical StreamCam
+
+The 0.64.0 AppImage preview changed brightness from 128 to 129 when a
+linked window became active. Both X11 and KWin Wayland restored 128 when
+the linked profile lost focus, when a persistent Desktop profile took over,
+when the Image editor acquired control and on normal shutdown. Releasing
+the editor reapplied the linked value. The test read each value from the
+camera without opening capture. Separate X11 checks applied automatic modes
+and one manual step each for focus, exposure and white balance. The service
+restored the manual baselines after focus loss. Test cleanup verified the
+camera's original modes and readings.
+[Physical camera profile evidence](research/2026-12-11-foreground-camera.md#physical-streamcam-profile-switching).
+
 ## Racing wheel driver readback
 
 The Device page reads the steering range of a bound Logitech G29, G920 or

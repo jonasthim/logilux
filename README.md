@@ -330,6 +330,7 @@ If a restore is interrupted, Logilux rereads the camera before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement
 or an outside change.
+[Physical StreamCam profile verification on X11 and KWin Wayland](docs/research/2026-12-11-foreground-camera.md#physical-streamcam-profile-switching).
 
 On GNOME Shell 46 or 50, open a profile and choose **Install GNOME integration**.
 Sign out and back in, then enable **Logilux App Profiles** in GNOME Extensions.
