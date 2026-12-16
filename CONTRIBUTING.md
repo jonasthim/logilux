@@ -1122,7 +1122,13 @@ cargo test --locked --all-features --test camera_control --test camera_control_h
 
 The helper tests compile an owned Rust fixture with `RUSTC` (or `rustc` on PATH).
 Their subprocess entry points are ignored in ordinary discovery and are invoked
-by their owning tests. They do not open physical cameras. Full/headless suites
+by their owning tests. They do not open physical cameras.
+
+Run `QA_MODE=camera_apply_connection python3 tests/native_ui.py < tests/camera_apply_connection_ui.jsonl`
+on X11 and with `LOGILUX_UI_BACKEND=wayland` for the Wayland fixture. It holds
+a generated camera read, queues one Apply despite two clicks, and reconnects
+the selected camera before dispatch. It checks refusal before a write, then
+refreshes the controls and verifies a successful retry. Full/headless suites
 and strict Clippy/fmt remain required; source/IPC changes must be matched by the
 native fixture and packaged app/helper versions.
 

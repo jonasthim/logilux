@@ -190,28 +190,35 @@ pub fn run(state: PathBuf) -> Result<()> {
     .map_err(|e| Error::Unavailable(format!("Desktop window: {e}")))
 }
 impl App {
+    fn connected_action_device(&self, device_id: &str) -> Option<&crate::devices::Device> {
+        if !self.connected || self.topology_pending {
+            return None;
+        }
+        self.editor
+            .snapshot
+            .devices
+            .iter()
+            .find(|device| device.id == device_id)
+    }
+
     fn device_action_ready(&self, device_id: &str) -> bool {
-        self.connected
-            && !self.topology_pending
-            && self.pending == 0
-            && self
-                .editor
-                .snapshot
-                .devices
-                .iter()
-                .any(|device| device.id == device_id)
+        self.pending == 0 && self.connected_action_device(device_id).is_some()
     }
 
     fn hardware_apply_ready(&self, device_id: &str) -> bool {
-        self.device_action_ready(device_id)
-            && !self.editor.dirty
+        !self.editor.dirty
             && !self.camera_live.busy()
-            && self.editor.snapshot.devices.iter().all(|device| {
-                device.id != device_id
-                    || device.kind != "CAMERA"
-                    || (self.readings.current_stamp(device_id).is_some()
-                        && self.readings.camera_connections.contains_key(device_id))
-            })
+            && self
+                .connected_action_device(device_id)
+                .is_some_and(|device| {
+                    if device.kind == "CAMERA" {
+                        self.foreground_idle()
+                            && self.readings.current_stamp(device_id).is_some()
+                            && self.readings.camera_connections.contains_key(device_id)
+                    } else {
+                        self.pending == 0
+                    }
+                })
     }
 
     fn apply_hardware(&mut self, device_id: &str, profile_id: uuid::Uuid, expected_revision: u64) {
