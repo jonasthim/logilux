@@ -2,11 +2,12 @@
 
 The candidate advances the noise trackers through initial silent frames.
 After a signal has arrived, later silence preserves the estimate as before.
-For 256 ms after the first signal, a second estimate follows the previous
+For up to 256 ms after the first signal, a second estimate follows the previous
 startup behavior. If the measured band powers stay steady across three
 roughly 85 ms windows, the processor adopts that estimate and keeps the current
 gain envelopes. A changing signal keeps the estimate that advanced during
-silence.
+silence. The steady-background check can finish after about 171 ms when
+every band group has measurable power and varies by no more than about 2 dB.
 
 ## Recorded speech
 
@@ -35,7 +36,9 @@ A generated sustained-vowel comparison exercises the decision when speech
 has little short-term variation. The maximum error relative to native RMS
 was 6.43% in 0.61.0, 6.01% with the 512 ms observation and 6.15% with the
 256 ms observation. The recorded-speech results above were unchanged when
-the observation shortened.
+the observation shortened. An early check that accepted power in only four
+groups raised the worst error on the 1.30-second lead-in to 8.79%. Requiring
+steady energy across all eight groups restored the recorded-speech results.
 
 | Leading silence | Guarded reference capture SHA-256 |
 | --- | --- |
@@ -53,11 +56,11 @@ measurements, including the 0.20–0.40 second window.
 
 | Generated room sound | Gain at 0.20–0.40 s, 0.61.0 / candidate | Gain at 1.50–1.92 s, 0.61.0 / candidate |
 | --- | --- | --- |
-| White noise | 0.673 / 0.844 | 0.605 / 0.604 |
-| Quiet white noise | 0.225 / 0.689 | 0.212 / 0.212 |
-| Filtered noise | 0.634 / 0.826 | 0.557 / 0.557 |
-| Fan-like noise | 0.734 / 0.859 | 0.671 / 0.672 |
-| Strongly filtered fan-like noise | 0.817 / 0.890 | 0.788 / 0.788 |
+| White noise | 0.673 / 0.740 | 0.605 / 0.604 |
+| Quiet white noise | 0.225 / 0.413 | 0.212 / 0.212 |
+| Filtered noise | 0.634 / 0.706 | 0.557 / 0.556 |
+| Fan-like noise | 0.734 / 0.773 | 0.671 / 0.670 |
+| Strongly filtered fan-like noise | 0.817 / 0.828 | 0.788 / 0.787 |
 | Hum with background noise | 0.937 / 0.949 | 0.879 / 0.878 |
 
 The checks cover offline inputs at a fixed 48 kHz rate and settings. The

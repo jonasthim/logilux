@@ -11,6 +11,7 @@ const RATE: usize = 48_000;
 const STARTUP_GROUPS: usize = 8;
 const STARTUP_WINDOW_HOPS: usize = 8;
 const STARTUP_WINDOWS: usize = 3;
+const BROADBAND_STARTUP_WINDOWS: usize = 2;
 pub(super) const REFERENCE_RELEASE_MS: f32 = 270.;
 #[derive(Clone, Copy, Default)]
 struct Complex {
@@ -196,19 +197,32 @@ impl StartupNoise {
             self.maximum[i] = self.maximum[i].max(*power);
             *power = 0.;
         }
-        if self.hops < STARTUP_WINDOW_HOPS * STARTUP_WINDOWS {
+        let windows = self.hops / STARTUP_WINDOW_HOPS;
+        // An early decision needs stable power across the entire spectrum.
+        // Allow about 2 dB of variation in that case, or 4 dB after 256 ms.
+        if windows == BROADBAND_STARTUP_WINDOWS && self.steady(1.6, STARTUP_GROUPS) {
+            self.active = false;
+            return true;
+        }
+        if windows < STARTUP_WINDOWS {
             return false;
         }
         self.active = false;
-        // Compare consecutive power averages over 256 ms. Groups far below
-        // the peak are ignored. Require the remaining groups to stay within 4 dB.
+        self.steady(2.5, 1)
+    }
+
+    fn steady(&self, max_ratio: f64, min_groups: usize) -> bool {
         let peak = self.maximum.iter().copied().fold(0., f64::max);
-        peak > 0.
-            && self
-                .minimum
-                .into_iter()
-                .zip(self.maximum)
-                .all(|(low, high)| high <= peak / 256. || high <= 2.5 * low)
+        let mut significant = 0;
+        for (low, high) in self.minimum.into_iter().zip(self.maximum) {
+            if high > peak / 256. {
+                if high > max_ratio * low {
+                    return false;
+                }
+                significant += 1;
+            }
+        }
+        significant >= min_groups
     }
 }
 
@@ -392,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_startup_noise_requires_all_windows_to_be_stable() {
+    fn narrow_startup_noise_requires_all_windows_to_be_stable() {
         for stable in [true, false] {
             let mut probe = StartupNoise::new(
                 Envelope::new(-60., 5000., 1250.),
@@ -401,7 +415,8 @@ mod tests {
             probe.active = true;
             let decision_at = STARTUP_WINDOW_HOPS * STARTUP_WINDOWS;
             for hop in 1..=decision_at {
-                let mut energy = [1.; BANDS];
+                let mut energy = [0.; BANDS];
+                energy[..4].fill(1.);
                 if !stable && hop > STARTUP_WINDOW_HOPS {
                     energy[0] = 100.;
                 }
@@ -412,6 +427,23 @@ mod tests {
             }
             assert!(!probe.active);
         }
+    }
+
+    #[test]
+    fn steady_broadband_startup_noise_can_use_the_earlier_estimate() {
+        let mut probe = StartupNoise::new(
+            Envelope::new(-60., 5000., 1250.),
+            Envelope::new(-60., 5000., 50.),
+        );
+        probe.active = true;
+        let decision_at = STARTUP_WINDOW_HOPS * BROADBAND_STARTUP_WINDOWS;
+        for hop in 1..=decision_at {
+            assert_eq!(
+                probe.observe(&[1.; BANDS], &[-60.; BANDS]),
+                hop == decision_at
+            );
+        }
+        assert!(!probe.active);
     }
 
     #[test]
