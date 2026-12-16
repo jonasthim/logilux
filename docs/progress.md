@@ -1,3 +1,23 @@
+## Keep receiver queue checks within the held-read deadline
+
+A CI pairing test spent the fixture's held-read interval locating the
+confirmation button and recognizing its queued label. The simulated read
+timed out before the request-count check. The pairing and unpairing fixtures
+now locate both buttons before holding a read. They capture the queued state
+and check for zero requests before releasing the read, then recognize the
+saved frame. The final request counts and verified results remain checked.
+[Receiver fixture evidence](research/2026-12-12-lightspeed-pairing-reference.md#verify-queued-pairing-under-slow-screen-recognition).
+
+## Queue a firmware version refresh during an automatic read
+
+**Refresh versions** accepts one click while Logilux is reading device
+settings in the background. The version read waits for that work, and
+the existing connection check still guards the reply. The earlier build
+dropped the click. A 29-action desktop fixture holds a generated camera
+read and verifies one headset version retry after two clicks, followed by
+the normal error display, manual retry and StreamCam version checks. It
+passed on X11 and Weston Wayland with no device-control writes.
+
 ## Read the installed StreamCam firmware version
 
 The Device tab and `logilux firmware DEVICE_ID` show the StreamCam
