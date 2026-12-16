@@ -35,6 +35,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Maximum wait for the direct microphone helper to confirm graph retirement.
+#[doc(hidden)]
+pub const MICROPHONE_RETIREMENT_WINDOW: Duration = Duration::from_millis(1500);
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct VoiceStatus {
     pub phase: String,

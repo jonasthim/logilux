@@ -220,7 +220,8 @@ def main():
             # Config/lua exposes print, not runtime-script Log. Line buffering
             # makes its guard proof observable before launching the test child.
             policy_command = ["stdbuf", "-oL", "wireplumber"] if config_proofs else ["wireplumber"]
-            spawn(policy_command, name="wireplumber")
+            policy = spawn(policy_command, name="wireplumber")
+            env["LOGILUX_PRIVATE_WP_PID"] = str(policy.pid)
             restart_request = root / "restart-wireplumber"
             if args.expect_wireplumber_restart:
                 env["LOGILUX_PRIVATE_WP_RESTART"] = str(restart_request)

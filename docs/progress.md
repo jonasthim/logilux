@@ -1,3 +1,12 @@
+## Confirm microphone Stop after delayed WirePlumber retirement
+
+The direct microphone helper waits longer for the original graph's verified
+retirement. The service gives it time to finish and retains its separate
+recovery check. On Arch, delaying the private WirePlumber process for 1.85
+seconds made the previous service report Failed. The development build
+reported Stopped and returned the same recorder and input to dry capture.
+[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
+
 ## Report which device-access activation step failed
 
 The development installer reports whether systemd could not reload its

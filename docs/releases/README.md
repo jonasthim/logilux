@@ -93,6 +93,8 @@ Pull requests affecting packaging, direct microphone routing or the native
 audio helper build and install packages and exercise the GUI with synthetic
 devices and private IPC.
 The preview also checks microphone routing and recovery with generated audio.
+The Arch package check briefly delays its private WirePlumber process during
+Stop and verifies that the original recorder returns to dry capture.
 Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.

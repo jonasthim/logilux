@@ -285,7 +285,10 @@ The service gives the caller the primary handoff failure before it clears
 the replacement graph. The old input stops reporting live processing when
 its lease starts closing.
 An unresolved direct graph stays with the service after the worker exits.
-Another Stop verifies the graph before clearing the warning.
+Another Stop verifies the graph before clearing the warning. A private
+Arch fixture delayed WirePlumber for 1.85 seconds. The candidate verified
+Stop and restored dry capture on the same input without losing the recording.
+[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
 [Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
 
 Direct microphone startup and recovery verify detachment if a helper fails
