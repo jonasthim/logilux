@@ -498,7 +498,8 @@ fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
             && (!microphone
                 || (session.profiler_loaded
                     && session.state.profiler.is_some()
-                    && session.verify_microphone_clock()?))
+                    && session.verify_microphone_clock()?
+                    && session.check_running_microphone_clock()?))
         {
             "yes"
         } else {
@@ -696,7 +697,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         ));
     }
     if let Kind::Microphone(layout) = effect.kind {
-        if !session.verify_microphone_clock()? {
+        if !session.verify_microphone_clock()? || !session.check_running_microphone_clock()? {
             return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
         }
         if let (Some(state), Some(spec), Some(cookie)) = (&journal, microphone, server_cookie) {
@@ -730,10 +731,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
     let clock_generation = session.state.microphone_clock.generation;
     let missing = match effect.kind {
         Kind::Playback => "WirePlumber did not attach the Logilux EQ graph",
-        Kind::Microphone(_) => {
-            session.bind_graph_clock()?;
-            "WirePlumber did not attach the Logilux microphone graph"
-        }
+        Kind::Microphone(_) => "WirePlumber did not attach the Logilux microphone graph",
         Kind::Surround { .. } => return Err(unavailable("Surround uses a stream lease")),
     };
     let mut warmup = session.wait_for_graph(missing)?;
@@ -1362,6 +1360,21 @@ impl Session {
         self.running_graph_clock().and_then(|(rate, generation)| {
             pipewire::supports_direct_microphone_rate(rate).then_some(generation)
         })
+    }
+
+    fn check_running_microphone_clock(&mut self) -> Result<bool> {
+        self.bind_graph_clock()?;
+        let deadline = self
+            .deadline
+            .min(Instant::now() + Duration::from_millis(250));
+        while self.state.playing && Instant::now() < deadline {
+            if let Some((rate, _)) = self.running_graph_clock() {
+                return Ok(pipewire::supports_direct_microphone_rate(rate));
+            }
+            self.iterate()?;
+        }
+        // Idle sources will report their clock after the existing warm-up.
+        Ok(true)
     }
 
     fn wait_for_graph_clock(&mut self) -> Result<u64> {

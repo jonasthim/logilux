@@ -43,6 +43,15 @@ G-SHIFT commands on each of X11 and Wayland with the updated fixtures.
 [Microphone CI failure](https://github.com/jonasthim/logilux/actions/runs/49635726068/job/152875178175) ·
 [G-SHIFT CI failure](https://github.com/jonasthim/logilux/actions/runs/49630763495/job/152856930050).
 
+## Recover direct microphone effects after an unsupported graph rate
+
+The development helper checks the running rate before starting or restoring
+direct microphone effects. The 0.57.0 binary reopened a lease while a private
+capture was still at 12 kHz. The patched build kept the lease closed and
+restored effects when the recorder switched to 48 kHz. Forced and unforced
+rate changes, WirePlumber restart and dry capture on Stop passed.
+[Automatic rate verification](research/2026-12-13-microphone-graph-recovery.md#wait-for-a-supported-running-rate).
+
 ## Explain camera contention across preview startup
 
 The preview gives the same retry instruction if the selected camera refuses
