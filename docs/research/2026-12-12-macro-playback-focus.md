@@ -23,3 +23,20 @@ desktop. The flow verifies that Cancel start and Stop playback are both
 visible during the countdown, then observes one revision-scoped Run after
 the focus handoff.
 [Countdown screenshot](../images/macro-playback-focus/countdown.png).
+
+## An automatic read already in progress
+
+The 0.61.0 implementation disables **Run saved macro** during an automatic
+device read. The candidate accepts the click and starts the usual countdown.
+If the read finishes in time, losing focus still allows one request for the
+saved revision. If the read outlasts the countdown, the editor explains the
+cancellation. The worker records when the read finished. A late reply cannot
+send the expired request even if the desktop processes it before checking
+the countdown.
+The added Rust regression failed with 0.61.0's scheduling logic and passed
+with the change. The 31-command fixture passed on both Openbox/X11 and
+Weston/Wayland, including zero playback requests for the slow read and one
+revision-scoped request after the fast read and focus change. The slow-read
+fixture holds the reply through the deadline before checking the cancellation
+message, so screenshot processing speed cannot determine when it checks.
+[Cancellation screenshot](../images/macro-playback-focus/device-read-canceled.png).

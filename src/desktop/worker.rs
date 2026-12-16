@@ -29,6 +29,12 @@ pub(super) enum Event {
         request: Option<Request>,
         result: std::result::Result<Response, Failure>,
     },
+    AutomaticReadReply {
+        device_id: String,
+        connection_epoch: u64,
+        result: std::result::Result<Response, Failure>,
+        completed_at: Instant,
+    },
     DevicesChanged(TopologyChanges),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -367,12 +373,19 @@ fn run_worker<M: DeviceMonitor>(
         generation: 0,
     };
     let publish = |pending, result| {
-        let alive = out
-            .send(Event::Reply {
-                request: pending,
+        let event = match pending {
+            Some(Request::AutomaticReadDevice {
+                device_id,
+                connection_epoch,
+            }) => Event::AutomaticReadReply {
+                device_id,
+                connection_epoch,
                 result,
-            })
-            .is_ok();
+                completed_at: Instant::now(),
+            },
+            request => Event::Reply { request, result },
+        };
+        let alive = out.send(event).is_ok();
         repaint();
         alive
     };
