@@ -53,10 +53,18 @@ the existing test for learning steady noise after startup silence. In that
 test it let 99.7% of the noise amplitude through in a window that requires
 less than 62.5%. The prototype remains outside the shipping audio path.
 
+A matched control replaced only the leading zeros in the clean case
+with a constant `1e-9` sample value. Every sample from the start of
+speech onward stayed the same. After speech started, the native outputs
+for the two inputs differed by at most 0.000012 RMS. With the nonzero
+lead-in, the shipping Rust chain's maximum RMS discrepancy from the
+reference fell to 0.60%. This isolates the exact-zero startup path.
+
 | Guarded reference capture | SHA-256 |
 | --- | --- |
 | Clean | `bec68af60433c582462134f49343d459baf0f72da43b4456b4b1600ffcfb8066` |
 | With background | `7c35906a732c748289bc83eca31c817bc1b6b8a3d702f570ded19172254404fc` |
+| Clean with nonzero lead-in | `09abecf59550f731519a832614c9fb4375b8502e3ab6527fbdeaa3ef07f15ddb` |
 
 These are offline runs using recorded speech and fixed preset settings.
 Physical microphone response, live input changes and full vendor
