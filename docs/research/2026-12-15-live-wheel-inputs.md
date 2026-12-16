@@ -56,3 +56,35 @@ keyboard interfaces and matching digital and analog directions. Both
 private desktop fixtures verify a held button and D-pad direction, then
 confirm that the indication clears. The fixtures use generated data and
 send no settings writes.
+
+## Keep the Linux input open while sampling
+
+The 0.59.0 package preview could read the G29's 900° range in a booted
+guest, but the live meters kept the initial values when Logilux was the
+only reader. Opening the same event node in a second process let the stock
+kernel driver receive the generated reports. Its USB HID input can stop
+collecting reports when the last input reader closes.
+[Linux USB HID open and close](https://github.com/torvalds/linux/blob/master/drivers/hid/usbhid/hid-core.c).
+
+The service now holds the verified read-only event descriptor across polls
+and rechecks the input identity and the desktop user's permission before
+sampling. Each connected wheel keeps its own reader. One second without
+sampling releases the descriptor, including after leaving Wheel inputs or
+closing the app. A failed or removed input is released on its next read.
+
+Rust regression tests verify reuse across polls, independent readers for two
+wheels, idle expiry, permission loss and replacement of the event node.
+
+A local Arch package passed the corrected workflow on CachyOS 7.3.8. Two
+generated G29s used Linux's USB HID and Logitech wheel drivers. The
+unprivileged service read independent steering and pedal levels, Button 1
+and D-pad right, then saw the controls clear. After a virtual-terminal
+switch revoked access, the service returned a permission error and closed
+both descriptors. Switching back let the active user's readers reopen. Unplugging one wheel stopped its
+reads and left the other wheel available. Stopping requests released the
+last descriptor and polling reopened it.
+
+The stock driver reported a 900° range and separate pedals through read-only
+attributes. This test used generated USB reports and exercised no wheel
+settings writes. The native X11 and Wayland wheel panel fixtures passed
+24 commands each. Physical wheel verification remains open.

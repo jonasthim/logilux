@@ -12,12 +12,12 @@ units allow 30 seconds for shutdown so a lighting request can finish its
 bounded recovery before the service exits.
 The installed package checks run `logilux --version`. The AppImage check
 compares the executable version with the release version.
-The build job has a 60-minute limit. Ubuntu 22.04, Ubuntu 24.04, Fedora,
-Arch and the AppImage administrator test run as independent 30-minute jobs.
-Each checks the same package and fixture archive and uses the exact build
-source revision. A failing target leaves the others running so CI reports
-each result. The workflow stages the final release artifact after all five
-checks pass. The first 0.51.0 publication attempt reached the old combined
+The build job has a 60-minute limit. Ubuntu 22.04, Ubuntu 24.04, Ubuntu
+26.04, Fedora, Arch and the AppImage administrator test run as independent
+30-minute jobs. Each checks the same package and fixture archive and uses the
+exact build source revision. A failing target leaves the others running so CI
+reports each result. The workflow stages the final release artifact after all
+six checks pass. The first 0.51.0 publication attempt reached the old combined
 job limit during Ubuntu dependency downloads, after compiled audio checks
 had passed. [0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
 The Arch audio rehearsal checks that recovery keeps an unresolved microphone

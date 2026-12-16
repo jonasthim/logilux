@@ -1,11 +1,13 @@
-## Verify App ID profiles with Proton Windows windows
+## Rehearse the 0.60.0 package upgrade
 
-The published 0.59.0 service matched two copies of one generated Windows
-executable to different App IDs on private X11 and native KWin Wayland
-desktops. KWin also followed the executable-linked profile when a native
-terminal took focus. The persistent profile remained in control when set. Restart recovered the focused
-profile, and closing the last Proton window restored the manual selection.
-[Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops).
+On Ubuntu 26.04, the active 0.59.0 service kept Robot on the same regular
+microphone through a native package upgrade. Stop restored dry audio, and
+the replacement service reapplied the saved effect to the same recorder.
+A private PipeWire 1.6.12 session verified both playback EQ and microphone
+effects through the same executable handoff and stopped EQ independently.
+On CachyOS, the Arch package replaced the idle service, preserved the
+profile and read two generated wheels on the active seat.
+[0.60.0 candidate acceptance](research/2026-12-16-0.60.0-candidate-acceptance.md).
 
 ## Make Catalogue types and product names searchable
 
@@ -76,6 +78,14 @@ The combined 0.56.0 development build passed 53 microphone commands and 32
 G-SHIFT commands on each of X11 and Wayland with the updated fixtures.
 [Microphone CI failure](https://github.com/jonasthim/logilux/actions/runs/49635726068/job/152875178175) ·
 [G-SHIFT CI failure](https://github.com/jonasthim/logilux/actions/runs/49630763495/job/152856930050).
+
+## Stabilize the DSP retirement test after a process fork
+
+One parallel test run found the graph socket address still reserved after
+dropping the final plugin. A controlled fork held a close-on-exec socket
+until the child executed its program. The test now checks the receipt
+immediately and gives the address a bounded time to clear. The live audio
+cleanup path continues to require confirmed retirement and graph release.
 
 ## Recover direct microphone effects after an unsupported graph rate
 
@@ -334,6 +344,14 @@ before asking for administrator authentication. Private X11 and Wayland
 sessions exercised a staged policy update, a later administrator override and
 read-only recovery through Settings.
 
+## Keep wheel inputs live without a game running
+
+The service holds each verified read-only wheel input between polls. A test
+through the stock CachyOS kernel read two generated G29s independently,
+rechecked access on a seat switch and released input after idle or unplug.
+The X11 and Wayland wheel panel fixtures each passed 24 commands.
+[Live wheel reader verification](research/2026-12-15-live-wheel-inputs.md#keep-the-linux-input-open-while-sampling).
+
 ## Check wheel buttons and D-pad directions
 
 The Wheel inputs panel shows held game-controller buttons and D-pad
@@ -392,6 +410,15 @@ The private cleanup test queues Start with the identity it observed before
 pausing WirePlumber. It verifies the service's cleanup refusal while the
 microphone stays active.
 [Headphones reconnect behavior](desktop-design.md#headphones-09-candidate).
+
+## Verify App ID profiles with Proton Windows windows
+
+The published 0.59.0 service matched two copies of one generated Windows
+executable to different App IDs on private X11 and native KWin Wayland
+desktops. KWin also followed the executable-linked profile when a native
+terminal took focus. The persistent profile remained in control when set. Restart recovered the focused
+profile, and closing the last Proton window restored the manual selection.
+[Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops).
 
 ## Keep KWin focus profiles tied to the observed process
 
