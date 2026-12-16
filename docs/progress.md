@@ -812,6 +812,15 @@ surround fixture holds a camera read during a switch from 5.1 to 7.1.
 The public 0.61.0 AppImage dropped the start click in that overlap.
 The corrected application sends the 7.1 start after the read returns.
 
+## Wait for the new playback output in the desktop fixture
+
+The output identity check now waits for the replacement inventory after
+Stop EQ. A controlled delay reproduced the hosted X11 failure with the
+public 0.65.0 AppImage. The updated assertion passed all 37 commands on
+X11 and Wayland. Both runs verified two Start and two Stop requests. Each
+Start still named the expected output and carried its exact PipeWire index
+and serial. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49843977962/job/153591810088).
+
 ## Bind playback EQ to the observed output
 
 Start checks the PipeWire output identity shown in Headphones before
