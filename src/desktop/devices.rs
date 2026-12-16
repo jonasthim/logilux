@@ -173,7 +173,9 @@ impl App {
                                 ui.label(label(&d.kind));
                                 ui.add(egui::Label::new(title(&d.name, 24.)).truncate());
                                 let reading = if let Some(h) = self.readings.headsets.get(&d.id) {
-                                    format!("BATTERY {} % · RECEIVER", h.battery)
+                                    h.battery
+                                        .map(|percent| format!("BATTERY {percent} % · RECEIVER"))
+                                        .unwrap_or_else(|| "BATTERY UNAVAILABLE".into())
                                 } else if let Some(percent) = self
                                     .readings
                                     .hidpp

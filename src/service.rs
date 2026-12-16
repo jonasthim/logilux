@@ -1815,12 +1815,16 @@ impl Service {
         device: &crate::devices::Device,
         state: &crate::devices::centurion::HeadsetState,
     ) {
+        let Some(percent) = state.battery else {
+            self.headset_batteries.remove(&device.id);
+            return;
+        };
         if let Some(connection) = connections.observed_hid(device) {
             self.headset_batteries.insert(
                 device.id.clone(),
                 HeadsetBattery {
                     connection: connection.clone(),
-                    percent: state.battery,
+                    percent,
                     charging: state.charging,
                 },
             );
@@ -5274,21 +5278,30 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let (mut devices, connections) = crate::devices::discover_with_connections(&sysfs);
         assert_eq!(devices.len(), 1);
         let id = devices[0].id.clone();
-        service.remember_headset_battery(
-            &connections,
-            &devices[0],
-            &crate::devices::centurion::HeadsetState {
-                battery: 62,
-                charging: true,
-                sidetone: None,
-                sleep_minutes: None,
-                diagnostics: Vec::new(),
-                onboard_eq: None,
-            },
-        );
+        let live = crate::devices::centurion::HeadsetState {
+            battery: Some(62),
+            charging: true,
+            sidetone: Some(40),
+            sleep_minutes: None,
+            diagnostics: Vec::new(),
+            onboard_eq: None,
+        };
+        service.remember_headset_battery(&connections, &devices[0], &live);
         service.decorate_headset_batteries(&connections, &mut devices);
         assert_eq!(devices[0].battery, Some(62));
         assert_eq!(devices[0].status, "Last reading: charging");
+
+        let partial = crate::devices::centurion::HeadsetState {
+            battery: None,
+            charging: false,
+            ..live.clone()
+        };
+        service.remember_headset_battery(&connections, &devices[0], &partial);
+        assert!(service.headset_batteries.is_empty());
+        let mut current = crate::devices::discover(&sysfs);
+        service.decorate_headset_batteries(&connections, &mut current);
+        assert!(current[0].battery.is_none());
+        service.remember_headset_battery(&connections, &devices[0], &live);
 
         fs::remove_file(&endpoint).unwrap();
         symlink(replacement, &endpoint).unwrap();

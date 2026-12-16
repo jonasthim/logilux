@@ -238,7 +238,10 @@ impl Readings {
                 self.issues.remove(device_id);
                 self.errors.remove(device_id);
                 self.headsets.insert(device_id.clone(), state.clone());
-                let mut f = BTreeSet::from([Feature::Battery]);
+                let mut f = BTreeSet::new();
+                if state.battery.is_some() {
+                    f.insert(Feature::Battery);
+                }
                 if state.sidetone.is_some() {
                     f.insert(Feature::Sidetone);
                 }

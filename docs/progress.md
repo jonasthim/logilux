@@ -1719,6 +1719,16 @@ rejects stale queued lighting changes and button-macro arming requests, and
 retires their replies when a connection changes mid-operation. The lighting
 service rechecks the selected HID++ connection before publishing readback.
 [Device refresh checks](research/2026-12-13-device-action-hotplug.md).
+## Keep verified PRO X 2 settings after a partial read
+
+An invalid battery reply previously stopped the headset probe before it
+could show sidetone. Protocol 34 can carry an unavailable battery alongside
+verified settings, and the desktop clears the old battery percentage.
+Synthetic headset and desktop tests cover the fault and the retained
+settings. The public 0.64.0 service upgraded to protocol 34 with its private
+saved profile intact.
+[Partial headset acceptance](research/2026-12-16-pro-x2-partial-read.md).
+
 ## Clear the PRO X 2 charging indicator at charge completion
 
 The headset state reader now distinguishes active charging from completed

@@ -276,8 +276,25 @@ impl App {
                 ),
                 11.5,
             ));
-            ui.label(mono(format!("Battery   {}%", h.battery), 11.5));
-            if ui.button("Use live values in draft").clicked() {
+            let battery = h.battery.map(|value| format!("{value}%"));
+            ui.label(mono(
+                format!("Battery   {}", battery.as_deref().unwrap_or("Unavailable")),
+                11.5,
+            ));
+            if !h.diagnostics.is_empty() {
+                ui.collapsing("Headset read details", |ui| {
+                    for message in &h.diagnostics {
+                        ui.label(RichText::new(message).small().color(MUTED));
+                    }
+                });
+            }
+            if ui
+                .add_enabled(
+                    h.sidetone.is_some() || h.sleep_minutes.is_some(),
+                    egui::Button::new("Use live values in draft"),
+                )
+                .clicked()
+            {
                 if let Some(v) = h.sidetone {
                     s.headset.sidetone = v;
                 }

@@ -3068,7 +3068,7 @@ mod tests {
         let state = Response::HeadsetState {
             device_id: id.clone(),
             state: crate::devices::centurion::HeadsetState {
-                battery: 62,
+                battery: Some(62),
                 charging: false,
                 sidetone: Some(40),
                 sleep_minutes: Some(15),
@@ -3155,7 +3155,7 @@ mod tests {
         app.receive();
         assert_eq!(app.readings.connection_epoch(&id), Some(epoch));
         assert!(app.readings.status(&id).is_none());
-        assert_eq!(app.readings.headsets[&id].battery, 62);
+        assert_eq!(app.readings.headsets[&id].battery, Some(62));
         assert_eq!(app.readings.headsets[&id].sidetone, Some(40));
     }
 
