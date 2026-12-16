@@ -2635,6 +2635,14 @@ The 0.23.0 preview then failed to resolve Ubuntu's security archive while
 fetching dependencies after a successful index refresh. The validator now
 retries dependency downloads before a single install from the local cache.
 
+## Refresh stale Ubuntu indexes before retrying package downloads
+
+An Ubuntu 24.04 package check kept requesting an unavailable Python build.
+The download retries now refresh the signed APT indexes first. The fixture
+covers successful recovery, a failed refresh, exhaustion of the download
+budget and a single final installation after acquisition succeeds.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49849511915/job/153621712841).
+
 ## Recover from a late direct surround helper
 
 If the direct surround helper misses the readiness deadline, the worker
