@@ -412,7 +412,10 @@ and setting Character to **Off** also passes the original samples through on
 the direct microphone at any supported graph rate. After picking a different character voice, use
 **Save profile**, then **Restart microphone**. While processing is running,
 the Character tab shows the effect applied to the microphone. This line
-keeps showing the current effect as you edit and save the next choice.
+keeps showing the current effect as you edit and save the next choice. If an
+edit is rejected before the audio settings change, or the previous settings
+are restored and verified, Logilux keeps the current processing session.
+Retry **Restart microphone** when the input is available.
 The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass

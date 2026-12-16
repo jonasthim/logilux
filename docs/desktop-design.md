@@ -438,6 +438,10 @@ replacement. It hides while the recording connection is uncertain and after
 Stop. Processing bypass reports Character Off. Saved changes use the existing
 restart workflow.
 
+If Restart refuses saved settings before they change, the page reports the
+reason and keeps the previous applied effect. The saved update can be applied
+with Restart once the original input has recovered.
+
 ![Robot is applied while Chipmunk is selected in the saved profile](images/character-applied-voice.png)
 
 Character native acceptance covers all choices, persisted payloads, unchanged
