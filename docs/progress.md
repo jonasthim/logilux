@@ -1,3 +1,12 @@
+## Retry Ubuntu audio-builder package acquisition
+
+The release package preview failed while Ubuntu's mirror served an index
+whose size differed from the signed metadata. The Ubuntu audio builders
+now use the existing bounded index and package-download retry helper.
+A controlled APT status-100 check verified that each acquisition phase
+retried and final installation ran once.
+[Hosted build failure](https://github.com/jonasthim/logilux/actions/runs/49846689911/job/153594609751).
+
 ## Report which device-access activation step failed
 
 The development installer reports whether systemd could not reload its
