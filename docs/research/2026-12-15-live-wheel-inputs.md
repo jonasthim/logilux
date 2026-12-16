@@ -71,3 +71,17 @@ and rechecks the input identity and the desktop user's permission before
 sampling. Each connected wheel keeps its own reader. One second without
 sampling releases the descriptor, including after leaving Wheel inputs or
 closing the app. A failed or removed input is released on its next read.
+
+A local Arch package passed the corrected workflow on CachyOS 7.3.8. Two
+generated G29s used Linux's USB HID and Logitech wheel drivers. The
+unprivileged service read independent steering and pedal levels, Button 1
+and D-pad right, then saw the controls clear. After a virtual-terminal
+switch revoked access, the service returned a permission error and closed
+both descriptors. Switching back let the active user's readers reopen. Unplugging one wheel stopped its
+reads and left the other wheel available. Stopping requests released the
+last descriptor and polling reopened it.
+
+The stock driver reported a 900° range and separate pedals through read-only
+attributes. This test used generated USB reports and exercised no wheel
+settings writes. The native X11 and Wayland wheel panel fixtures passed
+24 commands each. Physical wheel verification remains open.

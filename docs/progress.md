@@ -300,6 +300,14 @@ before asking for administrator authentication. Private X11 and Wayland
 sessions exercised a staged policy update, a later administrator override and
 read-only recovery through Settings.
 
+## Keep wheel inputs live without a game running
+
+The service holds each verified read-only wheel input between polls. A test
+through the stock CachyOS kernel read two generated G29s independently,
+rechecked access on a seat switch and released input after idle or unplug.
+The X11 and Wayland wheel panel fixtures each passed 24 commands.
+[Live wheel reader verification](research/2026-12-15-live-wheel-inputs.md#keep-the-linux-input-open-while-sampling).
+
 ## Check wheel buttons and D-pad directions
 
 The Wheel inputs panel shows held game-controller buttons and D-pad
