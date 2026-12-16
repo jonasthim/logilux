@@ -12,8 +12,9 @@ is available for an immediate inventory check. [Empty Gear](images/automatic-gea
 
 When a USB event subscription is interrupted, the desktop invalidates the device
 readings and continues periodic discovery. A new subscription triggers a fresh
-inventory read. Device adjustments wait for that inventory, while playback Stop
-stays available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+inventory read. A connect or disconnect during an automatic read invalidates
+queued device adjustments until inventory refresh. Playback Stop stays
+available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
 
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
@@ -157,7 +158,10 @@ appears when the driver exposes the corresponding interface.
 
 Each Apply keeps the other control's draft while the same connection and
 driver reading remain valid. Applying a pedal mode can leave a new range
-staged with its **Apply range** button still available.
+staged with its **Apply range** button still available. The range, pedal and
+spring editors stay usable during automatic device reads. Each Apply accepts
+one click and sends the adjustment when the read finishes. The confirmation
+still requires driver readback from the same wheel connection.
 [Confirmed pedal mode with a staged steering range](images/wheel-pedal-modes/wheel-independent-drafts.png).
 
 Expand **Wheel inputs** to view the current steering and pedal travel. The
@@ -183,7 +187,8 @@ allows reads only shows the value without an editor.
 
 
 **Use range in profile** copies the range editor's value into the selected
-profile draft. The wheel's live reading stays visible while you edit and
+profile draft, including during an automatic device read. The wheel's live
+reading stays visible while you edit and
 save. **Apply saved settings** sends the saved revision. Application-linked
 profiles can apply the saved range while a game has focus and restore
 the range saved in the desktop fallback.
@@ -349,7 +354,9 @@ access. Export draft copy uses a new profile identity, revision0 and no persiste
 override; Import restores a separate recovery profile. Export saved retains the
 stored-profile path. Both dialogs are read-only; a delayed saved-export response
 cannot replace a local draft backup. Invalid or oversized drafts preserve the
-previous buffer and edits.
+previous buffer and edits. The **Import profile** button accepts one click during
+an automatic device read. The import runs when the read finishes, and the dialog
+closes when the service confirms it.
 
 Save edited copy submits a fresh profile identity from the current draft. It uses
 expected revision0, preserves the original and persistent override, and waits for
@@ -410,6 +417,12 @@ Logilux window has lost keyboard focus.
 A changed revision, profile, or connection cancels the queued start. The
 service checks the saved revision before opening an input device.
 ![Macro playback countdown](images/macro-playback-focus/countdown.png)
+
+**Run saved macro** stays available during an automatic device read. If the
+read is still running when the countdown ends, playback cancels and the editor
+asks the user to retry. New automatic reads wait through the countdown.
+
+![Macro playback canceled while a device read is still running](images/macro-playback-focus/device-read-canceled.png)
 
 Use **+ Text** in the steps card to add a multiline text field. On X11
 the same countdown applies to a saved macro with **Text** steps.
@@ -826,7 +839,11 @@ The page reads the pairings when it opens and after the receiver reconnects.
 Each record shows the stored slot, the available name or reported device
 type, and its wireless product ID. An empty inventory reports **No paired
 devices reported**. A failed read clears the old records. Use **Refresh
-pairings** to reread or retry.
+pairings** to reread or retry. The initial inventory read waits for an
+idle worker. With an inventory already loaded, Pair and Unpair remain
+available while an automatic read finishes. The Device page shows the
+queued action until the service responds. New automatic reads wait while
+the confirmation is visible or a pairing operation is active.
 
 An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
 opening the 15-second window. Put the device into LIGHTSPEED pairing mode when
@@ -992,7 +1009,10 @@ contain exactly four native resize requests and committed client dimensions.
 KWin's private Wayland session also passed pointer-driven resizing and the
 title-bar actions at 100% and 125%. At fractional scale the window waits
 for logical monitor dimensions before correcting its startup size. The
-correction runs once, before ordinary manual resizing. [KWin resize evidence](research/2026-12-12-kwin-fractional-resize.md).
+correction runs once, before ordinary manual resizing. In a private KWin
+session the same window kept its logical size across moves between 100% and
+125% outputs. Native resize, maximize and restore worked on the new output.
+[KWin resize evidence](research/2026-12-12-kwin-fractional-resize.md).
 Private GNOME 46 and 50 Wayland sessions also passed the resize and title-bar
 button checks at 100% and 125%. [GNOME resize evidence](research/2026-12-13-gnome-resize-and-pro-x2-routing.md#gnome-wayland-resizing).
 
@@ -1109,9 +1129,13 @@ connection observed by the read. This published 0.13.0 interaction uses IPC13.
 
 ![Camera restoration waiting for a held background read in a synthetic Wayland session](images/camera-discard-background-read.png)
 
-Saved camera Apply uses the connection from the most recent verified camera
-read. If the camera reconnects before the request runs, Apply reports the
-connection change and waits for a new read before enabling another attempt.
+Saved camera Apply captures the connection from the most recent verified
+camera read. It accepts one click during an automatic read, including a
+refresh of the selected camera, and sends the request when the read finishes.
+The refresh keeps the last verified controls and the Apply position in place.
+A failed read retires the cached controls. If the camera reconnects before
+the request runs, Apply reports the connection change and waits for a new read
+before enabling another attempt.
 
 ![Saved settings Apply rejected after a synthetic camera reconnect](images/camera-apply-connection-refused.png)
 
@@ -1256,6 +1280,9 @@ and the persistent selector holds its profile through focus changes.
 The service monitors configured links even while the desktop window is
 closed.
 The executable field reports when the desktop session lacks detection.
+On KDE Plasma 6, the service uses the local compositor's Wayland window
+events. The manually selected profile takes over while the compositor is
+unavailable.
 On GNOME Wayland, **Install GNOME integration** installs the bundled
 per-user extension. The confirmation explains how to activate it after signing
 in again. When the service detects foreground apps, the setup button is hidden.

@@ -37,7 +37,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. Stereo playback EQ keeps the bands the running sample rate can represent. Higher bands keep their saved values and take effect when the rate supports them. In the development build, playback EQ shows the reason for a route failure while it stops and releases the route.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
-- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. Each Apply keeps the other setting's draft while its driver reading stays the same. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
+- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. The wheel Apply buttons accept one click during an automatic device read and send the change when the read finishes. Each Apply keeps the other setting's draft while its driver reading stays the same. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
 - Expand **Wheel inputs** on the Device page to watch steering travel and separate pedal levels. Hold a wheel button or D-pad direction to check it in the same panel. The Linux driver must expose the wheel as a readable game controller. Logilux listens while the panel samples input, so it can check the wheel with the game closed. On a wheel with combined pedals enabled, select separate axes when testing each pedal. [Wheel input checks](docs/research/2026-12-15-live-wheel-inputs.md)
 - When the wheel driver exposes centering, change **Centering spring** on the Device page and choose **Apply spring strength**. The driver confirmation names the wheel that changed. A setting of 0% disables the spring. Games can adjust it through the Linux force feedback interface. [Centering spring support](docs/research/2026-12-15-wheel-centering-spring.md)
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
@@ -46,6 +46,9 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 Noise reduction shares its transform tables across microphone channels and
 sessions. The 48 kHz benchmark measured lower processing time with identical
 PCM output. [Processing measurements](docs/research/2026-12-13-noise-fft-performance.md).
+The development build keeps its learned background level through mute
+intervals with trace PCM residue, reducing the background surge on unmute.
+[Mute recovery measurements](docs/research/2026-12-16-microphone-mute-calibration.md).
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Regression tests compare the full cleanup chain for all 12 factory presets against generated 48 kHz mono reference recordings. Physical speech and complete Blue VO!CE equivalence remain open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) · [Factory preset tests](tests/fixtures/native-cleanup-presets/README.md).
 
@@ -248,8 +251,9 @@ for the read and restores the camera before switching or closing.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity
-so Import can restore it beside the original. **Export saved** exports the
-stored profile. Exports contain profile settings and macro references, not macro
+so Import can restore it beside the original. **Import profile** accepts one
+click during an automatic device read and imports when the read finishes.
+**Export saved** exports the stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
 normal validation and the profile import limit of 1 MiB plus one byte for the two-digit schema version. Before deleting a macro, remove its
 assignments and save each profile that uses it. Logilux names a saved profile
@@ -277,7 +281,11 @@ application links. Keep each link unique. Ambiguous links and unavailable
 detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 On KDE Wayland, if the focused process exits before the next focus event,
-Logilux uses the fallback until KWin reports the new window.
+Logilux uses the fallback until KWin reports the new window. The development
+build reads KDE's window events through a local Wayland connection. It uses
+the fallback if the compositor stops responding or the session does not
+expose the window-management interface.
+[KWin profile verification](docs/research/2026-12-11-steam-profile-links.md#reading-kde-foreground-state-from-wayland).
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
 settings passed readback. If a hardware request times out, Logilux can try the
@@ -642,8 +650,9 @@ be entered and saved again for the newly identified camera. Discovery can list a
 **Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
 **Apply saved settings** uses the camera connection from the latest verified
-controls read. If the camera reconnects before Apply reaches it, read the
-controls again and retry.
+controls read. A click during an automatic read queues one Apply for when
+the read finishes, including when Logilux is refreshing that camera. If the
+camera reconnects while Apply is waiting, refresh the controls and retry.
 If the driver reports a control but its current value cannot be read, Image
 marks it **Value unreadable**. **Refresh controls** retries the read. **Use
 defaults** adjusts controls with a readable baseline so Discard can restore them.
@@ -668,7 +677,10 @@ workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
 Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
-zoom change the camera reported during the edit.
+zoom change the camera reported during the edit. A physical StreamCam
+passed switch and brightness readback during a continuous 720p preview
+with the 0.62.0 package preview.
+[Physical camera verification](docs/research/2026-12-16-streamcam-live-physical.md).
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
@@ -747,7 +759,9 @@ the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-rec
 
 Choose **Run saved macro** and switch to the target app during the
 three-second countdown. Choose **Cancel start** to cancel during the countdown.
-If Logilux still has keyboard focus when the countdown ends, the start cancels.
+You can start the countdown during an automatic device read. Playback cancels
+if that read is still running or Logilux still has keyboard focus when the
+countdown ends. Wait for the read to finish before trying again.
 **Stop playback** stays available during the countdown. It stops any running
 macro and clears the queued start. The `logilux macros run UUID` command starts
 playback immediately and is intended for use when the target has focus.
@@ -834,6 +848,8 @@ Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
 unavailable or an event is missed. If the event socket fails, Logilux reconnects
 in the background and refreshes the device list before accepting adjustments.
+If a device connects or disconnects while an adjustment is queued, Logilux
+asks you to retry after it refreshes the device list.
 [Device-event recovery checks](docs/research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
 Supported camera, PRO X2 and HID++ controls
 read automatically on connection/reconnection and refresh every30seconds while
@@ -884,8 +900,20 @@ running service's build, protocol, compatibility, and reserved work.
 The command uses the read-only service inspection path and keeps the current
 session running.
 
+Use `logilux --help` or put `--help` after a command such as
+`logilux stop --help`. Help prints usage without contacting the service.
+Supply a single `--state-dir` to target a custom state directory.
 
-State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
+State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It
+must be owned by you with permissions `0700`. Use
+`--state-dir /absolute/private/directory` to isolate development state. The
+local service can open its socket from a nested directory even when the full
+socket path exceeds Linux's Unix socket address limit. Deep paths require
+access to Linux's `/proc/self/fd`.
+
+SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
+total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
+saves preserve previous data.
 
 The current source uses database and profile schema 11 and service protocol 33. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
@@ -943,6 +971,9 @@ Choose **Start pairing**, wait for the open-window message, then put the device
 in pairing mode. Use **Cancel pairing** on the Device page or **Stop pairing**
 in the title bar. To remove a pairing, select **Unpair**
 beside the intended slot and choose **Confirm unpair**. The device disconnects.
+If an automatic device read is already running, the Device page shows
+which action is queued and starts it after that read. New automatic reads
+wait during confirmation and active pairing.
 Logilux shows the remaining slots after it verifies the result, including
 any extended identities it read before removal. If verification fails, use
 **Refresh pairings** to see the receiver’s current state. Slots without a

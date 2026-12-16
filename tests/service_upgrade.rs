@@ -239,6 +239,65 @@ impl Drop for Fixture {
     }
 }
 #[test]
+fn cli_help_and_invalid_arguments_leave_a_running_service_alone() {
+    let fixture = Fixture::new(Mode::Modern {
+        version: BUILD_VERSION,
+        protocol: VERSION,
+        active: true,
+        playback: false,
+    });
+    let binary = env!("CARGO_BIN_EXE_logilux");
+    for args in [
+        &["stop", "--help"][..],
+        &["macros", "stop", "-h"][..],
+        &["profiles", "delete", "--help"][..],
+    ] {
+        let output = Command::new(binary)
+            .args(args)
+            .arg("--state-dir")
+            .arg(fixture.state.path())
+            .output()
+            .unwrap();
+        assert!(
+            fixture.calls().is_empty(),
+            "{args:?}: {:?}",
+            fixture.calls()
+        );
+        assert!(output.status.success(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("Usage: logilux"),
+            "{args:?}"
+        );
+    }
+    for args in [
+        &["stop", "--unknown"][..],
+        &["macros", "stop", "extra"][..],
+        &["macros", "authorize-text", "extra"][..],
+        &[
+            "profiles",
+            "delete",
+            "0286aa2e-6b13-44fc-aa13-d7b901478947",
+            "extra",
+        ][..],
+        &["profiles", "unknown"][..],
+    ] {
+        let output = Command::new(binary)
+            .args(args)
+            .arg("--state-dir")
+            .arg(fixture.state.path())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            fixture.calls().is_empty(),
+            "{args:?}: {:?}",
+            fixture.calls()
+        );
+    }
+    assert!(fixture.state.path().join("service.sock").exists());
+}
+
+#[test]
 fn doctor_compares_service_build_and_protocol_without_restarting_it() {
     for (version, protocol, active, matches_cli) in [
         ("0.27.0", 21, true, false),

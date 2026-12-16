@@ -7,8 +7,14 @@
 {"action":"capture","path":"unpair-slot.png"}
 {"action":"click_text","text":"Back","region":[471,558,57,31]}
 {"action":"assert_text","contains":["Slot 2","Slot 7","Unpair"],"absent":["Confirm unpair"]}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
 {"action":"click_text","text":"Unpair..."}
 {"action":"click_text","text":"Confirm unpair","region":[349,558,111,31]}
+{"action":"assert_text","contains":["Unpairing slot 2 queued"],"absent":["Reading pairings"]}
+{"action":"assert_ops","sequence":["PairingInventory"],"counts":{"PairingRemove":0}}
+{"action":"release"}
 {"action":"assert_text","contains":["Removing pairing"],"absent":["Cancel pairing","Stop pairing"]}
 {"action":"pairing_phase","phase":"removed"}
 {"action":"assert_text","contains":["Pairing removed from slot 2","Slot 7","Fixture Keyboard"],"absent":["Fixture Mouse"]}

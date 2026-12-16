@@ -45,3 +45,29 @@ The foreground profile fixture also verified executable and simulated Steam
 links, a persistent override, fallback after compositor loss, selection
 after KWin restarted and removal of the focus script when the service stopped.
 [0.56.0 native CI build](https://github.com/jonasthim/logilux/actions/runs/49648284108).
+
+## Move one window between two outputs
+
+The public 0.62.0 AppImage and the local 0.63.0 rehearsal AppImage passed
+in a private KWin 6.8.4 session with two virtual outputs. Both outputs
+reported 2000 × 1250 physical pixels. The left output used 100% scaling
+and the right used 125%, giving the right output 1600 × 1000 logical
+points. The 0.62.0 AppImage matched its published SHA-256. Both AppImages
+used their normal FUSE launch path.
+
+Each binary opened once on each output. The same window then moved to the
+other output and back using the title bar. The Wayland traces recorded
+preferred-scale events of 120 → 150 → 120 and 150 → 120 → 150. A
+KWin script recorded the committed logical geometry in every case.
+
+| Check | Starting at 100% | Starting at 125% |
+|---|---:|---:|
+| Startup and first title-bar move | 1280 × 800 | 1280 × 800 |
+| Native east resize on the other output | 1340 × 800 | 1340 × 800 |
+| Maximize on the other output | 1600 × 1000 | 2000 × 1250 |
+| Restore and move back | 1340 × 800 | 1340 × 800 |
+| Drag to the minimum on the original output | 940 × 640 | 940 × 640 |
+
+Each run recorded two native resize requests and closed cleanly. The
+session used synthetic pointer events and empty device snapshots. Physical
+monitors and GNOME moves between differently scaled outputs remain open.

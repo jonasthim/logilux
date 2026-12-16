@@ -1,3 +1,72 @@
+## Preserve the service when displaying CLI help
+
+The published CLI treated `stop --help` as a shutdown command. The new
+CLI recognizes help before opening state, validates the arguments to Stop,
+profiles and macros, and builds the request before it starts or upgrades
+the service. A private active-service fixture reproduced the original
+shutdown request and verifies that help and invalid commands send no
+requests. The existing CLI tests cover explicit Stop and ordinary profile
+creation, export and reload.
+
+## Verify wheel draft edits within the held-read deadline
+
+The hosted X11 wheel profile scenario exceeded its read deadline while
+recognizing the draft labels. It now locates each control before the
+corresponding automatic read is held, captures the changed draft, releases
+the read, then recognizes the captured text. The copy, clear and second copy
+are each verified while their read is held, with no save or hardware write
+until the explicit actions. With two seconds added to each recognition
+call, the old scenario expired on X11. The revised 42-command fixture
+passed on X11 and Weston Wayland within the existing deadlines.
+
+## Keep wheel controls available during automatic reads
+
+The Device page accepts range, pedal mode and centering spring Apply while
+an automatic device read is in progress. The worker sends the connection-bound
+adjustment after the read finishes. Copying or clearing a profile range
+edits the draft locally and can complete immediately. The native regression holds a generated
+camera read and verifies one request and the corresponding driver readback
+for each hardware adjustment. The old build lost the range Apply click.
+
+## Publish and verify 0.63.0
+
+All six package targets passed. The nine public downloads match the tested
+artifact, and the product page points to the four versioned packages. The
+downloaded AppImage released its owned FUSE mount and passed the Pair and
+Unpair fixtures on X11 and Wayland. The public Arch recipe passed its
+separate source and checksum check.
+[Release acceptance](research/2026-12-16-0.63.0-release-acceptance.md).
+
+## Publish and verify 0.62.0
+
+All six package targets passed. The nine public downloads match the tested
+artifact, and the product page points to the four versioned packages. The
+AppImage passed FUSE cleanup and seven resize checks on each desktop
+backend. The stable Debian package preserved the recorder, regular input
+and saved profile through a 0.61.0 upgrade. The stable executable passed
+physical StreamCam stabilization and brightness checks.
+[Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
+
+## Queue saved camera settings during an automatic read
+
+The Device page accepts one **Apply saved settings** click while an automatic
+read is in flight, including a refresh of the selected camera. The queued
+request retains the profile revision and camera connection captured at the
+click. An unsuccessful read retires the camera values and requires a fresh
+read before a new Apply. A generated reconnect before dispatch
+returns the connection error and performs no write. The new read and retry
+then apply the saved value. The older build dropped the click during the same
+held-read fixture.
+
+## Verify StreamCam controls during a physical preview
+
+The checksum-verified 0.62.0 package preview switched stabilization on and
+back off on one physical StreamCam. A separate brightness edit raised mean
+luma from 139.06 to 162.03. Restoring brightness returned it to 139.41.
+Both 720p previews stayed live during the edits and restored the original
+format and rate on Stop. The checks saved no frames.
+[Physical control evidence](research/2026-12-16-streamcam-live-physical.md).
+
 ## Rehearse the combined 0.62.0 build
 
 Ten synthetic X11 and Wayland runs exercised startup, update and Discard
@@ -5,9 +74,18 @@ while a device read was held. On private PipeWire, stereo and surround EQ
 used the selected output. The public 0.61.0 Debian service kept its active
 recorder on the original input during an upgrade rehearsal and the local
 successor applied the saved effect. This build combines the release branch
-with the camera Discard candidate. Hosted package and public-download
-verification are pending.
+with the camera Discard candidate.
 [0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
+
+## Verify KDE application profiles in the installed Arch package
+
+A disposable Arch container checked the local 0.63.0 recipe metadata, installed
+the package and ran the private KWin application-profile fixture through
+`/usr/bin/logilux` as an ordinary user. Generated windows selected both
+executable and Steam profiles and verified recovery after restart. Package
+removal removed the program and device-access rules. The release workflow
+now includes that installed-package fixture.
+[Arch release verification](releases/README.md#creating-a-release).
 
 ## Publish and verify 0.61.0
 
@@ -163,6 +241,14 @@ releases its own buffers before restoring the original format and interval.
 The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
+
+## Start the macro countdown during an automatic device read
+
+**Run saved macro** starts the usual three-second countdown while a read is
+in progress. Playback still requires the saved revision and a focus change.
+If the device read is still pending when the countdown ends, the start
+cancels. A later reply cannot trigger that start.
+[Countdown verification](research/2026-12-12-macro-playback-focus.md#an-automatic-read-already-in-progress).
 
 ## Restore camera edits after an automatic device read
 
@@ -387,6 +473,16 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Preserve noise calibration through near-silent mute intervals
+
+The guarded reference and 0.63.0 Rust processed recorded speech following
+a midstream mute on each channel. Changing only the mute samples from
+zero to a trace residual let the previous Rust noise estimate drift.
+The candidate holds its estimate below half a 24-bit PCM step. All 12
+digital-zero renders remain byte-identical. The residual and digital-zero
+outputs now differ by less than 0.002% RMS across the measured recovery
+windows. [Recorded mute comparison](research/2026-12-16-microphone-mute-calibration.md).
+
 ## Compare factory microphone cleanup on recorded speech
 
 All 12 factory presets processed four LibriSpeech clips in stereo. The
@@ -576,6 +672,16 @@ terminal took focus. The persistent profile remained in control when set. Restar
 profile, and closing the last Proton window restored the manual selection.
 [Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops).
 
+## Keep receiver pairing usable during automatic device reads
+
+Pairing and unpairing can queue behind one ongoing automatic read. The
+Device page names the queued action until the service responds. Initial
+pairing inventory waits for an idle worker. New automatic reads wait
+during confirmation and active pairing. The X11 and Wayland fixtures
+hold a simulated camera read while confirming each action, then verify
+that the request reaches the service once after the read finishes.
+[Pairing verification](research/2026-12-12-lightspeed-pairing-reference.md#pairing-confirmation-during-automatic-device-reads).
+
 ## Keep KWin focus profiles tied to the observed process
 
 The foreground monitor keeps the process directory from KWin's focus
@@ -584,6 +690,15 @@ change the executable or Steam profile associated with an older focus
 observation. Private KWin and X11 profile checks passed.
 [Process identity verification](research/2026-12-11-steam-profile-links.md#keeping-a-kwin-focus-observation-tied-to-one-process).
 
+## Read KDE foreground profiles from the Wayland compositor
+
+Published 0.62.0 lost detection when KWin reused a script ID. The
+development daemon now reads KDE window events from a dedicated Wayland
+connection. The private KWin test kept the other script loaded, selected
+executable and Steam profiles, fell back while the compositor stopped
+responding and recovered after resume and restart.
+[KDE Wayland verification](research/2026-12-11-steam-profile-links.md#reading-kde-foreground-state-from-wayland).
+
 ## Preserve the other wheel setting after Apply
 
 The Device page keeps a pending pedal mode when a range change completes,
@@ -591,6 +706,13 @@ and keeps a pending range after a pedal-mode change. Both controls still
 require a matching connection and original driver value. Generated X11
 and Wayland desktop checks exercise both Apply orders.
 [Wheel draft verification](research/2026-12-11-wheel-pedal-modes.md#keeping-edits-to-both-wheel-controls).
+
+## Read the physical PRO X 2 with the public 0.62.0 AppImage
+
+A temporary service read battery, sidetone, sleep timer, five onboard EQ
+bands and the receiver and headset firmware inventory. The check used the
+checksum-verified 0.62.0 release executable and did not write settings.
+[Physical hardware reads](research/2026-12-11-firmware-inventory.md#physical-pro-x-2-reads-with-the-public-0620-appimage).
 
 ## Release camera preview buffers after device removal
 
@@ -3992,6 +4114,22 @@ The hosted test clicked fixed coordinates after resizing and sent no import
 request.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49569456823/job/152638789160).
 
+A later hosted run hit the disabled import action during an automatic read.
+The dialog now queues one import on the existing service worker. The private
+Wayland fixture connects a generated camera and holds its read through the
+click. It checks that the import reaches the service once after the read is
+released and that the imported profile appears.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49759895179/job/153298571513).
+
+## Verify KWin moves across differently scaled outputs
+
+The public 0.62.0 AppImage and local 0.63.0 rehearsal AppImage each opened
+on a private 100% KWin output and a private 125% output. Title-bar drags
+moved the same window across both outputs. Each run verified the actual
+surface scale, native edge resizing, maximize and restore at the new
+scale, and the 940 × 640 minimum after moving back.
+[Mixed-scale KWin checks](research/2026-12-12-kwin-fractional-resize.md#move-one-window-between-two-outputs).
+
 ## Native resizing candidate
 
 The old frameless window ignored an actual east-edge drag. Eight native hit
@@ -4056,6 +4194,15 @@ flow passes on X11 and Weston Wayland with one explicit shutdown, zero settings
 writes/capture and complete state cleanup. Full336/headless244 tests, strict
 Clippy/fmt and optimized build pass. Final branch review/CI/publication remain.
 See the [acceptance record](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
+
+## Hold queued device adjustments until inventory refresh
+
+A desktop worker test detected that publishing a device-change notification
+during an automatic read cleared its queued paths. The old worker then
+forwarded the waiting Apply before refreshing inventory. The worker now
+retains the refresh requirement after publishing the notification. The test
+checks that the queued Apply stays out of the service and a fresh Apply
+reaches it after a successful inventory refresh.
 
 ## Processed udev hotplug refresh candidate
 
@@ -5153,6 +5300,23 @@ Eight concurrent clients preserved the generated profile while replacing an
 idle service started by the published 0.53.0 AppImage.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497) ·
 [AppImage upgrade evidence](research/2026-12-15-0.54.0-private-rehearsal.md#publish-the-new-service-socket-during-a-concurrent-idle-upgrade).
+
+## Support deeply nested service state directories
+
+The 0.63.0 package preview could not start the service when the socket path
+inside a custom state directory exceeded Linux's Unix socket address limit.
+The development service binds through an open directory descriptor for long
+paths and publishes the socket inside the selected state directory. Clients
+connect through the validated socket descriptor for those paths. The startup
+probe uses a nonblocking connection and only removes a same-owner socket
+when it refuses a connection and still has the same inode. A missing
+descriptor alias reports an error while the service path exists. The CLI
+integration test verifies profile creation, socket permissions and the same
+saved profile after Stop and restart. It also checks cleanup on the second
+Stop.
+On an isolated X11 desktop, the development build loaded the Gear inventory
+through a 219-byte socket path. A profile saved through the CLI survived a
+service restart from that directory.
 
 ## Verify the published 0.54.0 release
 

@@ -259,3 +259,21 @@ receiver.
 
 Physical receiver validation and pairing changes for HID++ feature `0x1894` remain open.
 [Synthetic removal confirmation](../images/unpair-slot.png).
+
+## Pairing confirmation during automatic device reads
+
+A desktop regression reproduced an automatic read starting during pairing
+confirmation. The development build queues the confirmed action behind an
+existing automatic read. While a pairing confirmation is visible or a job
+is active, it defers new automatic reads and resumes them after the
+confirmation or job ends. Receiver identity and one-use approval remain
+checked by the service at dispatch.
+
+The desktop state fixture checks Pair and Unpair confirmations, an open
+pairing job while Gear is visible, and the next automatic read after
+cancellation. It verifies that opening the Device page waits for an idle
+worker before reading the initial inventory and that a failed pairing
+request clears the queued status. At the minimum window size, the X11 and
+Wayland fixtures hold a synthetic camera read while confirming Pair and
+Unpair. They check the queued action and one matching request after the
+read finishes. Physical pairing is still unverified.

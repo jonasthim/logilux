@@ -2,6 +2,13 @@
 
 Device reports, reproducible bugs, original Rust patches and test fixtures all help. For a device report, start with the feature you need and the exact model and connection you use. The [feature ledger](docs/parity.md) records which operations have been tested.
 
+## Command-line service checks
+
+Run `cargo test --locked --test cli --test service_upgrade` to verify
+command help, argument validation and service handoff. The upgrade fixture
+provides a private socket and records the requests. Help and rejected
+command forms must complete without sending any request to that socket.
+
 ## Run a development build
 
 Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the system build dependencies and compile the app.
@@ -82,7 +89,11 @@ Run `cargo test --locked --test service` for the private socket integration
 tests. The large-reply test injects one interrupted read and uses `read_exact`
 to resume receiving the reply. It keeps the first byte for response
 validation and checks that another client can read its reply while the large
-response is pending.
+response is pending. The deep-directory test starts the real CLI and
+service from a scratch state directory with a socket path longer than Linux's
+108-byte address field. It checks socket mode `0600`, verifies the same profile
+after Stop and restart, and cleans up the restarted service. Startup also
+checks existing listeners without waiting on their connection queues.
 
 The desktop CI jobs share one executable artifact from the Rust build. Each
 job retries a failed download once after clearing the partial files.
@@ -90,10 +101,10 @@ Verification checks the commit and both executable checksums before running
 the fixtures. A second download failure or a verification failure fails the
 job.
 
-The private Wayland clipboard check waits for the enabled **Import profile**
-button after an automatic device read. It identifies the button by its
-visible label and accent, then verifies that the import reaches the service
-exactly once.
+The private Wayland clipboard check holds an automatic generated-camera read
+and clicks **Import profile** while that read is still pending. It identifies
+the button by its visible label and accent, then verifies that the import
+reaches the service exactly once after the read finishes.
 
 Camera packet and generated-image decoder checks run without opening hardware:
 
@@ -390,6 +401,11 @@ IPC for screenshots, without accessing physical devices or personal profiles.
 If a device disappears while an automatic read is queued, the fixture returns
 the same disconnection error as the service. Preview recovery still checks that
 unplugging closes the stream and shows the disconnected state.
+Run `cargo test --locked --all-features --lib desktop::worker::tests` for
+the worker's device-event checks. One test holds an automatic read, queues
+camera Apply and delivers a device event. It checks that the queued request
+is rejected before dispatch and that a fresh request can run after inventory
+refresh.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.
@@ -398,7 +414,9 @@ When an IPC reply is deliberately held, locate buttons before the hold with
 `locate_text` and use `click_last_text_target` while the reply is pending.
 To verify pending text, use `capture` before `release` and
 `assert_capture_text` afterward. Keep the request and write assertions so
-a slow text recognition run cannot consume the app's reply deadline.
+a slow text recognition run cannot consume the app's reply deadline. The wheel
+profile fixture holds a separate automatic camera read for each draft action
+and verifies the screenshot captured before each release.
 
 For Headphones, build the desktop binary and run the checked-in
 scenario after installing those QA tools:
@@ -782,8 +800,11 @@ cargo test --locked --no-default-features --lib devices::wheel
 QA_MODE=wheel_driver_coverage python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
 ```
 
-The adjustment fixtures cover steering range, pedal modes, explicit Apply
-and a read-only wheel. The service tests use generated sysfs attributes.
+The adjustment fixtures cover steering range, pedal modes, centering spring,
+explicit Apply and a read-only wheel. They hold a generated camera read while
+the wheel controls accept a click. A driver adjustment is sent once after
+release, even when Apply is clicked twice. The fixture also copies and
+clears the profile range while the read is still held. The service tests use generated sysfs attributes.
 Repeat the desktop cases with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 
 ```bash
@@ -791,6 +812,7 @@ cargo test --locked --no-default-features --lib devices::wheel
 cargo build --locked --bin logilux
 QA_MODE=wheel_range LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
 QA_MODE=wheel_pedals LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
+QA_MODE=wheel_centering LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_centering_ui.jsonl
 cargo test --locked --lib saved_wheel_range_applies_manually
 QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```
@@ -888,7 +910,9 @@ python3 tests/application_profiles.py --out target/application-profiles
 ```
 
 For KDE Plasma 6 Wayland, install KWin, Konsole, `qdbus6` and the D-Bus tools.
-The fixture starts a private bus and virtual compositor.
+The fixture starts a private bus and virtual compositor. It leaves an
+unrelated KWin script loaded, checks the daemon's Wayland subscription
+and verifies fallback and recovery while the compositor is stopped.
 
 ```bash
 python3 tests/application_profiles_kwin.py --out target/application-profiles-kwin
@@ -1120,7 +1144,14 @@ cargo test --locked --all-features --test camera_control --test camera_control_h
 
 The helper tests compile an owned Rust fixture with `RUSTC` (or `rustc` on PATH).
 Their subprocess entry points are ignored in ordinary discovery and are invoked
-by their owning tests. They do not open physical cameras. Full/headless suites
+by their owning tests. They do not open physical cameras.
+
+Run `QA_MODE=camera_apply_connection python3 tests/native_ui.py < tests/camera_apply_connection_ui.jsonl`
+on X11 and with `LOGILUX_UI_BACKEND=wayland` for the Wayland fixture. It holds
+an automatic refresh of the selected camera, queues one Apply across two
+clicks, and reconnects the generated camera before dispatch. It checks refusal
+before a write and verifies a successful retry after refreshing the controls.
+Full/headless suites
 and strict Clippy/fmt remain required; source/IPC changes must be matched by the
 native fixture and packaged app/helper versions.
 

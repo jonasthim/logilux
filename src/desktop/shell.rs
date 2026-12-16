@@ -61,6 +61,7 @@ impl App {
             firmware_check_pending: None,
             firmware_confirmation: None,
             pairing_confirmation: None,
+            pairing_action_pending: None,
             pairing_poll_at: None,
             pairing_cancel_pending: None,
             onboard: Default::default(),

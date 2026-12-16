@@ -5,8 +5,32 @@
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"720"}
 {"action":"key","keys":["Return"]}
-{"action":"click_text","text":"Use range in profile","hold_before_release":0.12}
-{"action":"assert_text","contains":["Profile range","720","Steering range","540","Save profile"]}
+{"action":"locate_text","text":"Use range in profile"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-wheel-copy-camera"}
+{"action":"connect_fixture_camera","id":"qa-wheel-copy-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-wheel-copy-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.12}
+{"action":"capture","path":"wheel-range-copy-during-read.png"}
+{"action":"release"}
+{"action":"assert_capture_text","path":"wheel-range-copy-during-read.png","contains":["Profile range","720","Steering range","540","Save profile"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"locate_text","text":"Clear profile range"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-wheel-clear-camera"}
+{"action":"connect_fixture_camera","id":"qa-wheel-clear-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-wheel-clear-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.12}
+{"action":"capture","path":"wheel-range-clear-during-read.png"}
+{"action":"release"}
+{"action":"assert_capture_text","path":"wheel-range-clear-during-read.png","contains":["No profile range","Steering range: 540"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"locate_text","text":"Use range in profile"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-wheel-recopy-camera"}
+{"action":"connect_fixture_camera","id":"qa-wheel-recopy-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-wheel-recopy-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.12}
+{"action":"capture","path":"wheel-range-recopy-during-read.png"}
+{"action":"release"}
+{"action":"assert_capture_text","path":"wheel-range-recopy-during-read.png","contains":["Profile range","720","Steering range: 540"]}
 {"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
 {"action":"capture","path":"wheel-range-profile-draft.png"}
 {"action":"click_text","text":"Save profile","hold_before_release":0.12}

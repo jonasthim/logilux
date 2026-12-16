@@ -229,6 +229,8 @@ def serve():
     line=c.makefile('r').readline()
     if not line:continue
     req=json.loads(line);op=req['request']['op'];requests.append(op);request_details.append(copy.deepcopy(req['request']))
+    # The fixture can delay a completed camera read across a reconnect.
+    observed_camera_connection=camera_connection() if op=='AutomaticReadDevice' else None
     held_ops,held_device=held_reply
     if op in held_ops and (held_device is None or req['request']['data']['device_id']==held_device):
      if not release_reply.wait(15):raise TimeoutError('Held fixture response was not released')
@@ -272,7 +274,7 @@ def serve():
       error={'kind':'Unavailable','message':'Device is disconnected or its receiver identity changed'}
       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
       c.sendall(json.dumps(reply).encode()+b'\n');continue
-     if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':camera_connection(),'controls':controls}}
+     if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
       state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (

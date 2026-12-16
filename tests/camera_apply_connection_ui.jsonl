@@ -2,8 +2,14 @@
 {"action":"assert_text","contains":["Brightness"],"timeout_seconds":8}
 {"action":"route","query":"streamcam device"}
 {"action":"locate_text","text":"Apply saved settings"}
-{"action":"camera_reconnect"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-camera":2},"timeout":30}
 {"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0}}
+{"action":"assert_camera_writes","count":0}
+{"action":"camera_reconnect"}
+{"action":"release"}
 {"action":"assert_text","contains":["Camera connection changed before"],"timeout_seconds":5}
 {"action":"capture","path":"camera-apply-connection-refused.png"}
 {"action":"assert_camera_writes","count":0}
@@ -11,6 +17,7 @@
 {"action":"route","query":"streamcam image"}
 {"action":"click_text","text":"Retry camera read","expect_read":"CameraControls"}
 {"action":"assert_text","contains":["Brightness"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":["ApplyDevice","CameraControls"],"counts":{"ApplyDevice":1,"CameraControls":1}}
 {"action":"route","query":"streamcam device"}
 {"action":"click_text","text":"Apply saved settings","hold_before_release":0.1}
 {"action":"assert_camera_hardware","id":9963776,"value":175}
