@@ -252,3 +252,25 @@ close before the test pins the original descriptor. It replaces the path
 atomically and still verifies the original helper's reply. This exercise
 uses generated replies and opens no camera.
 The corrected helper suite passed 12 repeated runs with 16 test threads.
+
+## Confirm Discard after an unconfirmed mode write
+
+A desktop-state regression reproduced an incomplete Discard after the camera
+reported the original mode and all stable writable settings. The helper had
+returned an uncertain outcome with a native pre-write snapshot. The development
+build validates that snapshot and uses it to check the verified readback after
+restoring the mode. It completes Discard only if the stable writable settings
+match exactly. A second case left one manual setting different and confirmed
+that Logilux kept the draft without writing that setting. Losing the entire
+pre-write snapshot still leaves restoration incomplete.
+
+Generated X11 and Weston Wayland fixtures each changed wide dynamic range,
+lost the first readback, refreshed controls, and restored the mode with
+Discard while the preview stayed open. Separate runs covered ordinary uncertain
+slider writes, driver-advertised processing controls and stabilization with
+zoom restoration. A generated StreamCam in disposable CachyOS 7.3.8 and
+6.18.67 LTS guests failed one read after an extension-unit write through the
+real UVC driver. The service returned its pre-write values with the uncertain
+outcome, accepted a fresh read and verified restoring the mode while the
+original preview session kept delivering frames. The guests used no physical
+camera. Physical behavior during control-read failures remains open.
