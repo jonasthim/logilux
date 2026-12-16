@@ -159,8 +159,10 @@ staged with its **Apply range** button still available.
 [Confirmed pedal mode with a staged steering range](images/wheel-pedal-modes/wheel-independent-drafts.png).
 
 Expand **Wheel inputs** to view the current steering and pedal travel. The
-meters refresh while the panel is visible. The accelerator, brake and clutch
-appear when the driver reports separate axes. In combined mode, the panel
+meters refresh while the panel is visible. The service keeps the verified
+read-only input open across polls and releases it after one second without
+sampling. It checks access again before each reused read. The accelerator,
+brake and clutch appear when the driver reports separate axes. In combined mode, the panel
 shows steering and prompts the user to select separate axes to test each pedal.
 [Synthetic live inputs](images/wheel-inputs/wheel-inputs-live.png)
 

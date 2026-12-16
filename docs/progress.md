@@ -1,12 +1,13 @@
-## Verify stereo microphone noise reduction against the native reference
+## Rehearse the 0.60.0 package upgrade
 
-More than 10,000 guarded 48 kHz calls verified channel independence with
-unequal inputs and separate silence intervals. The public 0.59.0 DSP agreed
-to within 4.51 × 10⁻⁷ sample amplitude without the silence intervals. Its
-retained noise estimate changed the measured recovery after silence.
-An automated Rust regression checks both channels against the corresponding
-mono runs across irregular reads.
-[Stereo noise measurements](research/2026-12-13-native-noise-band-model.md#stereo-isolation-and-recovery-from-digital-silence).
+On Ubuntu 26.04, the active 0.59.0 service kept Robot on the same regular
+microphone through a native package upgrade. Stop restored dry audio, and
+the replacement service reapplied the saved effect to the same recorder.
+A private PipeWire 1.6.12 session verified both playback EQ and microphone
+effects through the same executable handoff and stopped EQ independently.
+On CachyOS, the Arch package replaced the idle service, preserved the
+profile and read two generated wheels on the active seat.
+[0.60.0 candidate acceptance](research/2026-12-16-0.60.0-candidate-acceptance.md).
 
 ## Make Catalogue types and product names searchable
 
@@ -27,6 +28,14 @@ The stable executables retained an active recording through a 0.55.0
 service upgrade and recovered 720p preview after incomplete MJPEG frames on
 two disposable CachyOS guests.
 [0.56.0 release acceptance](research/2026-12-15-0.56.0-release-acceptance.md).
+
+## Publish and verify 0.59.0
+
+All six package jobs passed, including Ubuntu 26.04. The nine public downloads
+matched the tested workflow artifact. The public AppImage passed FUSE cleanup
+and seven pointer-driven resize checks each on X11 and Wayland. The product
+page resolved all four download buttons to 0.59.0.
+[0.59.0 release acceptance](research/2026-12-16-0.59.0-release-acceptance.md).
 
 ## Publish and verify 0.58.0
 
@@ -69,6 +78,14 @@ The combined 0.56.0 development build passed 53 microphone commands and 32
 G-SHIFT commands on each of X11 and Wayland with the updated fixtures.
 [Microphone CI failure](https://github.com/jonasthim/logilux/actions/runs/49635726068/job/152875178175) ·
 [G-SHIFT CI failure](https://github.com/jonasthim/logilux/actions/runs/49630763495/job/152856930050).
+
+## Stabilize the DSP retirement test after a process fork
+
+One parallel test run found the graph socket address still reserved after
+dropping the final plugin. A controlled fork held a close-on-exec socket
+until the child executed its program. The test now checks the receipt
+immediately and gives the address a bounded time to clear. The live audio
+cleanup path continues to require confirmed retirement and graph release.
 
 ## Recover direct microphone effects after an unsupported graph rate
 
@@ -255,6 +272,16 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Verify stereo microphone noise reduction against the native reference
+
+More than 10,000 guarded 48 kHz calls verified channel independence with
+unequal inputs and separate silence intervals. The public 0.59.0 DSP agreed
+to within 4.51 × 10⁻⁷ sample amplitude without the silence intervals. Its
+retained noise estimate changed the measured recovery after silence.
+An automated Rust regression checks both channels against the corresponding
+mono runs across irregular reads.
+[Stereo noise measurements](research/2026-12-13-native-noise-band-model.md#stereo-isolation-and-recovery-from-digital-silence).
+
 ## Link stereo de-popping and de-essing across channels
 
 Guarded 48 kHz reference captures showed that changing either input
@@ -326,6 +353,14 @@ also reads the installed policy. The setup action checks the files again
 before asking for administrator authentication. Private X11 and Wayland
 sessions exercised a staged policy update, a later administrator override and
 read-only recovery through Settings.
+
+## Keep wheel inputs live without a game running
+
+The service holds each verified read-only wheel input between polls. A test
+through the stock CachyOS kernel read two generated G29s independently,
+rechecked access on a seat switch and released input after idle or unplug.
+The X11 and Wayland wheel panel fixtures each passed 24 commands.
+[Live wheel reader verification](research/2026-12-15-live-wheel-inputs.md#keep-the-linux-input-open-while-sampling).
 
 ## Check wheel buttons and D-pad directions
 
