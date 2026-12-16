@@ -94,8 +94,8 @@ disconnect release the camera and restore its original video format at 30 fps.
 Webcam preview skips short runs of damaged or empty buffers. The development
 build also skips truncated frames and MJPEG frames at an old resolution while
 waiting for a valid frame within the same session and deadline. If the camera
-reconnects while preview is starting, refresh devices and choose **Retry
-preview** to open a new session on the current connection.
+reconnects while preview is starting, wait for Gear to detect it and choose
+**Retry preview** to open a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 If the camera disconnects during preview, reconnect it and start preview
