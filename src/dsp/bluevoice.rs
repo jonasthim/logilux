@@ -14,6 +14,10 @@ use noise::NoiseReducer;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
+// Half of one step in signed 24-bit PCM. The noise estimator can hold its
+// history below this level without gating the actual audio samples.
+const HALF_24_BIT_STEP: f32 = 1. / (1_u32 << 24) as f32;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct HighPassSettings {
@@ -306,7 +310,12 @@ impl BlueVoiceStream {
             return Ok(());
         }
         for frame in samples.chunks_exact_mut(channels) {
-            let muted = [frame[0] == 0., frame.get(1) == Some(&0.)];
+            let muted = [
+                frame[0].abs() < HALF_24_BIT_STEP,
+                frame
+                    .get(1)
+                    .is_some_and(|sample| sample.abs() < HALF_24_BIT_STEP),
+            ];
             self.high_pass.process_frame(frame);
             let mut values = [0.0; 2];
             for (channel, &sample) in frame.iter().enumerate() {

@@ -1497,11 +1497,6 @@ fn calibrated_noise_reduction_survives_mute_and_return_of_the_same_noise() {
     s.noise_reduction.max_attenuation = -25.;
     let mut seed = 21;
     let segment = noise(96_000, &mut seed, 0.02);
-    let mut input = segment.clone();
-    input.extend(vec![0.; 144_000]);
-    for _ in 0..4 {
-        input.extend(&segment);
-    }
     let control = segment.repeat(5);
     let gain_at = |wet: &[f32], dry: &[f32], second: usize| {
         let start = second * 48_000;
@@ -1512,21 +1507,28 @@ fn calibrated_noise_reduction_survives_mute_and_return_of_the_same_noise() {
         s.high_pass_filter.enabled = high_pass_enabled;
         s.high_pass_filter.frequency = 20.;
         let control_output = run(&s, control.clone());
-        let output = run(&s, input.clone());
-        assert!(
-            output[3 * 48_000..4 * 48_000]
-                .iter()
-                .all(|&sample| sample == 0.)
-        );
-        for second in [6, 9, 12] {
-            let gain = gain_at(&output, &input, second);
-            // Compare equal amounts of active noise. The room estimate keeps
-            // adapting during non-silent input, so it need not match startup.
-            let control_gain = gain_at(&control_output, &control, second - 3);
+        for mute_residue in [0., 1e-9] {
+            let mut input = segment.clone();
+            input.resize(input.len() + 144_000, mute_residue);
+            for _ in 0..4 {
+                input.extend(&segment);
+            }
+            let output = run(&s, input.clone());
             assert!(
-                gain < 0.75 && (gain - control_gain).abs() < 0.025,
-                "high pass {high_pass_enabled}: resumed gain at {second}s was {gain}, uninterrupted gain was {control_gain}"
+                output[3 * 48_000..4 * 48_000]
+                    .iter()
+                    .all(|&sample| sample.abs() <= 2. * mute_residue)
             );
+            for second in [6, 9, 12] {
+                let gain = gain_at(&output, &input, second);
+                // Compare equal amounts of active noise. The room estimate
+                // keeps adapting, so it need not match startup.
+                let control_gain = gain_at(&control_output, &control, second - 3);
+                assert!(
+                    gain < 0.75 && (gain - control_gain).abs() < 0.025,
+                    "high pass {high_pass_enabled}, residue {mute_residue}: resumed gain at {second}s was {gain}, uninterrupted gain was {control_gain}"
+                );
+            }
         }
     }
 }
