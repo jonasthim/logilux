@@ -1789,7 +1789,7 @@ mod tests {
         }
     }
     #[test]
-    fn stop_notice_uses_its_own_snapshot_instead_of_stale_restart_feedback() {
+    fn stop_notice_uses_its_own_status_instead_of_stale_restart_feedback() {
         for cleanup_error in [None, Some("Export cleanup failed".to_owned())] {
             for previous_error in [false, true] {
                 let (mut a, _requests, events, _t) = app();
@@ -1804,7 +1804,7 @@ mod tests {
                 events
                     .send(worker::Event::Reply {
                         request: Some(Request::StopMicrophone),
-                        result: Ok(Response::Snapshot(Box::new(snapshot))),
+                        result: Ok(Response::MicrophoneStatus(snapshot.voice)),
                     })
                     .unwrap();
                 a.receive();

@@ -2977,7 +2977,10 @@ impl Service {
                 self.describe_voice_settings(&mut status, None);
                 return Ok(Response::MicrophoneRestarted(status));
             }
-            Request::StopMicrophone => self.stop_voice(),
+            Request::StopMicrophone => {
+                self.stop_voice();
+                return Ok(Response::MicrophoneStatus(self.microphone_status()?));
+            }
             Request::StartPlaybackEq {
                 sink,
                 expected_output,

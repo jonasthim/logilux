@@ -510,7 +510,7 @@ def serve():
     elif op=='StopMicrophone':
      snapshot['voice'].update(phase='',settings=None,applied_character=None,in_place_meter=False,frames=0,peak=0.)
      voice_baseline=None
-     result={'Snapshot':snapshot}
+     result={'MicrophoneStatus':snapshot['voice']} if protocol_version>=35 else {'Snapshot':snapshot}
     elif op in ('StartMicrophone','RestartMicrophone'):
      data=req['request']['data'];source=data['source']
      automatic_source_serial=None

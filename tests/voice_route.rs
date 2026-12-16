@@ -346,7 +346,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
     }
     let status = |response| match response {
         Response::Snapshot(snapshot) => snapshot.voice,
-        Response::MicrophoneRestarted(status) => status,
+        Response::MicrophoneRestarted(status) | Response::MicrophoneStatus(status) => status,
         _ => panic!("expected microphone status"),
     };
     // WirePlumber 0.4 can prefer the monitor over the low-priority source.

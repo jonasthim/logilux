@@ -135,22 +135,17 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         wait_for(lambda: routes() == original_routes, "The unforced fixture did not restore its private routes")
 
 
-def stop_with_delayed_retirement(request, runtime):
+def stop_with_delayed_retirement(request, runtime, delay):
     pid = int(os.environ["LOGILUX_PRIVATE_WP_PID"])
     environment = (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
     assert f"PIPEWIRE_RUNTIME_DIR={runtime}".encode() in environment
-    delay = 1.85
     resume = threading.Timer(delay, os.kill, args=(pid, signal.SIGCONT))
     os.kill(pid, signal.SIGSTOP)
     started = time.monotonic()
     try:
         resume.start()
         status = request("StopMicrophone")["voice"]
-        elapsed = time.monotonic() - started
-        assert status["phase"] == "Stopped", ("Stop while WirePlumber was delayed", status)
-        assert delay <= elapsed < 4, (elapsed, status)
-        print(json.dumps({"delayed_retirement_seconds": round(elapsed, 3), "phase": status["phase"]}))
-        return status
+        return status, time.monotonic() - started
     finally:
         resume.cancel()
         os.kill(pid, signal.SIGCONT)
@@ -186,7 +181,7 @@ def verify(binary, expect_virtual=False, expect_dsp_readback=False, delay_stop_r
         assert "Ok" in result, result
         if op == "RestartMicrophone":
             return {"voice": result["Ok"]["MicrophoneRestarted"]}
-        if op == "MicrophoneStatus":
+        if op in ("MicrophoneStatus", "StopMicrophone"):
             return {"voice": result["Ok"]["MicrophoneStatus"]}
         return result["Ok"]["Snapshot"]
 
@@ -320,9 +315,24 @@ def verify(binary, expect_virtual=False, expect_dsp_readback=False, delay_stop_r
                 start("StartMicrophone")
                 processed()
                 if delay_stop_retirement:
-                    stopped = stop_with_delayed_retirement(request, runtime)
+                    stopped, elapsed = stop_with_delayed_retirement(request, runtime, 1.85)
+                    assert 1.85 <= elapsed < 4, (elapsed, stopped)
+                    assert stopped["phase"] == "Stopped", ("Stop while WirePlumber was delayed", stopped)
+                    print(json.dumps({"delayed_retirement_seconds": round(elapsed, 3), "phase": stopped["phase"]}))
                     dry()
                     assert lease_instance(source) is None
+
+                    start("StartMicrophone")
+                    processed()
+                    unconfirmed, elapsed = stop_with_delayed_retirement(request, runtime, 5)
+                    assert elapsed < 4.5 and unconfirmed["phase"] == "Failed", (elapsed, unconfirmed)
+                    assert unconfirmed["error"] and list(state.glob("direct-mic-*.json")), unconfirmed
+                    stopped = request("StopMicrophone")["voice"]
+                    assert stopped["phase"] == "Stopped" and not stopped["error"], stopped
+                    assert not list(state.glob("direct-mic-*.json"))
+                    dry()
+                    assert lease_instance(source) is None
+                    print(json.dumps({"unconfirmed_after_seconds": round(elapsed, 3), "verified_after_retry": True}))
                 else:
                     stopped = request("StopMicrophone")["voice"]
                 assert stopped["phase"] == "Stopped", ("Stop after processing at 96 kHz", stopped)

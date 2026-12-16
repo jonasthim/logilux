@@ -993,21 +993,6 @@ impl App {
                                     .then(|| ("Microphone restarted".into(), false));
                         }
                     }
-                    if matches!(request, Some(Request::StopMicrophone))
-                        && let Response::Snapshot(snapshot) = &response
-                    {
-                        self.notice = Some(if let Some(error) = &snapshot.voice.error {
-                            (error.clone(), true)
-                        } else if matches!(snapshot.voice.phase.as_str(), "" | "Stopped") {
-                            self.microphone_retry_input = None;
-                            ("Microphone stopped".into(), false)
-                        } else {
-                            (
-                                "Microphone stop did not complete. Check its status.".into(),
-                                true,
-                            )
-                        });
-                    }
                     if let Some(ticket) = &automatic {
                         if matches!(response, Response::AutomaticHidppReadPaused { .. }) {
                             self.automatic.pause(ticket);
@@ -1030,7 +1015,6 @@ impl App {
                     }
                     match response {
                         Response::ServiceInfo(_)
-                        | Response::MicrophoneStatus(_)
                         | Response::AutomaticHidppReadPaused { .. }
                         | Response::FirmwareVersions { .. }
                         | Response::FirmwareUpdates { .. }
@@ -1049,6 +1033,23 @@ impl App {
                                     .into(),
                                 true,
                             ));
+                        }
+                        Response::MicrophoneStatus(status) => {
+                            if matches!(request, Some(Request::StopMicrophone)) {
+                                self.notice = Some(if let Some(error) = &status.error {
+                                    (error.clone(), true)
+                                } else if matches!(status.phase.as_str(), "" | "Stopped") {
+                                    self.microphone_retry_input = None;
+                                    ("Microphone stopped".into(), false)
+                                } else {
+                                    (
+                                        "Microphone stop did not complete. Check its status."
+                                            .into(),
+                                        true,
+                                    )
+                                });
+                                self.editor.snapshot.voice = status;
+                            }
                         }
                         Response::MicrophoneRestarted(status) => {
                             if matches!(request, Some(Request::RestartMicrophone { .. })) {
