@@ -248,8 +248,9 @@ for the read and restores the camera before switching or closing.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity
-so Import can restore it beside the original. **Export saved** exports the
-stored profile. Exports contain profile settings and macro references, not macro
+so Import can restore it beside the original. **Import profile** accepts one
+click during an automatic device read and imports when the read finishes.
+**Export saved** exports the stored profile. Exports contain profile settings and macro references, not macro
 definitions; keep the JSON where you keep your own backups. Draft copies use the
 normal validation and the profile import limit of 1 MiB plus one byte for the two-digit schema version. Before deleting a macro, remove its
 assignments and save each profile that uses it. Logilux names a saved profile

@@ -4027,6 +4027,13 @@ The hosted test clicked fixed coordinates after resizing and sent no import
 request.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49569456823/job/152638789160).
 
+A later hosted run hit the disabled import action during an automatic read.
+The dialog now queues one import on the existing service worker. The private
+Wayland fixture connects a generated camera and holds its read through the
+click. It checks that the import reaches the service once after the read is
+released and that the imported profile appears.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49759895179/job/153298571513).
+
 ## Native resizing candidate
 
 The old frameless window ignored an actual east-edge drag. Eight native hit

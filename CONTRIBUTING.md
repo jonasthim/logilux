@@ -90,10 +90,10 @@ Verification checks the commit and both executable checksums before running
 the fixtures. A second download failure or a verification failure fails the
 job.
 
-The private Wayland clipboard check waits for the enabled **Import profile**
-button after an automatic device read. It identifies the button by its
-visible label and accent, then verifies that the import reaches the service
-exactly once.
+The private Wayland clipboard check holds an automatic generated-camera read
+and clicks **Import profile** while that read is still pending. It identifies
+the button by its visible label and accent, then verifies that the import
+reaches the service exactly once after the read finishes.
 
 Camera packet and generated-image decoder checks run without opening hardware:
 
