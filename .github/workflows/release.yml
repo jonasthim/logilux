@@ -367,10 +367,22 @@ jobs:
         with:
           ref: ${{ needs.build.outputs.source_sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+      - name: Download the package validation inputs
+        id: download_package_inputs
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: &download_package_artifact actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: &package_validation_inputs
           name: logilux-package-validation
           path: target/package-validation
+      - name: Clear the partial package download
+        if: steps.download_package_inputs.outcome == 'failure'
+        run: rm -f -- target/package-validation/{inputs.sha256,inputs.tar}
+      - name: Retry the package validation download
+        if: steps.download_package_inputs.outcome == 'failure'
+        timeout-minutes: 5
+        uses: *download_package_artifact
+        with: *package_validation_inputs
       - name: Verify and unpack the built inputs
         run: |
           (cd target/package-validation && sha256sum --check inputs.sha256)
