@@ -43,8 +43,8 @@ that an unchanged saved device ID can have a different connection token.
 An in-flight restore retains the original baseline. After an interrupted
 write or failed readback, the controller rereads the connection and control
 values. It retries only with a fresh guard covering the original profile
-values, any values already restored, and the relevant mode. Unreadable
-values retain the pending restore. A definite disconnect, replacement or
+values and the relevant mode. Unreadable values retain the pending restore
+for that group while other verified controls can return to baseline. A definite disconnect, replacement or
 outside value change releases the affected setting and its mode dependencies.
 The service restores other verified settings on the same connection before
 Image editing proceeds.
@@ -113,3 +113,21 @@ exposure and white balance after applying profiles that changed a mode or
 one manual step. No test opened video capture. The focused camera suite
 passed 64 tests. A simultaneous outside change during an individual ioctl,
 physical replacement and additional camera models remain unverified.
+
+## Restore readable settings during a control read failure
+
+A private X11 daemon on the physical StreamCam received an injected I/O
+error for contrast reads only. An independent V4L2 reader measured both
+controls directly. The previous build held brightness and contrast at 129
+until the error cleared. The candidate restored brightness to 128 while
+contrast was still unreadable to the daemon and still measured 129.
+
+An outside client then set brightness to 129 again. Once contrast reads
+resumed, Logilux restored contrast to 128 and left brightness at 129. The
+service cleared the pending restoration diagnostic. Test cleanup verified
+both original readings at 128. No capture stream was opened. The error was
+injected in the test process and the camera stayed connected.
+
+A controller regression also holds exposure unreadable while brightness
+returns to baseline. The pending retry keeps exposure and its mode together
+and excludes brightness after its restoration is confirmed.

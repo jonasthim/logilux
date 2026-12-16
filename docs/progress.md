@@ -47,6 +47,15 @@ and white-balance restoration after automatic and manual profile changes.
 Test cleanup checked all original values. No video capture was opened.
 [Restore verification](research/2026-12-11-foreground-camera.md#restore-settings-independently-after-an-outside-edit).
 
+## Restore readable camera settings while another reading is pending
+
+A private X11 service received test-injected contrast read errors on a
+physical StreamCam. The candidate restored brightness before contrast
+reads recovered. It then restored contrast and kept a brightness edit
+made after the earlier restoration. The controller regression covers
+keeping an unreadable exposure value and its mode pending together.
+[Restore verification](research/2026-12-11-foreground-camera.md#restore-readable-settings-during-a-control-read-failure).
+
 ## Rehearse the 0.64.0 service upgrade
 
 The public 0.63.0 service kept a physical StreamCam preview and, in a

@@ -47,14 +47,19 @@ struct Held {
     skipped_outside_edit: bool,
 }
 
+struct RestoreAttempt {
+    values: Values,
+    expected: Values,
+}
+
 enum Release {
     ReadAt(Instant),
-    Apply(Values),
+    Apply(RestoreAttempt),
 }
 
 enum Restoration {
     Complete,
-    Ready(Values),
+    Ready(RestoreAttempt),
     Pending,
 }
 
@@ -87,11 +92,13 @@ impl Held {
                 .retain(|&id, _| !changed_groups.contains(&group(id)));
         }
         let mut guard = Values::new();
-        let mut remaining = false;
-        let mut pending = false;
+        let mut remaining = BTreeSet::new();
+        let mut pending = BTreeSet::new();
         for (&id, &baseline) in &self.restore {
+            let group_id = group(id);
             let Some(control) = controls.get(&id) else {
-                pending = true;
+                remaining.insert(group_id);
+                pending.insert(group_id);
                 continue;
             };
             if stable(control)
@@ -101,7 +108,7 @@ impl Held {
                     guard.insert(id, value);
                     continue;
                 }
-                remaining = true;
+                remaining.insert(group_id);
                 match self.expected.get(&id) {
                     Some(_) => {
                         guard.insert(id, value);
@@ -120,12 +127,12 @@ impl Held {
                             self.expected.insert(id, value);
                             guard.insert(id, value);
                         } else {
-                            pending = true;
+                            pending.insert(group_id);
                         }
                     }
                 }
             } else {
-                remaining = true;
+                remaining.insert(group_id);
                 let can_restore_mode = control.flags & 0x17 == 0x10
                     && !self.expected.contains_key(&id)
                     && camera_dependency(id).is_some_and(|mode| {
@@ -137,10 +144,17 @@ impl Held {
                             })
                         })
                     });
-                pending |= !can_restore_mode;
+                if !can_restore_mode {
+                    pending.insert(group_id);
+                }
             }
         }
-        if !remaining && !pending {
+        // Retire controls once their whole group reaches its baseline. If an
+        // external client later edits them, a retry must leave them alone.
+        self.restore.retain(|&id, _| remaining.contains(&group(id)));
+        self.expected
+            .retain(|&id, _| remaining.contains(&group(id)));
+        if self.restore.is_empty() {
             return Restoration::Complete;
         }
         for &id in self.expected.keys() {
@@ -151,13 +165,25 @@ impl Held {
                 Some(value) => {
                     guard.insert(id, value);
                 }
-                None => pending = true,
+                None => {
+                    pending.insert(group(id));
+                }
             }
         }
-        if pending {
+        let ready = |id| remaining.contains(&group(id)) && !pending.contains(&group(id));
+        let values: Values = self
+            .restore
+            .iter()
+            .filter_map(|(&id, &value)| ready(id).then_some((id, value)))
+            .collect();
+        if values.is_empty() {
             Restoration::Pending
         } else {
-            Restoration::Ready(guard)
+            guard.retain(|&id, _| ready(id));
+            Restoration::Ready(RestoreAttempt {
+                values,
+                expected: guard,
+            })
         }
     }
 }
@@ -361,23 +387,26 @@ impl Controller {
                 self.attempted.remove(&device);
             }
             let (_, held) = self.held.get_mut(&device).expect("matched owned camera");
-            let expected = match held.release.take() {
+            let attempt = match held.release.take() {
                 Some(Release::ReadAt(_)) => {
                     self.read(helper, device, Task::VerifyRestore, now);
                     return;
                 }
-                Some(Release::Apply(expected)) => expected,
+                Some(Release::Apply(attempt)) => attempt,
                 None if held.connection_changed => {
                     self.read(helper, device, Task::VerifyRestore, now);
                     return;
                 }
-                None => held.expected.clone(),
+                None => RestoreAttempt {
+                    values: held.restore.clone(),
+                    expected: held.expected.clone(),
+                },
             };
             let command = apply_command(
                 device,
-                held.restore.clone(),
+                attempt.values,
                 held.connection.clone(),
-                expected,
+                attempt.expected,
                 false,
             );
             self.begin(helper, Task::Restore, ControlOperation::Apply(command), now);
@@ -698,8 +727,8 @@ impl Controller {
                 }
             }
             // Read after any failed write. A fresh read can begin the next guarded attempt.
-            Restoration::Ready(expected) if errors.is_none() => {
-                held.release = Some(Release::Apply(expected));
+            Restoration::Ready(attempt) if errors.is_none() => {
+                held.release = Some(Release::Apply(attempt));
             }
             Restoration::Ready(_) | Restoration::Pending => {
                 let issue = errors
@@ -1004,7 +1033,7 @@ mod tests {
                 Some(&[BRIGHTNESS, EXPOSURE]),
             )
             .unwrap();
-        let Restoration::Ready(expected) = held.restore_state(
+        let Restoration::Ready(attempt) = held.restore_state(
             &[
                 control(MODE, 1, 0),
                 control(BRIGHTNESS, 10, 0),
@@ -1014,10 +1043,8 @@ mod tests {
         ) else {
             panic!("expected a guarded retry after partial restoration");
         };
-        assert_eq!(
-            expected,
-            [(MODE, 1), (BRIGHTNESS, 10), (EXPOSURE, 80)].into()
-        );
+        assert_eq!(attempt.expected, [(MODE, 1), (EXPOSURE, 80)].into());
+        assert_eq!(attempt.values, [(EXPOSURE, 24)].into());
         assert!(matches!(
             held.restore_state(
                 &[
@@ -1030,7 +1057,7 @@ mod tests {
             Restoration::Complete
         ));
         assert!(held.skipped_outside_edit);
-        assert_eq!(held.restore, [(BRIGHTNESS, 10)].into());
+        assert!(held.restore.is_empty());
         assert!(matches!(
             held.restore_state(
                 &[
@@ -1071,13 +1098,58 @@ mod tests {
                 control(EXPOSURE, exposure, 0),
                 control(BRIGHTNESS, 60, 0),
             ];
-            let Restoration::Ready(expected) = held.restore_state(&readings, &[]) else {
+            let Restoration::Ready(attempt) = held.restore_state(&readings, &[]) else {
                 panic!("expected a guarded restore of brightness only");
             };
-            assert_eq!(expected, [(BRIGHTNESS, 60)].into());
-            assert_eq!(held.restore, [(BRIGHTNESS, 10)].into());
+            assert_eq!(attempt.expected, [(BRIGHTNESS, 60)].into());
+            assert_eq!(attempt.values, [(BRIGHTNESS, 10)].into());
             assert!(held.skipped_outside_edit);
         }
+    }
+
+    #[test]
+    fn an_unreadable_setting_does_not_delay_or_reclaim_an_independent_restore() {
+        let plan = Plan {
+            connection: "camera-1".into(),
+            desired: [(MODE, 2), (EXPOSURE, 80), (BRIGHTNESS, 60)].into(),
+            before: vec![
+                control(MODE, 1, 0),
+                control(EXPOSURE, 24, 0),
+                control(BRIGHTNESS, 10, 0),
+            ],
+        };
+        let applied = [
+            control(MODE, 2, 0),
+            control(EXPOSURE, 80, 0),
+            control(BRIGHTNESS, 60, 0),
+        ];
+        let mut held = plan
+            .held(&applied, Some(&[MODE, EXPOSURE, BRIGHTNESS]))
+            .unwrap();
+        let mut unreadable = control(EXPOSURE, 80, 0);
+        unreadable.current = None;
+        let during_failure = [applied[0].clone(), unreadable, applied[2].clone()];
+        let Restoration::Ready(attempt) = held.restore_state(&during_failure, &[]) else {
+            panic!("brightness should be restorable while exposure is unreadable");
+        };
+        assert_eq!(attempt.values, [(BRIGHTNESS, 10)].into());
+        assert_eq!(attempt.expected, [(BRIGHTNESS, 60)].into());
+
+        let mut after_brightness = during_failure;
+        after_brightness[2].current = Some(10);
+        assert!(matches!(
+            held.restore_state(&after_brightness, &[BRIGHTNESS]),
+            Restoration::Pending
+        ));
+        assert_eq!(held.restore, [(MODE, 1), (EXPOSURE, 24)].into());
+
+        // Exposure recovers after another program sets brightness to the
+        // same value that the profile previously used.
+        let Restoration::Ready(attempt) = held.restore_state(&applied, &[]) else {
+            panic!("a recovered exposure reading should allow the next restore");
+        };
+        assert_eq!(attempt.values, [(MODE, 1), (EXPOSURE, 24)].into());
+        assert_eq!(attempt.expected, [(MODE, 2), (EXPOSURE, 80)].into());
     }
 
     #[test]
@@ -1102,10 +1174,11 @@ mod tests {
             held.restore_state(&controls, &[MODE]),
             Restoration::Ready(_)
         ));
-        let Restoration::Ready(expected) = held.restore_state(&controls, &[]) else {
+        let Restoration::Ready(attempt) = held.restore_state(&controls, &[]) else {
             panic!("the verified mode change should arm the next read's guard");
         };
-        assert_eq!(expected, [(MODE, 1), (EXPOSURE, 27)].into());
+        assert_eq!(attempt.expected, [(MODE, 1), (EXPOSURE, 27)].into());
+        assert_eq!(attempt.values, [(MODE, 1), (EXPOSURE, 45)].into());
     }
 
     #[test]

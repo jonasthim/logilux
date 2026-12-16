@@ -327,7 +327,8 @@ a dependent camera setting if its mode changes or becomes unreadable before
 the write. If a manual reading changes after profile preparation, independent
 settings can still apply on the same connection. When restoring, Logilux
 keeps outside edits and still restores unrelated settings it can verify.
-If a restore is interrupted, Logilux rereads the camera before retrying.
+If a reading fails, Logilux restores the settings it can verify and rereads
+the pending settings before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement
 or an outside change.
