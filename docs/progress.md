@@ -1,3 +1,12 @@
+## Keep wheel controls available during automatic reads
+
+The Device page accepts range, pedal mode and centering spring Apply while
+an automatic device read is in progress. The worker sends the connection-bound
+adjustment after the read finishes. Copying or clearing a profile range
+edits the draft locally and can complete immediately. The native regression holds a generated
+camera read and verifies one request and the corresponding driver readback
+for each hardware adjustment. The old build lost the range Apply click.
+
 ## Publish and verify 0.62.0
 
 All six package targets passed. The nine public downloads match the tested
@@ -7,6 +16,17 @@ backend. The stable Debian package preserved the recorder, regular input
 and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
+
+## Queue saved camera settings during an automatic read
+
+The Device page accepts one **Apply saved settings** click while an automatic
+read is in flight, including a refresh of the selected camera. The queued
+request retains the profile revision and camera connection captured at the
+click. An unsuccessful read retires the camera values and requires a fresh
+read before a new Apply. A generated reconnect before dispatch
+returns the connection error and performs no write. The new read and retry
+then apply the saved value. The older build dropped the click during the same
+held-read fixture.
 
 ## Verify StreamCam controls during a physical preview
 
@@ -4051,6 +4071,15 @@ click. It checks that the import reaches the service once after the read is
 released and that the imported profile appears.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49759895179/job/153298571513).
 
+## Verify KWin moves across differently scaled outputs
+
+The public 0.62.0 AppImage and local 0.63.0 rehearsal AppImage each opened
+on a private 100% KWin output and a private 125% output. Title-bar drags
+moved the same window across both outputs. Each run verified the actual
+surface scale, native edge resizing, maximize and restore at the new
+scale, and the 940 × 640 minimum after moving back.
+[Mixed-scale KWin checks](research/2026-12-12-kwin-fractional-resize.md#move-one-window-between-two-outputs).
+
 ## Native resizing candidate
 
 The old frameless window ignored an actual east-edge drag. Eight native hit
@@ -4115,6 +4144,15 @@ flow passes on X11 and Weston Wayland with one explicit shutdown, zero settings
 writes/capture and complete state cleanup. Full336/headless244 tests, strict
 Clippy/fmt and optimized build pass. Final branch review/CI/publication remain.
 See the [acceptance record](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
+
+## Hold queued device adjustments until inventory refresh
+
+A desktop worker test detected that publishing a device-change notification
+during an automatic read cleared its queued paths. The old worker then
+forwarded the waiting Apply before refreshing inventory. The worker now
+retains the refresh requirement after publishing the notification. The test
+checks that the queued Apply stays out of the service and a fresh Apply
+reaches it after a successful inventory refresh.
 
 ## Processed udev hotplug refresh candidate
 

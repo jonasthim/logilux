@@ -817,6 +817,7 @@ impl App {
                 },
             ));
         }
+        let ready = self.foreground_idle();
         let (_, change) = self
             .wheel_centering_draft
             .as_mut()
@@ -827,7 +828,7 @@ impl App {
                 ui.label("New spring strength");
                 if ui
                     .add_enabled(
-                        self.pending == 0,
+                        ready,
                         egui::DragValue::new(&mut percent)
                             .range(0..=100)
                             .suffix("%"),
@@ -837,7 +838,7 @@ impl App {
                     change.strength = spring.strength_for_percent(percent);
                 }
                 ui.add_enabled(
-                    self.pending == 0 && change.strength != spring.strength,
+                    ready && change.strength != spring.strength,
                     egui::Button::new("Apply spring strength"),
                 )
                 .clicked()
@@ -959,6 +960,7 @@ impl App {
     }
 
     fn wheel_profile_range(&mut self, ui: &mut egui::Ui, device_id: &str) {
+        let ready = self.foreground_idle();
         let Some(profile) = self.editor.draft.as_mut() else {
             return;
         };
@@ -978,7 +980,7 @@ impl App {
             ));
             if ui
                 .add_enabled(
-                    self.pending == 0 && proposed.is_some() && proposed != saved,
+                    ready && proposed.is_some() && proposed != saved,
                     egui::Button::new("Use range in profile"),
                 )
                 .clicked()
@@ -992,7 +994,7 @@ impl App {
             }
             if saved.is_some()
                 && ui
-                    .add_enabled(self.pending == 0, egui::Button::new("Clear profile range"))
+                    .add_enabled(ready, egui::Button::new("Clear profile range"))
                     .clicked()
                 && let Some(settings) = profile.devices.get_mut(device_id)
             {
@@ -1024,6 +1026,7 @@ impl App {
                 },
             ));
         }
+        let ready = self.foreground_idle();
         let (_, change) = self
             .wheel_range_draft
             .as_mut()
@@ -1032,13 +1035,13 @@ impl App {
             .horizontal_wrapped(|ui| {
                 ui.label("New range");
                 ui.add_enabled(
-                    self.pending == 0,
+                    ready,
                     egui::DragValue::new(&mut change.degrees)
                         .range(control.min_degrees..=control.max_degrees)
                         .suffix("°"),
                 );
                 ui.add_enabled(
-                    self.pending == 0 && change.degrees != current,
+                    ready && change.degrees != current,
                     egui::Button::new("Apply range"),
                 )
                 .clicked()
@@ -1076,6 +1079,7 @@ impl App {
                 },
             ));
         }
+        let ready = self.foreground_idle();
         let (_, change) = self
             .wheel_pedal_draft
             .as_mut()
@@ -1083,7 +1087,7 @@ impl App {
         let submit = ui
             .horizontal_wrapped(|ui| {
                 ui.label("Pedal mode");
-                ui.add_enabled_ui(self.pending == 0, |ui| {
+                ui.add_enabled_ui(ready, |ui| {
                     egui::ComboBox::from_id_salt(("pedal-mode", device_id))
                         .selected_text(change.mode.label())
                         .show_ui(ui, |ui| {
@@ -1101,7 +1105,7 @@ impl App {
                         });
                 });
                 ui.add_enabled(
-                    self.pending == 0 && change.mode != current,
+                    ready && change.mode != current,
                     egui::Button::new("Apply pedal mode"),
                 )
                 .clicked()

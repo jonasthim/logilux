@@ -139,8 +139,17 @@ impl Readings {
             .then(|| self.times.get(id).copied())
             .flatten()
     }
+    pub fn camera_apply_connection(&self, id: &str) -> Option<&str> {
+        // A refresh leaves the previous controls in place. Failure and
+        // topology invalidation retire them even if the generation is cached.
+        self.cameras.get(id)?;
+        self.camera_connections.get(id).map(String::as_str)
+    }
     pub fn loading(&mut self, id: &str) {
-        if !self.stale_hidpp.contains_key(id) && self.status(id) != Some(HEADSET_OFFLINE) {
+        if !self.cameras.contains_key(id)
+            && !self.stale_hidpp.contains_key(id)
+            && self.status(id) != Some(HEADSET_OFFLINE)
+        {
             self.issues.insert(id.into(), "Reading device…");
         }
     }
@@ -683,6 +692,39 @@ mod tests {
         assert!(!readings.cameras.contains_key(&d.id));
         assert!(readings.current_stamp(&d.id).is_none());
         assert_eq!(readings.last_read(&d.id), Some(at(2)));
+    }
+    #[test]
+    fn saved_camera_apply_keeps_verified_connection_only_during_a_valid_refresh() {
+        let mut camera = device("046d:086b:usb-path:abcd:devices/pci/usb1/1-2", None);
+        camera.kind = "CAMERA".into();
+        camera.hid_path = None;
+        camera.hidpp = None;
+        let mut readings = Readings::default();
+        readings.observe(&snapshot(vec![camera.clone()]), at(1));
+        let controls = Response::CameraControls {
+            connection: "fixture-connection".into(),
+            device_id: camera.id.clone(),
+            controls: vec![],
+        };
+
+        readings.loading(&camera.id);
+        assert!(readings.camera_apply_connection(&camera.id).is_none());
+        readings.observe(&controls, at(2));
+        readings.loading(&camera.id);
+        assert_eq!(readings.current_stamp(&camera.id), Some(at(2)));
+        assert!(readings.status(&camera.id).is_none());
+        assert_eq!(
+            readings.camera_apply_connection(&camera.id),
+            Some("fixture-connection")
+        );
+
+        readings.failed(&camera.id, "Camera controls are unavailable");
+        readings.loading(&camera.id);
+        assert!(readings.camera_apply_connection(&camera.id).is_none());
+        readings.observe(&controls, at(3));
+        assert!(readings.topology_changed(&["/sys/devices/pci/usb1/1-2".into()], &[], false));
+        readings.loading(&camera.id);
+        assert!(readings.camera_apply_connection(&camera.id).is_none());
     }
     #[test]
     fn camera_reconnection_retires_errors_from_before_its_first_successful_read() {

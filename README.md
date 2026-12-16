@@ -37,7 +37,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. Stereo playback EQ keeps the bands the running sample rate can represent. Higher bands keep their saved values and take effect when the rate supports them. In the development build, playback EQ shows the reason for a route failure while it stops and releases the route.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
-- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. Each Apply keeps the other setting's draft while its driver reading stays the same. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
+- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. The wheel Apply buttons accept one click during an automatic device read and send the change when the read finishes. Each Apply keeps the other setting's draft while its driver reading stays the same. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
 - Expand **Wheel inputs** on the Device page to watch steering travel and separate pedal levels. Hold a wheel button or D-pad direction to check it in the same panel. The Linux driver must expose the wheel as a readable game controller. Logilux listens while the panel samples input, so it can check the wheel with the game closed. On a wheel with combined pedals enabled, select separate axes when testing each pedal. [Wheel input checks](docs/research/2026-12-15-live-wheel-inputs.md)
 - When the wheel driver exposes centering, change **Centering spring** on the Device page and choose **Apply spring strength**. The driver confirmation names the wheel that changed. A setting of 0% disables the spring. Games can adjust it through the Linux force feedback interface. [Centering spring support](docs/research/2026-12-15-wheel-centering-spring.md)
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
@@ -647,8 +647,9 @@ be entered and saved again for the newly identified camera. Discovery can list a
 **Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
 **Apply saved settings** uses the camera connection from the latest verified
-controls read. If the camera reconnects before Apply reaches it, read the
-controls again and retry.
+controls read. A click during an automatic read queues one Apply for when
+the read finishes, including when Logilux is refreshing that camera. If the
+camera reconnects while Apply is waiting, refresh the controls and retry.
 If the driver reports a control but its current value cannot be read, Image
 marks it **Value unreadable**. **Refresh controls** retries the read. **Use
 defaults** adjusts controls with a readable baseline so Discard can restore them.
@@ -844,6 +845,8 @@ Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
 unavailable or an event is missed. If the event socket fails, Logilux reconnects
 in the background and refreshes the device list before accepting adjustments.
+If a device connects or disconnects while an adjustment is queued, Logilux
+asks you to retry after it refreshes the device list.
 [Device-event recovery checks](docs/research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
 Supported camera, PRO X2 and HID++ controls
 read automatically on connection/reconnection and refresh every30seconds while

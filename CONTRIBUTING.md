@@ -394,6 +394,11 @@ IPC for screenshots, without accessing physical devices or personal profiles.
 If a device disappears while an automatic read is queued, the fixture returns
 the same disconnection error as the service. Preview recovery still checks that
 unplugging closes the stream and shows the disconnected state.
+Run `cargo test --locked --all-features --lib desktop::worker::tests` for
+the worker's device-event checks. One test holds an automatic read, queues
+camera Apply and delivers a device event. It checks that the queued request
+is rejected before dispatch and that a fresh request can run after inventory
+refresh.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.
@@ -786,8 +791,11 @@ cargo test --locked --no-default-features --lib devices::wheel
 QA_MODE=wheel_driver_coverage python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
 ```
 
-The adjustment fixtures cover steering range, pedal modes, explicit Apply
-and a read-only wheel. The service tests use generated sysfs attributes.
+The adjustment fixtures cover steering range, pedal modes, centering spring,
+explicit Apply and a read-only wheel. They hold a generated camera read while
+the wheel controls accept a click. A driver adjustment is sent once after
+release, even when Apply is clicked twice. The fixture also copies and
+clears the profile range while the read is still held. The service tests use generated sysfs attributes.
 Repeat the desktop cases with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 
 ```bash
@@ -795,6 +803,7 @@ cargo test --locked --no-default-features --lib devices::wheel
 cargo build --locked --bin logilux
 QA_MODE=wheel_range LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
 QA_MODE=wheel_pedals LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
+QA_MODE=wheel_centering LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_centering_ui.jsonl
 cargo test --locked --lib saved_wheel_range_applies_manually
 QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```
@@ -1126,7 +1135,14 @@ cargo test --locked --all-features --test camera_control --test camera_control_h
 
 The helper tests compile an owned Rust fixture with `RUSTC` (or `rustc` on PATH).
 Their subprocess entry points are ignored in ordinary discovery and are invoked
-by their owning tests. They do not open physical cameras. Full/headless suites
+by their owning tests. They do not open physical cameras.
+
+Run `QA_MODE=camera_apply_connection python3 tests/native_ui.py < tests/camera_apply_connection_ui.jsonl`
+on X11 and with `LOGILUX_UI_BACKEND=wayland` for the Wayland fixture. It holds
+an automatic refresh of the selected camera, queues one Apply across two
+clicks, and reconnects the generated camera before dispatch. It checks refusal
+before a write and verifies a successful retry after refreshing the controls.
+Full/headless suites
 and strict Clippy/fmt remain required; source/IPC changes must be matched by the
 native fixture and packaged app/helper versions.
 
