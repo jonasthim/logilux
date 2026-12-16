@@ -90,6 +90,14 @@ private PipeWire 1.6.12 test verified direct processing and recovery through
 a WirePlumber restart while retaining the original recorder.
 [Microphone readback verification](research/2026-12-16-pipewire-microphone-readback.md).
 
+## Verify Dilla on the regular microphone with stock PipeWire 1.6.2
+
+Dilla's local microphone test kept its original capture and playback streams
+while the exact 0.59.0 preview package applied all four character effects and
+Off. A second run recovered Robot after restarting WirePlumber. Stop restored
+dry audio on the original input. The private run used generated audio.
+[Dilla on PipeWire 1.6.2](research/2026-12-16-dilla-stock-pipewire.md).
+
 ## Restore automatic discovery after the device-event socket stops
 
 The desktop retries the udev subscription and keeps periodic discovery
