@@ -345,6 +345,8 @@ and failures keep the editor intact. The action accepts one click during an
 automatic device read. The original editor stays open until the service
 confirms the copy. A second click or Ctrl+S during that wait sends no competing
 write.
+An edited copy can store the current camera values. The source editor retains
+the camera preview history and can still restore the original settings.
 
 ![The synthetic copy opens after saving, and the original profile stays active](images/edited-copy-background-read.png)
 

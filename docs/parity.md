@@ -87,7 +87,8 @@ still gate both EQ actions.
 Save edited copy accepts one operation during an automatic device read.
 The source editor stays open until the service confirms the submitted copy.
 Private X11 and Wayland verify that duplicate clicks create one copy and
-the original remains active.
+the original remains active. A copy with matching camera values preserves
+the source editor and its original camera settings for Discard.
 
 The published 0.53.0 files passed digest verification, and its AppImage
 passed a generated idle and active microphone upgrade to the local 0.54.0

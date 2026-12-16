@@ -783,6 +783,9 @@ The public 0.61.0 package dropped the Save edited copy click during a
 held automatic camera read. The candidate sends one copy after the read
 even when clicked twice. Private X11 and Wayland runs preserve the
 original profile and open the copy after the service confirms it.
+If the copy contains the exact previewed camera values, the source editor
+stays open and can still restore the camera. The matching-value regression
+exercises the original editor, the saved copy, and the hardware restore.
 
 ## Report the linked microphone capture when package validation fails
 

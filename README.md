@@ -251,6 +251,8 @@ preserving the original saved profile. This is also a way to keep your work afte
 a revision conflict. The editor opens the copy after a confirmed save; newer
 in-flight edits stay open instead. **Save edited copy** accepts one click
 during an automatic device read and saves the copy when that read finishes.
+If the source editor has live camera changes, it stays open so you can
+restore the camera from that editor.
 
 On X11, KDE Plasma 6 Wayland or supported GNOME Wayland versions, link a program
 in Profiles and save. Enter the
