@@ -1058,4 +1058,6 @@ Three additional PipeWire tests are opt-in and use synthetic sources only. No ve
 Gear checks the installed policy on **Refresh**. Gear and Settings also
 recheck when you return to them or refocus Logilux. Settings offers
 **Repair device access** to reapply an installed policy after deferred
-activation, with explicit administrator authentication.
+activation, with explicit administrator authentication. If systemd
+cannot reload its units, start the HID++ ownership socket, or restart
+the running ownership service, setup names that step in its warning.

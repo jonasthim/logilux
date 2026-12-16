@@ -60,14 +60,16 @@ impl App {
                 self.readings.topology_changed(&[], &[], true);
                 self.topology_pending = true;
                 self.send(Request::Snapshot);
-                let mut message =
-                    "Device policy installed. Reconnect gear if controls remain unavailable."
-                        .to_owned();
-                for note in report.activation_deferred {
-                    message.push(' ');
-                    message.push_str(&note);
-                }
-                self.notice = Some((message, false));
+                let deferred = !report.activation_deferred.is_empty();
+                let message = if deferred {
+                    format!(
+                        "Device policy installed. {}",
+                        report.activation_deferred.join(" ")
+                    )
+                } else {
+                    "Device policy installed. Reconnect gear if controls remain unavailable.".into()
+                };
+                self.notice = Some((message, deferred));
             }
             Err(error) => {
                 self.refresh_device_access();
@@ -208,7 +210,7 @@ mod tests {
         assert!(app.device_access.job.is_none());
     }
     #[test]
-    fn successful_device_setup_only_refreshes_inventory_and_preserves_live_work() {
+    fn deferred_device_activation_warns_and_preserves_live_work() {
         let (mut app, requests, _state) = app();
         let (tx, rx) = mpsc::channel();
         app.device_access.job = Some(rx);
@@ -230,6 +232,8 @@ mod tests {
         assert_eq!(app.pending, 2);
         assert!(app.topology_pending);
         assert!(app.device_access.status.installed());
-        assert!(app.notice.as_ref().unwrap().0.contains("Reconnect gear"));
+        let (notice, warning) = app.notice.as_ref().unwrap();
+        assert!(notice.contains("Reconnect gear"));
+        assert!(*warning);
     }
 }

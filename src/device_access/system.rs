@@ -168,11 +168,21 @@ pub(super) fn activate(portable: bool) -> Vec<String> {
         .ok()
         .zip(std::fs::metadata("/proc/1/root").ok())
         .is_some_and(|(own, init)| own.dev() == init.dev() && own.ino() == init.ino());
+    let mut notes = activate_claim_units(live_root, portable, tool);
+    notes.extend(activate_for_root(live_root, tool));
+    notes
+}
+
+fn activate_claim_units(
+    live_root: bool,
+    portable: bool,
+    mut run: impl FnMut(&[&str], &[&str], Instant) -> bool,
+) -> Vec<String> {
     let mut notes = Vec::new();
     let systemctl = ["/usr/bin/systemctl", "/bin/systemctl"];
     let deadline = Instant::now() + Duration::from_secs(8);
     if portable
-        && !tool(
+        && !run(
             &systemctl,
             &["--root=/", "enable", "logilux-hidpp.socket"],
             deadline,
@@ -180,18 +190,27 @@ pub(super) fn activate(portable: bool) -> Vec<String> {
     {
         notes.push("Could not enable the HID++ ownership socket for the next desktop boot.".into());
     }
-    if live_root
-        && !(tool(&systemctl, &["daemon-reload"], deadline)
-            && tool(&systemctl, &["start", "logilux-hidpp.socket"], deadline)
-            && tool(
-                &systemctl,
+    if live_root {
+        let steps: [(&[&str], &str); 3] = [
+            (&["daemon-reload"], "reload systemd unit configuration"),
+            (
+                &["start", "logilux-hidpp.socket"],
+                "start the HID++ ownership socket",
+            ),
+            (
                 &["try-restart", "logilux-hidpp.service"],
-                deadline,
-            ))
-    {
-        notes.push("HID++ ownership service activation was deferred. Retry device setup on a running systemd desktop.".into());
+                "restart the running HID++ ownership service",
+            ),
+        ];
+        for (command, action) in steps {
+            if !run(&systemctl, command, deadline) {
+                notes.push(format!(
+                    "Could not {action}. Use Repair device access in Logilux Settings to retry."
+                ));
+                break;
+            }
+        }
     }
-    notes.extend(activate_for_root(live_root, tool));
     notes
 }
 fn activate_for_root(
@@ -238,6 +257,30 @@ fn activate_for_root(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn claim_activation_reports_the_failed_step_and_stops_before_later_steps() {
+        for (index, (failure, message)) in [
+            ("daemon-reload", "reload systemd unit configuration"),
+            ("start", "start the HID++ ownership socket"),
+            ("try-restart", "restart the running HID++ ownership service"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut observed = Vec::new();
+            let notes = activate_claim_units(true, false, |_paths, args, _deadline| {
+                observed.push(args[0].to_owned());
+                args[0] != failure
+            });
+            assert_eq!(
+                observed,
+                ["daemon-reload", "start", "try-restart"][..=index]
+            );
+            assert_eq!(notes.len(), 1);
+            assert!(notes[0].contains(message), "{notes:?}");
+        }
+    }
+
     #[test]
     fn offline_activation_does_not_attempt_to_load_host_kernel_modules() {
         let mut calls = Vec::new();

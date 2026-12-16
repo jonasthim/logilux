@@ -1,3 +1,12 @@
+## Report which device-access activation step failed
+
+The development installer reports whether systemd could not reload its
+configuration, start the HID++ ownership socket, or restart the running
+ownership service. Setup reports with deferred activation appear as a
+warning in the desktop app. Setup refreshes the inventory after
+authorization so users can try their connected devices.
+[CachyOS traces and forced-step tests](research/2026-12-16-device-access-activation-stage.md).
+
 ## Switch to the AppImage after removing a native install
 
 The development client replaces an idle service whose executable was removed,

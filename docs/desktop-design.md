@@ -1050,10 +1050,14 @@ Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
 [Settings after refreshing an installed policy](images/device-access-current.png).
 
 Settings also offers **Repair device access** to reapply an installed policy
-after deferred activation, with explicit administrator authentication. A missing HID++ ownership socket
+after deferred activation, with explicit administrator authentication. A
+deferred activation appears as a warning after setup. For HID++ ownership,
+the warning names the systemd step that failed. A missing ownership socket
 produces a setup or repair message when a tracked command is requested. If
 another account owns that connection, the message asks the user to reconnect
 the device or receiver. Both reuse the existing setup and error surfaces.
+
+![Deferred HID++ activation warning in a synthetic setup fixture](images/device-access-deferred.png)
 
 The AppImage offers **Set up direct audio** in Settings. It installs
 the bundled PipeWire and WirePlumber component for the current user
