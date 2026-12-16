@@ -351,7 +351,7 @@ impl App {
             || self.close_requested
     }
     pub(super) fn discard_profile(&mut self) {
-        if self.pending == 0 || self.camera_live.busy() {
+        if self.foreground_idle() || self.camera_live.busy() {
             self.begin_camera_restore(camera_live::AfterRestore::Discard);
             if self.camera_live.take_finished().is_some() {
                 self.editor.discard();
