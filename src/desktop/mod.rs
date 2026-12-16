@@ -1439,8 +1439,10 @@ impl eframe::App for App {
         {
             self.capture_assignment_keys(ctx);
         }
+        let now = std::time::Instant::now();
+        self.preview.stop_without_redraw(now);
         self.reconcile_camera_preview(ctx);
-        self.drive_camera_live(ctx, std::time::Instant::now());
+        self.drive_camera_live(ctx, now);
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if ui

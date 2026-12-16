@@ -1,3 +1,12 @@
+## Release camera capture when KDE minimizes Logilux
+
+A private KWin Wayland session showed that an external minimize could leave
+preview capturing after the compositor stopped requesting redraws. Preview now
+uses a three-second redraw deadline. The generated camera stopped after 3.39
+seconds and stayed off when the window returned. A visible preview kept running
+while another window had focus. Start and Stop worked again after restoring.
+[Verification](research/2026-12-16-camera-preview-external-minimize.md).
+
 ## Switch to the AppImage after removing a native install
 
 The development client replaces an idle service whose executable was removed,
