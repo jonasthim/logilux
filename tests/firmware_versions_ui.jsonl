@@ -3,7 +3,14 @@
 {"action":"capture","path":"firmware-versions.png"}
 {"action":"assert_ops","sequence":["FirmwareVersions"],"counts":{"FirmwareVersions":1,"ApplyDevice":0,"SetHostControl":0}}
 {"action":"fail","ops":["FirmwareVersions"]}
-{"action":"click_text","text":"Refresh versions"}
+{"action":"locate_text","text":"Refresh versions"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":15}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"assert_ops","sequence":["FirmwareVersions"],"counts":{"FirmwareVersions":1}}
+{"action":"release"}
 {"action":"assert_text","contains":["permission denied reading this device"],"absent":["Fixture RX","Hardware revision"],"timeout_seconds":6}
 {"action":"fail","ops":[]}
 {"action":"click_text","text":"Refresh versions"}

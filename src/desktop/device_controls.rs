@@ -260,13 +260,17 @@ impl App {
             return;
         };
         let result = self.firmware.result(&device.id, epoch);
-        let ready = self.connected && !self.topology_pending && self.pending == 0;
-        let mut refresh = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Installed firmware");
-            let action = ui.add_enabled(ready, egui::Button::new("Refresh versions"));
-            refresh = action.clicked() || (ready && result.is_none());
-        });
+        let ready = self.connected && !self.topology_pending;
+        let refresh = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("Installed firmware");
+                ui.add_enabled(
+                    ready && self.foreground_idle(),
+                    egui::Button::new("Refresh versions"),
+                )
+                .clicked()
+            })
+            .inner;
         match result {
             Some(Ok(components)) => {
                 for versions in components {
@@ -297,7 +301,7 @@ impl App {
             }
         }
         ui.separator();
-        if refresh {
+        if refresh || (ready && self.pending == 0 && result.is_none()) {
             self.send(Request::FirmwareVersions {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
