@@ -23,8 +23,8 @@ A private camera service fixture verified apply, baseline restoration
 before editing, a newly observed manual baseline and refusal to restore
 onto a replacement connection. Mode tests use synthetic control metadata.
 No live capture is opened by this workflow. The physical check below covers
-StreamCam brightness. Other camera models and dependent hardware modes
-still need verification.
+StreamCam brightness and focus. Other camera models and dependent exposure
+and white balance controls still need verification.
 
 Private X11 and Weston Wayland desktop tests each completed 14 commands for
 profile opt-in and 14 for the edit handoff. They verified that a pending
@@ -113,6 +113,27 @@ command the Image page uses. The service acknowledged the reservation
 after restoring the baseline and reapplied the linked value on release.
 Normal shutdown restored the baseline on both desktops. The checks used
 service protocol 33 and profile schema 11. They used control readback only,
-with brightness as the sole changed setting. Physical checks of dependent
-controls and camera replacement remain open.
+with brightness as the sole changed setting in these runs.
 [GitHub package preview](https://github.com/jonasthim/logilux/actions/runs/49794641244).
+
+## Physical StreamCam focus controls
+
+The same AppImage preview ran a second isolated X11 test. The idle camera
+initially reported autofocus enabled and focus 30. The test established a
+manual focus baseline of 30 and read the autofocus mode and focus value
+through V4L2 after each transition.
+
+| Transition | Autofocus | Manual focus reading |
+| --- | --- | --- |
+| Test baseline | Off | 30 |
+| Linked autofocus profile becomes active | On | — |
+| Autofocus profile loses focus | Off | 30 |
+| Linked manual-focus profile becomes active | Off | 31 |
+| Manual-focus profile loses focus | Off | 30 |
+| Test restores the original camera settings | On | 30 (inactive control) |
+
+Both profiles restored the manual baseline through the ordinary service.
+After the service stopped, test cleanup re-enabled the camera's original
+autofocus mode and verified focus 30 on the same connection. The test used
+control readback only. Dependent exposure, white balance and camera
+replacement still need physical checks.
