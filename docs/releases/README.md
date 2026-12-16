@@ -90,6 +90,10 @@ tag, build receipt and existing GitHub releases again before creating a draft.
 It compares the names, upload states and SHA-256 digests of all nine uploaded
 files with the build artifact. The publisher then publishes the draft by its
 numeric release ID and verifies that release ID and the resulting tag.
+The separate **Verify public release downloads** job downloads all nine files
+through the public GitHub URLs and compares their bytes with the tested
+artifact. It checks the source tag before and after the downloads. Retry
+that job on its own if the public files are temporarily unavailable.
 An explicit publish request for an existing release or draft stops before
 uploading. Inspect any abandoned draft before deciding whether to recover it
 or remove it. Preserve published tags and assets.
@@ -152,8 +156,10 @@ release write access can publish that run's verified artifact.
    If GitHub already has a draft, inspect its numeric release ID, source,
    notes and all nine file digests. Check that the tag has no public release
    before deciding whether to resume the draft by its numeric ID.
-3. Verify the public tag and downloads against the original build. The
-   tag workflow skips packaging when it sees the published release.
+3. Use the same version, source SHA and artifact directory with
+   `scripts/publish-release.sh --verify-public release` to check the public
+   tag and downloads. The tag workflow skips packaging when it sees the
+   published release.
 
 [Logilux 0.24.0 recovery and verification](../research/2026-12-12-0.24.0-release-acceptance.md).
 
@@ -167,7 +173,7 @@ Create an AUR account and register a dedicated SSH public key there. Add:
   obtained from the official AUR SSH fingerprints through a trusted channel.
 
 Stable manual publications then push PKGBUILD, .SRCINFO and the install hook
-to `logilux-bin` after the GitHub release succeeds. SSH requires the configured
+to `logilux-bin` after the public GitHub downloads pass verification. SSH requires the configured
 host key and pushes without force. The publisher preserves a newer AUR
 version or epoch and rejects a different recipe at the same upstream
 version. This protects changes an AUR maintainer made after the GitHub release.

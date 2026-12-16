@@ -428,8 +428,29 @@ jobs:
           SKIP_PUBLISHED: ${{ github.event_name == 'push' }}
         run: bash scripts/publish-release.sh release
 
-  aur:
+  verify-public-downloads:
+    name: Verify public release downloads
     needs: [build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+      SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: logilux-release
+          path: release
+      - name: Compare unauthenticated downloads with the tested build
+        run: bash scripts/publish-release.sh --verify-public release
+
+  aur:
+    needs: [build, verify-public-downloads]
     if: vars.AUR_USERNAME != '' && github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.prerelease
     runs-on: ubuntu-24.04
     timeout-minutes: 5
