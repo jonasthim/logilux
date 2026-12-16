@@ -136,6 +136,14 @@ before returning to Start, both while waiting and during playback.
 export for an application that needs to discover a surround endpoint.
 [Idle-start and export checks](research/2026-12-11-spatial-playback-integration.md#start-before-opening-a-player).
 
+## Apply StreamCam image stabilization during preview
+
+The development Image page shows stabilization on a StreamCam with the
+matching Video Pipe extension. Two CachyOS kernels verified live changes,
+readback, restoration and stale-write rejection with an emulated camera.
+Discard restores an observed zoom change after restoring the switch.
+[StreamCam stabilization verification](research/2026-12-12-camera-image-processing.md#streamcam-stabilization-extension).
+
 ## Verify an open browser call and live camera edits
 
 A local Chrome WebRTC call stayed open as Logilux started microphone

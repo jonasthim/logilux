@@ -631,6 +631,9 @@ sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
 workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
+The development build also shows **Image stabilization** for a StreamCam
+with the matching Logitech extension. Discard restores the switch and any
+zoom change the camera reported during the edit.
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently

@@ -1,9 +1,8 @@
 use super::*;
-use crate::camera::CameraControl;
 use crate::camera::control::unreadable_mode_dependency;
+use crate::camera::{CameraControl, IMAGE_STABILIZATION};
 
 const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
-const IMAGE_STABILIZATION: u32 = 0x009a0916;
 const HDR_SENSOR_MODE: u32 = 0x009a0924;
 const PROCESSING_GROUP: usize = 4;
 
