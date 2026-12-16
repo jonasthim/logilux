@@ -90,3 +90,21 @@ The independent client streamed to `/dev/null`, and the preview client
 discarded decoded frames in memory. The test sent no camera-control writes.
 The readback rates are configured V4L2 frame intervals. Physical USB
 unplug, frame corruption recovery on this camera and other models remain open.
+
+## Keep an active physical preview during a service upgrade
+
+The checksum-verified public 0.62.0 and 0.63.0 AppImages ran as the logged-in
+user with a temporary state directory and isolated audio environment. The
+older service streamed 1280 × 720 frames from the physical StreamCam.
+An ordinary profile request from the newer AppImage named the active
+preview and retained the old daemon. The subscriber then received a
+further frame on the same connection.
+
+An explicit Stop from the newer AppImage ended the older service and
+the subscriber received its terminal Stop packet while continuing to
+drain the stream. The camera returned to its original format and
+interval. The successor loaded the same saved profile, rejected an
+attempted downgrade, and opened and stopped another preview on the
+same camera. Both preview clients discarded frames in memory.
+[0.62.0 public build](https://github.com/jonasthim/logilux/releases/tag/v0.62.0) ·
+[0.63.0 public build](https://github.com/jonasthim/logilux/releases/tag/v0.63.0).

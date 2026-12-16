@@ -49,6 +49,11 @@ The bench check also restored the session's initial 640 × 480 format and
 30 fps. No frame files were written.
 [Physical verification](research/2026-12-13-busy-camera-preview.md#physical-streamcam-contention-and-24-fps-restoration).
 
+The two public AppImages also kept a running physical preview through an
+attempted 0.62.0 to 0.63.0 upgrade. Explicit Stop restored the original
+camera format. The successor loaded the saved profile and reopened preview.
+[Upgrade check](research/2026-12-13-busy-camera-preview.md#keep-an-active-physical-preview-during-a-service-upgrade).
+
 ## Verify StreamCam controls during a physical preview
 
 The checksum-verified 0.62.0 package preview switched stabilization on and
