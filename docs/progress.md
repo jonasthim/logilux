@@ -4051,6 +4051,15 @@ click. It checks that the import reaches the service once after the read is
 released and that the imported profile appears.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49759895179/job/153298571513).
 
+## Verify KWin moves across differently scaled outputs
+
+The public 0.62.0 AppImage and local 0.63.0 rehearsal AppImage each opened
+on a private 100% KWin output and a private 125% output. Title-bar drags
+moved the same window across both outputs. Each run verified the actual
+surface scale, native edge resizing, maximize and restore at the new
+scale, and the 940 × 640 minimum after moving back.
+[Mixed-scale KWin checks](research/2026-12-12-kwin-fractional-resize.md#move-one-window-between-two-outputs).
+
 ## Native resizing candidate
 
 The old frameless window ignored an actual east-edge drag. Eight native hit
