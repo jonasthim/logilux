@@ -1,3 +1,12 @@
+## Wait for the new playback output in the desktop fixture
+
+The output identity check now waits for the replacement inventory after
+Stop EQ. A controlled delay reproduced the hosted X11 failure with the
+public 0.65.0 AppImage. The updated assertion passed all 37 commands on
+X11 and Wayland. Both runs verified two Start and two Stop requests. Each
+Start still named the expected output and carried its exact PipeWire index
+and serial. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49843977962/job/153591810088).
+
 ## Report which device-access activation step failed
 
 The development installer reports whether systemd could not reload its
