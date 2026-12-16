@@ -494,6 +494,7 @@ fn share_mapping(stop: UnixStream, servers: [ServerMapping; 2]) -> io::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn transport_is_scoped_to_the_graph_and_collects_only_fresh_peaks() {
@@ -567,8 +568,17 @@ mod tests {
         drop(owner);
         assert!(graph_is_active(graph).unwrap());
         drop(replacement);
-        assert!(!graph_is_active(graph).unwrap());
         assert!(matches!(receipt.activation(&[]), Activation::Retired));
+        // A concurrent test's fork can hold a close-on-exec socket until
+        // the child execs. The receipt retires before the address is released.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while graph_is_active(graph).unwrap() {
+            assert!(
+                Instant::now() < deadline,
+                "Retired graph still owns its socket"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]
