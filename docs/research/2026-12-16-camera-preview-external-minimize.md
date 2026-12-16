@@ -21,6 +21,12 @@ while another window has focus and redraws continue.
 | Start and Stop again | Second Stop acknowledged, two captures released, no pending session |
 | Repaint timing regression | A brief delay kept preview running, a fresh redraw reset the deadline, and an expired deadline stopped the session |
 
+The Wayland camera CI suite also runs the generated preview while its private
+Weston process is paused. The earlier build kept capturing for the full check,
+delivering 56 frames in total and zero Stop acknowledgements. The candidate
+survived a brief redraw delay, issued a clean Stop during the pause and returned
+to Start preview after Weston resumed.
+
 The test used generated video and a private service socket. External minimize
 with a physical camera and compositor-specific behavior outside the tested
 KWin session remain unverified.
