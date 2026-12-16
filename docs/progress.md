@@ -27,6 +27,16 @@ successor applied the saved effect. This build combines the release branch
 with the camera Discard candidate.
 [0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
 
+## Verify KDE application profiles in the installed Arch package
+
+A disposable Arch container checked the local 0.63.0 recipe metadata, installed
+the package and ran the private KWin application-profile fixture through
+`/usr/bin/logilux` as an ordinary user. Generated windows selected both
+executable and Steam profiles and verified recovery after restart. Package
+removal removed the program and device-access rules. The release workflow
+now includes that installed-package fixture.
+[Arch release verification](releases/README.md#creating-a-release).
+
 ## Publish and verify 0.61.0
 
 The stable workflow passed six package targets and verified all nine public

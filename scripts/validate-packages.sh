@@ -194,9 +194,16 @@ if [[ "$check" == all || "$check" == archlinux:base ]]; then
   cmp /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf /source/packaging/wireplumber/51-logilux-eq.conf
   cmp /usr/share/wireplumber/scripts/logilux/eq-leases.lua /source/packaging/wireplumber/eq-leases.lua
   pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa \
-    pipewire pipewire-pulse pipewire-alsa alsa-utils wireplumber libpulse dbus
+    pipewire pipewire-pulse pipewire-alsa alsa-utils wireplumber libpulse dbus kwin konsole qt6-tools
   python3 /source/tests/device_access_policy.py
   useradd -m qa
+  # The private virtual compositor does not need the package's scheduling file capability.
+  install -Dm755 "$(command -v kwin_wayland)" /tmp/logilux-kwin-bin/kwin_wayland
+  if ! runuser -u qa -- env PATH="/tmp/logilux-kwin-bin:$PATH" \
+      python3 /source/tests/application_profiles_kwin.py --binary /usr/bin/logilux --out /tmp/logilux-kwin-qa; then
+    find /tmp/logilux-kwin-qa -maxdepth 1 -name '*.log' -type f -print -exec tail -n 40 {} \;
+    exit 1
+  fi
   runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib/ladspa/liblogilux_pipewire_dsp.so
   audio_qa=$(mktemp -d)
   chown qa "$audio_qa"
