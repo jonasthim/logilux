@@ -52,6 +52,8 @@ pub(super) struct MicrophoneSpec {
     #[serde(default)]
     report_cookie: bool,
     #[serde(default)]
+    report_update_status: bool,
+    #[serde(default)]
     server_cookie: Option<u32>,
     #[serde(default)]
     receipt_required: bool,
@@ -653,29 +655,48 @@ fn control_ready() -> Result<bool> {
 }
 
 pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
-    let mut session = connect(Effect::microphone(spec)?, false)?;
-    session.bind_target()?;
-    session.require_microphone_readback()?;
-    if !session.policy_available() {
-        return Err(unavailable(
-            "WirePlumber in-place microphone policy is unavailable",
-        ));
-    }
-    if !session.verify_microphone_clock()? {
-        return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
-    }
-    let _warmup =
-        session.wait_for_graph("Selected input has no matching Logilux microphone graph")?;
-    let previous: Vec<f32> = session
-        .state
-        .values
-        .iter()
-        .map(|value| value.unwrap())
-        .collect();
+    let report_update_status = spec.report_update_status;
+    let unchanged = |error| -> Result<()> {
+        if report_update_status {
+            writeln!(
+                std::io::stdout(),
+                "{}{error}",
+                logilux::voice::MICROPHONE_UPDATE_UNCHANGED
+            )?;
+            Ok(())
+        } else {
+            Err(error)
+        }
+    };
+    let prepare = || -> Result<_> {
+        let mut session = connect(Effect::microphone(spec)?, false)?;
+        session.bind_target()?;
+        session.require_microphone_readback()?;
+        if !session.policy_available() {
+            return Err(unavailable(
+                "WirePlumber in-place microphone policy is unavailable",
+            ));
+        }
+        if !session.verify_microphone_clock()? {
+            return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
+        }
+        let warmup =
+            session.wait_for_graph("Selected input has no matching Logilux microphone graph")?;
+        let previous: Vec<f32> = session
+            .state
+            .values
+            .iter()
+            .map(|value| value.unwrap())
+            .collect();
+        // Confirm the rollback baseline before making a change.
+        session.verify_values(&previous)?;
+        Ok((session, warmup, previous))
+    };
+    let (mut session, _warmup, previous) = match prepare() {
+        Ok(prepared) => prepared,
+        Err(error) => return unchanged(error),
+    };
     let expected = session.state.effect.expected.clone();
-    // Confirm the rollback baseline and also verify a request that leaves
-    // the existing values in place.
-    session.verify_values(&previous)?;
     if previous != expected {
         let updated = session
             .write_microphone(&expected)
@@ -687,7 +708,7 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
                 .map_err(|rollback_error| Error::Unavailable(format!(
                     "Microphone update failed ({update_error}) and restoration failed ({rollback_error})"
                 )))?;
-            return Err(update_error);
+            return unchanged(update_error);
         }
     }
     println!("Verified");

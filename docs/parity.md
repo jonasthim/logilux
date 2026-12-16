@@ -97,6 +97,11 @@ WirePlumber restarts over the same PipeWire session. The private package check
 verifies the last applied effects, the retained recording and unchanged
 endpoints. [Policy restart verification](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
 [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
+A rejected microphone update preserves the applied settings and lets the active
+session recover when the helper confirms that it made no write or verified
+restoration. An update that cannot be verified still retires the affected graph.
+[Update verification](research/2026-12-16-microphone-update-outcomes.md).
+
 Recovery checks the selected running graph before opening a replacement lease.
 [Automatic rate verification](research/2026-12-13-microphone-graph-recovery.md#wait-for-a-supported-running-rate).
 

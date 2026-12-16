@@ -165,6 +165,15 @@ under CPU contention, Ubuntu passed all 24 candidate runs. The public
 fixture.
 [Combined microphone verification](research/2026-12-16-combined-microphone-recovery.md).
 
+## Keep microphone processing after a verified rejection
+
+If a restart request reaches the helper while the WirePlumber policy is
+away, the helper reports that it rejected the settings before writing.
+The worker keeps the session and lets it restore the last applied effects
+on the same input. A verified rollback also preserves the session.
+An unconfirmed write still retires the graph.
+[Microphone update checks](research/2026-12-16-microphone-update-outcomes.md).
+
 ## Verify Dilla on the regular microphone with stock PipeWire 1.6.2
 
 Dilla's local microphone test kept its original capture and playback streams

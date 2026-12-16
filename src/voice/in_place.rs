@@ -115,20 +115,21 @@ fn request(
     server_cookie: Option<u32>,
     receipt_required: bool,
 ) -> Command {
+    let mut spec = json!({
+        "source": source, "graph": graph, "config": config, "server_cookie": server_cookie,
+        "report_cookie": matches!(action, "start-mic" | "start-mic-handoff"),
+        "receipt_required": receipt_required,
+    });
+    if action == "set-mic" {
+        spec["report_update_status"] = true.into();
+    }
     let mut command = Command::new(helper);
     command
         .env_remove(direct_journal::STATE_ENV)
         .env_remove(direct_journal::RECOVERY_SOCKET_ENV)
         .env_remove(HELPER_ENV)
         .arg(action)
-        .arg(
-            json!({
-                "source": source, "graph": graph, "config": config, "server_cookie": server_cookie,
-                "report_cookie": matches!(action, "start-mic" | "start-mic-handoff"),
-                "receipt_required": receipt_required,
-            })
-            .to_string(),
-        );
+        .arg(spec.to_string());
     command
 }
 
@@ -354,6 +355,17 @@ impl Route {
             command.env(HELPER_ENV, "1");
         }
         let reply = process::output(command, deadline, stop)?;
+        if let Some(reason) = reply
+            .strip_prefix(crate::voice::MICROPHONE_UPDATE_UNCHANGED.as_bytes())
+            .and_then(|reason| reason.strip_suffix(b"\n"))
+            .and_then(|reason| std::str::from_utf8(reason).ok())
+            .filter(|reason| !reason.is_empty())
+        {
+            // The helper either refused before a write or verified rollback.
+            // Keep the applied settings and let the next activity check recover.
+            self.unconfirmed = false;
+            return Err(Error::Unavailable(reason.into()));
+        }
         if reply != b"Verified\n" {
             return Err(Error::Protocol("Unexpected microphone readback".into()));
         }
@@ -937,6 +949,15 @@ if action == 'probe-mic':
     print({MIC_POLICY:?} + ' yes', flush=True)
     sys.exit(0)
 if action == 'set-mic':
+    if fault == 'unchanged-update':
+        assert json.loads(payload)['report_update_status']
+        rejected = root / 'update-rejected'
+        if not rejected.exists():
+            rejected.touch()
+            print({unchanged:?} + 'fixture policy is unavailable', flush=True)
+            sys.exit(0)
+    if fault == 'unknown-update':
+        sys.exit('fixture write could not be verified')
     print('Verified', flush=True)
     sys.exit(0)
 if action == 'verify-mic-detached':
@@ -973,17 +994,19 @@ while True:
         if not first:
             with (root / 'replacement-queries').open('a') as queries:
                 queries.write(query.decode() + '\n')
-        graph_missing = (first and fault != 'unconfirmed-replacement') or fault in ('replacement-graph-missing', 'replacement-cleanup-stalls')
+        graph_missing = (first and fault not in ('unconfirmed-replacement', 'unchanged-update', 'unknown-update')) or fault in ('replacement-graph-missing', 'replacement-cleanup-stalls')
         print('2' if graph_missing else '1', end='', flush=True)
 if first:
     release.touch()
     if fault == 'old-helper-exits-nonzero':
         sys.exit('fixture helper timed out releasing the old graph')
-    time.sleep(30)
+    if fault not in ('unchanged-update', 'unknown-update'):
+        time.sleep(30)
 elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
     time.sleep(30)
 "#,
                 ready = crate::playback::HELPER_READY,
+                unchanged = crate::voice::MICROPHONE_UPDATE_UNCHANGED,
             ),
         )
         .unwrap();
@@ -1193,6 +1216,48 @@ sys.exit('fixture exited before readiness')
             process::exited(pid).unwrap_err().raw_os_error(),
             Some(libc::ECHILD)
         );
+    }
+
+    #[test]
+    fn a_rejected_microphone_update_keeps_the_applied_settings_and_lease() {
+        let (scratch, mut job) = microphone_handoff_fixture("unchanged-update");
+        let input = handoff_input("first-input", 42);
+        let config = handoff_config();
+        let pid = sole_handoff_helper(&scratch, &input.source);
+        expect_activity(&job, "Processing");
+        let error = job.restart(input.clone(), &config).unwrap_err();
+        assert!(error.to_string().contains("fixture policy is unavailable"));
+        assert_eq!(
+            job.baseline_config().character,
+            VoiceConfig::default().character
+        );
+        assert_eq!(
+            job.status().applied_character,
+            Some(VoiceConfig::default().character)
+        );
+        assert_eq!(job.status().phase, "Processing");
+
+        job.restart(input.clone(), &config).unwrap();
+        assert_eq!(job.status().applied_character, Some(config.character));
+        assert_eq!(job.status().input, input.source);
+        assert_eq!(sole_handoff_helper(&scratch, &input.source), pid);
+        let (status, cleanup) = job.stop();
+        assert_eq!(status.phase, "Stopped");
+        assert!(cleanup.is_empty());
+    }
+
+    #[test]
+    fn an_unconfirmed_microphone_update_still_retires_the_lease() {
+        let (scratch, mut job) = microphone_handoff_fixture("unknown-update");
+        let input = handoff_input("first-input", 42);
+        let pid = sole_handoff_helper(&scratch, &input.source);
+        expect_activity(&job, "Processing");
+        assert!(job.restart(input, &handoff_config()).is_err());
+        expect_activity(&job, "Failed");
+        assert!(job.status().applied_character.is_none());
+        let (_, cleanup) = job.stop();
+        assert!(cleanup.is_empty());
+        assert_reaped(pid);
     }
 
     #[test]
