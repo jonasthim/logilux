@@ -1674,6 +1674,13 @@ fails leaves the previous values visible as stale and clears their write proof.
 Retries can reach the background pool's paused response, and a fresh manual read
 restores proof. Reconnect clears stale values for the previous connection.
 
+## Verify readable lighting after the last zone write
+
+The lighting adapter reads back the zones after every write has finished.
+A generated two-zone device that changes the first zone during the second
+write now returns a readback mismatch. A matching batch still verifies.
+[Final lighting readback](research/device-families.md#final-lighting-readback).
+
 ## Restore hardware control after rejected lighting takeover
 
 The control action reads the original onboard mode and RGB ownership before

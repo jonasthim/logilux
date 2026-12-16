@@ -72,6 +72,9 @@ for the previous service to finish closing.
 See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
 for the current protocol and saved-data versions.
 
+On devices with readable lighting settings, Apply verifies the zones after
+all lighting writes are complete.
+
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
 immediately. **Save profile** keeps previewed settings;
 **Discard** restores previous camera values before clearing the draft. Close and
