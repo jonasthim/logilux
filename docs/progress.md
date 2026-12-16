@@ -68,6 +68,14 @@ G-SHIFT commands on each of X11 and Wayland with the updated fixtures.
 [Microphone CI failure](https://github.com/jonasthim/logilux/actions/runs/49635726068/job/152875178175) ·
 [G-SHIFT CI failure](https://github.com/jonasthim/logilux/actions/runs/49630763495/job/152856930050).
 
+## Stabilize the DSP retirement test after a process fork
+
+One parallel test run found the graph socket address still reserved after
+dropping the final plugin. A controlled fork held a close-on-exec socket
+until the child executed its program. The test now checks the receipt
+immediately and gives the address a bounded time to clear. The live audio
+cleanup path continues to require confirmed retirement and graph release.
+
 ## Recover direct microphone effects after an unsupported graph rate
 
 The development helper checks the running rate before starting or restoring
