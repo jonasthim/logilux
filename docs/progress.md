@@ -286,6 +286,16 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Verify stereo microphone noise reduction against the native reference
+
+More than 10,000 guarded 48 kHz calls verified channel independence with
+unequal inputs and separate silence intervals. The public 0.59.0 DSP agreed
+to within 4.51 × 10⁻⁷ sample amplitude without the silence intervals. Its
+retained noise estimate changed the measured recovery after silence.
+An automated Rust regression checks both channels against the corresponding
+mono runs across irregular reads.
+[Stereo noise measurements](research/2026-12-13-native-noise-band-model.md#stereo-isolation-and-recovery-from-digital-silence).
+
 ## Link stereo de-popping and de-essing across channels
 
 Guarded 48 kHz reference captures showed that changing either input
