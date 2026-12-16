@@ -58,6 +58,21 @@ returns the connection error and performs no write. The new read and retry
 then apply the saved value. The older build dropped the click during the same
 held-read fixture.
 
+## Verify physical StreamCam contention and frame-rate restoration
+
+The checksum-verified 0.63.0 package preview reported a busy camera while
+an independent V4L2 client completed all 168 frames. Once that client
+closed, two 720p previews succeeded. Stop and a client disconnect both
+restored the client's 640 × 360 YUYV format and configured 24 fps.
+The bench check also restored the session's initial 640 × 480 format and
+30 fps. No frame files were written.
+[Physical verification](research/2026-12-13-busy-camera-preview.md#physical-streamcam-contention-and-24-fps-restoration).
+
+The two public AppImages also kept a running physical preview through an
+attempted 0.62.0 to 0.63.0 upgrade. Explicit Stop restored the original
+camera format. The successor loaded the saved profile and reopened preview.
+[Upgrade check](research/2026-12-13-busy-camera-preview.md#keep-an-active-physical-preview-during-a-service-upgrade).
+
 ## Verify StreamCam controls during a physical preview
 
 The checksum-verified 0.62.0 package preview switched stabilization on and
