@@ -27,6 +27,16 @@ successor applied the saved effect. This build combines the release branch
 with the camera Discard candidate.
 [0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
 
+## Verify KDE application profiles in the installed Arch package
+
+A disposable Arch container checked the local 0.63.0 recipe metadata, installed
+the package and ran the private KWin application-profile fixture through
+`/usr/bin/logilux` as an ordinary user. Generated windows selected both
+executable and Steam profiles and verified recovery after restart. Package
+removal removed the program and device-access rules. The release workflow
+now includes that installed-package fixture.
+[Arch release verification](releases/README.md#creating-a-release).
+
 ## Publish and verify 0.61.0
 
 The stable workflow passed six package targets and verified all nine public
@@ -637,6 +647,13 @@ and keeps a pending range after a pedal-mode change. Both controls still
 require a matching connection and original driver value. Generated X11
 and Wayland desktop checks exercise both Apply orders.
 [Wheel draft verification](research/2026-12-11-wheel-pedal-modes.md#keeping-edits-to-both-wheel-controls).
+
+## Read the physical PRO X 2 with the public 0.62.0 AppImage
+
+A temporary service read battery, sidetone, sleep timer, five onboard EQ
+bands and the receiver and headset firmware inventory. The check used the
+checksum-verified 0.62.0 release executable and did not write settings.
+[Physical hardware reads](research/2026-12-11-firmware-inventory.md#physical-pro-x-2-reads-with-the-public-0620-appimage).
 
 ## Release camera preview buffers after device removal
 

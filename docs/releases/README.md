@@ -20,6 +20,12 @@ reports each result. The workflow stages the final release artifact after all
 six checks pass. The first 0.51.0 publication attempt reached the old combined
 job limit during Ubuntu dependency downloads, after compiled audio checks
 had passed. [0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
+The Arch package check also runs the foreground-profile fixture against the
+installed executable. A private D-Bus session and virtual KWin compositor
+exercise executable and Steam profile selection, persistent override,
+service restart and detection recovery. The fixture runs as an ordinary
+user with a temporary compositor executable that has no file capability.
+
 The Arch audio rehearsal checks that recovery keeps an unresolved microphone
 record while its PipeWire server is alive and clears it after that server exits.
 A separate Arch fixture exercises late policy loading with an active generated
