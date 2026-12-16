@@ -267,6 +267,10 @@ Native packages offer an in-app restart of the already running WirePlumber
 user service when direct audio is unavailable. The app verifies a new running
 WirePlumber process. Starting the effect again checks direct routing.
 [Audio restart verification](research/2026-12-15-restart-audio-session.md).
+The development restart check waits for every previously observed regular
+device when a virtual endpoint was the default. A partial return of the
+generated inventory now shows the sound settings notice.
+[Partial audio device recovery](research/2026-12-15-audio-restart-device-recovery.md#when-virtual-endpoints-were-the-defaults).
 
 The development build checks that the previous audio devices are visible
 after confirming the service restart. It reports a separate notice when

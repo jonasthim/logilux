@@ -579,6 +579,16 @@ stayed the same. The unit test verifies that the worker retires the old
 lease after the confirmed replacement reply and restores the same settings.
 [Recovery timing](research/2026-12-13-microphone-graph-recovery.md#resume-when-the-replacement-policy-appears).
 
+## Keep checking when only some audio devices return
+
+When virtual endpoints were the defaults, the 0.64.0 restart check reported
+success after just one of the previous inputs and one output returned.
+The development check waits for each regular device it recorded in those
+directions. A private X11 fixture reproduced the false success and verified
+the sound settings notice from the fixed app. A separate Weston Wayland
+fixture verified success after the full generated inventory returned.
+[Partial audio device recovery](research/2026-12-15-audio-restart-device-recovery.md#when-virtual-endpoints-were-the-defaults).
+
 ## Verify the default input and output after an audio restart
 
 When the previous devices reappear, Logilux checks whether they are still

@@ -47,3 +47,21 @@ settings notice when the default input stayed different. The Weston Wayland
 fixture confirmed recovery when the original default returned during the
 wait. Each fixture issued one restart and accessed only the test user manager
 and test audio inventory.
+
+## When virtual endpoints were the defaults
+
+The public 0.64.0 native binary reported that audio devices were back when
+only the generated HDMI output and webcam microphone returned. Its check
+ended before the generated headset output and microphone were available.
+Both defaults had been Logilux virtual endpoints before the restart.
+
+The development version waits for each previously observed regular device
+in a direction that had no regular default. It still checks the exact
+previous selection where a regular default was available. A regression
+returns the headset output and microphone separately and verifies that the
+check waits until both are back. All 12 Rust restart tests passed.
+
+The same partial return shows a sound settings notice on private X11.
+When all four generated devices returned in a private Weston Wayland
+fixture, the app confirmed recovery. Both used a mocked user manager
+and inventory and issued exactly one restart.
