@@ -337,7 +337,9 @@ access. Export draft copy uses a new profile identity, revision0 and no persiste
 override; Import restores a separate recovery profile. Export saved retains the
 stored-profile path. Both dialogs are read-only; a delayed saved-export response
 cannot replace a local draft backup. Invalid or oversized drafts preserve the
-previous buffer and edits.
+previous buffer and edits. The **Import profile** button accepts one click during
+an automatic device read. The import runs when the read finishes, and the dialog
+closes when the service confirms it.
 
 Save edited copy submits a fresh profile identity from the current draft. It uses
 expected revision0, preserves the original and persistent override, and waits for
@@ -1254,6 +1256,9 @@ and the persistent selector holds its profile through focus changes.
 The service monitors configured links even while the desktop window is
 closed.
 The executable field reports when the desktop session lacks detection.
+On KDE Plasma 6, the service uses the local compositor's Wayland window
+events. The manually selected profile takes over while the compositor is
+unavailable.
 On GNOME Wayland, **Install GNOME integration** installs the bundled
 per-user extension. The confirmation explains how to activate it after signing
 in again. When the service detects foreground apps, the setup button is hidden.

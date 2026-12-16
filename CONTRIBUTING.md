@@ -90,10 +90,10 @@ Verification checks the commit and both executable checksums before running
 the fixtures. A second download failure or a verification failure fails the
 job.
 
-The private Wayland clipboard check waits for the enabled **Import profile**
-button after an automatic device read. It identifies the button by its
-visible label and accent, then verifies that the import reaches the service
-exactly once.
+The private Wayland clipboard check holds an automatic generated-camera read
+and clicks **Import profile** while that read is still pending. It identifies
+the button by its visible label and accent, then verifies that the import
+reaches the service exactly once after the read finishes.
 
 Camera packet and generated-image decoder checks run without opening hardware:
 
@@ -888,7 +888,9 @@ python3 tests/application_profiles.py --out target/application-profiles
 ```
 
 For KDE Plasma 6 Wayland, install KWin, Konsole, `qdbus6` and the D-Bus tools.
-The fixture starts a private bus and virtual compositor.
+The fixture starts a private bus and virtual compositor. It leaves an
+unrelated KWin script loaded, checks the daemon's Wayland subscription
+and verifies fallback and recovery while the compositor is stopped.
 
 ```bash
 python3 tests/application_profiles_kwin.py --out target/application-profiles-kwin

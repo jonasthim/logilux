@@ -631,6 +631,15 @@ change the executable or Steam profile associated with an older focus
 observation. Private KWin and X11 profile checks passed.
 [Process identity verification](research/2026-12-11-steam-profile-links.md#keeping-a-kwin-focus-observation-tied-to-one-process).
 
+## Read KDE foreground profiles from the Wayland compositor
+
+Published 0.62.0 lost detection when KWin reused a script ID. The
+development daemon now reads KDE window events from a dedicated Wayland
+connection. The private KWin test kept the other script loaded, selected
+executable and Steam profiles, fell back while the compositor stopped
+responding and recovered after resume and restart.
+[KDE Wayland verification](research/2026-12-11-steam-profile-links.md#reading-kde-foreground-state-from-wayland).
+
 ## Preserve the other wheel setting after Apply
 
 The Device page keeps a pending pedal mode when a range change completes,
@@ -4034,6 +4043,13 @@ receives exactly one import with the original Unicode name and settings.
 The hosted test clicked fixed coordinates after resizing and sent no import
 request.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49569456823/job/152638789160).
+
+A later hosted run hit the disabled import action during an automatic read.
+The dialog now queues one import on the existing service worker. The private
+Wayland fixture connects a generated camera and holds its read through the
+click. It checks that the import reaches the service once after the read is
+released and that the imported profile appears.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49759895179/job/153298571513).
 
 ## Native resizing candidate
 

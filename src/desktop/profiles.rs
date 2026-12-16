@@ -341,7 +341,7 @@ impl App {
                         if ui.add(widgets::primary("Copy JSON")).clicked() {
                             ctx.copy_text(self.json_buffer.clone());
                         }
-                    } else if widgets::action(ui, self.pending == 0, "Import profile").clicked() {
+                    } else if widgets::action(ui, self.foreground_idle(), "Import profile").clicked() {
                         self.send(Request::ImportProfile {
                             json: self.json_buffer.clone(),
                         });
