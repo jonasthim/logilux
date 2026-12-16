@@ -1,11 +1,11 @@
-## Confirm microphone Stop after delayed WirePlumber retirement
+## Keep camera Discard available during a live write
 
-The direct microphone helper waits longer for the original graph's verified
-retirement. The service gives it time to finish and retains its separate
-recovery check. On Arch, delaying the private WirePlumber process for 1.85
-seconds made the previous service report Failed. The development build
-reported Stopped and returned the same recorder and input to dry capture.
-[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
+The camera dock now uses the same Discard readiness check as the restoration
+handler. A private test held a contrast write, clicked Discard once and
+verified that the dialog waited for readback. The app restored contrast and
+an earlier brightness edit before clearing the draft. The 0.65.0 preview
+AppImage dropped the same click. The candidate passed on X11 and Wayland.
+[Trace and screenshot](research/2026-12-16-camera-discard-during-write.md).
 
 ## Report which device-access activation step failed
 
@@ -341,6 +341,15 @@ checks the source tag at both ends of the run. The optional AUR publish
 starts after the public checks pass. The verifier compared every public
 0.57.0 download with the original workflow artifact without GitHub credentials.
 [Release download verification](releases/README.md#recover-publication-from-a-verified-build).
+
+## Confirm microphone Stop after delayed WirePlumber retirement
+
+The direct microphone helper waits longer for the original graph's verified
+retirement. The service gives it time to finish and retains its separate
+recovery check. On Arch, delaying the private WirePlumber process for 1.85
+seconds made the previous service report Failed. The development build
+reported Stopped and returned the same recorder and input to dry capture.
+[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
 
 ## Verify microphone Stop after a lost PipeWire notification
 
