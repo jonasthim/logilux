@@ -36,6 +36,18 @@ edits the draft locally and can complete immediately. The native regression hold
 camera read and verifies one request and the corresponding driver readback
 for each hardware adjustment. The old build lost the range Apply click.
 
+## Rehearse the 0.64.0 service upgrade
+
+The public 0.63.0 service kept a physical StreamCam preview and, in a
+separate private audio session, a generated recording on its regular
+microphone while the candidate declined active takeover. Explicit Stop let
+the new service load the saved profiles. The camera restored its capture
+format and frame interval, and the same recorder recovered its saved effect.
+Eight simultaneous callers shared one service at each tested custom socket
+address length, including paths beyond the usual 107-byte limit.
+The firmware, camera Apply and wheel profile fixtures passed on X11 and
+Wayland. [0.64.0 rehearsal](research/2026-12-16-0.64.0-local-rehearsal.md).
+
 ## Publish and verify 0.63.0
 
 All six package targets passed. The nine public downloads match the tested
