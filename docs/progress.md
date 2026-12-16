@@ -154,6 +154,14 @@ The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
 
+## Start the macro countdown during an automatic device read
+
+**Run saved macro** starts the usual three-second countdown while a read is
+in progress. Playback still requires the saved revision and a focus change.
+If the device read is still pending when the countdown ends, the start
+cancels. A later reply cannot trigger that start.
+[Countdown verification](research/2026-12-12-macro-playback-focus.md#an-automatic-read-already-in-progress).
+
 ## Restore camera edits after an automatic device read
 
 The public 0.61.0 package dropped the Discard click while an automatic

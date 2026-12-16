@@ -391,6 +391,12 @@ A changed revision, profile, or connection cancels the queued start. The
 service checks the saved revision before opening an input device.
 ![Macro playback countdown](images/macro-playback-focus/countdown.png)
 
+**Run saved macro** stays available during an automatic device read. If the
+read is still running when the countdown ends, playback cancels and the editor
+asks the user to retry. New automatic reads wait through the countdown.
+
+![Macro playback canceled while a device read is still running](images/macro-playback-focus/device-read-canceled.png)
+
 Use **+ Text** in the steps card to add a multiline text field. On X11
 the same countdown applies to a saved macro with **Text** steps.
 The service checks the active X11 layout against the virtual macro keyboard

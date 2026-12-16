@@ -15,7 +15,7 @@ impl App {
     fn can_schedule_macro(&self, draft: &MacroDefinition) -> bool {
         !self.macro_dirty
             && self.connected
-            && self.pending == 0
+            && self.foreground_idle()
             && self.macro_recording.is_none()
             && self.editor.snapshot.button_macros.is_empty()
             && crate::macros::manual_playback_limit(draft, &self.editor.snapshot.macro_text_access)
@@ -68,7 +68,13 @@ impl App {
             self.scheduled_macro = Some(scheduled);
             return Some(remaining.min(Duration::from_secs(1)));
         }
-        if focused == Some(false) {
+        if self.automatic.in_flight() {
+            self.notice = Some((
+                "Macro start canceled. A device read was still running. Try again when it finishes."
+                    .into(),
+                true,
+            ));
+        } else if focused == Some(false) {
             self.send(Request::RunMacro {
                 id: scheduled.id,
                 expected_revision: Some(scheduled.revision),
@@ -442,11 +448,12 @@ mod tests {
         tempfile::TempDir,
         App,
         std::sync::mpsc::Receiver<Request>,
+        std::sync::mpsc::Sender<worker::Event>,
         MacroDefinition,
     ) {
         let state = tempfile::tempdir().unwrap();
         let (sender, requests) = std::sync::mpsc::channel();
-        let (_, events) = std::sync::mpsc::channel();
+        let (replies, events) = std::sync::mpsc::channel();
         let mut app = App::new(state.path().into(), sender, events);
         let mut definition = MacroDefinition::new("Saved macro");
         definition.revision = 3;
@@ -455,12 +462,12 @@ mod tests {
         app.connected = true;
         app.macro_draft = Some(definition.clone());
         app.editor.snapshot.macros.push(definition.clone());
-        (state, app, requests, definition)
+        (state, app, requests, replies, definition)
     }
 
     #[test]
     fn countdown_waits_and_sends_only_one_run_with_the_saved_revision() {
-        let (_state, mut app, requests, definition) = playback_app();
+        let (_state, mut app, requests, _replies, definition) = playback_app();
         let start = Instant::now();
         app.schedule_macro(&definition, start);
         assert_eq!(
@@ -483,9 +490,7 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
 
-    #[test]
-    fn automatic_device_reads_resume_after_the_macro_countdown() {
-        let (_state, mut app, requests, definition) = playback_app();
+    fn add_camera_to_read(app: &mut App) -> String {
         let device = crate::devices::Device {
             id: "qa-camera".into(),
             model_id: "streamcam".into(),
@@ -503,6 +508,13 @@ mod tests {
             &Response::Snapshot(Box::new(app.editor.snapshot.clone())),
             std::time::SystemTime::now(),
         );
+        device.id
+    }
+
+    #[test]
+    fn automatic_device_reads_resume_after_the_macro_countdown() {
+        let (_state, mut app, requests, _replies, definition) = playback_app();
+        let camera = add_camera_to_read(&mut app);
         let ctx = egui::Context::default();
         let start = Instant::now();
         app.schedule_macro(&definition, start);
@@ -517,14 +529,73 @@ mod tests {
         app.automatic_reads(&ctx);
         assert!(matches!(
             requests.try_recv().unwrap(),
-            Request::AutomaticReadDevice { device_id, .. } if device_id == device.id
+            Request::AutomaticReadDevice { device_id, .. } if device_id == camera
         ));
+    }
+
+    #[test]
+    fn countdown_accepts_an_existing_device_read_and_requires_it_to_finish_by_start() {
+        for completes_during_countdown in [true, false] {
+            let (_state, mut app, requests, replies, definition) = playback_app();
+            let camera = add_camera_to_read(&mut app);
+            app.automatic_reads(&egui::Context::default());
+            let Request::AutomaticReadDevice {
+                device_id,
+                connection_epoch,
+            } = requests.try_recv().unwrap()
+            else {
+                panic!("expected an automatic camera read");
+            };
+            assert_eq!(device_id, camera);
+            let start = Instant::now();
+            app.schedule_macro(&definition, start);
+            assert_eq!(
+                app.advance_macro_run(start, Some(true), false),
+                Some(Duration::from_secs(1))
+            );
+            assert!(requests.try_recv().is_err());
+
+            let complete_read = |app: &mut App| {
+                replies
+                    .send(worker::Event::Reply {
+                        request: Some(Request::AutomaticReadDevice {
+                            device_id: device_id.clone(),
+                            connection_epoch,
+                        }),
+                        result: Ok(Response::CameraControls {
+                            device_id: device_id.clone(),
+                            connection: "camera-connection".into(),
+                            controls: Vec::new(),
+                        }),
+                    })
+                    .unwrap();
+                app.receive();
+            };
+            if completes_during_countdown {
+                complete_read(&mut app);
+            }
+            assert_eq!(
+                app.advance_macro_run(start + MACRO_START_DELAY, Some(false), false),
+                None
+            );
+            if completes_during_countdown {
+                assert!(
+                    matches!(requests.try_recv().unwrap(), Request::RunMacro { id, expected_revision: Some(3) } if id == definition.id)
+                );
+            } else {
+                assert!(requests.try_recv().is_err());
+                assert!(app.notice.as_ref().unwrap().0.contains("device read"));
+                complete_read(&mut app);
+            }
+            app.advance_macro_run(start + MACRO_START_DELAY * 2, Some(false), false);
+            assert!(requests.try_recv().is_err());
+        }
     }
 
     #[test]
     fn focused_or_unknown_window_cannot_start_macro_playback() {
         for focus in [Some(true), None] {
-            let (_state, mut app, requests, definition) = playback_app();
+            let (_state, mut app, requests, _replies, definition) = playback_app();
             let start = Instant::now();
             app.schedule_macro(&definition, start);
             app.advance_macro_run(start + MACRO_START_DELAY, focus, false);
@@ -537,7 +608,7 @@ mod tests {
     #[test]
     fn changed_revision_profile_or_closed_window_cancels_the_countdown() {
         for change in 0..3 {
-            let (_state, mut app, requests, definition) = playback_app();
+            let (_state, mut app, requests, _replies, definition) = playback_app();
             let start = Instant::now();
             app.schedule_macro(&definition, start);
             match change {
