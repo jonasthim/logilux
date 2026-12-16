@@ -103,12 +103,22 @@ and Steam-linked profiles, applied a persistent override and restored
 the fallback when the window exited. Freezing the private KWin process
 made detection unavailable. Resuming and restarting KWin restored
 detection. The fixture also observed a fresh Wayland subscription on
-daemon restart before querying the service.
+daemon restart before querying the service. The same fixture passed through the
+FUSE-mounted AppImage from the hosted package preview of this KDE change.
+The downloaded inputs archive and all packaged release checksums matched.
+[Hosted package preview](https://github.com/jonasthim/logilux/actions/runs/49759895258).
 
 GE-Proton11-3 also ran two generated Windows windows on the private native
 Wayland backend. The daemon selected their distinct Steam App IDs, switched
 to the native Konsole profile, restored the Proton profile afterward and
 passed persistent override, daemon restart and exit fallback.
+
+A separate private KWin XWayland session ran the same two generated Windows
+apps through GE-Proton11-3 in separate prefixes. Both processes used the
+same Wine executable. Focusing each window selected its own Steam App ID.
+The session also covered switching to native Konsole and back, a persistent
+override, daemon restart and exit fallback. The generated windows used no
+signed-in Steam launch.
 
 An isolated daemon on the live KWin 6.8.4 desktop selected the linked
 profile for an already running Steam Proton game and restored it after
