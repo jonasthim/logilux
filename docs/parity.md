@@ -158,6 +158,14 @@ interruption in the Robot effect fell from 700–750 ms to 50–150 ms.
 All three calls kept the same input and received track.
 [Recovery timing](research/2026-12-13-microphone-graph-recovery.md#resume-when-the-replacement-policy-appears).
 
+A noise-reduction candidate advances the estimate through initial digital
+silence and recovers steady background attenuation after a short
+observation. Ten recorded voices cover the offline comparison, and three
+speech cases passed through the original 48 kHz PipeWire input. Early
+room noise is louder in the isolated stage test, and two backgrounds
+move closer to the guarded native reference with factory presets.
+[Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
+
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without
 interrupting the original input. The helper still checks the identity of the

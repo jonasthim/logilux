@@ -394,6 +394,20 @@ An automated Rust regression checks both channels against the corresponding
 mono runs across irregular reads.
 [Stereo noise measurements](research/2026-12-13-native-noise-band-model.md#stereo-isolation-and-recovery-from-digital-silence).
 
+## Test cleanup after leading digital silence
+
+The startup noise estimate improves the recorded-speech comparisons in
+three private PipeWire recordings and passes the steady noise-learning
+and calibrated-mute regressions. Quiet white noise and a filtered fan
+move closer to the native processor in the first 0.20–0.40 seconds after
+sound begins for all 12 presets. Six isolated-stage room fixtures show
+greater early output than 0.61.0. Listening on a physical microphone
+still needs verification.
+The estimate handover counts its decision frame once. A review variant
+that kept the gain open during initial silence increased first-speech
+error against the guarded reference, so the startup gain ramp remains.
+[Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
+
 ## Link stereo de-popping and de-essing across channels
 
 Guarded 48 kHz reference captures showed that changing either input

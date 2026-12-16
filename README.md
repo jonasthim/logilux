@@ -61,6 +61,10 @@ Logilux adds about 34 ms of buffering, plus audio-server, device and
 character-voice latency. [Synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
 verify the combined stages on generated 48 kHz mono input.
 
+The startup noise-reduction candidate protects speech that follows digital
+silence and waits for a steady background before using its room estimate.
+[Recorded speech and startup noise measurements](docs/research/2026-12-16-startup-noise-estimate.md).
+
 Hardware Apply uses the saved profile revision you selected. The development
 build waits for a connected service and fresh inventory before enabling Apply.
 The service rejects a conflicting save before accessing the device. Older
