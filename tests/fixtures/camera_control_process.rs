@@ -36,6 +36,13 @@ fn main() {
         command = command.replace("generated-camera", "wrong-camera");
     }
     if command.contains("\"saved_controls\":") {
+        if !command.contains("\"connection\":\"fixture-connection-1\"") {
+            println!(
+                "{{\"command\":{},\"outcome\":{{\"status\":\"rejected\",\"message\":\"Camera connection changed before the profile could be applied\"}}}}",
+                command.trim()
+            );
+            return;
+        }
         println!("{{\"command\":{},\"outcome\":{{\"status\":\"verified\",\"report\":{{\"device_id\":\"generated-camera\",\"applied\":[\"Brightness (readback verified)\"],\"errors\":[],\"unavailable\":[]}}}}}}",command.trim());
         return;
     }

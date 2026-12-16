@@ -933,7 +933,7 @@ impl App {
                                                 .on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.")
                                                 .clicked()
                                         {
-                                            self.send(Request::ApplyDevice { device_id: device.id.clone(), profile_id: profile.id, expected_revision: profile.revision });
+                                            self.apply_hardware(&device.id, profile.id, profile.revision);
                                         }
                                     } else if self.page == Page::Profiles {
                                         if ui
@@ -981,9 +981,7 @@ impl App {
                                             .clicked()
                                             && let Some(d) = &device
                                         {
-                                            self.send(Request::ApplyDevice {
-                                                device_id: d.id.clone(),
-                                                profile_id: profile.id, expected_revision: profile.revision });
+                                            self.apply_hardware(&d.id, profile.id, profile.revision);
                                         }
                                     }
                                 }
@@ -1253,6 +1251,7 @@ mod tests {
                     profile_id: id,
                     device_id: "headset".into(),
                     expected_revision: 1,
+                    camera_connection: None,
                 }),
                 result: Ok(Response::Applied(crate::protocol::AppliedDevice {
                     profile_id: id,
@@ -1289,6 +1288,7 @@ mod tests {
                     profile_id: id,
                     device_id: "headset".into(),
                     expected_revision: 1,
+                    camera_connection: None,
                 }),
                 result: Ok(Response::Applied(AppliedDevice {
                     profile_id: id,
@@ -1323,6 +1323,7 @@ mod tests {
                         profile_id: id,
                         device_id: "headset".into(),
                         expected_revision: 1,
+                        camera_connection: None,
                     }),
                     result: Ok(Response::Applied(AppliedDevice {
                         profile_id: if wrong_profile {
@@ -1365,6 +1366,7 @@ mod tests {
                         profile_id: id,
                         device_id: "headset".into(),
                         expected_revision: 1,
+                        camera_connection: None,
                     }),
                     result: Ok(Response::Applied(AppliedDevice {
                         profile_id: id,
@@ -1399,6 +1401,7 @@ mod tests {
                         profile_id: id,
                         device_id: "headset".into(),
                         expected_revision: 1,
+                        camera_connection: None,
                     }),
                     result: Ok(Response::Applied(crate::protocol::AppliedDevice {
                         profile_id: id,
@@ -2291,6 +2294,7 @@ mod tests {
                     profile_id: id,
                     device_id: "headset".into(),
                     expected_revision: 1,
+                    camera_connection: None,
                 }),
                 result: Ok(Response::Applied(crate::protocol::AppliedDevice {
                     profile_id: id,
