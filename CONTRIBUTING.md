@@ -1128,7 +1128,7 @@ Run `QA_MODE=camera_apply_connection python3 tests/native_ui.py < tests/camera_a
 on X11 and with `LOGILUX_UI_BACKEND=wayland` for the Wayland fixture. It holds
 an automatic refresh of the selected camera, queues one Apply across two
 clicks, and reconnects the generated camera before dispatch. It checks refusal
-before a write and verifies a successful retry after the automatic refresh.
+before a write and verifies a successful retry after refreshing the controls.
 Full/headless suites
 and strict Clippy/fmt remain required; source/IPC changes must be matched by the
 native fixture and packaged app/helper versions.
