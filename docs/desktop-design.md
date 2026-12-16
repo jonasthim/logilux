@@ -6,6 +6,10 @@ The window defaults to 1280×800 and supports 940×640. A 48 px custom title bar
 
 Save stores a profile. Apply separately writes its supported saved hardware settings. The dock distinguishes dirty, saved/pending and completed states; it hides when idle, except on Profiles. The Device identity page also exposes an explicit Apply saved settings action. Hardware Apply waits for a current device and a completed inventory refresh. The same device check covers lighting control mode changes. [Device refresh checks](research/2026-12-13-device-action-hotplug.md). Microphone effects never use hardware Apply: saved changes offer Restart microphone while capture is running. Restart retains the exported input. The desktop checks that the worker reports an active session on the requested input and confirms the requested profile, device and saved revision before clearing the pending changes. A different input or an unsuccessful replacement leaves the saved changes available for retry. Automatic input keeps the requested source after a mismatch. A successful Start clears an earlier Start error. The service reports pending microphone settings for the running profile and device, so the same Restart action appears after reopening the window. Another profile can be edited and saved while the current session runs. Global Stop remains available during a pending restart and removes the export without queuing a fresh capture. An automatic device read keeps Restart available and the restart runs when the read finishes.
 
+Gear tells users that devices appear automatically after connection. **Refresh**
+is available for an immediate inventory check. [Empty Gear](images/automatic-gear/empty.png) ·
+[Detected BRIO](images/automatic-gear/detected.png).
+
 When a USB event subscription is interrupted, the desktop invalidates the device
 readings and continues periodic discovery. A new subscription triggers a fresh
 inventory read. Device adjustments wait for that inventory, while playback Stop

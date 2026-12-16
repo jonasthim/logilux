@@ -9,17 +9,16 @@ impl App {
     pub(super) fn home(&mut self, ui: &mut egui::Ui) {
         use presentation::{HomeView, Section};
         let devices = self.editor.snapshot.devices.clone();
+        let inventory_label = match (self.connected, devices.len()) {
+            (true, 1) => "1 device detected".into(),
+            (true, count) => format!("{count} devices detected"),
+            (false, _) => "Waiting for device inventory".into(),
+        };
+        let connect_hint = "Plug in a USB device or wireless receiver. Gear updates automatically.";
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(title("Your gear", 24.));
-                ui.label(
-                    RichText::new(if self.connected {
-                        format!("{} devices detected", devices.len())
-                    } else {
-                        "Waiting for device inventory".into()
-                    })
-                    .color(MUTED),
-                );
+                ui.label(RichText::new(inventory_label).color(MUTED));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("↻  Refresh").clicked() {
@@ -96,10 +95,7 @@ impl App {
             ui.vertical_centered(|ui| {
                 ui.add_space(36.);
                 ui.label(title("Connect your gear", 28.));
-                ui.label(
-                    RichText::new("Plug in a USB device or wireless receiver, then refresh.")
-                        .color(MUTED),
-                );
+                ui.label(RichText::new(connect_hint).color(MUTED));
                 ui.add_space(20.);
                 if ui.add(widgets::primary("Refresh devices")).clicked() {
                     self.refresh_gear();
@@ -153,65 +149,94 @@ impl App {
                 ((available - 24.) / 2.).clamp(250., 392.)
             };
             for (row_index, row) in devices.chunks(2).enumerate() {
-                ui.horizontal_top(|ui|{
-ui.spacing_mut().item_spacing.x=24.;
-                    if devices.len()<=2&&available>=1080.{
-let used=row.len() as f32*width+216.+24.*row.len() as f32;
-ui.add_space(((available-used)/2.).max(0.));
-}
-                    for d in row{
-ui.allocate_ui_with_layout(egui::vec2(width,476.),egui::Layout::top_down(egui::Align::Center),|ui|{
-                        ui.spacing_mut().item_spacing=egui::vec2(10.,6.);
-                        let stage=artwork::draw(ui,&d.kind,egui::vec2(width-24.,(width-24.)*0.86));
-if stage.interact(Sense::click()).clicked(){
-self.open_device(d.id.clone(),Section::Overview);
-}
-                        ui.add_space(16.);
-ui.label(label(&d.kind));
-ui.add(egui::Label::new(title(&d.name,24.)).truncate());
-                        let reading=if let Some(h)=self.readings.headsets.get(&d.id){
-format!("BATTERY {} % · RECEIVER",h.battery)}
-else if let Some(percent)=self.readings.hidpp.get(&d.id).and_then(|h|h.battery.as_ref()).and_then(|b|b.percent){
-format!("BATTERY {percent} %")}
-else if let Some(controls)=self.readings.cameras.get(&d.id){
-format!("USB · {} CONTROLS READ",controls.len())}
-else if d.hidpp.as_ref().is_some_and(|h|h.parent_id.is_some()){
-"LAST-OBSERVED RECEIVER UNIT".into()}
-else{
-"READ TO INSPECT".into()}
-;
-                        ui.label(mono(reading,10.5).color(MUTED));
-ui.add_space(12.);
-ui.horizontal(|ui|{
-widgets::badge(ui,presentation::device_support(d,&self.readings,&self.editor.snapshot));
-if ui.button("Configure  ›").clicked(){
-self.open_device(d.id.clone(),Section::Overview);
-}
-}
-);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 24.;
+                    if devices.len() <= 2 && available >= 1080. {
+                        let used = row.len() as f32 * width + 216. + 24. * row.len() as f32;
+                        ui.add_space(((available - used) / 2.).max(0.));
                     }
-);
-}
-                    if available>=1080.&&row_index==devices.len().div_ceil(2)-1{
-egui::Frame::new().stroke(egui::Stroke::new(1.,LINE_STRONG)).corner_radius(16).inner_margin(20).show(ui,|ui|{
-ui.set_width(174.);
-ui.set_min_height(276.);
-ui.vertical_centered(|ui|{
-ui.add_space(70.);
-ui.label(title("Connect a device",14.));
-ui.add_space(12.);
-ui.label(RichText::new("Plug in a USB device or wireless receiver, then refresh.").small().color(MUTED));
-ui.add_space(18.);
-if ui.link(RichText::new(format!("{} models recognised",self.catalogue_models.len())).color(ACCENT)).clicked(){
-self.page=Page::Catalogue;
-}
-}
-);
-}
-);
-}
-                }
-);
+                    for d in row {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, 476.),
+                            egui::Layout::top_down(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(10., 6.);
+                                let stage = artwork::draw(
+                                    ui,
+                                    &d.kind,
+                                    egui::vec2(width - 24., (width - 24.) * 0.86),
+                                );
+                                if stage.interact(Sense::click()).clicked() {
+                                    self.open_device(d.id.clone(), Section::Overview);
+                                }
+                                ui.add_space(16.);
+                                ui.label(label(&d.kind));
+                                ui.add(egui::Label::new(title(&d.name, 24.)).truncate());
+                                let reading = if let Some(h) = self.readings.headsets.get(&d.id) {
+                                    format!("BATTERY {} % · RECEIVER", h.battery)
+                                } else if let Some(percent) = self
+                                    .readings
+                                    .hidpp
+                                    .get(&d.id)
+                                    .and_then(|h| h.battery.as_ref())
+                                    .and_then(|b| b.percent)
+                                {
+                                    format!("BATTERY {percent} %")
+                                } else if let Some(controls) = self.readings.cameras.get(&d.id) {
+                                    format!("USB · {} CONTROLS READ", controls.len())
+                                } else if d.hidpp.as_ref().is_some_and(|h| h.parent_id.is_some()) {
+                                    "LAST-OBSERVED RECEIVER UNIT".into()
+                                } else {
+                                    "READ TO INSPECT".into()
+                                };
+                                ui.label(mono(reading, 10.5).color(MUTED));
+                                ui.add_space(12.);
+                                ui.horizontal(|ui| {
+                                    widgets::badge(
+                                        ui,
+                                        presentation::device_support(
+                                            d,
+                                            &self.readings,
+                                            &self.editor.snapshot,
+                                        ),
+                                    );
+                                    if ui.button("Configure  ›").clicked() {
+                                        self.open_device(d.id.clone(), Section::Overview);
+                                    }
+                                });
+                            },
+                        );
+                    }
+                    if available >= 1080. && row_index == devices.len().div_ceil(2) - 1 {
+                        egui::Frame::new()
+                            .stroke(egui::Stroke::new(1., LINE_STRONG))
+                            .corner_radius(16)
+                            .inner_margin(20)
+                            .show(ui, |ui| {
+                                ui.set_width(174.);
+                                ui.set_min_height(276.);
+                                ui.vertical_centered(|ui| {
+                                    ui.add_space(70.);
+                                    ui.label(title("Connect a device", 14.));
+                                    ui.add_space(12.);
+                                    ui.label(RichText::new(connect_hint).small().color(MUTED));
+                                    ui.add_space(18.);
+                                    if ui
+                                        .link(
+                                            RichText::new(format!(
+                                                "{} models recognised",
+                                                self.catalogue_models.len()
+                                            ))
+                                            .color(ACCENT),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.page = Page::Catalogue;
+                                    }
+                                });
+                            });
+                    }
+                });
                 ui.add_space(24.);
             }
         }

@@ -94,8 +94,8 @@ disconnect release the camera and restore its original video format at 30 fps.
 Webcam preview skips short runs of damaged or empty buffers. The development
 build also skips truncated frames and MJPEG frames at an old resolution while
 waiting for a valid frame within the same session and deadline. If the camera
-reconnects while preview is starting, refresh devices and choose **Retry
-preview** to open a new session on the current connection.
+reconnects while preview is starting, wait for Gear to detect it and choose
+**Retry preview** to open a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
 
 If the camera disconnects during preview, reconnect it and start preview
@@ -801,7 +801,9 @@ after another profile takes over.
 Imported and duplicated profiles keep their saved button choices with
 automatic arming off. [Profile button macro verification](docs/research/2026-12-12-profile-button-macros.md).
 
-Device changes wake discovery through processed udev USB, HID and video events.
+Gear updates automatically when you connect or disconnect a device. Use
+**Refresh** if you want to check again. Device changes wake discovery through
+processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
 unavailable or an event is missed. If the event socket fails, Logilux reconnects
