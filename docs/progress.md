@@ -1,3 +1,13 @@
+## Preserve the service when displaying CLI help
+
+The published CLI treated `stop --help` as a shutdown command. The new
+CLI recognizes help before opening state, validates the arguments to Stop,
+profiles and macros, and builds the request before it starts or upgrades
+the service. A private active-service fixture reproduced the original
+shutdown request and verifies that help and invalid commands send no
+requests. The existing CLI tests cover explicit Stop and ordinary profile
+creation, export and reload.
+
 ## Verify wheel draft edits within the held-read deadline
 
 The hosted X11 wheel profile scenario exceeded its read deadline while
@@ -469,6 +479,16 @@ the default input and output. A changed selection points the user to sound
 settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
+
+## Preserve noise calibration through near-silent mute intervals
+
+The guarded reference and 0.63.0 Rust processed recorded speech following
+a midstream mute on each channel. Changing only the mute samples from
+zero to a trace residual let the previous Rust noise estimate drift.
+The candidate holds its estimate below half a 24-bit PCM step. All 12
+digital-zero renders remain byte-identical. The residual and digital-zero
+outputs now differ by less than 0.002% RMS across the measured recovery
+windows. [Recorded mute comparison](research/2026-12-16-microphone-mute-calibration.md).
 
 ## Compare factory microphone cleanup on recorded speech
 
@@ -5276,6 +5296,23 @@ Eight concurrent clients preserved the generated profile while replacing an
 idle service started by the published 0.53.0 AppImage.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497) ·
 [AppImage upgrade evidence](research/2026-12-15-0.54.0-private-rehearsal.md#publish-the-new-service-socket-during-a-concurrent-idle-upgrade).
+
+## Support deeply nested service state directories
+
+The 0.63.0 package preview could not start the service when the socket path
+inside a custom state directory exceeded Linux's Unix socket address limit.
+The development service binds through an open directory descriptor for long
+paths and publishes the socket inside the selected state directory. Clients
+connect through the validated socket descriptor for those paths. The startup
+probe uses a nonblocking connection and only removes a same-owner socket
+when it refuses a connection and still has the same inode. A missing
+descriptor alias reports an error while the service path exists. The CLI
+integration test verifies profile creation, socket permissions and the same
+saved profile after Stop and restart. It also checks cleanup on the second
+Stop.
+On an isolated X11 desktop, the development build loaded the Gear inventory
+through a 219-byte socket path. A profile saved through the CLI survived a
+service restart from that directory.
 
 ## Verify the published 0.54.0 release
 

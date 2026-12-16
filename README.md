@@ -46,6 +46,9 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 Noise reduction shares its transform tables across microphone channels and
 sessions. The 48 kHz benchmark measured lower processing time with identical
 PCM output. [Processing measurements](docs/research/2026-12-13-noise-fft-performance.md).
+The development build keeps its learned background level through mute
+intervals with trace PCM residue, reducing the background surge on unmute.
+[Mute recovery measurements](docs/research/2026-12-16-microphone-mute-calibration.md).
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Regression tests compare the full cleanup chain for all 12 factory presets against generated 48 kHz mono reference recordings. Physical speech and complete Blue VO!CE equivalence remain open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) · [Factory preset tests](tests/fixtures/native-cleanup-presets/README.md).
 
@@ -899,8 +902,20 @@ running service's build, protocol, compatibility, and reserved work.
 The command uses the read-only service inspection path and keeps the current
 session running.
 
+Use `logilux --help` or put `--help` after a command such as
+`logilux stop --help`. Help prints usage without contacting the service.
+Supply a single `--state-dir` to target a custom state directory.
 
-State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
+State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It
+must be owned by you with permissions `0700`. Use
+`--state-dir /absolute/private/directory` to isolate development state. The
+local service can open its socket from a nested directory even when the full
+socket path exceeds Linux's Unix socket address limit. Deep paths require
+access to Linux's `/proc/self/fd`.
+
+SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
+total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
+saves preserve previous data.
 
 The current source uses database and profile schema 11 and service protocol 33. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
