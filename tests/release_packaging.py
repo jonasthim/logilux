@@ -514,7 +514,11 @@ elif args[0] == 'pull':
         sys.exit(38)
 elif args[0] == 'run':
     assert '--pull=never' in args and args[-2:] == ['bash', '-exs']
-    assert '/source/tests/' in sys.stdin.read()
+    script = sys.stdin.read()
+    assert '/source/tests/' in script
+    if args[-3] == 'ubuntu:26.04':
+        assert '--installed-wireplumber-eq-leases' in script
+        assert 'microphone_graph_recovery.py /usr/bin/logilux --expect-dsp-readback' in script
     with log.open('a') as report:
         print('run ' + args[-3], file=report)
     if case == 'failed-test':
@@ -527,8 +531,8 @@ else:
             delay.write_text('#!/bin/sh\nexit 0\n')
             delay.chmod(0o755)
             log = root / 'engine.log'
-            commands = ['run ubuntu:22.04', 'run ubuntu:24.04', 'run fedora:latest',
-                        'run archlinux:base', 'run ubuntu:24.04']
+            commands = ['run ubuntu:22.04', 'run ubuntu:24.04', 'run ubuntu:26.04',
+                        'run fedora:latest', 'run archlinux:base', 'run ubuntu:24.04']
             pulls = ['pull ubuntu:22.04'] * 3
             for case, status, expected in (
                 ('recover', 0, pulls + commands),
