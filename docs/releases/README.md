@@ -227,7 +227,7 @@ scripts/validate-packages.sh dist/local-check
 
 Run one target locally with `LOGILUX_PACKAGE_QA_TARGET=ubuntu:24.04` before
 the last command. The target names match the workflow matrix. The default
-runs all five checks in sequence.
+runs all six checks in sequence.
 
 The AppImage fixtures limit the size of one extracted file without filling the
 filesystem. A short write must report the affected file, return an error
