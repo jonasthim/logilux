@@ -165,6 +165,15 @@ The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
 
+## Verify StreamCam controls during a physical preview
+
+The checksum-verified 0.62.0 package preview switched stabilization on and
+back off on one physical StreamCam. A separate brightness edit raised mean
+luma from 139.06 to 162.03. Restoring brightness returned it to 139.41.
+Both 720p previews stayed live during the edits and restored the original
+format and rate on Stop. The checks saved no frames.
+[Physical control evidence](research/2026-12-16-streamcam-live-physical.md).
+
 ## Restore camera edits after an automatic device read
 
 The public 0.61.0 package dropped the Discard click while an automatic
