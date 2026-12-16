@@ -168,6 +168,10 @@ metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a
 separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
 
+Microphone Start and Restart can queue during an automatic device read.
+The native fixture holds an unrelated camera read and verifies that the
+requested input still starts after the read returns.
+
 Firefox 162.0 kept one browser track and one PulseAudio recording stream
 on the original default microphone through all four character voices and
 Off. The measured PCM confirmed each preset using generated audio and the

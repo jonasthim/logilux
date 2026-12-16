@@ -182,6 +182,14 @@ under CPU contention, Ubuntu passed all 24 candidate runs. The public
 fixture.
 [Combined microphone verification](research/2026-12-16-combined-microphone-recovery.md).
 
+## Start the microphone during a background read
+
+The public 0.61.0 AppImage dropped a Start click during a held automatic
+camera read. The development desktop queues Start through the same gate
+as Restart. Private X11 and Wayland runs verify that one Start reaches the
+service with the selected input and that switching to another microphone
+still uses its saved device association.
+
 ## Keep microphone processing after a verified rejection
 
 If a restart request reaches the helper while the WirePlumber policy is

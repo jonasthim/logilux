@@ -243,6 +243,9 @@ its device page and follows the selected PipeWire instance. If that instance
 disappears, the picker shows **Selected input unavailable** until the user
 chooses again or selects **Automatic input**.
 Automatic selection stays bound to its USB device during processing.
+**Start microphone** stays available during automatic device reads and starts
+the selected input after the read finishes. Pending profile writes still block
+the start.
 If its PipeWire input reconnects while processing is still active, the dock
 offers **Restart microphone** for the current connection. If the device has
 no unique compatible input, the picker asks for a choice. Another device
