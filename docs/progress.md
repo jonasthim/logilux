@@ -165,6 +165,8 @@ update and Stop. The full service also kept the recorder live during a
 WirePlumber restart and graph-rate changes. A run with the released 0.57.0 DSP
 confirmed that a missing activation retires the trial before the virtual input
 starts. The original source stayed dry during fallback.
+The Ubuntu 26.04 package check runs the graph fixture with the installed
+Debian package and requires the lease to use DSP activation readback.
 [Native lease verification](research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
 
 ## Confirm Discard after an unconfirmed camera mode write

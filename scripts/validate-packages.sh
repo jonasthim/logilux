@@ -4,7 +4,7 @@ set -euo pipefail
 engine=${CONTAINER_ENGINE:-docker}
 check=${LOGILUX_PACKAGE_QA_TARGET:-all}
 case "$check" in
-  all|ubuntu:22.04|ubuntu:24.04|fedora:latest|archlinux:base|appimage-admin) ;;
+  all|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04|fedora:latest|archlinux:base|appimage-admin) ;;
   *) printf 'Unknown package QA target: %s\n' "$check" >&2; exit 2 ;;
 esac
 source_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -107,6 +107,28 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     python3 /source/tests/device_access_portable.py /packages/Logilux.AppDir/usr/bin/logilux
 LOGILUX_UBUNTU_QA
 done
+if [[ "$check" == all || "$check" == ubuntu:26.04 ]]; then
+  run_check ubuntu:26.04 <<'LOGILUX_UBUNTU_MICROPHONE_QA'
+    export DEBIAN_FRONTEND=noninteractive
+    source /source/scripts/ubuntu-qa-packages.sh
+    refresh_ubuntu_package_index
+    install_ubuntu_packages /packages/*.deb dbus pipewire pipewire-bin pipewire-pulse wireplumber pulseaudio-utils python3
+    pipewire --version
+    wireplumber --version
+    useradd -m qa
+    audio_qa=$(runuser -u qa -- mktemp -d)
+    graph_status=0
+    runuser -u qa -- python3 /source/tests/private_audio.py --out "$audio_qa" \
+      --installed-wireplumber-eq-leases --expect-wireplumber-restart -- \
+      python3 /source/tests/microphone_graph_recovery.py /usr/bin/logilux --expect-dsp-readback || graph_status=$?
+    find "$audio_qa" -maxdepth 1 -name tests.log -exec cat {} \;
+    test "$graph_status" -eq 0
+    dpkg --remove logilux
+    test ! -e /usr/bin/logilux-audio
+    test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+    test ! -e /usr/share/wireplumber/scripts/logilux/eq-leases.lua
+LOGILUX_UBUNTU_MICROPHONE_QA
+fi
 if [[ "$check" == all || "$check" == fedora:latest ]]; then
   run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   # The minimal Fedora image excludes %doc by default; exercise our full payload.

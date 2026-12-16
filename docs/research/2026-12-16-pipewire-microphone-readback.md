@@ -130,5 +130,13 @@ To retest the helper, run the activation fixture with `--lease-helper` and
 `--no-expect-props` through `tests/private_audio.py` with the new
 WirePlumber component. For service acceptance, run
 `tests/microphone_graph_recovery.py` with the staged Logilux executable and
-`--expect-wireplumber-restart` on the private runner. With the older DSP
-installed, run `tests/microphone_graph_recovery.py` with `--expect-virtual`.
+`--expect-wireplumber-restart` on the private runner. Pass
+`--expect-dsp-readback` to the graph fixture to verify that the service used
+the DSP report. The Ubuntu 26.04 package job uses this check. With the older
+DSP installed, run the graph fixture with `--expect-virtual`.
+
+A local run of the package job started from a clean Ubuntu 26.04 container
+and installed a staged Debian package with the candidate executables, DSP
+and policy. The lease recorded DSP readback, both graph-rate scenarios passed,
+and package removal removed the helper, DSP and policy. A separate 1.6.12
+run verified that the same check rejects a lease using PipeWire properties.

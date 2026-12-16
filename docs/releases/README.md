@@ -29,10 +29,13 @@ stereo, 5.1 or 7.1 processing. Each uses the package helper, the same
 compiled input digests and a fresh PipeWire server. The installed microphone
 graph test restarts WirePlumber during a recording and checks that the
 previously applied effects return on the same input.
-When checking a build on stock Ubuntu 26.04, run the same graph test with
-the current WirePlumber component and DSP installed. Repeat with the
-preceding DSP and `--expect-virtual` to verify that the trial is retired
-before fallback and that the original recording stays dry.
+The Ubuntu 26.04 package check runs the same graph test with the installed
+WirePlumber component and DSP. It checks the active lease's recorded
+readback mode to prove the test exercised DSP activation. For a local
+rehearsal, set `LOGILUX_PACKAGE_QA_TARGET=ubuntu:26.04` when running
+`scripts/validate-packages.sh dist/release`. To test fallback with an older
+DSP that cannot report activation, run the graph test with
+`--expect-virtual` and check that the original recording stays dry.
 [Stock PipeWire verification](../research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
 
 The workflow also verifies the portable archive from the preceding public

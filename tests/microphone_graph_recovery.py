@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify microphone processing and status while a private PipeWire graph changes rate."""
+import argparse
 import array
 import itertools
 import json
@@ -132,7 +133,7 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         wait_for(lambda: routes() == original_routes, "The unforced fixture did not restore its private routes")
 
 
-def verify(binary, expect_virtual=False):
+def verify(binary, expect_virtual=False, expect_dsp_readback=False):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
@@ -205,6 +206,11 @@ def verify(binary, expect_virtual=False):
             def start(op):
                 status = request(op, target)["voice"]
                 assert status["in_place"] and status["output"] == source, status
+                if expect_dsp_readback:
+                    graph = lease_instance(source)
+                    assert graph is not None, "A direct lease must be present after successful startup"
+                    record = json.loads((state / f"direct-mic-{graph}.json").read_text())
+                    assert record.get("receipt_required"), "The test did not use DSP activation readback"
 
             def wait_for_failed_graph():
                 def failed():
@@ -393,4 +399,10 @@ def verify(binary, expect_virtual=False):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve(), expect_virtual="--expect-virtual" in sys.argv[2:])
+    parser = argparse.ArgumentParser(description="Check recovery on a private PipeWire server.")
+    parser.add_argument("binary", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--expect-virtual", action="store_true")
+    mode.add_argument("--expect-dsp-readback", action="store_true")
+    args = parser.parse_args()
+    verify(args.binary.resolve(), args.expect_virtual, args.expect_dsp_readback)
