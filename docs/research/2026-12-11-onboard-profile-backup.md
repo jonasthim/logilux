@@ -197,9 +197,9 @@ Each guest removed its generated device on exit.
 
 The native confirmation fixture also passed 20 commands each on X11 and
 Weston Wayland. Cancel sent no write request. Confirmation sent one request
-with the selected device and draft. Physical verification on a wired
-PRO X Superlight 2 remains open.
-
+with the selected device and draft. The three guest checks and both desktop
+fixtures passed again after integrating the camera Apply guard at `67638309`.
+Physical verification on a wired PRO X Superlight 2 remains open.
 
 ## Identify the selected onboard profile
 
