@@ -84,6 +84,11 @@ check. The native surround fixture holds a camera read and verifies the
 next saved 7.1 start after the service returns. Pending profile writes
 still gate both EQ actions.
 
+Save edited copy accepts one operation during an automatic device read.
+The source editor stays open until the service confirms the submitted copy.
+Private X11 and Wayland verify that duplicate clicks create one copy and
+the original remains active.
+
 The published 0.53.0 files passed digest verification, and its AppImage
 passed a generated idle and active microphone upgrade to the local 0.54.0
 candidate. [0.53.0 acceptance](research/2026-12-15-0.53.0-release-acceptance.md).

@@ -165,7 +165,7 @@ impl App {
             }
             if ui
                 .add_enabled(
-                    self.editor.dirty && self.pending == 0 && self.copy_save.is_none(),
+                    self.can_save_edited_copy(),
                     egui::Button::new("Save edited copy"),
                 )
                 .clicked()
