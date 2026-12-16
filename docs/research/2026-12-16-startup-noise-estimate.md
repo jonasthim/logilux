@@ -46,6 +46,29 @@ steady energy across all eight groups restored the recorded-speech results.
 | 0.60 s | `8ac22596d10b167da0aac9ed3d44ad856feff2421df08c2b44b29c1aa24b6d18` |
 | 1.30 s | `913e4ee008598717cab0c743f74e24da6c628d93edbfbe070f6aa09b5a96f6e1` |
 
+## Capture on the regular PipeWire input
+
+The private server ran PipeWire 1.6.12 and WirePlumber 0.5.21 with hardware
+monitors disabled and the policy from the checksum-verified 0.61.0 Debian
+package. The comparison used the released application and DSP from that
+package, then the candidate application and DSP. Each saved preset started
+on the original 48 kHz stereo input. A PulseAudio client recorded it while
+the fixture paced the same speech samples into a FIFO. Start, recording and
+Stop preserved the source list and used the original input throughout.
+
+| Preset and leading silence | Worst channel, first 500 ms, 0.61.0 / candidate | Worst channel, full capture, 0.61.0 / candidate |
+| --- | --- | --- |
+| Warm and Vintage, 1.30 s | 57.51% / 0.76% | 4.49% / 0.03% |
+| AM, 0.25 s | 24.94% / 6.42% | 18.74% / 1.90% |
+| AM, 1.30 s | 90.95% / 4.28% | 12.75% / 0.28% |
+
+These are aligned RMS errors relative to the same guarded native reference.
+The live captures differed from their respective offline Rust renders by
+up to 1.85% across the full recording. This includes the live transport and
+startup boundary in the measurement. The candidate also passed all 12
+compiled LADSPA tests and the private service test for mono and stereo
+source and graph rates, including fallback on a 12 kHz graph.
+
 ## Early room noise
 
 The existing startup and calibrated mute-and-return tests pass with the
@@ -60,9 +83,10 @@ measurements, including the 0.20–0.40 second window.
 | Quiet white noise | 0.225 / 0.413 | 0.212 / 0.212 |
 | Filtered noise | 0.634 / 0.706 | 0.557 / 0.556 |
 | Fan-like noise | 0.734 / 0.773 | 0.671 / 0.670 |
-| Strongly filtered fan-like noise | 0.817 / 0.828 | 0.788 / 0.787 |
+| Strongly filtered fan-like noise | 0.817 / 0.890 | 0.788 / 0.788 |
 | Hum with background noise | 0.937 / 0.949 | 0.879 / 0.878 |
 
-The checks cover offline inputs at a fixed 48 kHz rate and settings. The
-audibility of the extra early background and behavior on a physical
-microphone need further acceptance before release.
+The early quiet white noise rose from −60.92 to −55.65 dBFS RMS. The
+strongly filtered fan rose from −40.73 to −39.98 dBFS over the same window.
+Both room-noise runs used the same deterministic PCM and settings at 48 kHz.
+Listening and physical microphone acceptance are still open.
