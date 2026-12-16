@@ -5272,6 +5272,23 @@ idle service started by the published 0.53.0 AppImage.
 [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49567659676/job/152624281497) ·
 [AppImage upgrade evidence](research/2026-12-15-0.54.0-private-rehearsal.md#publish-the-new-service-socket-during-a-concurrent-idle-upgrade).
 
+## Support deeply nested service state directories
+
+The 0.63.0 package preview could not start the service when the socket path
+inside a custom state directory exceeded Linux's Unix socket address limit.
+The development service binds through an open directory descriptor for long
+paths and publishes the socket inside the selected state directory. Clients
+connect through the validated socket descriptor for those paths. The startup
+probe uses a nonblocking connection and only removes a same-owner socket
+when it refuses a connection and still has the same inode. A missing
+descriptor alias reports an error while the service path exists. The CLI
+integration test verifies profile creation, socket permissions and the same
+saved profile after Stop and restart. It also checks cleanup on the second
+Stop.
+On an isolated X11 desktop, the development build loaded the Gear inventory
+through a 219-byte socket path. A profile saved through the CLI survived a
+service restart from that directory.
+
 ## Verify the published 0.54.0 release
 
 All nine public downloads matched their published SHA-256 digests. The stable
