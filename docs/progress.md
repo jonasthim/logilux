@@ -821,6 +821,15 @@ surround fixture holds a camera read during a switch from 5.1 to 7.1.
 The public 0.61.0 AppImage dropped the start click in that overlap.
 The corrected application sends the 7.1 start after the read returns.
 
+## Wait for the new playback output in the desktop fixture
+
+The output identity check now waits for the replacement inventory after
+Stop EQ. A controlled delay reproduced the hosted X11 failure with the
+public 0.65.0 AppImage. The updated assertion passed all 37 commands on
+X11 and Wayland. Both runs verified two Start and two Stop requests. Each
+Start still named the expected output and carried its exact PipeWire index
+and serial. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49843977962/job/153591810088).
+
 ## Bind playback EQ to the observed output
 
 Start checks the PipeWire output identity shown in Headphones before
@@ -1227,6 +1236,15 @@ direct audio setup shortcut. X11 and Wayland verified the stopped state. The
 installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
+
+## Retry Ubuntu audio-builder package acquisition
+
+The release package preview failed while Ubuntu's mirror served an index
+whose size differed from the signed metadata. The Ubuntu audio builders
+now use the existing bounded index and package-download retry helper.
+A controlled APT status-100 check verified that each acquisition phase
+retried and final installation ran once.
+[Hosted build failure](https://github.com/jonasthim/logilux/actions/runs/49846689911/job/153594609751).
 
 ## Give each package validation target its own release job
 

@@ -177,7 +177,7 @@ jobs:
           key: linux-release-ubuntu22-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - name: Verify native audio with generated signals in an isolated server
         run: |
-          docker build -t logilux-audio-qa - < tests/containers/audio-ubuntu22.Containerfile
+          docker build -t logilux-audio-qa -f tests/containers/audio-ubuntu22.Containerfile scripts
           mkdir -p target/private-audio-ci
           docker run --rm --network=none \
             -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
@@ -206,7 +206,7 @@ jobs:
       - name: Verify the identical compiled audio clients on Ubuntu and Arch
         run: |
           for stack in ubuntu26 arch; do
-            docker build -t "logilux-audio-$stack-qa" - < "tests/containers/audio-$stack.Containerfile"
+            docker build -t "logilux-audio-$stack-qa" -f "tests/containers/audio-$stack.Containerfile" scripts
             mkdir -p "target/private-audio-$stack-ci"
             docker run --rm --network=none \
               -e LOGILUX_QA_ISOLATED_CONTAINER=1 \
