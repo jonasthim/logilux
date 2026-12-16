@@ -871,7 +871,7 @@ impl App {
                                 if (self.editor.dirty || self.camera_live.has_history())
                                     && ui
                                         .add_enabled(
-                                            self.foreground_idle(),
+                                            self.can_discard_profile(),
                                             egui::Button::new("Discard"),
                                         )
                                         .clicked()

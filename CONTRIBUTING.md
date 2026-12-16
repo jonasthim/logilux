@@ -137,10 +137,11 @@ python3 tests/webcam_preview_acceptance.py --backend x11
 python3 tests/webcam_preview_acceptance.py --backend wayland
 ```
 
-Each backend runs nine cases: core, compact-controls, recovery, late-reply,
-navigation-only and close-only late replies, no-profile, unread/empty-controls
-and visibility. `--cases core recovery` selects cases during development.
-Results, logs and synthetic images stay under `target/webcam-preview-ui-*`.
+Both backends cover core preview, compact controls, recovery, reconnect, late
+replies, preview without a profile or readable controls, and window visibility.
+Wayland also verifies capture release when its private compositor stops issuing
+redraws. `--cases core recovery` selects cases during development. Results, logs
+and synthetic images stay under `target/webcam-preview-ui-*`.
 Use `--out-root target/packaged-preview` to keep packaged-binary evidence separate.
 The camera owner-death fixture explicitly survives an unrelated HUP/CONT before
 testing the production pre-exec guard; exact SIGKILL and reaping remain required.

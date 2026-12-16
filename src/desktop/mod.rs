@@ -388,8 +388,13 @@ impl App {
             || self.delete_macro.is_some()
             || self.close_requested
     }
+    fn can_discard_profile(&self) -> bool {
+        // A camera restore can wait for an in-flight preview write to finish.
+        self.foreground_idle() || self.camera_live.busy()
+    }
+
     pub(super) fn discard_profile(&mut self) {
-        if self.foreground_idle() || self.camera_live.busy() {
+        if self.can_discard_profile() {
             self.begin_camera_restore(camera_live::AfterRestore::Discard);
             if self.camera_live.take_finished().is_some() {
                 self.editor.discard();
@@ -1439,8 +1444,10 @@ impl eframe::App for App {
         {
             self.capture_assignment_keys(ctx);
         }
+        let now = std::time::Instant::now();
+        self.preview.stop_without_redraw(now);
         self.reconcile_camera_preview(ctx);
-        self.drive_camera_live(ctx, std::time::Instant::now());
+        self.drive_camera_live(ctx, now);
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if ui

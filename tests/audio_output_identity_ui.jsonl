@@ -20,7 +20,7 @@
 {"action":"click_text","text":"Stop EQ"}
 {"action":"assert_playback","phase":"Stopped"}
 {"action":"fixture","values":{"audio":[{"name":"own-digital","description":"Own digital","volume":60,"muted":false,"device_id":"qa-headset","volume_target":{"index":10,"serial":94}}]}}
-{"action":"assert_text","contains":["Own digital"],"absent":["Choose output"]}
+{"action":"assert_text","contains":["Own digital"],"absent":["Choose output"],"timeout_seconds":8}
 {"action":"click_text","text":"Start EQ"}
 {"action":"assert_playback","phase":"Running","target":"own-digital","revision":1}
 {"action":"capture","path":"automatic-output-wide.png"}

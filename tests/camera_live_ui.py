@@ -2,7 +2,7 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain']
+CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
@@ -24,6 +24,25 @@ if args.case=='core':
   discard,original,{'action':'wait','seconds':.4},
   {'action':'assert_camera_pixels','path':'camera-live-restored.png'},
   {'action':'assert_text','contains':['Stop preview','Changes preview immediately']},*stop]
+elif args.case=='discard-inflight':
+ commands += [
+  {'action':'click_text','text':'Brightness','offset':[219,0],'hold_before_release':.15},
+  hardware,
+  {'action':'locate_text','text':'Contrast','offset':[226,0],'remember_as':'contrast'},
+  {**discard,'action':'locate_text','remember_as':'discard'},
+  {'action':'hold','ops':['SetCameraControl']},
+  {'action':'click_last_text_target','target':'contrast','hold_before_release':.08},
+  {'action':'assert_ops','sequence':[],'counts':{'SetCameraControl':2}},
+  {'action':'assert_camera_writes','count':1},
+  {'action':'click_last_text_target','target':'discard','hold_before_release':.08},
+  {'action':'capture','path':'camera-discard-during-write.png'},
+  {'action':'release'},
+  {'action':'assert_capture_text','path':'camera-discard-during-write.png','contains':['Restore camera before discarding']},
+  original,{'action':'assert_camera_hardware','id':9963777,'value':128},
+  {'action':'assert_camera_writes','count':4},
+  {'action':'assert_ops','sequence':[],'counts':{'SetCameraControl':4,'SaveProfile':0,'ApplyDevice':0}},
+  *stop,
+ ]
 elif args.case in ('rejected','uncertain'):
  mode='reject' if args.case=='rejected' else 'uncertain'
  commands += [{'action':'camera_live_fixture','mode':mode},drag,
