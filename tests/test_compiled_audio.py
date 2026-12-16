@@ -21,7 +21,7 @@ class CompiledGate(unittest.TestCase):
                     continue
                 path = deps / suite
                 names = (compiled_audio.EXPECTED_IN_PLACE.get(suite, []) if in_place
-                         else compiled_audio.EXPECTED[suite])
+                         else compiled_audio.EXPECTED.get(suite, []))
                 if playback_recovery is not None:
                     names = ([compiled_audio.PLAYBACK_RECOVERY[playback_recovery]]
                              if suite == 'playback_service' else [])
@@ -29,7 +29,12 @@ class CompiledGate(unittest.TestCase):
                 run_output = output or f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
                 path.write_text('#!/usr/bin/env python3\nimport sys\nprint(' + repr(listing) + " if '--list' in sys.argv else " + repr(run_output) + ')\n')
                 path.chmod(0o700)
-                target = {'kind': ['lib'], 'name': 'logilux'} if suite == 'linked_audio_profiles' else {'kind': ['test'], 'name': suite}
+                if suite == 'linked_audio_profiles':
+                    target = {'kind': ['lib'], 'name': 'logilux'}
+                elif suite == compiled_audio.RETIREMENT_SUITE:
+                    target = {'kind': ['bin'], 'name': 'logilux-audio'}
+                else:
+                    target = {'kind': ['test'], 'name': suite}
                 artifacts.append({'reason': 'compiler-artifact', 'target': target, 'profile': {'test': True}, 'executable': str(path)})
             for executable in ('logilux', 'logilux-audio'):
                 (root / 'debug' / executable).write_bytes(b'owned fixture')
@@ -78,7 +83,7 @@ class CompiledGate(unittest.TestCase):
         receipts = [json.loads(line) for line in result.stdout.splitlines()
                     if line.startswith('{"suite":')]
         self.assertCountEqual([row['suite'] for row in receipts],
-                              ['playback_route', 'playback_service', 'voice_route'])
+                              ['playback_route', 'playback_service', 'voice_route', compiled_audio.RETIREMENT_SUITE])
 
     def test_each_playback_recovery_case_uses_its_own_policy_fixture(self):
         fallback = self.run_stub(None, playback_recovery='stereo')

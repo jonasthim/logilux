@@ -166,6 +166,14 @@ still end before cleanup succeeds. The native package check now inspects the
 Stop response before trying to start again and prints private audio logs on
 failure.
 
+A deterministic test on the private PipeWire server disables the first
+listener, stores a receipt and invokes the real retirement verifier. The
+verifier rereads the matching receipt before its deadline. Absent and
+mismatched receipts hit the same deadline without confirming retirement.
+The original helper timed out with the matching receipt stored in the test.
+The candidate passed on Ubuntu 26.04 and CachyOS. The compiled in-place
+audio gate runs this case with WirePlumber.
+
 The candidate helper passed the full forced and unforced graph-rate checks,
 including WirePlumber restart. Under contention, 91 of 96 focused runs
 reached Stop and all 91 reported retirement. Three complete runs restored dry
