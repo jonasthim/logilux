@@ -949,14 +949,29 @@ struct CaptureLink {
 struct CaptureLinkState {
     source: u32,
     active_destination: Option<u32>,
+    removed: bool,
+}
+
+impl CaptureLinkState {
+    fn active_destination_for(&self, link: Option<&CaptureLink>, serial: u64) -> Option<u32> {
+        link.filter(|link| link.serial == serial)?;
+        self.active_destination
+    }
 }
 
 struct CaptureLinkBinding {
     proxy: *mut pw::pw_proxy,
     hook: Box<spa::spa_hook>,
     state: Box<CaptureLinkState>,
-    serial: u64,
+    proxy_hook: Box<spa::spa_hook>,
 }
+
+static CAPTURE_PROXY_EVENTS: pw::pw_proxy_events = {
+    let mut events: pw::pw_proxy_events = unsafe { zeroed() };
+    events.version = pw::PW_VERSION_PROXY_EVENTS;
+    events.removed = Some(capture_link_removed);
+    events
+};
 
 static CAPTURE_LINK_EVENTS: pw::pw_link_events = pw::pw_link_events {
     version: pw::PW_VERSION_LINK_EVENTS,
@@ -984,16 +999,21 @@ impl CaptureLinkBinding {
             state: Box::new(CaptureLinkState {
                 source: link.source,
                 active_destination: None,
+                removed: false,
             }),
-            serial: link.serial,
+            proxy_hook: Box::new(unsafe { zeroed() }),
         };
+        let data = (&mut *binding.state as *mut CaptureLinkState).cast();
+        unsafe {
+            pw::pw_proxy_add_listener(
+                binding.proxy,
+                &mut *binding.proxy_hook,
+                &CAPTURE_PROXY_EVENTS,
+                data,
+            );
+        }
         ffi::checked(unsafe {
-            ffi::link_listen(
-                proxy,
-                &mut *binding.hook,
-                &CAPTURE_LINK_EVENTS,
-                (&mut *binding.state as *mut CaptureLinkState).cast(),
-            )?
+            ffi::link_listen(proxy, &mut *binding.hook, &CAPTURE_LINK_EVENTS, data)?
         })?;
         Ok(binding)
     }
@@ -1002,10 +1022,17 @@ impl CaptureLinkBinding {
 impl Drop for CaptureLinkBinding {
     fn drop(&mut self) {
         unsafe {
+            ffi::remove_hook(&mut self.proxy_hook);
             ffi::remove_hook(&mut self.hook);
             pw::pw_proxy_destroy(self.proxy);
         }
     }
+}
+
+unsafe extern "C" fn capture_link_removed(data: *mut c_void) {
+    let state = unsafe { &mut *data.cast::<CaptureLinkState>() };
+    state.removed = true;
+    state.active_destination = None;
 }
 
 unsafe extern "C" fn capture_link_info(data: *mut c_void, info: *const pw::pw_link_info) {
@@ -1013,6 +1040,9 @@ unsafe extern "C" fn capture_link_info(data: *mut c_void, info: *const pw::pw_li
         && info.change_mask & u64::from(pw::PW_LINK_CHANGE_MASK_STATE) != 0
     {
         let state = unsafe { &mut *data.cast::<CaptureLinkState>() };
+        if state.removed {
+            return;
+        }
         state.active_destination = (info.output_node_id == state.source
             && info.state == pw::pw_link_state_PW_LINK_STATE_ACTIVE)
             .then_some(info.input_node_id);
@@ -1033,7 +1063,7 @@ struct Session {
     metadata_serial: Option<u64>,
     profiler_loaded: bool,
     graph_clock: Option<(u64, GraphClock)>,
-    capture_bindings: HashMap<u32, CaptureLinkBinding>,
+    capture_bindings: HashMap<(u32, u64), CaptureLinkBinding>,
     core_hook: Box<spa::spa_hook>,
     registry_hook: Box<spa::spa_hook>,
     node_hook: Box<spa::spa_hook>,
@@ -1148,25 +1178,31 @@ fn pipewire_peer(socket: &UnixStream) -> Option<direct_journal::PipeWirePeer> {
 impl Session {
     fn capture_linked(&self) -> bool {
         self.state.playing
-            && self.capture_bindings.values().any(|binding| {
-                binding.state.active_destination.is_some_and(|destination| {
-                    !self.state.setup_capture_nodes.contains(&destination)
+            && self
+                .capture_bindings
+                .iter()
+                .any(|(&(id, serial), binding)| {
+                    binding
+                        .state
+                        .active_destination_for(self.state.capture_links.get(&id), serial)
+                        .is_some_and(|destination| {
+                            !self.state.setup_capture_nodes.contains(&destination)
+                        })
                 })
-            })
     }
 
     fn watch_capture_links(&mut self) {
         let links = &self.state.capture_links;
-        self.capture_bindings.retain(|id, previous| {
-            links
-                .get(id)
-                .is_some_and(|link| link.serial == previous.serial)
-        });
+        // A global can disappear before the server processes its queued bind.
+        // Keep the proxy until the server confirms removal so Drop cannot send
+        // a destroy for a resource that was never created.
+        self.capture_bindings
+            .retain(|_, binding| !binding.state.removed);
         if let Some((source, _)) = self.state.target {
             for (&id, &link) in links {
                 if link.source == source
                     && let std::collections::hash_map::Entry::Vacant(slot) =
-                        self.capture_bindings.entry(id)
+                        self.capture_bindings.entry((id, link.serial))
                     && let Ok(binding) = CaptureLinkBinding::new(self.registry, id, link)
                 {
                     slot.insert(binding);
@@ -1207,6 +1243,8 @@ impl Session {
 
     fn verify_microphone_retirement(&mut self) -> Result<()> {
         const UNRETIRED: &str = "WirePlumber has not retired the Logilux microphone lease";
+        const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(80);
+        let mut next_snapshot = Instant::now() + SNAPSHOT_INTERVAL;
         while Instant::now() < self.deadline {
             self.watch_metadata(self.state.retirement_policy)?;
             self.sync().map_err(|error| match error {
@@ -1218,6 +1256,13 @@ impl Session {
                 && self.state.retirement_confirmed
             {
                 return Ok(());
+            }
+            let now = Instant::now();
+            if now >= next_snapshot {
+                // An older PipeWire server can miss a metadata notification.
+                // The next bind reads the stored acknowledgement on the same core.
+                self.unbind_metadata();
+                next_snapshot = now + SNAPSHOT_INTERVAL;
             }
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -2387,6 +2432,89 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires tests/private_audio.py with the isolated WirePlumber policy"]
+    fn retirement_rereads_only_the_matching_stored_receipt() {
+        assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
+        assert_eq!(
+            std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+            Ok("1")
+        );
+        let runtime = std::env::var("PIPEWIRE_RUNTIME_DIR").unwrap();
+        assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
+        assert_eq!(
+            std::env::var("PIPEWIRE_REMOTE").as_deref(),
+            Ok("pipewire-0")
+        );
+        let socket = Path::new(&runtime).join("pipewire-0");
+        let graph = Uuid::new_v4();
+        for (published, expected) in [
+            (Some(graph), true),
+            (Some(Uuid::new_v4()), false),
+            (None, false),
+        ] {
+            // Keep the first listener's callback table alive until its binding is reaped.
+            let mut hidden_updates = Box::new(pw::pw_metadata_events {
+                version: pw::PW_VERSION_METADATA_EVENTS,
+                property: None,
+            });
+            let effect = Effect {
+                name: "logilux-retirement-qa".into(),
+                serial: u64::MAX,
+                graph,
+                kind: Kind::Microphone(SourceLayout::AuxMono),
+                expected: Vec::new(),
+                meter: false,
+                receipt_required: true,
+            };
+            let mut session = connect_effect(effect, false, None, Some(&socket)).unwrap();
+            let key = format!("logilux.mic.retired.{}", Uuid::new_v4().simple());
+            session.state.retirement_key = Some(CString::new(key.as_str()).unwrap());
+            session.sync().unwrap();
+            assert!(session.state.retirement_policy.is_some());
+            std::mem::swap(&mut session.metadata_events, &mut hidden_updates);
+            session
+                .watch_metadata(session.state.retirement_policy)
+                .unwrap();
+            session.sync().unwrap();
+            if let Some(published) = published {
+                let result = std::process::Command::new("pw-metadata")
+                    .args([
+                        "-n",
+                        MICROPHONE_RETIREMENT_MARKER,
+                        "0",
+                        &key,
+                        &published.simple().to_string(),
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(result.status.success(), "{result:?}");
+                let stored = std::process::Command::new("pw-metadata")
+                    .args(["-n", MICROPHONE_RETIREMENT_MARKER, "0", &key])
+                    .output()
+                    .unwrap();
+                assert!(stored.status.success(), "{stored:?}");
+                assert!(
+                    String::from_utf8_lossy(&stored.stdout)
+                        .contains(&published.simple().to_string())
+                );
+                session.sync().unwrap();
+            }
+            assert!(!session.state.retirement_confirmed);
+            std::mem::swap(&mut session.metadata_events, &mut hidden_updates);
+            session.deadline = Instant::now() + Duration::from_millis(650);
+            let result = session.verify_microphone_retirement();
+            if expected {
+                result.unwrap();
+                assert!(Instant::now() < session.deadline);
+            } else {
+                assert!(
+                    matches!(result, Err(Error::Unavailable(message)) if message.contains("has not retired"))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn full_microphone_readback_requires_the_pipewire_props_buffer_fix() {
         for version in ["0.3.48", "1.6.2", "1.6.8", "1.6", "", "1.6.invalid"] {
             assert!(!supports_microphone_readback(version), "{version}");
@@ -2415,10 +2543,51 @@ mod tests {
     }
 
     #[test]
+    fn reused_link_id_ignores_the_previous_binding_while_awaiting_removal() {
+        let global_id = 42;
+        let selected_source = 11;
+        let original = CaptureLink {
+            source: selected_source,
+            version: 3,
+            serial: 100,
+        };
+        let mut links = HashMap::from([(global_id, original)]);
+        let existing = CaptureLinkState {
+            source: selected_source,
+            active_destination: Some(20),
+            removed: false,
+        };
+        assert_eq!(
+            existing.active_destination_for(links.get(&global_id), original.serial),
+            Some(20)
+        );
+
+        let replacement = CaptureLink {
+            serial: 101,
+            ..original
+        };
+        links.insert(global_id, replacement);
+        // PipeWire has announced the replacement before acknowledging removal of the old proxy.
+        assert_eq!(
+            existing.active_destination_for(links.get(&global_id), original.serial),
+            None
+        );
+        let current = CaptureLinkState {
+            active_destination: Some(21),
+            ..existing
+        };
+        assert_eq!(
+            current.active_destination_for(links.get(&global_id), replacement.serial),
+            Some(21)
+        );
+    }
+
+    #[test]
     fn activity_uses_only_an_active_link_from_the_selected_source() {
         let mut capture = CaptureLinkState {
             source: 11,
             active_destination: None,
+            removed: false,
         };
         let mut info: pw::pw_link_info = unsafe { zeroed() };
         info.output_node_id = 11;
@@ -2438,6 +2607,15 @@ mod tests {
 
         info.output_node_id = 12;
         info.state = pw::pw_link_state_PW_LINK_STATE_ACTIVE;
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, None);
+
+        info.output_node_id = 11;
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, Some(20));
+        unsafe { capture_link_removed(data) };
+        assert!(capture.removed);
+        assert_eq!(capture.active_destination, None);
         unsafe { capture_link_info(data, &info) };
         assert_eq!(capture.active_destination, None);
     }

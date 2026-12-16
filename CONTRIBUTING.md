@@ -256,6 +256,13 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
   --expect-wireplumber-restart -- python3 tests/microphone_graph_recovery.py "$audio_build/logilux"
 ```
 
+The Ubuntu 26.04 package check asserts that Stop clears the microphone status
+and meter before switching the generated graph from 96 to 48 kHz. If the check
+fails, its log includes the private PipeWire and WirePlumber output alongside
+the test traceback. The Arch in-place audio gate also disables the first
+retirement listener and verifies that the helper reads the stored receipt.
+The same test checks that absent and mismatched receipts time out.
+
 The direct microphone desktop fixture checks that the meter follows live
 status and that the faster requests stop outside the page and after Stop. A
 meter request advances the fixture's generated sample, and subsequent full

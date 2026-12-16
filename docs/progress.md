@@ -8,6 +8,14 @@ readback, approval replay and exact restoration through hidraw on three
 Linux kernels. A lost Begin reply still allows verified backups after a
 daemon restart. The write gate survives HID rebinds, and expired preparation
 sends no flash requests. Physical write acceptance is pending. [Onboard write evidence](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service).
+## Publish and verify 0.60.0
+
+All six package jobs and the public download check passed. The stable Debian
+package kept an active recording on its regular input through the 0.59.0
+upgrade, and the same recorder picked up the new service's effects. The
+product page resolved all four download buttons to 0.60.0.
+[0.60.0 release acceptance](research/2026-12-16-0.60.0-release-acceptance.md).
+
 ## Rehearse the 0.60.0 package upgrade
 
 On Ubuntu 26.04, the active 0.59.0 service kept Robot on the same regular
@@ -88,6 +96,14 @@ starts after the public checks pass. The verifier compared every public
 0.57.0 download with the original workflow artifact without GitHub credentials.
 [Release download verification](releases/README.md#recover-publication-from-a-verified-build).
 
+## Verify microphone Stop after a lost PipeWire notification
+
+On stock Ubuntu 26.04, the helper can reread WirePlumber's retirement receipt
+when PipeWire 1.6.2 misses the update. The original core, lease and DSP checks
+still apply. Package validation now surfaces a failed Stop before attempting
+another Start.
+[Missed retirement notification verification](research/2026-12-16-pipewire-microphone-readback.md#recover-a-missed-retirement-notification).
+
 ## Verify microphone meter samples and onboard profile refreshes
 
 The private microphone fixture now generates its next sample in response to a
@@ -149,6 +165,15 @@ verified the processed signal, unchanged defaults and removal on Stop. The
 private PipeWire 1.6.12 test verified direct processing and recovery through
 a WirePlumber restart while retaining the original recorder.
 [Microphone readback verification](research/2026-12-16-pipewire-microphone-readback.md).
+
+## Verify the combined microphone startup and Stop changes
+
+The combined build passed the retained-recorder graph suite on CachyOS and
+Ubuntu 26.04, including WirePlumber restart. With repeated recorder changes
+under CPU contention, Ubuntu passed all 24 candidate runs. The public
+0.60.0 package reported three Stop failures in 24 runs with the same
+fixture.
+[Combined microphone verification](research/2026-12-16-combined-microphone-recovery.md).
 
 ## Verify Dilla on the regular microphone with stock PipeWire 1.6.2
 
@@ -540,6 +565,14 @@ The profile switch fixture now locates **Save and switch** before holding
 the background read. It captures the pending dialog during the hold and
 checks the captured text after releasing the read. The duplicate click and
 single-save assertion still run. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49542028326/job/152538815331).
+
+## Keep microphone capture links valid during startup
+
+Retired capture-link proxies now wait for PipeWire's removal event. A late
+reply about an observation link no longer reports a failure for the selected
+microphone. Private Ubuntu 26.04 checks covered starting and stopping the
+original stream, rapid recorder turnover and a WirePlumber restart.
+[Capture-link lifetime verification](research/2026-12-13-microphone-graph-recovery.md#keep-capture-link-proxies-until-server-removal).
 
 ## Keep microphone setup buffers moving during control checks
 

@@ -56,13 +56,15 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
     'service::tests::manual_microphone_start_rejects_a_replacement_with_the_same_name',
     'service::tests::linked_playback_switches_live_audio_without_recreating_route_and_restores',
  ]}
-SUITES = tuple(EXPECTED)
+RETIREMENT_SUITE = 'microphone_retirement'
+SUITES = (*EXPECTED, RETIREMENT_SUITE)
 PLAYBACK_RECOVERY = {
     'stereo': 'direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart',
     'surround-51': 'direct_surround_51_recovers_the_last_applied_curve_after_policy_restart',
     'surround-71': 'direct_surround_71_recovers_the_last_applied_curve_after_policy_restart',
 }
 EXPECTED_IN_PLACE = {
+    RETIREMENT_SUITE: ['native_audio::effect_controls::tests::retirement_rereads_only_the_matching_stored_receipt'],
     'playback_route': ['direct_eq_stops_on_output_replacement_and_allows_explicit_retry'],
     'playback_service': [
         'service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output',
@@ -116,7 +118,9 @@ def main():
             continue
         if target.get('kind') == ['lib'] and name == 'logilux' and row.get('profile', {}).get('test'):
             name = 'linked_audio_profiles'
-        elif target.get('kind') != ['test'] or name not in SUITES or name == 'linked_audio_profiles':
+        elif target.get('kind') == ['bin'] and name == 'logilux-audio' and row.get('profile', {}).get('test'):
+            name = RETIREMENT_SUITE
+        elif target.get('kind') != ['test'] or name not in EXPECTED or name == 'linked_audio_profiles':
             continue
         assert name not in binaries, ('Duplicate compiled test', name)
         path = Path(row['executable'])
