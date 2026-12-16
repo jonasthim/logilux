@@ -113,7 +113,7 @@ fn run() -> Result<()> {
             .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
     {
         println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|firmware-install|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nfirmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm: install the offered firmware through fwupd\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop | authorize-text | text-status | revoke-text\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|firmware-install|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nprobe [DEVICE_ID]: read headset or HID++ controls, selecting by ID when several endpoints are present\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nfirmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm: install the offered firmware through fwupd\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop | authorize-text | text-status | revoke-text\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         );
         return Ok(());
     }
@@ -183,12 +183,7 @@ fn run() -> Result<()> {
         state_directory()?
     };
     let command = args.first().map(String::as_str).unwrap_or("gui");
-    if args.len() > 1
-        && matches!(
-            command,
-            "daemon" | "devices" | "doctor" | "gui" | "probe" | "stop"
-        )
-    {
+    if args.len() > 1 && matches!(command, "daemon" | "devices" | "doctor" | "gui" | "stop") {
         return Err(Error::Protocol(format!(
             "Usage: logilux {command} [--state-dir DIR]"
         )));
@@ -218,6 +213,11 @@ fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&controls)?);
         }
         "probe" => {
+            let requested = match args.as_slice() {
+                [_] => None,
+                [_, id] if !id.is_empty() && id.len() <= 4096 => Some(id.as_str()),
+                _ => return Err(Error::Protocol("Usage: logilux probe [DEVICE_ID]".into())),
+            };
             ensure_service(&state)?;
             let client = Client::new(&state);
             let Response::Snapshot(snapshot) = client.request(Request::Snapshot)? else {
@@ -228,8 +228,16 @@ fn run() -> Result<()> {
                 .iter()
                 .filter(|d| d.usb_id == "046d:0af7" || d.hidpp.is_some())
                 .collect();
-            let device=if let Some(id)=args.get(1){eligible.into_iter().find(|d|&d.id==id)}else if eligible.len()==1{Some(eligible[0])}else{None}
-                .ok_or_else(||Error::Unavailable("Choose a device ID from devices; probe requires an explicit ID when several endpoints are present".into()))?;
+            let device = match (requested, eligible.as_slice()) {
+                (Some(id), _) => eligible.iter().copied().find(|device| device.id == id),
+                (None, [device]) => Some(*device),
+                _ => None,
+            }
+            .ok_or_else(|| {
+                Error::Unavailable(
+                    "Choose a device ID from devices; probe requires an explicit ID when several endpoints are present".into(),
+                )
+            })?;
             let response = client.request(Request::ProbeDevice {
                 device_id: device.id.clone(),
             })?;

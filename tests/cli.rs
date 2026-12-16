@@ -62,6 +62,8 @@ fn help_and_invalid_commands_do_not_create_profile_state() {
         &["profiles", "create"][..],
         &["profiles", "list", "extra"][..],
         &["macros", "unknown"][..],
+        &["probe", ""][..],
+        &["probe", "fixture-receiver", "extra"][..],
         &["stop", "--state-dir", "unused"][..],
     ] {
         let output = invoke(args);
@@ -132,6 +134,118 @@ fn camera_cli_rejects_an_unknown_id_and_extra_arguments_without_creating_state()
         assert!(error.contains(message), "{error}");
         assert!(!state.exists());
     }
+}
+
+#[test]
+fn probe_cli_sends_a_read_for_the_explicit_receiver() {
+    use logilux::protocol::{BUILD_VERSION, Request, Snapshot, VERSION, WireRequest};
+    use std::{
+        fs,
+        io::{BufRead, BufReader, Write},
+        os::unix::{fs::PermissionsExt, net::UnixListener},
+    };
+
+    let state = tempfile::tempdir().unwrap();
+    fs::set_permissions(state.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = state.path().join("service.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let worker = std::thread::spawn(move || {
+        let devices = ["fixture-first-receiver", "fixture-selected-receiver"].map(|id| {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": "Synthetic receiver", "kind": "HEADSET",
+                "model_id": "fixture", "usb_id": "046d:0af7",
+                "status": "Detected", "capabilities": []
+            }))
+            .unwrap()
+        });
+        let snapshot = Snapshot {
+            devices: devices.into(),
+            ..Default::default()
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (mut stream, _) = match listener.accept() {
+                Ok(connection) => connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "CLI did not send the probe request"
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                Err(error) => panic!("{error}"),
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).unwrap() == 0 {
+                continue;
+            }
+            let wire: WireRequest = serde_json::from_str(&line).unwrap();
+            let result = match &wire.request {
+                Request::ServiceInfo => serde_json::json!({"ServiceInfo": {
+                    "build_version": BUILD_VERSION, "protocol_version": VERSION,
+                    "voice_active": false, "macro_active": false
+                }}),
+                Request::Snapshot => serde_json::json!({"Snapshot": snapshot}),
+                Request::ProbeDevice { device_id } => {
+                    assert_eq!(device_id, "fixture-selected-receiver");
+                    serde_json::json!({"HeadsetState": {
+                        "device_id": device_id, "state": {
+                            "battery": 73, "charging": false, "sidetone": 40,
+                            "sleep_minutes": 15, "diagnostics": [], "onboard_eq": null
+                        }
+                    }})
+                }
+                request => panic!("Unexpected request: {request:?}"),
+            };
+            writeln!(
+                stream,
+                "{}",
+                serde_json::json!({
+                    "version": wire.version, "id": wire.id, "service_version": BUILD_VERSION,
+                    "result": {"Ok": result}
+                })
+            )
+            .unwrap();
+            if matches!(wire.request, Request::ProbeDevice { .. }) {
+                break;
+            }
+        }
+    });
+    let probe = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .arg("probe")
+            .args(args)
+            .arg("--state-dir")
+            .arg(state.path())
+            .output()
+            .unwrap()
+    };
+    for args in [&[][..], &["fixture-selected"][..]] {
+        let output = probe(args);
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("Choose a device ID"), "{error}");
+    }
+    let output = probe(&["fixture-selected-receiver"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    worker.join().unwrap();
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        response["HeadsetState"]["device_id"],
+        "fixture-selected-receiver"
+    );
+    assert_eq!(response["HeadsetState"]["state"]["battery"], 73);
 }
 
 #[test]
