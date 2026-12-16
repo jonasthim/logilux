@@ -30,7 +30,9 @@ The 0.61.0 implementation disables **Run saved macro** during an automatic
 device read. The candidate accepts the click and starts the usual countdown.
 If the read finishes in time, losing focus still allows one request for the
 saved revision. If the read outlasts the countdown, the editor explains the
-cancellation. Finishing that read later cannot send the expired request.
+cancellation. The worker records when the read finished. A late reply cannot
+send the expired request even if the desktop processes it before checking
+the countdown.
 The added Rust regression failed with 0.61.0's scheduling logic and passed
 with the change. The 31-command fixture passed on both Openbox/X11 and
 Weston/Wayland, including zero playback requests for the slow read and one

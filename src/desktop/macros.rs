@@ -9,6 +9,7 @@ pub(super) struct ScheduledMacro {
     revision: u64,
     profile: Option<uuid::Uuid>,
     start_at: Instant,
+    read_finished_late: bool,
 }
 
 impl App {
@@ -35,7 +36,14 @@ impl App {
                 revision: draft.revision,
                 profile: self.editor.snapshot.selected,
                 start_at: now + MACRO_START_DELAY,
+                read_finished_late: false,
             });
+        }
+    }
+
+    pub(super) fn macro_device_read_completed(&mut self, completed_at: Instant) {
+        if let Some(scheduled) = &mut self.scheduled_macro {
+            scheduled.read_finished_late = completed_at > scheduled.start_at;
         }
     }
 
@@ -68,7 +76,7 @@ impl App {
             self.scheduled_macro = Some(scheduled);
             return Some(remaining.min(Duration::from_secs(1)));
         }
-        if self.automatic.in_flight() {
+        if self.automatic.in_flight() || scheduled.read_finished_late {
             self.notice = Some((
                 "Macro start canceled. A device read was still running. Try again when it finishes."
                     .into(),
@@ -535,7 +543,9 @@ mod tests {
 
     #[test]
     fn countdown_accepts_an_existing_device_read_and_requires_it_to_finish_by_start() {
-        for completes_during_countdown in [true, false] {
+        let early = Duration::from_secs(2);
+        let late = Duration::from_secs(4);
+        for completion in [Some(early), None, Some(late)] {
             let (_state, mut app, requests, replies, definition) = playback_app();
             let camera = add_camera_to_read(&mut app);
             app.automatic_reads(&egui::Context::default());
@@ -555,13 +565,12 @@ mod tests {
             );
             assert!(requests.try_recv().is_err());
 
-            let complete_read = |app: &mut App| {
+            let complete_read = |app: &mut App, elapsed| {
                 replies
-                    .send(worker::Event::Reply {
-                        request: Some(Request::AutomaticReadDevice {
-                            device_id: device_id.clone(),
-                            connection_epoch,
-                        }),
+                    .send(worker::Event::AutomaticReadReply {
+                        device_id: device_id.clone(),
+                        connection_epoch,
+                        completed_at: start + elapsed,
                         result: Ok(Response::CameraControls {
                             device_id: device_id.clone(),
                             connection: "camera-connection".into(),
@@ -571,21 +580,23 @@ mod tests {
                     .unwrap();
                 app.receive();
             };
-            if completes_during_countdown {
-                complete_read(&mut app);
+            if let Some(elapsed) = completion {
+                complete_read(&mut app, elapsed);
             }
             assert_eq!(
-                app.advance_macro_run(start + MACRO_START_DELAY, Some(false), false),
+                app.advance_macro_run(start + late, Some(false), false),
                 None
             );
-            if completes_during_countdown {
+            if completion == Some(early) {
                 assert!(
                     matches!(requests.try_recv().unwrap(), Request::RunMacro { id, expected_revision: Some(3) } if id == definition.id)
                 );
             } else {
                 assert!(requests.try_recv().is_err());
                 assert!(app.notice.as_ref().unwrap().0.contains("device read"));
-                complete_read(&mut app);
+                if completion.is_none() {
+                    complete_read(&mut app, late);
+                }
             }
             app.advance_macro_run(start + MACRO_START_DELAY * 2, Some(false), false);
             assert!(requests.try_recv().is_err());

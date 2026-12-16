@@ -390,8 +390,21 @@ impl App {
     }
     fn receive(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
-            let (request, result) = match event {
-                worker::Event::Reply { request, result } => (request, result),
+            let (request, result, read_completed_at) = match event {
+                worker::Event::Reply { request, result } => (request, result, None),
+                worker::Event::AutomaticReadReply {
+                    device_id,
+                    connection_epoch,
+                    result,
+                    completed_at,
+                } => (
+                    Some(Request::AutomaticReadDevice {
+                        device_id,
+                        connection_epoch,
+                    }),
+                    result,
+                    Some(completed_at),
+                ),
                 worker::Event::DevicesChanged(changes) => {
                     self.topology_pending |=
                         self.readings
@@ -410,6 +423,9 @@ impl App {
             if let Some(ticket) = &automatic {
                 if !self.automatic.owns(ticket) {
                     continue;
+                }
+                if let Some(completed_at) = read_completed_at {
+                    self.macro_device_read_completed(completed_at);
                 }
                 if self.readings.connection_epoch(&ticket.id) != Some(ticket.epoch) {
                     self.automatic
