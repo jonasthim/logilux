@@ -303,6 +303,16 @@ WirePlumber during an active recording and verifies that a saved, unapplied
 change stays pending.
 [Microphone policy restart checks](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
 
+## Resume the microphone when WirePlumber's replacement policy appears
+
+The service begins recovery when the helper sees the required metadata after
+losing the previous policy. Unknown activity still uses the recovery grace
+period. In three 48 kHz Chrome calls, the interval with weak Robot sidebands
+fell from 700–750 ms to 50–150 ms. The PipeWire source and received tracks
+stayed the same. The unit test verifies that the worker retires the old
+lease after the confirmed replacement reply and restores the same settings.
+[Recovery timing](research/2026-12-13-microphone-graph-recovery.md#resume-when-the-replacement-policy-appears).
+
 ## Verify the default input and output after an audio restart
 
 When the previous devices reappear, Logilux checks whether they are still

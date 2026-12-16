@@ -401,8 +401,9 @@ recording path. **Activity unknown** appears while Logilux checks
 the running graph and recording connection. If PipeWire rebuilds the graph
 or WirePlumber restarts while the PipeWire session stays open, Logilux tries
 to restore the applied effects on the same input. It can recover between calls
-and while recording. The development build checks the running rate before
-reattaching effects. Stop cancels recovery. If the graph remains unavailable,
+and while recording. After a WirePlumber restart, the development build starts
+recovery as soon as the replacement audio policy is visible. It checks the
+running rate before reattaching effects. Stop cancels recovery. If the graph remains unavailable,
 Logilux reports the error and offers Start again. After reconnecting a disconnected microphone, choose **Start
 microphone** to apply effects to the new connection. Use **System default**
 if your headset is already the default input. **Bypassed** means apps receive

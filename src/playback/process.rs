@@ -265,6 +265,7 @@ impl AudioHelper {
                 b'0' => Ok(Some(MicrophoneActivity::Idle)),
                 b'1' => Ok(Some(MicrophoneActivity::Processing)),
                 b'2' => Ok(Some(MicrophoneActivity::GraphMissing)),
+                b'3' => Ok(Some(MicrophoneActivity::PolicyReplaced)),
                 _ => Err(Error::Protocol("Invalid microphone activity reply".into())),
             },
             Ok(_) => {

@@ -273,8 +273,9 @@ While the Microphone page is visible, the live readout updates about four
 times a second and yields to queued device and profile actions.
 **Activity unknown** appears while Logilux checks the connection or
 restores the effects graph, including between recordings and after a
-WirePlumber restart. Recovery retries for up to four seconds on the same
-input. Stop stays available in all three states and cancels recovery.
+WirePlumber restart. Once the replacement policy is visible, Logilux begins
+recovery on the same input. It can retry for up to four seconds. Stop stays
+available in all three states and cancels recovery.
 The title bar shows **Virtual mic** when the Microphone page points to
 **Logilux Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture

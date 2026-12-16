@@ -100,6 +100,12 @@ endpoints. [Policy restart verification](research/2026-12-13-microphone-graph-re
 Recovery checks the selected running graph before opening a replacement lease.
 [Automatic rate verification](research/2026-12-13-microphone-graph-recovery.md#wait-for-a-supported-running-rate).
 
+A confirmed replacement WirePlumber policy now triggers microphone recovery
+on the next activity check. In three private 48 kHz Chrome calls, the
+interruption in the Robot effect fell from 700–750 ms to 50–150 ms.
+All three calls kept the same input and received track.
+[Recovery timing](research/2026-12-13-microphone-graph-recovery.md#resume-when-the-replacement-policy-appears).
+
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without
 interrupting the original input. The helper still checks the identity of the
