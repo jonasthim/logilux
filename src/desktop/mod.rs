@@ -125,6 +125,7 @@ struct App {
     pairing_inventory: device_controls::ConnectionRead<device_controls::PairingInventory>,
     pairing_read_visit: Option<(String, u64)>,
     pairing_confirmation: Option<device_controls::PairingConfirmation>,
+    pairing_action_pending: Option<device_controls::PairingConfirmation>,
     pairing_poll_at: Option<std::time::Instant>,
     pairing_cancel_pending: Option<uuid::Uuid>,
     onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
@@ -238,6 +239,7 @@ impl App {
         if firmware_check.is_some() && self.firmware_check_pending.is_some() {
             return;
         }
+        let pairing_action = device_controls::PairingConfirmation::from_request(&request);
         let pairing_cancel = if let Request::PairingCancel { job_id } = &request {
             if self.pairing_cancel_pending == Some(*job_id) {
                 return;
@@ -292,6 +294,9 @@ impl App {
                 && (!self.editor.snapshot.button_macros.is_empty()
                     || self.editor.snapshot.button_restore_pending);
         if self.tx.send(request).is_ok() {
+            if let Some(action) = pairing_action {
+                self.pairing_action_pending = Some(action);
+            }
             if let Some(job_id) = pairing_cancel {
                 self.pairing_cancel_pending = Some(job_id);
             }
@@ -328,6 +333,14 @@ impl App {
         self.editor
             .snapshot
             .firmware_install
+            .as_ref()
+            .is_some_and(|progress| progress.phase.active())
+    }
+
+    fn pairing_active(&self) -> bool {
+        self.editor
+            .snapshot
+            .pairing
             .as_ref()
             .is_some_and(|progress| progress.phase.active())
     }
@@ -585,6 +598,12 @@ impl App {
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
                 }
+            }
+            if matches!(
+                &request,
+                Some(Request::PairingStart { .. } | Request::PairingRemove { .. })
+            ) {
+                self.pairing_action_pending = None;
             }
             if let Some(Request::PairingCancel { job_id }) = &request
                 && self.pairing_cancel_pending == Some(*job_id)
@@ -1338,12 +1357,13 @@ impl App {
             })
             .collect();
         self.automatic.reconcile(&states, now);
-        // Keep the worker free during the macro countdown and the firmware
-        // confirmation gesture. A background read can disable the buttons.
+        // Keep the worker free for confirmations and time-sensitive commands.
         if self.pending > 0
             || self.scheduled_macro.is_some()
             || self.reviewing_firmware_update()
             || self.firmware_install_active()
+            || self.reviewing_pairing()
+            || self.pairing_active()
         {
             return;
         }

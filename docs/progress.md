@@ -603,6 +603,16 @@ terminal took focus. The persistent profile remained in control when set. Restar
 profile, and closing the last Proton window restored the manual selection.
 [Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops).
 
+## Keep receiver pairing usable during automatic device reads
+
+Pairing and unpairing can queue behind one ongoing automatic read. The
+Device page names the queued action until the service responds. Initial
+pairing inventory waits for an idle worker. New automatic reads wait
+during confirmation and active pairing. The X11 and Wayland fixtures
+hold a simulated camera read while confirming each action, then verify
+that the request reaches the service once after the read finishes.
+[Pairing verification](research/2026-12-12-lightspeed-pairing-reference.md#pairing-confirmation-during-automatic-device-reads).
+
 ## Keep KWin focus profiles tied to the observed process
 
 The foreground monitor keeps the process directory from KWin's focus

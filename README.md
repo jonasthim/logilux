@@ -948,6 +948,9 @@ Choose **Start pairing**, wait for the open-window message, then put the device
 in pairing mode. Use **Cancel pairing** on the Device page or **Stop pairing**
 in the title bar. To remove a pairing, select **Unpair**
 beside the intended slot and choose **Confirm unpair**. The device disconnects.
+If an automatic device read is already running, the Device page shows
+which action is queued and starts it after that read. New automatic reads
+wait during confirmation and active pairing.
 Logilux shows the remaining slots after it verifies the result, including
 any extended identities it read before removal. If verification fails, use
 **Refresh pairings** to see the receiver’s current state. Slots without a
