@@ -410,7 +410,9 @@ When an IPC reply is deliberately held, locate buttons before the hold with
 `locate_text` and use `click_last_text_target` while the reply is pending.
 To verify pending text, use `capture` before `release` and
 `assert_capture_text` afterward. Keep the request and write assertions so
-a slow text recognition run cannot consume the app's reply deadline.
+a slow text recognition run cannot consume the app's reply deadline. The wheel
+profile fixture holds a separate automatic camera read for each draft action
+and verifies the screenshot captured before each release.
 
 For Headphones, build the desktop binary and run the checked-in
 scenario after installing those QA tools:

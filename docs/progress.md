@@ -8,6 +8,17 @@ shutdown request and verifies that help and invalid commands send no
 requests. The existing CLI tests cover explicit Stop and ordinary profile
 creation, export and reload.
 
+## Verify wheel draft edits within the held-read deadline
+
+The hosted X11 wheel profile scenario exceeded its read deadline while
+recognizing the draft labels. It now locates each control before the
+corresponding automatic read is held, captures the changed draft, releases
+the read, then recognizes the captured text. The copy, clear and second copy
+are each verified while their read is held, with no save or hardware write
+until the explicit actions. With two seconds added to each recognition
+call, the old scenario expired on X11. The revised 42-command fixture
+passed on X11 and Weston Wayland within the existing deadlines.
+
 ## Keep wheel controls available during automatic reads
 
 The Device page accepts range, pedal mode and centering spring Apply while
