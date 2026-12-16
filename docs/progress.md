@@ -67,6 +67,15 @@ and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
 
+## Read connected gear automatically on a fresh desktop launch
+
+The 0.64.0 AppImage preview opened Gear on private X11 and native Weston
+Wayland. Its automatic reads returned 18 physical StreamCam controls and
+PRO X 2 battery, sidetone, sleep timer and five onboard EQ bands. Both
+cards showed verified readings without input. The test requested no
+settings changes or capture and shut down the private service.
+[Physical startup check](research/2026-12-16-physical-automatic-gear.md).
+
 ## Queue manual device refreshes during automatic reads
 
 The 0.64.0 package preview dropped **Refresh controls** when the fixture

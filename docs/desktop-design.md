@@ -9,6 +9,9 @@ Save stores a profile. Apply separately writes its supported saved hardware sett
 Gear tells users that devices appear automatically after connection. **Refresh**
 is available for an immediate inventory check. [Empty Gear](images/automatic-gear/empty.png) ·
 [Detected BRIO](images/automatic-gear/detected.png).
+On a fresh launch, private X11 and Wayland desktops displayed verified
+readings for a physical StreamCam and PRO X 2 without a manual refresh.
+[Physical Gear check](research/2026-12-16-physical-automatic-gear.md).
 
 When a USB event subscription is interrupted, the desktop invalidates the device
 readings and continues periodic discovery. A new subscription triggers a fresh
