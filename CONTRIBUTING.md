@@ -390,6 +390,11 @@ IPC for screenshots, without accessing physical devices or personal profiles.
 If a device disappears while an automatic read is queued, the fixture returns
 the same disconnection error as the service. Preview recovery still checks that
 unplugging closes the stream and shows the disconnected state.
+Run `cargo test --locked --all-features --lib desktop::worker::tests` for
+the worker's device-event checks. One test holds an automatic read, queues
+camera Apply and delivers a device event. It checks that the queued request
+is rejected before dispatch and that a fresh request can run after inventory
+refresh.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.

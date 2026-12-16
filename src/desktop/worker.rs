@@ -285,6 +285,9 @@ impl<M: DeviceMonitor> HotplugState<M> {
         match changed {
             Ok(changes) if !changes.is_empty() => {
                 self.generation = self.generation.wrapping_add(1);
+                // Publishing the notification consumes its paths. Keep queued
+                // device work blocked until a snapshot confirms the inventory.
+                self.recovering_inventory = true;
                 for change in changes {
                     self.topology.add(change);
                 }
@@ -440,7 +443,7 @@ fn run_worker<M: DeviceMonitor>(
         let mut result = if queued_change {
             Err("Device topology changed before this adjustment; refresh controls before continuing.".into())
         } else if device_bound && hotplug.recovering_inventory {
-            Err("Refreshing device inventory after an interruption. Try again when the device is ready.".into())
+            Err("Refreshing device inventory. Try again when the device is ready.".into())
         } else {
             execute(WorkerCommand::Request(
                 pending.clone().unwrap_or(Request::Snapshot),
@@ -1148,6 +1151,101 @@ mod tests {
             }
         ));
     }
+    #[test]
+    fn hotplug_seen_during_an_automatic_read_blocks_the_queued_camera_apply() {
+        let (tx, rx, wake) = request_channel().unwrap();
+        let (monitor, trigger) = UnixDatagram::pair().unwrap();
+        monitor.set_nonblocking(true).unwrap();
+        let (out, events) = mpsc::channel();
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            run_worker(
+                rx,
+                wake,
+                monitor_once(monitor),
+                out,
+                (Duration::from_secs(60), None),
+                move |command| match expected_request(command) {
+                    Request::Snapshot => Ok(Response::Snapshot(Box::default())),
+                    Request::AutomaticReadDevice { .. } => {
+                        entered_tx.send(()).unwrap();
+                        resume.recv_timeout(Duration::from_secs(2)).unwrap();
+                        Ok(Response::Message("Reading completed".into()))
+                    }
+                    Request::ApplyDevice {
+                        camera_connection: Some(connection),
+                        ..
+                    } if connection == "fixture-new-connection" => {
+                        Ok(Response::Message("Saved settings applied".into()))
+                    }
+                    other => panic!("Queued adjustment reached the service: {other:?}"),
+                },
+                || {},
+            )
+        });
+        let next = || events.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(_))
+            }
+        ));
+        tx.send(Request::AutomaticReadDevice {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+        })
+        .unwrap();
+        entered.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        tx.send(Request::ApplyDevice {
+            device_id: "fixture".into(),
+            profile_id: uuid::Uuid::from_u128(42),
+            expected_revision: 3,
+            camera_connection: Some("fixture-connection".into()),
+        })
+        .unwrap();
+        trigger.send(&[1]).unwrap();
+        release.send(()).unwrap();
+
+        assert!(matches!(next(), Event::DevicesChanged(_)));
+        assert!(matches!(
+            next(),
+            Event::AutomaticReadReply { result: Err(_), .. }
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: Some(Request::ApplyDevice { .. }),
+                result: Err(_)
+            }
+        ));
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(_))
+            }
+        ));
+        tx.send(Request::ApplyDevice {
+            device_id: "fixture".into(),
+            profile_id: uuid::Uuid::from_u128(42),
+            expected_revision: 3,
+            camera_connection: Some("fixture-new-connection".into()),
+        })
+        .unwrap();
+        assert!(matches!(
+            next(),
+            Event::Reply {
+                request: Some(Request::ApplyDevice { .. }),
+                result: Ok(Response::Message(_))
+            }
+        ));
+        drop(tx);
+        worker.join().unwrap();
+    }
+
     #[test]
     fn commands_wake_worker_and_last_sender_drop_releases_it_promptly() {
         let (tx, events, _trigger, join, calls) = fixture(Duration::from_secs(60));
