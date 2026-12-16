@@ -533,6 +533,9 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
+It holds a background device read while testing both save and discard from the
+switch dialog. The camera close fixture in `tests/camera_live_acceptance.py`
+also holds a read and verifies camera restoration before the window closes.
 
 The profile save fixture holds an automatic camera read while saving an EQ
 draft. It uses the dock button, Ctrl+S and the disconnected-device card, and

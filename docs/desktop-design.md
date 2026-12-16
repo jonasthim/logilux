@@ -43,6 +43,8 @@ eligibility check with Ctrl+S.
 An automatic device read lets one save queue from the dock, card or switch
 dialog. The dock shows an unsaved draft and the dialog shows a pending save
 until the service confirms the submitted revision and content.
+**Discard and switch** also accepts the click during an automatic read. It
+still waits for any camera restoration before opening the destination editor.
 
 Explicit successful reads replace hardware observations and their timestamps.
 Failed reads, observed disconnection or changed USB/HID identity retire cached
@@ -626,6 +628,12 @@ draft or changing microphone state. Logic also reconciles reported viewport
 visibility while hidden. External compositor visibility reporting varies; this
 does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
 close dialog keeps the draft and leaves preview Off until explicitly started.
+
+**Discard and close** accepts the click during an automatic read. The app
+waits for camera restoration before closing and offers recovery if restoration
+fails.
+
+![The synthetic camera restoration dialog while closing during an automatic read](images/camera-restore-before-close.png)
 
 Release 0.12.1 keeps preview running through recoverable flagged/empty driver
 buffers within the original frame deadline, with a 32-consecutive-buffer limit.
