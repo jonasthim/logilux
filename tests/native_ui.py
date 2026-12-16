@@ -52,6 +52,11 @@ if os.environ.get('QA_CAMERA_PROCESSING')=='1':
   dict(id=0x009a0924,name='HDR sensor mode',kind=3,minimum=0,maximum=3,step=1,default=0,current=0,flags=0,
        menu={0:'Sensor default',3:'Multi-exposure'}),
  ]
+if os.environ.get('QA_CAMERA_STABILIZATION')=='1':
+ zoom=next(c for c in controls if c['id']==0x009a090d)
+ brightness=next(c for c in controls if c['id']==9963776)
+ zoom['current']=350
+ controls=[brightness,zoom,dict(id=0x009a0916,name='Image stabilization',kind=2,minimum=0,maximum=1,step=1,default=0,current=0,flags=0,menu={})]
 if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
  exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
@@ -425,6 +430,8 @@ def serve():
      else:
       if previous!=value:camera_writes+=1
       control['current']=value
+      if os.environ.get('QA_CAMERA_STABILIZATION')=='1' and control['id']==0x009a0916 and value==1:
+       next(c for c in controls if c['id']==0x009a090d)['current']=180
       dependencies={9963788:(9963802,value!=0),10094849:(10094850,value!=1),10094860:(10094858,value!=0)}
       if control['id'] in dependencies:
        target,automatic=dependencies[control['id']];dependent=next(c for c in controls if c['id']==target);dependent['flags']=(dependent['flags']|0x10) if automatic else (dependent['flags']&~0x10)

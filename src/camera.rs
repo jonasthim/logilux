@@ -1,10 +1,10 @@
-mod brio;
 pub mod capture;
 pub mod control;
 pub mod control_helper;
 pub mod decode;
 pub mod frame;
 pub mod helper;
+mod logitech;
 pub mod native;
 pub mod preview;
 pub mod preview_client;
@@ -133,6 +133,7 @@ const QUERY_MENU: libc::c_ulong = 0xc02c5625;
 const GET_CONTROL: libc::c_ulong = 0xc008561b;
 const SET_CONTROL: libc::c_ulong = 0xc008561c;
 const QUERY_CAP: libc::c_ulong = 0x80685600;
+pub(crate) const IMAGE_STABILIZATION: u32 = 0x009a0916;
 fn open(path: &Path, write: bool) -> Result<File> {
     Ok(OpenOptions::new()
         .read(true)
@@ -156,6 +157,19 @@ fn current(file: &File, id: u32) -> Result<i32> {
     let mut c = Control { id, value: 0 };
     ioctl(file, GET_CONTROL, &mut c)?;
     Ok(c.value)
+}
+fn control_registered(file: &File, id: u32) -> Result<bool> {
+    // SAFETY: QueryControl consists of integer and byte-array fields.
+    let mut query: QueryControl = unsafe { std::mem::zeroed() };
+    query.id = id;
+    match ioctl(file, QUERY_CONTROL, &mut query) {
+        Ok(()) if query.id == id => Ok(true),
+        Ok(()) => Err(Error::Protocol(
+            "Camera returned a different control ID".into(),
+        )),
+        Err(error) if error.raw_os_error() == Some(libc::EINVAL) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 pub fn controls(path: &Path) -> Result<Vec<CameraControl>> {
     let file = open(path, false)?;

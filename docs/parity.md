@@ -98,6 +98,11 @@ verifies the last applied effects, the retained recording and unchanged
 endpoints. [Policy restart verification](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
 [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
 
+The StreamCam's advertised Video Pipe extension exposes image stabilization
+in the development build. Private Linux UVC and native desktop checks cover
+live readback, stale values and restoration. Physical checks remain open.
+[StreamCam stabilization verification](research/2026-12-12-camera-image-processing.md#streamcam-stabilization-extension).
+
 The development audio helper reports a policy conflict if separate PipeWire
 metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a
