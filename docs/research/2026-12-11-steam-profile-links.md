@@ -99,6 +99,9 @@ Logilux scripts and retains the unrelated fixture's script and object path.
 With the change, the fixture also passed executable and Steam App ID
 selection, persistent override, fallback on client exit, and recovery after
 service and compositor restart. On the host KWin 6.8.4 session, an isolated
-daemon reported detection ready while a Steam game was running. The check
-left focus under desktop control and did not observe the game's profile
-activate. Foreground switching from the signed-in Steam client remains open.
+daemon detected an already running Steam Proton game in the foreground and
+selected its temporary linked profile. Setting a temporary persistent
+profile overrode it, and clearing the override restored the game profile.
+The check left focus under desktop control, and the set of pre-existing
+KWin script paths matched before launch and after shutdown. Starting a new
+game from the signed-in Steam client during the test remains unverified.

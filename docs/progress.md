@@ -591,8 +591,9 @@ An isolated KWin session reproduced Logilux 0.62.0's unavailable application
 detection after another script was unloaded. The development build verified
 the script object path before starting the Logilux observer. The private
 fixture selected executable and Steam-linked profiles and removed only
-Logilux's observers at shutdown. The host KDE session reported detection
-ready with the development build.
+Logilux's scripts at shutdown. In the host KDE session, the development
+build selected the profile for an already running Steam Proton game, honored
+a persistent override, and resumed the game profile after it was cleared.
 [KWin script ID verification](research/2026-12-11-steam-profile-links.md#recovering-from-a-reused-kwin-script-id).
 
 ## Preserve the other wheel setting after Apply
