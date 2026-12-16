@@ -697,7 +697,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 devices detected','assignment_controls':'1 devices detected','assignment_remap':'1 devices detected','saved_button_mappings':'1 devices detected','button_macro':'1 devices detected','lighting_effects':'1 devices detected','dpi_steps':'1 devices detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  saved_text_targets={}

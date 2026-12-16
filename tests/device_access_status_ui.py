@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 commands=[
- {'action':'assert_text','contains':['Device access','Connect your gear']},
+ {'action':'assert_text','contains':['Device access','Connect your gear','Gear updates automatically'],'absent':['then refresh']},
  {'action':'assert_text','region':[470,165,170,45],'contains':['Set up device access']},
  {'action':'capture','path':'device-access-gear.png'},
  {'action':'route','query':'settings'},

@@ -801,7 +801,9 @@ after another profile takes over.
 Imported and duplicated profiles keep their saved button choices with
 automatic arming off. [Profile button macro verification](docs/research/2026-12-12-profile-button-macros.md).
 
-Device changes wake discovery through processed udev USB, HID and video events.
+Gear updates automatically when you connect or disconnect a device. Use
+**Refresh** if you want to check again. Device changes wake discovery through
+processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
 unavailable or an event is missed. If the event socket fails, Logilux reconnects
