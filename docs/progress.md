@@ -140,6 +140,15 @@ private PipeWire 1.6.12 test verified direct processing and recovery through
 a WirePlumber restart while retaining the original recorder.
 [Microphone readback verification](research/2026-12-16-pipewire-microphone-readback.md).
 
+## Verify the combined microphone startup and Stop changes
+
+The combined build passed the retained-recorder graph suite on CachyOS and
+Ubuntu 26.04, including WirePlumber restart. With repeated recorder changes
+under CPU contention, Ubuntu passed all 24 candidate runs. The public
+0.60.0 package reported three Stop failures in 24 runs with the same
+fixture.
+[Combined microphone verification](research/2026-12-16-combined-microphone-recovery.md).
+
 ## Verify Dilla on the regular microphone with stock PipeWire 1.6.2
 
 Dilla's local microphone test kept its original capture and playback streams
