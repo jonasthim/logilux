@@ -743,31 +743,41 @@ impl App {
                                     })
                             })
                     });
-                    let offline_headset = error.headset_offline
-                        && automatic.as_ref().is_some_and(|ticket| {
-                            self.editor
+                    let offline_headset = match &request {
+                        Some(Request::AutomaticReadDevice { device_id, .. }) => Some(device_id),
+                        Some(Request::ProbeDevice { device_id }) if !self.topology_pending => {
+                            Some(device_id)
+                        }
+                        _ => None,
+                    }
+                    .filter(|id| {
+                        error.headset_offline
+                            && self
+                                .editor
                                 .snapshot
                                 .devices
                                 .iter()
-                                .any(|device| device.id == ticket.id && device.has_pro_x2_hid())
-                        });
-                    if let Some(ticket) = &automatic {
-                        let now = std::time::Instant::now();
-                        if offline_headset {
-                            self.automatic.retry_offline_headset(ticket, now);
-                        } else if paired {
-                            self.automatic.fail_paired_read(ticket, now);
-                        } else {
-                            self.automatic.complete(ticket, false, now);
+                                .any(|device| &device.id == *id && device.has_pro_x2_hid())
+                    })
+                    .and_then(|id| Some((id, self.readings.connection_epoch(id)?)));
+                    let now = std::time::Instant::now();
+                    if let Some((id, epoch)) = offline_headset {
+                        self.automatic.retry_offline_headset(id, epoch, now);
+                        self.readings.headset_offline(id);
+                    } else {
+                        if let Some(ticket) = &automatic {
+                            if paired {
+                                self.automatic.fail_paired_read(ticket, now);
+                            } else {
+                                self.automatic.complete(ticket, false, now);
+                            }
                         }
-                    }
-                    if let Some(target) = device_results::read_target(request.as_ref()) {
-                        if offline_headset {
-                            self.readings.headset_offline(target);
-                        } else if paired {
-                            self.readings.failed_paired_read(target, &error.message);
-                        } else {
-                            self.readings.failed(target, &error.message);
+                        if let Some(target) = device_results::read_target(request.as_ref()) {
+                            if paired {
+                                self.readings.failed_paired_read(target, &error.message);
+                            } else {
+                                self.readings.failed(target, &error.message);
+                            }
                         }
                     }
                     if let Some(Request::SaveProfile { profile, .. }) = &request {
@@ -797,7 +807,10 @@ impl App {
                         self.send(Request::Snapshot);
                     }
                     // The upgrade screen already explains the old service and its work.
-                    if self.upgrade.is_none() && (automatic.is_none() || !error.reachable) {
+                    if self.upgrade.is_none()
+                        && offline_headset.is_none()
+                        && (automatic.is_none() || !error.reachable)
+                    {
                         self.notice = Some((error.message, true));
                     }
                 }

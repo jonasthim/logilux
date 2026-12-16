@@ -223,8 +223,9 @@ The microphone graph calculates the draft high-pass/peaking-filter response at 4
 The PRO X 2 **Device** page shows **Headset offline · will retry
 automatically** when the USB receiver confirms the headset has disconnected.
 The desktop clears the previous live controls and retries every 30 seconds
-while the receiver stays connected. A successful read restores the controls
-and dismisses the status. The receiver's own microphone settings remain
+while the receiver stays connected. This includes a disconnect partway through
+a read and an offline result from **Refresh headset** after retries have stopped.
+A successful read restores the controls and dismisses the status. The receiver's own microphone settings remain
 available under **Microphone** when Linux exposes them. [Device page during an automatic retry](images/headset-automatic-retry/device-offline.png).
 
 The PRO X 2 **Microphone** page shows the receiver's current input gain and

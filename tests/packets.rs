@@ -1,4 +1,27 @@
-use logilux::devices::centurion::*;
+use logilux::{
+    devices::{centurion::*, transport::Transport},
+    error::{Error, Result},
+};
+use std::{cell::Cell, collections::VecDeque, time::Duration};
+
+struct ScriptedReceiver<'a> {
+    requests: VecDeque<Vec<u8>>,
+    responses: VecDeque<Vec<u8>>,
+    writes: &'a Cell<usize>,
+}
+
+impl Transport for ScriptedReceiver<'_> {
+    fn send(&mut self, frame: &[u8]) -> Result<()> {
+        let mut expected = self.requests.pop_front().expect("unexpected HID request");
+        expected.resize(64, 0);
+        assert_eq!(frame, expected);
+        self.writes.set(self.writes.get() + 1);
+        Ok(())
+    }
+    fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+        self.responses.pop_front().ok_or(Error::Timeout)
+    }
+}
 #[test]
 fn battery_query_matches_independent_reference_vector() {
     let frames = encode_bridge(3, 2, 0, 1, &[]).unwrap();
@@ -46,30 +69,6 @@ fn receiver_rejection_requires_the_current_bridge_and_send_function() {
 }
 #[test]
 fn rejected_bridge_request_reports_offline_only_after_confirmed_status() {
-    use logilux::{
-        devices::transport::Transport,
-        error::{Error, Result},
-    };
-    use std::{cell::Cell, collections::VecDeque, time::Duration};
-
-    struct ScriptedReceiver<'a> {
-        requests: VecDeque<Vec<u8>>,
-        responses: VecDeque<Vec<u8>>,
-        writes: &'a Cell<usize>,
-    }
-    impl Transport for ScriptedReceiver<'_> {
-        fn send(&mut self, frame: &[u8]) -> Result<()> {
-            let mut expected = self.requests.pop_front().expect("unexpected HID request");
-            expected.resize(64, 0);
-            assert_eq!(frame, expected);
-            self.writes.set(self.writes.get() + 1);
-            Ok(())
-        }
-        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
-            self.responses.pop_front().ok_or(Error::Timeout)
-        }
-    }
-
     for (status, disconnected) in [
         (vec![0x51, 8, 0, 3, 0x0d, 3, 0x7a, 0, 0, 1], true),
         (vec![0x51, 8, 0, 3, 0x0d, 3, 0x7a, 0, 1, 1], false),
@@ -105,6 +104,70 @@ fn rejected_bridge_request_reports_offline_only_after_confirmed_status() {
             "session must require reopening"
         );
         assert_eq!(writes.get(), 3);
+    }
+}
+#[test]
+fn headset_state_propagates_confirmed_disconnect_during_optional_reads() {
+    let getter =
+        |index, params: &[u8]| encode_bridge(3, index, 0, 0x0d, params).unwrap()[0].to_vec();
+    let reply = |index, data: &[u8]| {
+        let mut frame = vec![
+            0x51,
+            8 + data.len() as u8,
+            0,
+            3,
+            0x10,
+            0,
+            3 + data.len() as u8,
+            0,
+            index,
+            0x0d,
+        ];
+        frame.extend(data);
+        frame
+    };
+    let optional = [
+        (0x0604u16, &[1, 0, 40][..]),
+        (0x0108, &[15][..]),
+        (0x0636, &[][..]),
+    ];
+    for unavailable in 0..optional.len() {
+        let mut requests = VecDeque::from([
+            vec![0x51, 5, 0, 0, 0x0d, 0, 3],
+            getter(0, &[1, 4]),
+            getter(2, &[]),
+        ]);
+        let mut responses = VecDeque::from([
+            vec![0x51, 6, 0, 0, 0x0d, 3, 0, 1],
+            reply(0, &[2, 0, 1]),
+            reply(2, &[68, 0, 0]),
+        ]);
+        for (offset, (feature, data)) in optional[..=unavailable].iter().enumerate() {
+            let index = 3 + offset as u8;
+            requests.push_back(getter(0, &feature.to_be_bytes()));
+            responses.push_back(reply(0, &[index, 0, 1]));
+            requests.push_back(getter(index, &[]));
+            if offset == unavailable {
+                responses.push_back(vec![0x51, 5, 0, 0xff, 3, 0x1d, 0x0b]);
+                requests.push_back(vec![0x51, 3, 0, 3, 0x0d]);
+                responses.push_back(vec![0x51, 8, 0, 3, 0x0d, 3, 0x7a, 0, 0, 1]);
+            } else {
+                responses.push_back(reply(index, data));
+            }
+        }
+        let expected_writes = requests.len();
+        let writes = Cell::new(0);
+        let mut receiver = Centurion::connect(ScriptedReceiver {
+            requests,
+            responses,
+            writes: &writes,
+        })
+        .unwrap();
+        assert!(
+            matches!(receiver.state(), Err(Error::HeadsetOffline)),
+            "optional getter {unavailable}"
+        );
+        assert_eq!(writes.get(), expected_writes);
     }
 }
 #[test]

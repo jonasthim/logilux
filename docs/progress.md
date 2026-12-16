@@ -50,7 +50,12 @@ A physical PRO X 2 receiver reported its disconnected headset through the
 private service. The desktop uses that confirmed status to retire current
 readings and try again after 30 seconds, without waiting for USB
 re-enumeration. Generated receiver replies verify how offline is detected.
-A desktop regression restores live settings on the same receiver connection.
+Desktop tests restore live settings on the same receiver connection. A
+confirmed disconnect during sidetone, sleep or EQ reads clears the partial
+result. A manual refresh that confirms the headset is offline rearms polling
+after ordinary errors have exhausted the retry schedule. A disposable CachyOS
+guest also verified offline, mid-read disconnect and recovery through Linux
+hidraw with an emulated receiver and the installed device access policy.
 [Receiver transaction scope](research/2026-12-11-pro-x2-eq-transactions.md).
 
 ## Check release downloads from the public URLs

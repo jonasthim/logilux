@@ -271,9 +271,11 @@ fn with_receiver_connection<S, T>(
     let session = open(path)?;
     // The interface may have gone away while the previous command held the lock.
     check_connection()?;
-    let result = operation(session)?;
-    check_connection()?;
-    Ok(result)
+    let result = operation(session);
+    if matches!(&result, Ok(_) | Err(Error::HeadsetOffline)) {
+        check_connection()?;
+    }
+    result
 }
 impl<T: Transport> Centurion<T> {
     pub fn connect(transport: T) -> Result<Self> {
@@ -471,6 +473,7 @@ impl<T: Transport> Centurion<T> {
         let mut diagnostics = Vec::new();
         let sidetone = match self.sidetone() {
             Ok(value) => Some(value),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
             Err(e) => {
                 diagnostics.push(e.to_string());
                 None
@@ -478,6 +481,7 @@ impl<T: Transport> Centurion<T> {
         };
         let sleep_minutes = match self.sleep_minutes() {
             Ok(value) => Some(value),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
             Err(e) => {
                 diagnostics.push(e.to_string());
                 None
@@ -485,6 +489,7 @@ impl<T: Transport> Centurion<T> {
         };
         let onboard_eq = match self.equalizer() {
             Ok(value) => Some(value),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
             Err(e) => {
                 diagnostics.push(e.to_string());
                 None
@@ -789,31 +794,41 @@ mod tests {
     }
 
     #[test]
-    fn replacement_before_return_discards_the_successful_receiver_result() {
-        let fixture = ReceiverFixture::new();
-        let read = |replace_after_read| {
-            with_receiver_connection(
-                fixture.sysfs.path(),
-                &fixture.connections,
-                &fixture.device,
-                |_| {
-                    Ok(Receiver {
-                        requested_timeout: Duration::ZERO,
-                    })
-                },
-                |mut transport| {
-                    let reply = Centurion::direct(&mut transport, 1, 0, &[], None)?;
-                    if replace_after_read {
-                        fixture.replace();
-                    }
-                    Ok(reply)
-                },
-            )
-        };
-        assert_eq!(read(false).unwrap(), [2]);
-        assert!(
-            matches!(read(true), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
-        );
+    fn replacement_before_return_discards_successful_and_offline_receiver_results() {
+        for offline in [false, true] {
+            let fixture = ReceiverFixture::new();
+            let read = |replace_after_read| {
+                with_receiver_connection(
+                    fixture.sysfs.path(),
+                    &fixture.connections,
+                    &fixture.device,
+                    |_| {
+                        Ok(Receiver {
+                            requested_timeout: Duration::ZERO,
+                        })
+                    },
+                    |mut transport| {
+                        let reply = Centurion::direct(&mut transport, 1, 0, &[], None)?;
+                        if replace_after_read {
+                            fixture.replace();
+                        }
+                        if offline {
+                            Err(Error::HeadsetOffline)
+                        } else {
+                            Ok(reply)
+                        }
+                    },
+                )
+            };
+            if offline {
+                assert!(matches!(read(false), Err(Error::HeadsetOffline)));
+            } else {
+                assert_eq!(read(false).unwrap(), [2]);
+            }
+            assert!(
+                matches!(read(true), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+            );
+        }
     }
 
     #[test]

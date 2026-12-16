@@ -3036,6 +3036,15 @@ mod tests {
     }
     #[test]
     fn confirmed_offline_headset_invalidates_controls_and_recovers_on_the_same_receiver() {
+        headset_recovers_after_offline_reply(false);
+    }
+
+    #[test]
+    fn manual_refresh_rearms_headset_polling_after_generic_retries_stop() {
+        headset_recovers_after_offline_reply(true);
+    }
+
+    fn headset_recovers_after_offline_reply(manual: bool) {
         let (mut app, _, events, _t) = app();
         let mut headset = camera_device("headset");
         headset.kind = "HEADSET".into();
@@ -3075,15 +3084,29 @@ mod tests {
             now,
         );
         let due = now + std::time::Duration::from_secs(30);
-        assert!(app.automatic.next(Some(&id), due).is_some());
+        let first = app.automatic.next(Some(&id), due).unwrap();
         let request = Request::AutomaticReadDevice {
             device_id: id.clone(),
             connection_epoch: epoch,
         };
+        let offline_read = if manual {
+            app.automatic.complete(&first, false, due);
+            for delay in [2, 7] {
+                let at = due + std::time::Duration::from_secs(delay);
+                let retry = app.automatic.next(Some(&id), at).unwrap();
+                app.automatic.complete(&retry, false, at);
+            }
+            assert!(app.automatic.wait(due).is_none());
+            Request::ProbeDevice {
+                device_id: id.clone(),
+            }
+        } else {
+            request.clone()
+        };
         let before_reply = std::time::Instant::now();
         events
             .send(worker::Event::Reply {
-                request: Some(request.clone()),
+                request: Some(offline_read),
                 result: Err(Error::Remote {
                     kind: crate::protocol::RemoteError::HEADSET_OFFLINE.into(),
                     message: Error::HeadsetOffline.to_string(),

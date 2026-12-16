@@ -111,11 +111,24 @@ impl AutomaticReads {
         self.complete_read(ticket, false, now, true);
     }
 
-    pub fn retry_offline_headset(&mut self, ticket: &Ticket, now: Instant) {
-        if let Some(entry) = self.finish(ticket) {
-            entry.failures = 0;
-            entry.due = Some(now + Duration::from_secs(30));
+    pub fn retry_offline_headset(&mut self, id: &str, epoch: u64, now: Instant) {
+        if self
+            .flight
+            .as_ref()
+            .is_some_and(|ticket| ticket.id == id && ticket.epoch == epoch)
+        {
+            self.flight = None;
         }
+        self.entries.insert(
+            id.into(),
+            Entry {
+                epoch,
+                last_stamp: None,
+                due: Some(now + Duration::from_secs(30)),
+                failures: 0,
+                paused: false,
+            },
+        );
     }
 
     fn complete_read(
@@ -248,7 +261,7 @@ mod tests {
         let mut ticket = reads.next(None, start).unwrap();
         for poll in 1..=4 {
             let at = start + Duration::from_secs(30 * (poll - 1));
-            reads.retry_offline_headset(&ticket, at);
+            reads.retry_offline_headset(&ticket.id, ticket.epoch, at);
             let due = at + Duration::from_secs(30);
             reads.reconcile(&receiver, due - Duration::from_secs(1));
             assert!(reads.next(None, due - Duration::from_secs(1)).is_none());
