@@ -359,10 +359,13 @@ mono runs across irregular reads.
 
 ## Test cleanup after leading digital silence
 
-A draft startup noise estimate improves the recorded-speech comparison and
-passes the steady noise-learning and calibrated-mute regressions. Six room
-noise fixtures are louder during early startup while the draft checks that
-the background is steady. The decision remains under evaluation.
+The startup noise estimate improves the recorded-speech comparisons in
+three private PipeWire recordings and passes the steady noise-learning
+and calibrated-mute regressions. Quiet white noise and a filtered fan
+move closer to the native processor in the first 0.20–0.40 seconds after
+sound begins for all 12 presets. Six isolated-stage room fixtures show
+greater early output than 0.61.0. Listening on a physical microphone
+still needs verification.
 [Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
 
 ## Link stereo de-popping and de-essing across channels

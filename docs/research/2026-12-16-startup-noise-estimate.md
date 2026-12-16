@@ -89,4 +89,23 @@ measurements, including the 0.20–0.40 second window.
 The early quiet white noise rose from −60.92 to −55.65 dBFS RMS. The
 strongly filtered fan rose from −40.73 to −39.98 dBFS over the same window.
 Both room-noise runs used the same deterministic PCM and settings at 48 kHz.
-Listening and physical microphone acceptance are still open.
+
+The native comparison used those two generated sounds in separate stereo
+channels, with one second of digital silence before both. The guarded
+reference completed 12,480 processing calls across bypass and all 12
+factory presets. The window starts after the measured latency for each
+chain. The error uses waveforms, divided by the native output RMS.
+
+| Generated room sound | Worst preset at 0.20–0.40 s, 0.61.0 / candidate | Worst preset at 1.50–1.92 s, 0.61.0 / candidate |
+| --- | --- | --- |
+| Quiet white noise | 78.57% / 61.83% | 77.09% / 77.02% |
+| Strongly filtered fan-like noise | 46.24% / 38.31% | 48.73% / 48.75% |
+
+Both early windows moved closer to the native reference in every preset.
+Later error changed by at most 0.08 percentage points for any preset and
+channel. The isolated noise-reduction test above uses different settings
+to measure the stage directly. Listening and physical microphone
+acceptance are still open.
+
+- Input PCM SHA-256 `f5b29ee1231b497af18620a4ea6a882e8d151d728f53c03f63ded9b4de1107d6`
+- Guarded native capture SHA-256 `6cf7ff1015ecf1b68fed01fff59623e32db68891313c8ab76c09890a1a58c0e1`
