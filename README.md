@@ -668,7 +668,10 @@ workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
 Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
-zoom change the camera reported during the edit.
+zoom change the camera reported during the edit. A physical StreamCam
+passed switch and brightness readback during a continuous 720p preview
+with the 0.62.0 package preview.
+[Physical camera verification](docs/research/2026-12-16-streamcam-live-physical.md).
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
@@ -747,7 +750,9 @@ the draft. [Macro recording behavior](docs/research/2026-12-11-focused-macro-rec
 
 Choose **Run saved macro** and switch to the target app during the
 three-second countdown. Choose **Cancel start** to cancel during the countdown.
-If Logilux still has keyboard focus when the countdown ends, the start cancels.
+You can start the countdown during an automatic device read. Playback cancels
+if that read is still running or Logilux still has keyboard focus when the
+countdown ends. Wait for the read to finish before trying again.
 **Stop playback** stays available during the countdown. It stops any running
 macro and clears the queued start. The `logilux macros run UUID` command starts
 playback immediately and is intended for use when the target has focus.

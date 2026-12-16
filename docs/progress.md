@@ -1,3 +1,22 @@
+## Publish and verify 0.62.0
+
+All six package targets passed. The nine public downloads match the tested
+artifact, and the product page points to the four versioned packages. The
+AppImage passed FUSE cleanup and seven resize checks on each desktop
+backend. The stable Debian package preserved the recorder, regular input
+and saved profile through a 0.61.0 upgrade. The stable executable passed
+physical StreamCam stabilization and brightness checks.
+[Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
+
+## Verify StreamCam controls during a physical preview
+
+The checksum-verified 0.62.0 package preview switched stabilization on and
+back off on one physical StreamCam. A separate brightness edit raised mean
+luma from 139.06 to 162.03. Restoring brightness returned it to 139.41.
+Both 720p previews stayed live during the edits and restored the original
+format and rate on Stop. The checks saved no frames.
+[Physical control evidence](research/2026-12-16-streamcam-live-physical.md).
+
 ## Rehearse the combined 0.62.0 build
 
 Ten synthetic X11 and Wayland runs exercised startup, update and Discard
@@ -5,8 +24,7 @@ while a device read was held. On private PipeWire, stereo and surround EQ
 used the selected output. The public 0.61.0 Debian service kept its active
 recorder on the original input during an upgrade rehearsal and the local
 successor applied the saved effect. This build combines the release branch
-with the camera Discard candidate. Hosted package and public-download
-verification are pending.
+with the camera Discard candidate.
 [0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
 
 ## Publish and verify 0.61.0
@@ -164,6 +182,14 @@ releases its own buffers before restoring the original format and interval.
 The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
+
+## Start the macro countdown during an automatic device read
+
+**Run saved macro** starts the usual three-second countdown while a read is
+in progress. Playback still requires the saved revision and a focus change.
+If the device read is still pending when the countdown ends, the start
+cancels. A later reply cannot trigger that start.
+[Countdown verification](research/2026-12-12-macro-playback-focus.md#an-automatic-read-already-in-progress).
 
 ## Restore camera edits after an automatic device read
 
@@ -602,6 +628,13 @@ and keeps a pending range after a pedal-mode change. Both controls still
 require a matching connection and original driver value. Generated X11
 and Wayland desktop checks exercise both Apply orders.
 [Wheel draft verification](research/2026-12-11-wheel-pedal-modes.md#keeping-edits-to-both-wheel-controls).
+
+## Read the physical PRO X 2 with the public 0.62.0 AppImage
+
+A temporary service read battery, sidetone, sleep timer, five onboard EQ
+bands and the receiver and headset firmware inventory. The check used the
+checksum-verified 0.62.0 release executable and did not write settings.
+[Physical hardware reads](research/2026-12-11-firmware-inventory.md#physical-pro-x-2-reads-with-the-public-0620-appimage).
 
 ## Release camera preview buffers after device removal
 
