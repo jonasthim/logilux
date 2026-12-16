@@ -5,6 +5,7 @@ use logilux::{
     capture::{SourceLayout, SourceTarget},
     dsp::{
         VoiceConfig, VoiceStream,
+        direct_meter::{Activation, Meter, graph_is_active},
         pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
     },
     error::{Error, Result},
@@ -52,6 +53,8 @@ pub(super) struct MicrophoneSpec {
     report_cookie: bool,
     #[serde(default)]
     server_cookie: Option<u32>,
+    #[serde(default)]
+    receipt_required: bool,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +178,7 @@ struct Effect {
     kind: Kind,
     expected: Vec<f32>,
     meter: bool,
+    receipt_required: bool,
 }
 
 #[derive(Default)]
@@ -210,11 +214,14 @@ struct Watch {
     effect: Effect,
     core_cookie: Option<u32>,
     microphone_readback_supported: bool,
+    microphone_receipt_compatible: bool,
+    microphone_receipt: Option<Meter>,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
     target_removed: bool,
     policy: Option<(u32, u32, u64)>,
     retirement_policy: Option<(u32, u32, u64)>,
+    microphone_receipt_policy: Option<(u32, u32, u64)>,
     policy_conflict: bool,
     microphone_policy_lost: bool,
     retirement_key: Option<CString>,
@@ -256,6 +263,7 @@ impl Effect {
             kind: Kind::Playback,
             expected: spec.gains.into(),
             meter: false,
+            receipt_required: false,
         })
     }
 
@@ -266,13 +274,19 @@ impl Effect {
             ));
         }
         VoiceStream::new(&spec.config)?;
+        let mut expected = pipewire::voice_controls(&spec.config);
+        if spec.receipt_required {
+            expected[0] = pipewire::RECEIPT_CONTROL_VERSION;
+        }
         Ok(Self {
             name: spec.source.node,
             serial: spec.source.serial,
             graph: spec.graph,
             kind: Kind::Microphone(spec.source.layout),
-            expected: pipewire::voice_controls(&spec.config).into(),
-            meter: std::env::var_os(logilux::dsp::direct_meter::HELPER_ENV).is_some(),
+            expected: expected.into(),
+            meter: spec.receipt_required
+                || std::env::var_os(logilux::dsp::direct_meter::HELPER_ENV).is_some(),
+            receipt_required: spec.receipt_required,
         })
     }
 
@@ -439,16 +453,25 @@ fn connect_effect(
         }
         _ => None,
     };
+    let microphone_receipt =
+        if matches!(effect.kind, Kind::Microphone(_)) && (effect.meter || retirement.is_some()) {
+            Meter::connect_receipt(effect.graph)
+        } else {
+            None
+        };
     Session::connect(
         Watch {
             effect,
+            microphone_receipt,
             controls,
             target: None,
             target_removed: false,
             core_cookie: None,
             microphone_readback_supported: false,
+            microphone_receipt_compatible: false,
             policy: None,
             retirement_policy: None,
+            microphone_receipt_policy: None,
             policy_conflict: false,
             microphone_policy_lost: false,
             retirement_key: retirement.map(|token| {
@@ -490,9 +513,14 @@ fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
     let mut session = connect(effect, false)?;
     session.sync()?;
     let microphone = matches!(session.state.effect.kind, Kind::Microphone(_));
-    let available = if microphone && !session.state.microphone_readback_supported {
+    let needs_receipt = microphone && !session.state.microphone_readback_supported;
+    let available = if needs_receipt && !session.state.microphone_receipt_compatible {
         "no"
-    } else if session.policy_available() {
+    } else if !session.policy_available()
+        || (needs_receipt && session.state.microphone_receipt_policy.is_none())
+    {
+        "no-policy"
+    } else {
         session.bind_target()?;
         if session.state.audio_convert
             && (!microphone
@@ -501,12 +529,10 @@ fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
                     && session.verify_microphone_clock()?
                     && session.check_running_microphone_clock()?))
         {
-            "yes"
+            if needs_receipt { "receipt" } else { "yes" }
         } else {
             "no"
         }
-    } else {
-        "no-policy"
     };
     println!("{protocol} {available}");
     Ok(())
@@ -629,9 +655,7 @@ fn control_ready() -> Result<bool> {
 pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     let mut session = connect(Effect::microphone(spec)?, false)?;
     session.bind_target()?;
-    if !session.state.microphone_readback_supported {
-        return Err(unavailable(UNSUPPORTED_MICROPHONE_READBACK));
-    }
+    session.require_microphone_readback()?;
     if !session.policy_available() {
         return Err(unavailable(
             "WirePlumber in-place microphone policy is unavailable",
@@ -649,6 +673,9 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
         .map(|value| value.unwrap())
         .collect();
     let expected = session.state.effect.expected.clone();
+    // Confirm the rollback baseline and also verify a request that leaves
+    // the existing values in place.
+    session.verify_values(&previous)?;
     if previous != expected {
         let updated = session
             .write_microphone(&expected)
@@ -674,9 +701,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         .map(std::path::PathBuf::from);
     let server_cookie = if let Some(spec) = microphone {
         session.sync()?;
-        if !session.state.microphone_readback_supported {
-            return Err(unavailable(UNSUPPORTED_MICROPHONE_READBACK));
-        }
+        session.require_microphone_readback()?;
         let cookie = session
             .state
             .core_cookie
@@ -712,6 +737,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
                     .clone(),
                 peer: session.peer.clone(),
                 config: spec.config.clone(),
+                receipt_required: effect.receipt_required,
             }
             .write(state)?;
         }
@@ -820,6 +846,7 @@ fn verify_detached(
     socket: Option<&Path>,
 ) -> Result<()> {
     let microphone = matches!(effect.kind, Kind::Microphone(_));
+    let graph = effect.graph;
     let mut detached = connect_effect(effect, false, microphone.then(Uuid::new_v4), socket)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
@@ -829,7 +856,7 @@ fn verify_detached(
             .core_cookie
             .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
         if expected != actual {
-            return if socket.is_some() {
+            return if socket.is_some() && (!microphone || !graph_is_active(graph)?) {
                 // The original endpoint now identifies a different core.
                 Ok(())
             } else {
@@ -842,6 +869,22 @@ fn verify_detached(
     if microphone {
         detached.verify_microphone_retirement()?;
     }
+    if detached.state.effect.receipt_required {
+        // The retirement marker confirms the policy removed the lease. The
+        // graph address stays reserved for as long as any DSP instance runs.
+        loop {
+            if !graph_is_active(graph)? {
+                return Ok(());
+            }
+            if Instant::now() >= detached.deadline {
+                return Err(unavailable(
+                    "The original microphone DSP activation is still present",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            detached.sync()?;
+        }
+    }
     if detached.state.target.is_some() {
         detached.bind_target()?;
         // Suspension can hide controls while the adapter still has the
@@ -853,6 +896,15 @@ fn verify_detached(
                 detached.read_curve()?;
                 if detached.state.playing_generation == generation
                     && detached.state.values.iter().all(Option::is_none)
+                    && !matches!(
+                        detached
+                            .state
+                            .microphone_receipt
+                            .as_ref()
+                            .map(|meter| meter.activation(&[])),
+                        Some(Activation::Active { .. } | Activation::Changing),
+                    )
+                    && (!microphone || !graph_is_active(graph)?)
                 {
                     break;
                 }
@@ -873,12 +925,17 @@ fn verify_detached(
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    } else if microphone && graph_is_active(graph)? {
+        return Err(unavailable(
+            "The original microphone DSP activation is still present",
+        ));
     }
     Ok(())
 }
 
 const UNSUPPORTED_MICROPHONE_CLOCK: &str = "Direct microphone effects require a supported PipeWire graph rate (16, 22.05, 24, 32, 44.1, 48, 88.2, 96, 176.4, or 192 kHz)";
 const MICROPHONE_RETIREMENT_MARKER: &str = "logilux-in-place-mic-retirement-v1";
+const MICROPHONE_RECEIPT_MARKER: &str = "logilux-in-place-mic-activation-v1";
 const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
 const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";
 
@@ -1128,6 +1185,24 @@ impl Session {
         self.state.policy.is_some()
             && (!matches!(self.state.effect.kind, Kind::Microphone(_))
                 || self.state.retirement_policy.is_some())
+            && (!self.state.effect.receipt_required
+                || self.state.microphone_receipt_policy.is_some())
+    }
+
+    fn require_microphone_readback(&self) -> Result<()> {
+        if self.state.effect.receipt_required {
+            if (self.state.microphone_receipt_compatible
+                || self.state.microphone_readback_supported)
+                && self.state.microphone_receipt.is_some()
+            {
+                return Ok(());
+            }
+            return Err(unavailable("The microphone DSP readback is unavailable"));
+        }
+        if !self.state.microphone_readback_supported {
+            return Err(unavailable(UNSUPPORTED_MICROPHONE_READBACK));
+        }
+        Ok(())
     }
 
     fn verify_microphone_retirement(&mut self) -> Result<()> {
@@ -1321,6 +1396,21 @@ impl Session {
 
     fn read_curve(&mut self) -> Result<bool> {
         self.state.values.fill(None);
+        if self.state.effect.receipt_required {
+            self.sync()?;
+            if let Some(controls) = self
+                .state
+                .microphone_receipt
+                .as_ref()
+                .and_then(Meter::active_controls)
+            {
+                for (value, control) in self.state.values.iter_mut().zip(controls) {
+                    *value = Some(control);
+                }
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         // The native transport assigns the sequence returned by enum_params.
         // A reply from a timed-out request can still arrive during this read.
         let sequence = unsafe { ffi::enum_node_props(self.node)? };
@@ -1526,6 +1616,18 @@ impl Session {
                     .iter()
                     .copied()
                     .eq(expected.iter().copied().map(Some))
+                && !matches!(
+                    self.state
+                        .microphone_receipt
+                        .as_ref()
+                        .map(|meter| meter.activation(expected)),
+                    Some(
+                        Activation::Active {
+                            matches_expected: false
+                        } | Activation::Retired
+                            | Activation::Changing
+                    ),
+                )
             {
                 return Ok(());
             }
@@ -1912,10 +2014,14 @@ unsafe extern "C" fn core_info(data: *mut c_void, info: *const pw::pw_core_info)
     if let Some(info) = unsafe { info.as_ref() } {
         let state = unsafe { &mut *data.cast::<Watch>() };
         state.core_cookie = Some(info.cookie);
-        state.microphone_readback_supported = !info.version.is_null()
-            && unsafe { CStr::from_ptr(info.version) }
-                .to_str()
-                .is_ok_and(supports_microphone_readback);
+        if let Some(version) = (!info.version.is_null())
+            .then(|| unsafe { CStr::from_ptr(info.version) })
+            .and_then(|version| version.to_str().ok())
+        {
+            state.microphone_readback_supported = supports_microphone_readback(version);
+            state.microphone_receipt_compatible =
+                microphone_version(version).is_some_and(|(minor, patch)| minor == 6 && patch < 9);
+        }
     }
 }
 
@@ -1925,14 +2031,17 @@ const UNSUPPORTED_MICROPHONE_READBACK: &str =
 fn supports_microphone_readback(version: &str) -> bool {
     // PipeWire 1.6.9 removed the fixed Props buffer limit. Earlier 1.6
     // releases can apply the full graph and still omit its controls.
-    let version = version.split('-').next().unwrap_or_default();
-    let mut parts = version.split('.');
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some("1"), Some(minor), Some(patch), None)
-            if minor.parse::<u32>().ok().zip(patch.parse::<u32>().ok())
-                .is_some_and(|version| version >= (6, 9))
-    )
+    microphone_version(version).is_some_and(|version| version >= (6, 9))
+}
+
+fn microphone_version(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.split('-').next()?.split('.');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("1"), Some(minor), Some(patch), None) => {
+            Some((minor.parse().ok()?, patch.parse().ok()?))
+        }
+        _ => None,
+    }
 }
 
 unsafe extern "C" fn done(data: *mut c_void, id: u32, seq: i32) {
@@ -1982,6 +2091,9 @@ unsafe extern "C" fn global(
             let marker = match name {
                 Some(name) if name == state.effect.kind.marker() => &mut state.policy,
                 Some(MICROPHONE_RETIREMENT_MARKER) if microphone => &mut state.retirement_policy,
+                Some(MICROPHONE_RECEIPT_MARKER) if microphone => {
+                    &mut state.microphone_receipt_policy
+                }
                 Some("settings") if microphone => {
                     state.settings = Some(identity);
                     return;
@@ -2078,6 +2190,13 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
         state.retirement_policy = None;
         state.retirement_confirmed = false;
         state.microphone_policy_lost |= state.lease;
+    }
+    if state
+        .microphone_receipt_policy
+        .is_some_and(|(policy, _, _)| policy == id)
+    {
+        state.microphone_receipt_policy = None;
+        state.microphone_policy_lost |= state.lease && state.effect.receipt_required;
     }
     if state
         .settings

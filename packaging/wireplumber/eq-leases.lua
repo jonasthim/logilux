@@ -171,7 +171,7 @@ local function register_effect(client)
       return
     end
     local values = controls:parse()
-    if values.control_version ~= 1 then
+    if values.control_version ~= 1 and values.control_version ~= 2 then
       return
     end
     for key, value in pairs(values) do
@@ -298,11 +298,14 @@ node_manager:connect("installed", function ()
       local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v1")
       logilux_eq_component[5] = stereo_microphone
       logilux_eq_component[6] = retirement_marker
+      local microphone_receipt = ImplMetadata("logilux-in-place-mic-activation-v1")
+      logilux_eq_component[7] = microphone_receipt
       retirement_marker:activate(Features.ALL)
       client_manager:activate()
       marker:activate(Features.ALL)
       microphone:activate(Features.ALL)
       stereo_microphone:activate(Features.ALL)
+      microphone_receipt:activate(Features.ALL)
       log:info("Logilux EQ lease policy loaded")
     end
   end)

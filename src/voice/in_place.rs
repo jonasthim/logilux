@@ -39,6 +39,7 @@ struct Route {
     cookie_prefix: Vec<u8>,
     lease: AudioHelper,
     config: VoiceConfig,
+    readback: Readback,
     unconfirmed: bool,
     detach_unverified: bool,
     handoff_failure: Option<String>,
@@ -52,6 +53,7 @@ pub(crate) struct DirectCleanup {
     pub(crate) graph: Uuid,
     pub(crate) server_cookie: Option<u32>,
     pub(crate) config: VoiceConfig,
+    pub(crate) receipt_required: bool,
     pub(crate) journal: Option<PathBuf>,
 }
 
@@ -89,6 +91,9 @@ impl DirectCleanup {
                 .as_ref()
                 .map(|record| record.server_cookie)
                 .or(self.server_cookie),
+            record
+                .as_ref()
+                .map_or(self.receipt_required, |record| record.receipt_required),
         );
         if let Some(record) = record {
             command.env(direct_journal::RECOVERY_SOCKET_ENV, record.socket);
@@ -108,6 +113,7 @@ fn request(
     graph: Uuid,
     config: &VoiceConfig,
     server_cookie: Option<u32>,
+    receipt_required: bool,
 ) -> Command {
     let mut command = Command::new(helper);
     command
@@ -119,6 +125,7 @@ fn request(
             json!({
                 "source": source, "graph": graph, "config": config, "server_cookie": server_cookie,
                 "report_cookie": matches!(action, "start-mic" | "start-mic-handoff"),
+                "receipt_required": receipt_required,
             })
             .to_string(),
         );
@@ -127,9 +134,20 @@ fn request(
 
 #[derive(PartialEq, Eq)]
 pub(super) enum Availability {
-    Ready,
+    Ready(Readback),
     Unsupported,
     PolicyMissing,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Readback {
+    Properties,
+    Dsp,
+}
+
+struct Settings<'a> {
+    config: &'a VoiceConfig,
+    readback: Readback,
 }
 
 pub(super) fn availability(
@@ -140,12 +158,21 @@ pub(super) fn availability(
     stop: &AtomicBool,
 ) -> Result<Availability> {
     let reply = process::output(
-        request(helper, "probe-mic", source, Uuid::new_v4(), config, None),
+        request(
+            helper,
+            "probe-mic",
+            source,
+            Uuid::new_v4(),
+            config,
+            None,
+            false,
+        ),
         deadline.min(Instant::now() + Duration::from_secs(1)),
         stop,
     )?;
     match reply.strip_prefix(MIC_POLICY.as_bytes()) {
-        Some(b" yes\n") => Ok(Availability::Ready),
+        Some(b" yes\n") => Ok(Availability::Ready(Readback::Properties)),
+        Some(b" receipt\n") => Ok(Availability::Ready(Readback::Dsp)),
         Some(b" no\n") => Ok(Availability::Unsupported),
         Some(b" no-policy\n") => Ok(Availability::PolicyMissing),
         _ => Err(Error::Protocol("Unexpected microphone policy reply".into())),
@@ -156,13 +183,21 @@ impl Route {
     fn open(
         helper: &Path,
         source: SourceTarget,
-        config: &VoiceConfig,
+        settings: Settings<'_>,
         deadline: Instant,
         stop: &AtomicBool,
         cleanup: &mut Vec<DirectCleanup>,
         journal: Option<&Path>,
     ) -> Result<Self> {
-        let mut route = Self::spawn(helper, source, config, "start-mic", deadline, stop, journal)?;
+        let mut route = Self::spawn(
+            helper,
+            source,
+            settings,
+            "start-mic",
+            deadline,
+            stop,
+            journal,
+        )?;
         if let Err(error) = route.wait_ready(deadline, stop) {
             route.discard_provisional(cleanup);
             return Err(error);
@@ -173,15 +208,32 @@ impl Route {
     fn spawn(
         helper: &Path,
         source: SourceTarget,
-        config: &VoiceConfig,
+        settings: Settings<'_>,
         action: &str,
         deadline: Instant,
         stop: &AtomicBool,
         journal: Option<&Path>,
     ) -> Result<Self> {
         let graph = Uuid::new_v4();
-        let mut command = request(helper, action, &source, graph, config, None);
-        let meter = MeterOwner::start(graph).ok();
+        let receipt_required = settings.readback == Readback::Dsp;
+        let mut command = request(
+            helper,
+            action,
+            &source,
+            graph,
+            settings.config,
+            None,
+            receipt_required,
+        );
+        let meter = match MeterOwner::start(graph) {
+            Ok(meter) => Some(meter),
+            Err(error) if receipt_required => {
+                return Err(Error::Unavailable(format!(
+                    "Microphone DSP readback: {error}"
+                )));
+            }
+            Err(_) => None,
+        };
         if meter.is_some() {
             command.env(HELPER_ENV, "1");
         }
@@ -197,7 +249,8 @@ impl Route {
             server_cookie: None,
             cookie_prefix: Vec::new(),
             lease,
-            config: config.clone(),
+            config: settings.config.clone(),
+            readback: settings.readback,
             unconfirmed: false,
             detach_unverified: false,
             handoff_failure: None,
@@ -242,15 +295,17 @@ impl Route {
         if let Some(input) = &change.source
             && input != &self.source
         {
-            if availability(&self.helper, input, config, deadline, stop)? != Availability::Ready {
+            let Availability::Ready(readback) =
+                availability(&self.helper, input, config, deadline, stop)?
+            else {
                 return Err(Error::Unavailable(VIRTUAL_INPUT_REQUIRED.into()));
-            }
+            };
             let release_deadline = deadline - HANDOFF_VERIFICATION_BUDGET;
             let ready_deadline = release_deadline - Duration::from_millis(300);
             let replacement = replacement.insert(Self::spawn(
                 &self.helper,
                 input.clone(),
-                config,
+                Settings { config, readback },
                 "start-mic-handoff",
                 ready_deadline,
                 stop,
@@ -293,6 +348,7 @@ impl Route {
             self.graph,
             config,
             None,
+            self.readback == Readback::Dsp,
         );
         if self.meter.is_some() {
             command.env(HELPER_ENV, "1");
@@ -343,6 +399,7 @@ impl Route {
             graph: self.graph,
             server_cookie: self.server_cookie,
             config: self.config.clone(),
+            receipt_required: self.readback == Readback::Dsp,
             journal: self.journal.clone(),
         }
     }
@@ -400,10 +457,13 @@ impl Route {
             // check or a missing component ends recovery without opening a lease.
             let error = match availability(&self.helper, &self.source, &self.config, deadline, stop)
             {
-                Ok(Availability::Ready) => match Self::open(
+                Ok(Availability::Ready(readback)) => match Self::open(
                     &self.helper,
                     self.source.clone(),
-                    &self.config,
+                    Settings {
+                        config: &self.config,
+                        readback,
+                    },
                     deadline,
                     stop,
                     cleanup,
@@ -521,6 +581,7 @@ impl Job {
         helper: &Path,
         source: SourceTarget,
         config: &VoiceConfig,
+        readback: Readback,
         deadline: Instant,
         pending_cleanup: &mut Vec<DirectCleanup>,
         journal: Option<&Path>,
@@ -546,7 +607,8 @@ impl Job {
             .spawn(move || {
                 let mut cleanup = Vec::new();
                 let mut route = match Route::open(
-                    &helper, source, &settings, deadline, &cancel, &mut cleanup, journal.as_deref(),
+                    &helper, source, Settings { config: &settings, readback }, deadline, &cancel,
+                    &mut cleanup, journal.as_deref(),
                 ) {
                     Ok(route) => route,
                     Err(error) => {
@@ -930,6 +992,7 @@ elif fault in ('replacement-cleanup-stalls', 'both-cleanups-stall'):
             &helper,
             handoff_input("first-input", 42),
             &VoiceConfig::default(),
+            Readback::Properties,
             Instant::now() + Duration::from_secs(3),
             &mut Vec::new(),
             None,
@@ -999,6 +1062,7 @@ sys.exit('fixture exited before readiness')
             graph: Uuid::new_v4(),
             server_cookie: Some(0xabc12345),
             config: VoiceConfig::default(),
+            receipt_required: false,
             journal: Some(scratch.path().to_owned()),
         };
         cleanup
@@ -1014,6 +1078,7 @@ sys.exit('fixture exited before readiness')
             &helper,
             handoff_input("first-input", 42),
             &VoiceConfig::default(),
+            Readback::Properties,
             Instant::now() + Duration::from_millis(750),
             &mut cleanup,
             None,
@@ -1040,6 +1105,7 @@ sys.exit('fixture exited before readiness')
             &helper,
             handoff_input("first-input", 42),
             &VoiceConfig::default(),
+            Readback::Properties,
             Instant::now() + Duration::from_secs(2),
             &mut cleanup,
             None,
@@ -1059,6 +1125,7 @@ sys.exit('fixture exited before readiness')
             &helper,
             handoff_input("first-input", 42),
             &VoiceConfig::default(),
+            Readback::Properties,
             Instant::now() + Duration::from_secs(3),
             &mut cleanup,
             None,
@@ -1345,6 +1412,7 @@ esac
             &helper,
             input.clone(),
             &VoiceConfig::default(),
+            Readback::Properties,
             Instant::now() + Duration::from_secs(3),
             &mut Vec::new(),
             None,

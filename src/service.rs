@@ -3672,6 +3672,7 @@ printf 'Detached\n'
                 graph: uuid::Uuid::new_v4(),
                 server_cookie: Some(0xabc12345),
                 config: crate::dsp::VoiceConfig::default(),
+                receipt_required: false,
                 journal: None,
             });
         }
@@ -3745,6 +3746,7 @@ printf 'Detached\n'
             socket: fixture.path().join("pipewire.sock"),
             peer: None,
             config: crate::dsp::VoiceConfig::default(),
+            receipt_required: false,
         }
         .write(&state)
         .unwrap();

@@ -29,6 +29,8 @@ pub struct Record {
     pub socket: PathBuf,
     pub peer: Option<PipeWirePeer>,
     pub config: VoiceConfig,
+    #[serde(default)]
+    pub receipt_required: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -198,6 +200,7 @@ pub(crate) fn load(state: &Path, helper: &Path) -> Result<(Vec<DirectCleanup>, V
                 graph: record.graph,
                 server_cookie: Some(record.server_cookie),
                 config: record.config,
+                receipt_required: record.receipt_required,
                 journal: Some(state.to_owned()),
             }),
             Err(error) if errors.len() < 8 => {

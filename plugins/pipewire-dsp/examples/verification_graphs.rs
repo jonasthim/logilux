@@ -2,12 +2,14 @@ use logilux::dsp::{VoiceConfig, bluevoice, pipewire};
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let plugin = PathBuf::from(
-        std::env::args_os()
-            .nth(1)
-            .ok_or("Pass the built LADSPA module")?,
-    )
-    .canonicalize()?;
+    let mut args = std::env::args_os().skip(1);
+    let plugin =
+        PathBuf::from(args.next().ok_or("Pass the built LADSPA module")?).canonicalize()?;
+    let print_control_order = match args.next() {
+        None => false,
+        Some(flag) if flag == "--with-control-order" && args.next().is_none() => true,
+        Some(_) => return Err("Expected --with-control-order".into()),
+    };
     let mut effects = bluevoice::presets()[0].settings.clone();
     effects.high_pass_filter.enabled = false;
     effects.multi_band_eq.enabled = false;
@@ -29,5 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         pipewire::equalizer_graph(&plugin, uuid::Uuid::new_v4(), gains)?
     );
+    if print_control_order {
+        println!("{}", pipewire::VOICE_CONTROL_NAMES.join(","));
+    }
     Ok(())
 }

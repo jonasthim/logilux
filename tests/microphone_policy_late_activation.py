@@ -24,6 +24,7 @@ MARKERS = {
     'logilux-in-place-mic-v1',
     'logilux-in-place-stereo-mic-v1',
     'logilux-in-place-mic-retirement-v1',
+    'logilux-in-place-mic-activation-v1',
     'logilux-in-place-surround-v1',
 }
 CONFIG = '''
