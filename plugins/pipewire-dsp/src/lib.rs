@@ -6,7 +6,7 @@ use logilux::{
     dsp::{
         Equalizer, SmoothEqualizer, VoiceStream, direct_meter,
         pipewire::{
-            EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
+            EQ_C_NAMES, RECEIPT_CONTROL_VERSION, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
             supports_direct_microphone_rate, voice_config,
         },
     },
@@ -327,8 +327,14 @@ unsafe extern "C" fn activate(handle: Handle) {
                     Some((values, processor))
                 });
         activated.and_then(|(values, processor)| {
-            if let Some(meter) = &mut instance.meter {
-                meter.record_activation(&values);
+            let confirmed = instance
+                .meter
+                .as_mut()
+                .is_some_and(|meter| meter.record_activation(&values));
+            // Legacy servers with incomplete Props must have a graph-scoped
+            // receipt. An orphaned request stays dry if it reactivates.
+            if values[0] == RECEIPT_CONTROL_VERSION && !confirmed {
+                return None;
             }
             processor
         })
@@ -534,6 +540,24 @@ mod tests {
             }
             (descriptor.cleanup)(handle);
         }
+    }
+
+    #[test]
+    fn receipt_required_microphone_stays_dry_without_its_owner() {
+        let config = VoiceConfig {
+            character: CharacterVoice::Robot,
+            ..VoiceConfig::default()
+        };
+        let mut controls = voice_controls(&config);
+        let dry = vec![0.25; 1024];
+        let mut ordinary = dry.clone();
+        render(VOICE_ID, &mut controls, &mut ordinary);
+        assert_ne!(ordinary, dry);
+
+        controls[0] = RECEIPT_CONTROL_VERSION;
+        let mut required = dry.clone();
+        render(VOICE_ID, &mut controls, &mut required);
+        assert_eq!(required, dry);
     }
 
     fn render_stereo_voice_at_rate(

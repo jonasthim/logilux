@@ -9,6 +9,7 @@ pub const MICROPHONE_LABEL: &str = "logilux_microphone";
 pub const STEREO_MICROPHONE_LABEL: &str = "logilux_stereo_microphone";
 pub const EQUALIZER_LABEL: &str = "logilux_equalizer";
 pub const CONTROL_VERSION: f32 = 1.;
+pub const RECEIPT_CONTROL_VERSION: f32 = 2.;
 
 /// Reduced graph-to-48 kHz frame ratio for direct microphone processing.
 pub const fn direct_microphone_rate_ratio(rate: u32) -> Option<(usize, usize)> {
@@ -105,7 +106,8 @@ macro_rules! voice_controls {
         }
 
         pub fn voice_config(values: &[f32]) -> Option<VoiceConfig> {
-            if values.len() != VOICE_CONTROL_COUNT || values[0] != CONTROL_VERSION
+            if values.len() != VOICE_CONTROL_COUNT
+                || !matches!(values[0], CONTROL_VERSION | RECEIPT_CONTROL_VERSION)
                 || values.iter().any(|value| !value.is_finite())
             {
                 return None;
@@ -297,7 +299,9 @@ mod tests {
         controls[1] = 275.;
         assert!(voice_config(&controls).is_none());
         controls[1] = 0.;
-        controls[0] += 1.;
+        controls[0] = RECEIPT_CONTROL_VERSION;
+        assert_eq!(voice_config(&controls), Some(VoiceConfig::default()));
+        controls[0] = 3.;
         assert!(voice_config(&controls).is_none());
     }
 }

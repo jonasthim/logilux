@@ -5,6 +5,7 @@ use logilux::{
     capture::{SourceLayout, SourceTarget},
     dsp::{
         VoiceConfig, VoiceStream,
+        direct_meter::{Activation, Meter, graph_is_active},
         pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
     },
     error::{Error, Result},
@@ -210,6 +211,7 @@ struct Watch {
     effect: Effect,
     core_cookie: Option<u32>,
     microphone_readback_supported: bool,
+    microphone_receipt: Option<Meter>,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
     target_removed: bool,
@@ -439,9 +441,16 @@ fn connect_effect(
         }
         _ => None,
     };
+    let microphone_receipt =
+        if matches!(effect.kind, Kind::Microphone(_)) && (effect.meter || retirement.is_some()) {
+            Meter::connect_receipt(effect.graph)
+        } else {
+            None
+        };
     Session::connect(
         Watch {
             effect,
+            microphone_receipt,
             controls,
             target: None,
             target_removed: false,
@@ -649,6 +658,9 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
         .map(|value| value.unwrap())
         .collect();
     let expected = session.state.effect.expected.clone();
+    // Confirm the rollback baseline and also verify a request that leaves
+    // the existing values in place.
+    session.verify_values(&previous)?;
     if previous != expected {
         let updated = session
             .write_microphone(&expected)
@@ -820,6 +832,7 @@ fn verify_detached(
     socket: Option<&Path>,
 ) -> Result<()> {
     let microphone = matches!(effect.kind, Kind::Microphone(_));
+    let graph = effect.graph;
     let mut detached = connect_effect(effect, false, microphone.then(Uuid::new_v4), socket)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
@@ -829,7 +842,7 @@ fn verify_detached(
             .core_cookie
             .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
         if expected != actual {
-            return if socket.is_some() {
+            return if socket.is_some() && (!microphone || !graph_is_active(graph)?) {
                 // The original endpoint now identifies a different core.
                 Ok(())
             } else {
@@ -853,6 +866,15 @@ fn verify_detached(
                 detached.read_curve()?;
                 if detached.state.playing_generation == generation
                     && detached.state.values.iter().all(Option::is_none)
+                    && !matches!(
+                        detached
+                            .state
+                            .microphone_receipt
+                            .as_ref()
+                            .map(|meter| meter.activation(&[])),
+                        Some(Activation::Active { .. } | Activation::Changing),
+                    )
+                    && (!microphone || !graph_is_active(graph)?)
                 {
                     break;
                 }
@@ -873,6 +895,10 @@ fn verify_detached(
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    } else if microphone && graph_is_active(graph)? {
+        return Err(unavailable(
+            "The original microphone DSP activation is still present",
+        ));
     }
     Ok(())
 }
@@ -1526,6 +1552,18 @@ impl Session {
                     .iter()
                     .copied()
                     .eq(expected.iter().copied().map(Some))
+                && !matches!(
+                    self.state
+                        .microphone_receipt
+                        .as_ref()
+                        .map(|meter| meter.activation(expected)),
+                    Some(
+                        Activation::Active {
+                            matches_expected: false
+                        } | Activation::Retired
+                            | Activation::Changing
+                    ),
+                )
             {
                 return Ok(());
             }

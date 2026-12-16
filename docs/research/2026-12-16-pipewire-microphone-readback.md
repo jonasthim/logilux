@@ -69,12 +69,33 @@ verified all 67 values after Start and after the gain change and observed the
 record cleared after graph removal on both 1.6.2 and 1.6.12. This used
 explicit writes in a private graph without system devices.
 
-The service still uses its stock 1.6.2 virtual microphone fallback. Before
-using the activation report in service decisions, verify it through normal
-Start, Restart and Stop, stale and lost reports, idle graph reactivation,
-WirePlumber restarts and daemon handoff. The prototype uses version 2 of the
-meter mapping. A packaged change also needs a verified handoff when the live
-PipeWire process still has the previous DSP module loaded.
+## Service verification and package handoff
+
+The development helper on supported servers compares the DSP activation with
+PipeWire's confirmed values when the DSP supplies a report. A contradictory
+report keeps the action unconfirmed. Stop checks the lease retirement and
+reference to the active graph before releasing it. The DSP keeps that reference
+in PipeWire's process, where it stays visible after the app's meter server
+closes. The private stock 1.6.2 graph continued processing in that case and
+withdrew the reference when the graph was removed.
+
+The original level mapping stays available separately from the activation
+report. In a private running PipeWire session with the public 0.56.0 DSP,
+eight clients reconnected after idle replacement. During an active upgrade the
+old service kept the recorder and Robot until explicit Stop. The new service
+reused the same recorder and original microphone with the older module. The
+same handoff passed with the new DSP already present during both service
+lifetimes. The separate 1.6.12 checks exercised changes in the running graph
+clock, WirePlumber restart and recovery after an unsupported rate. A separate
+recovery fixture kept an old graph's record while its PipeWire core remained
+alive and cleared it after that core exited.
+
+The strict control format requires an activation report before applying
+effects. When the fixture requested reactivation after the meter server had
+closed, the output returned to dry audio and the previous activation was
+released. The fixture uses explicit graph writes. The service still selects
+its existing virtual microphone on stock 1.6.2. Admission through the desktop
+and service needs verification with the full package pair on that stack.
 
 To reproduce, build the DSP workspace member and run its `verification_graphs`
 example with the module path and `--with-control-order` to generate the

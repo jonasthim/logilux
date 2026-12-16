@@ -4,6 +4,7 @@ import argparse
 import array
 from contextlib import nullcontext
 import copy
+import errno
 import fcntl
 import json
 import mmap
@@ -44,7 +45,7 @@ class ActivationProbe:
         self.names = graphs[2].split(",")
         assert set(self.names) == controls, self.names
         # repr(C) layout of the prototype activation mapping on x86-64.
-        length = 24 + 4 * len(self.names)
+        length = 12 + 4 * len(self.names)
         size = (length + 7) // 8 * 8
         self.fd = os.memfd_create('logilux-test-microphone-activation', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
         os.ftruncate(self.fd, size)
@@ -57,6 +58,7 @@ class ActivationProbe:
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self.share, daemon=True)
         self.thread.start()
+        plugin['control']['control_version'] = 2
         words = struct.unpack('>8h', graph_id.bytes)
         plugin['control'].update({f'meter_{i}': value for i, value in enumerate(words)})
 
@@ -72,12 +74,12 @@ class ActivationProbe:
                 peer.sendmsg([b'\x02'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [self.fd]))])
 
     def read(self):
-        generation, = struct.unpack_from('=Q', self.mapping, 16)
+        generation, = struct.unpack_from('=Q', self.mapping, 0)
         if generation & 1:
             return None
-        live = bool(self.mapping[12])
-        payload = self.mapping[24:24 + 4 * len(self.names)]
-        end, = struct.unpack_from('=Q', self.mapping, 16)
+        live = bool(self.mapping[8])
+        payload = self.mapping[12:12 + 4 * len(self.names)]
+        end, = struct.unpack_from('=Q', self.mapping, 0)
         return (generation, live, payload) if generation == end else None
 
     def verify(self, settings, previous):
@@ -101,15 +103,30 @@ class ActivationProbe:
     def __enter__(self):
         return self
 
+    def close_server(self):
+        if not self.stopped.is_set():
+            self.stopped.set()
+            self.thread.join()
+            self.socket.close()
+
     def __exit__(self, *_):
-        self.stopped.set()
-        self.thread.join()
-        self.socket.close()
+        self.close_server()
         self.mapping.close()
         os.close(self.fd)
 
 
 recorder = [*capture_command(source), f'--property=node.name={name}']
+
+
+def dsp_is_active():
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.bind('\0logilux-microphone-active-v1-' + graph_id.hex)
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                return True
+            raise
+        return False
 
 
 def defaults():
@@ -163,10 +180,22 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                 updated_activation = probe.verify(boosted_graph['nodes'][0]['control'], initial_activation) if probe else None
                 assert enumerated(target, 'PropInfo') == controls
                 assert enumerated(target, 'Props') == props
+                if probe:
+                    assert dsp_is_active()
+                    probe.close_server()
+                    assert dsp_is_active(), 'Stopping the meter server hid the working DSP'
+                    measure(recording, 'robot', base['375.00'])
+                    orphaned = copy.deepcopy(boosted_graph)
+                    orphaned['nodes'][0]['control']['bv_limiter_boost'] = 3
+                    set_graph(target, json.dumps(orphaned, separators=(',', ':')))
+                    measure(recording, 'dry', base['375.00'])
+                    wait_for(lambda: not dsp_is_active(), 'An ownerless graph reactivated its DSP')
             finally:
                 set_graph(target, None)
             restored = measure(recording, 'dry', base['375.00'])
             cleared_activation = probe.verify_removed(updated_activation) if probe else None
+            if probe:
+                wait_for(lambda: not dsp_is_active(), 'DSP activity survived graph removal')
             remaining_info = enumerated(target, 'PropInfo')
             remaining_props = enumerated(target, 'Props')
             assert node_record(name)['info']['props']['object.serial'] == stream
@@ -176,5 +205,7 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                                 props_after_remove=len(remaining_props), propinfo_after_remove=len(remaining_info),
                                 dry=base, robot=robot, boosted=boosted, restored=restored,
                                 activations=[initial_activation, updated_activation, cleared_activation],
+                                visible_without_meter_server=probe is not None,
+                                reactivation_without_owner_is_dry=probe is not None,
                                 same_recorder=True, same_source=True, endpoints_and_defaults_unchanged=True)),
                   flush=True)

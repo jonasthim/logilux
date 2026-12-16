@@ -6,11 +6,12 @@ use rustix::{
     net::{
         AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags,
         SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketAddrUnix, SocketFlags,
-        SocketType, connect, recvmsg, sendmsg, socket_with, sockopt::socket_peercred,
+        SocketType, bind, connect, recvmsg, sendmsg, socket_with, sockopt::socket_peercred,
     },
     process::geteuid,
 };
 use std::{
+    collections::HashMap,
     ffi::c_char,
     io::{self, IoSlice, IoSliceMut},
     mem::{MaybeUninit, size_of},
@@ -21,7 +22,10 @@ use std::{
         unix::net::{SocketAddr, UnixListener, UnixStream},
     },
     ptr::NonNull,
-    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence},
+    sync::{
+        Arc, Mutex, OnceLock, Weak,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence},
+    },
     thread::{self, JoinHandle},
 };
 use uuid::Uuid;
@@ -56,46 +60,56 @@ pub fn graph_id(values: [f32; PORTS.len()]) -> Option<Uuid> {
 }
 
 #[repr(C)]
-struct Reading {
+struct Level {
     frames: AtomicU64,
     peak: AtomicU32,
-    active: AtomicBool,
+}
+
+#[repr(C)]
+struct Receipt {
     generation: AtomicU64,
+    active: AtomicBool,
     controls: [AtomicU32; VOICE_CONTROL_COUNT],
 }
 
-const LENGTH: usize = size_of::<Reading>();
 const SEALS: SealFlags = SealFlags::SEAL
     .union(SealFlags::SHRINK)
     .union(SealFlags::GROW);
 #[doc(hidden)]
 pub const HELPER_ENV: &str = "LOGILUX_MICROPHONE_LEVEL";
-const VERSION: u8 = 2;
+const LEVEL_VERSION: u8 = 1;
+const RECEIPT_VERSION: u8 = 2;
 
-pub struct Meter {
-    mapping: NonNull<Reading>,
-    activation: Option<u64>,
+pub enum Activation {
+    Unobserved,
+    Active { matches_expected: bool },
+    Retired,
+    Changing,
 }
 
-// The mapping is shared only through atomic fields, and the owner can move
-// to the worker before any reads. Each process owns its own mapping lifetime.
-unsafe impl Send for Meter {}
+struct Mapping<T>(NonNull<T>);
 
-impl Meter {
-    fn map(fd: &OwnedFd) -> io::Result<Self> {
+// The level and activation records contain only atomics. Each process owns
+// its mapping, and moving it between threads cannot change its lifetime.
+unsafe impl<T: Send> Send for Mapping<T> {}
+
+impl<T> Mapping<T> {
+    fn open(fd: &OwnedFd) -> io::Result<Self> {
+        let length = size_of::<T>();
         if !fcntl_get_seals(fd)?.contains(SEALS)
-            || u64::try_from(fstat(fd)?.st_size).ok() != Some(LENGTH as u64)
+            || u64::try_from(fstat(fd)?.st_size).ok() != Some(length as u64)
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Invalid meter mapping",
             ));
         }
-        // The size seals prevent truncation while either process is accessing it.
+        // Both record types contain zero-valid atomics. The size seals
+        // prevent truncation while either process is accessing a record.
         let address = unsafe {
             libc::mmap(
                 std::ptr::null_mut(),
-                LENGTH,
+                length,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_SHARED,
                 fd.as_raw_fd(),
@@ -106,51 +120,66 @@ impl Meter {
             return Err(io::Error::last_os_error());
         }
         let Some(address) = NonNull::new(address.cast()) else {
-            unsafe { libc::munmap(address, LENGTH) };
+            unsafe { libc::munmap(address, length) };
             return Err(io::Error::other("Invalid meter mapping address"));
         };
-        Ok(Self {
-            mapping: address,
+        Ok(Self(address))
+    }
+
+    fn record(&self) -> &T {
+        // mmap returns an aligned, initialized record of the verified size.
+        unsafe { self.0.as_ref() }
+    }
+}
+
+impl<T> Drop for Mapping<T> {
+    fn drop(&mut self) {
+        unsafe { libc::munmap(self.0.as_ptr().cast(), size_of::<T>()) };
+    }
+}
+
+pub struct Meter {
+    graph: Uuid,
+    level: Option<Mapping<Level>>,
+    receipt: Option<Mapping<Receipt>>,
+    activation: Option<u64>,
+    activity: Option<Arc<OwnedFd>>,
+}
+
+impl Meter {
+    pub fn connect(graph: Uuid) -> Option<Self> {
+        let level = connect_mapping(graph, LEVEL_VERSION);
+        let receipt = connect_mapping(graph, RECEIPT_VERSION);
+        (level.is_some() || receipt.is_some()).then_some(Self {
+            graph,
+            level,
+            receipt,
             activation: None,
+            activity: None,
         })
     }
 
-    fn reading(&self) -> &Reading {
-        // mmap returns an aligned, initialized (zero-filled on creation) record.
-        // Every writer and reader accesses the fields using atomics.
-        unsafe { self.mapping.as_ref() }
-    }
-
-    pub fn connect(graph: Uuid) -> Option<Self> {
-        let address = SocketAddrUnix::new_abstract_name(socket_name(graph).as_bytes()).ok()?;
-        let socket = socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
-            None,
-        )
-        .ok()?;
-        connect(&socket, &address).ok()?;
-        if socket_peercred(&socket).ok()?.uid != geteuid() {
-            return None;
-        }
-        let mut events = [PollFd::new(&socket, PollFlags::IN)];
-        let timeout = Timespec {
-            tv_sec: 0,
-            tv_nsec: 30_000_000,
-        };
-        if poll(&mut events, Some(&timeout)).ok()? == 0 {
-            return None;
-        }
-        Self::map(&receive_mapping(&socket)?).ok()
+    pub fn connect_receipt(graph: Uuid) -> Option<Self> {
+        Some(Self {
+            graph,
+            level: None,
+            receipt: Some(connect_mapping(graph, RECEIPT_VERSION)?),
+            activation: None,
+            activity: None,
+        })
     }
 
     /// Record the values accepted by this plugin instance during activation.
-    pub fn record_activation(&mut self, values: &[f32; VOICE_CONTROL_COUNT]) {
-        let reading = self.reading();
+    pub fn record_activation(&mut self, values: &[f32; VOICE_CONTROL_COUNT]) -> bool {
+        let Some(reading) = self.receipt.as_ref().map(Mapping::record) else {
+            return false;
+        };
+        let Some(activity) = hold_graph_activity(self.graph) else {
+            return false;
+        };
         let generation = reading.generation.load(Ordering::Acquire);
         let Some(next) = generation.checked_add(2) else {
-            return;
+            return false;
         };
         if !generation.is_multiple_of(2)
             || reading
@@ -163,7 +192,7 @@ impl Meter {
                 )
                 .is_err()
         {
-            return;
+            return false;
         }
         for (slot, value) in reading.controls.iter().zip(values) {
             slot.store(value.to_bits(), Ordering::Relaxed);
@@ -171,24 +200,48 @@ impl Meter {
         reading.active.store(true, Ordering::Relaxed);
         reading.generation.store(next, Ordering::Release);
         self.activation = Some(next);
+        self.activity = Some(activity);
+        true
     }
 
-    pub fn active_controls(&self) -> Option<[f32; VOICE_CONTROL_COUNT]> {
-        let reading = self.reading();
+    pub fn activation(&self, expected: &[f32]) -> Activation {
+        let Some(reading) = self.receipt.as_ref().map(Mapping::record) else {
+            return Activation::Unobserved;
+        };
         let generation = reading.generation.load(Ordering::Acquire);
-        if !generation.is_multiple_of(2) || !reading.active.load(Ordering::Relaxed) {
-            return None;
+        if generation == 0 {
+            return Activation::Unobserved;
         }
-        let controls =
-            std::array::from_fn(|i| f32::from_bits(reading.controls[i].load(Ordering::Relaxed)));
+        if !generation.is_multiple_of(2) {
+            return Activation::Changing;
+        }
+        let active = reading.active.load(Ordering::Relaxed);
+        let matches_expected = active
+            && expected.len() == VOICE_CONTROL_COUNT
+            && reading
+                .controls
+                .iter()
+                .zip(expected)
+                .all(|(stored, expected)| {
+                    f32::from_bits(stored.load(Ordering::Relaxed)) == *expected
+                });
         // A replacement may be writing through a different mapping. Read the
         // sequence again after reading its payload to reject a partial record.
         fence(Ordering::Acquire);
-        (reading.generation.load(Ordering::Relaxed) == generation).then_some(controls)
+        if reading.generation.load(Ordering::Relaxed) != generation {
+            return Activation::Changing;
+        }
+        if active {
+            Activation::Active { matches_expected }
+        } else {
+            Activation::Retired
+        }
     }
 
     pub fn publish(&self, frames: usize, peak: f32) {
-        let reading = self.reading();
+        let Some(reading) = self.level.as_ref().map(Mapping::record) else {
+            return;
+        };
         if peak.is_finite() {
             // Positive finite floats have the same ordering as their bit patterns.
             reading
@@ -201,8 +254,8 @@ impl Meter {
 
 impl Drop for Meter {
     fn drop(&mut self) {
-        let reading = self.reading();
         if let Some(generation) = self.activation
+            && let Some(reading) = self.receipt.as_ref().map(Mapping::record)
             && let Some(next) = generation.checked_add(2)
             && reading
                 .generation
@@ -217,12 +270,72 @@ impl Drop for Meter {
             reading.active.store(false, Ordering::Relaxed);
             reading.generation.store(next, Ordering::Release);
         }
-        // The address and length are exactly those returned by map.
-        unsafe { libc::munmap(self.mapping.as_ptr().cast(), LENGTH) };
     }
 }
 
-fn receive_mapping(socket: &OwnedFd) -> Option<OwnedFd> {
+fn activity_address(graph: Uuid) -> io::Result<SocketAddrUnix> {
+    let name = format!("logilux-microphone-active-v1-{}", graph.simple());
+    Ok(SocketAddrUnix::new_abstract_name(name.as_bytes())?)
+}
+
+fn bind_activity(graph: Uuid) -> io::Result<OwnedFd> {
+    let socket = socket_with(
+        AddressFamily::UNIX,
+        SocketType::DGRAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )?;
+    bind(&socket, &activity_address(graph)?)?;
+    Ok(socket)
+}
+
+fn hold_graph_activity(graph: Uuid) -> Option<Arc<OwnedFd>> {
+    static ACTIVATIONS: OnceLock<Mutex<HashMap<Uuid, Weak<OwnedFd>>>> = OnceLock::new();
+    let mut active = ACTIVATIONS.get_or_init(Default::default).lock().ok()?;
+    if let Some(socket) = active.get(&graph).and_then(Weak::upgrade) {
+        return Some(socket);
+    }
+    active.retain(|_, socket| socket.strong_count() != 0);
+    let socket = Arc::new(bind_activity(graph).ok()?);
+    active.insert(graph, Arc::downgrade(&socket));
+    Some(socket)
+}
+
+/// The reservation lives in the DSP process, even if the meter server exits.
+/// Check it after the session manager confirms that the graph has retired.
+pub fn graph_is_active(graph: Uuid) -> io::Result<bool> {
+    match bind_activity(graph) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+fn connect_mapping<T>(graph: Uuid, version: u8) -> Option<Mapping<T>> {
+    let address = SocketAddrUnix::new_abstract_name(socket_name(graph, version).as_bytes()).ok()?;
+    let socket = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .ok()?;
+    connect(&socket, &address).ok()?;
+    if socket_peercred(&socket).ok()?.uid != geteuid() {
+        return None;
+    }
+    let mut events = [PollFd::new(&socket, PollFlags::IN)];
+    let timeout = Timespec {
+        tv_sec: 0,
+        tv_nsec: 30_000_000,
+    };
+    if poll(&mut events, Some(&timeout)).ok()? == 0 {
+        return None;
+    }
+    Mapping::open(&receive_mapping(&socket, version)?).ok()
+}
+
+fn receive_mapping(socket: &OwnedFd, expected_version: u8) -> Option<OwnedFd> {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut control = RecvAncillaryBuffer::new(&mut space);
     let mut version = [0];
@@ -233,7 +346,10 @@ fn receive_mapping(socket: &OwnedFd) -> Option<OwnedFd> {
         RecvFlags::CMSG_CLOEXEC,
     )
     .ok()?;
-    if result.bytes != 1 || version != [VERSION] || result.flags.contains(ReturnFlags::CTRUNC) {
+    if result.bytes != 1
+        || version != [expected_version]
+        || result.flags.contains(ReturnFlags::CTRUNC)
+    {
         return None;
     }
     let mut messages = control.drain();
@@ -247,12 +363,63 @@ fn receive_mapping(socket: &OwnedFd) -> Option<OwnedFd> {
     messages.next().is_none().then_some(fd)
 }
 
-fn socket_name(graph: Uuid) -> String {
-    format!("logilux-microphone-level-v2-{}", graph.simple())
+fn socket_name(graph: Uuid, version: u8) -> String {
+    format!("logilux-microphone-level-v{version}-{}", graph.simple())
+}
+
+struct ServerMapping {
+    listener: UnixListener,
+    file: OwnedFd,
+    version: u8,
+}
+
+impl ServerMapping {
+    fn bind<T>(graph: Uuid, version: u8) -> io::Result<(Self, Mapping<T>)> {
+        let file = memfd_create(
+            c"logilux-microphone-level",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )?;
+        ftruncate(&file, size_of::<T>() as u64)?;
+        fcntl_add_seals(&file, SEALS)?;
+        let mapping = Mapping::open(&file)?;
+        let address = SocketAddr::from_abstract_name(socket_name(graph, version).as_bytes())?;
+        let listener = UnixListener::bind_addr(&address)?;
+        listener.set_nonblocking(true)?;
+        Ok((
+            Self {
+                listener,
+                file,
+                version,
+            },
+            mapping,
+        ))
+    }
+
+    fn send(&self) -> io::Result<()> {
+        let (client, _) = match self.listener.accept() {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+            result => result?,
+        };
+        if socket_peercred(&client).is_ok_and(|credentials| credentials.uid == geteuid()) {
+            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+            let mut control = SendAncillaryBuffer::new(&mut space);
+            let data = [IoSlice::new(std::slice::from_ref(&self.version))];
+            let files = [self.file.as_fd()];
+            if control.push(SendAncillaryMessage::ScmRights(&files)) {
+                let _ = sendmsg(
+                    &client,
+                    &data,
+                    &mut control,
+                    SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(crate) struct MeterOwner {
-    meter: Meter,
+    level: Mapping<Level>,
     previous_frames: u64,
     stop: UnixStream,
     worker: Option<JoinHandle<()>>,
@@ -260,24 +427,16 @@ pub(crate) struct MeterOwner {
 
 impl MeterOwner {
     pub(crate) fn start(graph: Uuid) -> io::Result<Self> {
-        let file = memfd_create(
-            c"logilux-microphone-level",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )?;
-        ftruncate(&file, LENGTH as u64)?;
-        fcntl_add_seals(&file, SEALS)?;
-        let meter = Meter::map(&file)?;
-        let address = SocketAddr::from_abstract_name(socket_name(graph).as_bytes())?;
-        let listener = UnixListener::bind_addr(&address)?;
-        listener.set_nonblocking(true)?;
+        let (level_server, level) = ServerMapping::bind(graph, LEVEL_VERSION)?;
+        let (receipt_server, _receipt) = ServerMapping::bind::<Receipt>(graph, RECEIPT_VERSION)?;
         let (stop, watch) = UnixStream::pair()?;
         let worker = thread::Builder::new()
             .name("microphone-level".into())
             .spawn(move || {
-                let _ = share_mapping(listener, watch, file);
+                let _ = share_mapping(watch, [level_server, receipt_server]);
             })?;
         Ok(Self {
-            meter,
+            level,
             previous_frames: 0,
             stop,
             worker: Some(worker),
@@ -285,7 +444,7 @@ impl MeterOwner {
     }
 
     pub(crate) fn take_level(&mut self) -> Option<(u64, f32)> {
-        let reading = self.meter.reading();
+        let reading = self.level.record();
         let frames = reading.frames.load(Ordering::Acquire);
         if frames == self.previous_frames {
             return None;
@@ -305,10 +464,11 @@ impl Drop for MeterOwner {
     }
 }
 
-fn share_mapping(listener: UnixListener, stop: UnixStream, file: OwnedFd) -> io::Result<()> {
+fn share_mapping(stop: UnixStream, servers: [ServerMapping; 2]) -> io::Result<()> {
     let mut events = [
         PollFd::new(&stop, PollFlags::IN),
-        PollFd::new(&listener, PollFlags::IN),
+        PollFd::new(&servers[0].listener, PollFlags::IN),
+        PollFd::new(&servers[1].listener, PollFlags::IN),
     ];
     loop {
         match poll(&mut events, None) {
@@ -316,25 +476,12 @@ fn share_mapping(listener: UnixListener, stop: UnixStream, file: OwnedFd) -> io:
             Err(rustix::io::Errno::INTR) => continue,
             Err(error) => return Err(error.into()),
         }
-        if !events[0].revents().is_empty() || !events[1].revents().contains(PollFlags::IN) {
+        if !events[0].revents().is_empty() {
             return Ok(());
         }
-        let (client, _) = match listener.accept() {
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
-            result => result?,
-        };
-        if socket_peercred(&client).is_ok_and(|credentials| credentials.uid == geteuid()) {
-            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-            let mut control = SendAncillaryBuffer::new(&mut space);
-            let data = [IoSlice::new(&[VERSION])];
-            let files = [file.as_fd()];
-            if control.push(SendAncillaryMessage::ScmRights(&files)) {
-                let _ = sendmsg(
-                    &client,
-                    &data,
-                    &mut control,
-                    SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
-                );
+        for (event, server) in events[1..].iter().zip(&servers) {
+            if event.revents().contains(PollFlags::IN) {
+                server.send()?;
             }
         }
     }
@@ -363,25 +510,61 @@ mod tests {
     }
 
     #[test]
+    fn legacy_level_only_plugin_keeps_reporting_to_a_service_with_receipts() {
+        let graph = Uuid::new_v4();
+        let mut owner = MeterOwner::start(graph).unwrap();
+        let legacy = connect_mapping::<Level>(graph, LEVEL_VERSION).unwrap();
+        legacy
+            .record()
+            .peak
+            .store(0.5_f32.to_bits(), Ordering::Relaxed);
+        legacy.record().frames.store(64, Ordering::Release);
+        assert_eq!(owner.take_level(), Some((64, 0.5)));
+        assert!(matches!(
+            Meter::connect_receipt(graph).unwrap().activation(&[]),
+            Activation::Unobserved,
+        ));
+    }
+
+    #[test]
     fn older_plugin_cannot_withdraw_a_replacement_activation() {
         let graph = Uuid::new_v4();
-        let _owner = MeterOwner::start(graph).unwrap();
+        let owner = MeterOwner::start(graph).unwrap();
         let receipt = Meter::connect(graph).unwrap();
-        assert_eq!(receipt.active_controls(), None);
+        assert!(matches!(receipt.activation(&[]), Activation::Unobserved));
 
         let mut first = Meter::connect(graph).unwrap();
         let before = super::super::pipewire::voice_controls(&Default::default());
-        first.record_activation(&before);
-        assert_eq!(receipt.active_controls(), Some(before));
+        assert!(first.record_activation(&before));
+        assert!(matches!(
+            receipt.activation(&before),
+            Activation::Active {
+                matches_expected: true
+            }
+        ));
 
         let mut replacement = Meter::connect(graph).unwrap();
         let mut after = before;
         after[1] = 3.0;
-        replacement.record_activation(&after);
+        assert!(replacement.record_activation(&after));
         drop(first);
-        assert_eq!(receipt.active_controls(), Some(after));
+        assert!(matches!(
+            receipt.activation(&before),
+            Activation::Active {
+                matches_expected: false
+            },
+        ));
+        assert!(matches!(
+            receipt.activation(&after),
+            Activation::Active {
+                matches_expected: true
+            }
+        ));
+        drop(owner);
+        assert!(graph_is_active(graph).unwrap());
         drop(replacement);
-        assert_eq!(receipt.active_controls(), None);
+        assert!(!graph_is_active(graph).unwrap());
+        assert!(matches!(receipt.activation(&[]), Activation::Retired));
     }
 
     #[test]

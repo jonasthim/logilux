@@ -150,8 +150,10 @@ In private 1.6.2 and 1.6.12 sessions, the same recorder heard Robot, the
 verified gain update and dry audio after removal. The prototype DSP reported
 all 67 settings exactly after each activation and withdrew its report on
 removal. PipeWire `PropInfo` kept the names after removal on both versions.
-The current product still uses its older-server fallback while service
-lifecycle verification is open.
+The new helper also verifies the activation report during service use on
+newer PipeWire. It preserves the original level transport with an older DSP.
+The strict receipt format stays dry when a new activation cannot reach its
+meter server. The current service still uses its older-server fallback.
 [Microphone activation verification](research/2026-12-16-pipewire-microphone-readback.md#dsp-activation-and-removal-on-stock-pipewire-162).
 
 ## Verify an open browser call and live camera edits

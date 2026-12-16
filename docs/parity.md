@@ -108,8 +108,10 @@ live readback, stale values and restoration. Physical checks remain open.
 A private prototype on stock PipeWire 1.6.2 confirmed the exact microphone
 settings from the active DSP and confirmed graph removal. The recorder
 stayed on the original generated input through a verified gain change. The
-service still uses the virtual capture route on that stack while the normal
-service lifecycle needs verification.
+service still uses the virtual capture route on that stack. On newer
+servers the development helper checks the DSP report alongside PipeWire
+readback when the report is available. The original level mapping worked
+through the private handoff with the previous installed DSP.
 [DSP activation measurements](research/2026-12-16-pipewire-microphone-readback.md#dsp-activation-and-removal-on-stock-pipewire-162).
 
 The development audio helper reports a policy conflict if separate PipeWire
