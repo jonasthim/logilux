@@ -1339,8 +1339,10 @@ driver marks the mode read-only. Independent settings can still apply if a
 dependent setting loses its mode or manual baseline during profile Apply.
 Restoration checks the recorded values before it starts. An outside edit
 keeps the affected setting and any mode or manual control that depends on
-it. Other settings can still return to their previous values. Diagnostics
-reports when the service kept outside edits.
+it. Other settings can still return to their previous values. If a reading
+fails during restoration, settings with verified readings can return first.
+The Image editor waits while the unresolved settings are still being checked.
+Diagnostics reports pending restoration and retained outside edits.
 
 Camera **Apply to device** also uses one bounded device session. Camera mode
 settings are applied before their dependent values. A final read checks the
