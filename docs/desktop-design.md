@@ -12,8 +12,9 @@ is available for an immediate inventory check. [Empty Gear](images/automatic-gea
 
 When a USB event subscription is interrupted, the desktop invalidates the device
 readings and continues periodic discovery. A new subscription triggers a fresh
-inventory read. Device adjustments wait for that inventory, while playback Stop
-stays available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+inventory read. A connect or disconnect during an automatic read invalidates
+queued device adjustments until inventory refresh. Playback Stop stays
+available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
 
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
@@ -1116,9 +1117,13 @@ connection observed by the read. This published 0.13.0 interaction uses IPC13.
 
 ![Camera restoration waiting for a held background read in a synthetic Wayland session](images/camera-discard-background-read.png)
 
-Saved camera Apply uses the connection from the most recent verified camera
-read. If the camera reconnects before the request runs, Apply reports the
-connection change and waits for a new read before enabling another attempt.
+Saved camera Apply captures the connection from the most recent verified
+camera read. It accepts one click during an automatic read, including a
+refresh of the selected camera, and sends the request when the read finishes.
+The refresh keeps the last verified controls and the Apply position in place.
+A failed read retires the cached controls. If the camera reconnects before
+the request runs, Apply reports the connection change and waits for a new read
+before enabling another attempt.
 
 ![Saved settings Apply rejected after a synthetic camera reconnect](images/camera-apply-connection-refused.png)
 

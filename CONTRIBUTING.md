@@ -390,6 +390,11 @@ IPC for screenshots, without accessing physical devices or personal profiles.
 If a device disappears while an automatic read is queued, the fixture returns
 the same disconnection error as the service. Preview recovery still checks that
 unplugging closes the stream and shows the disconnected state.
+Run `cargo test --locked --all-features --lib desktop::worker::tests` for
+the worker's device-event checks. One test holds an automatic read, queues
+camera Apply and delivers a device event. It checks that the queued request
+is rejected before dispatch and that a fresh request can run after inventory
+refresh.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.
@@ -1126,7 +1131,14 @@ cargo test --locked --all-features --test camera_control --test camera_control_h
 
 The helper tests compile an owned Rust fixture with `RUSTC` (or `rustc` on PATH).
 Their subprocess entry points are ignored in ordinary discovery and are invoked
-by their owning tests. They do not open physical cameras. Full/headless suites
+by their owning tests. They do not open physical cameras.
+
+Run `QA_MODE=camera_apply_connection python3 tests/native_ui.py < tests/camera_apply_connection_ui.jsonl`
+on X11 and with `LOGILUX_UI_BACKEND=wayland` for the Wayland fixture. It holds
+an automatic refresh of the selected camera, queues one Apply across two
+clicks, and reconnects the generated camera before dispatch. It checks refusal
+before a write and verifies a successful retry after refreshing the controls.
+Full/headless suites
 and strict Clippy/fmt remain required; source/IPC changes must be matched by the
 native fixture and packaged app/helper versions.
 
