@@ -960,6 +960,8 @@ logilux macros stop
 logilux stop
 ```
 
+`logilux probe` reads the only supported endpoint when one is present. If
+several endpoints support probing, pass the exact ID from `logilux devices`.
 For a device connected through a receiver, run `logilux probe RECEIVER_ID`
 and use the paired device's returned ID for `logilux onboard-profiles`.
 
