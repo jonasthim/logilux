@@ -8,6 +8,9 @@ roughly 85 ms windows, the processor adopts that estimate and keeps the current
 gain envelopes. A changing signal keeps the estimate that advanced during
 silence. The steady-background check can finish after about 171 ms when
 every band group has measurable power and varies by no more than about 2 dB.
+The copied estimate stops before the decision frame so the regular gain
+update consumes that frame once. A generated steady-noise test verifies
+that the resulting estimate equals uninterrupted warm tracking.
 
 ## Recorded speech
 
@@ -34,7 +37,7 @@ the same Rust output as 0.61.0.
 
 A generated sustained-vowel comparison exercises the decision when speech
 has little short-term variation. The maximum error relative to native RMS
-was 6.43% in 0.61.0, 6.01% with the 512 ms observation and 6.15% with the
+was 6.43% in 0.61.0, 6.01% with the 512 ms observation and 6.14% with the
 256 ms observation. The recorded-speech results above were unchanged when
 the observation shortened. An early check that accepted power in only four
 groups raised the worst error on the 1.30-second lead-in to 8.79%. Requiring
@@ -45,6 +48,12 @@ steady energy across all eight groups restored the recorded-speech results.
 | 0.25 s | `7bc8c0693f42a3cfc83e90b6bc2d5e53bac3d9ddfa9931375d116d0a6d3da053` |
 | 0.60 s | `8ac22596d10b167da0aac9ed3d44ad856feff2421df08c2b44b29c1aa24b6d18` |
 | 1.30 s | `913e4ee008598717cab0c743f74e24da6c628d93edbfbe070f6aa09b5a96f6e1` |
+
+Review also tested advancing the noise floor while keeping gain fully open
+during leading silence. On the 1.30-second lead-in, the worst first 160 ms
+speech error rose from 0.13% to 154.19% of native RMS. The full-capture
+error for that pair rose from 0.10% to 1.71%. The guarded native response
+includes the startup gain ramp, so the candidate retains it.
 
 ## Capture on the regular PipeWire input
 
@@ -79,9 +88,9 @@ measurements, including the 0.20–0.40 second window.
 
 | Generated room sound | Gain at 0.20–0.40 s, 0.61.0 / candidate | Gain at 1.50–1.92 s, 0.61.0 / candidate |
 | --- | --- | --- |
-| White noise | 0.673 / 0.740 | 0.605 / 0.604 |
+| White noise | 0.673 / 0.741 | 0.605 / 0.605 |
 | Quiet white noise | 0.225 / 0.413 | 0.212 / 0.212 |
-| Filtered noise | 0.634 / 0.706 | 0.557 / 0.556 |
+| Filtered noise | 0.634 / 0.707 | 0.557 / 0.556 |
 | Fan-like noise | 0.734 / 0.773 | 0.671 / 0.670 |
 | Strongly filtered fan-like noise | 0.817 / 0.890 | 0.788 / 0.788 |
 | Hum with background noise | 0.937 / 0.949 | 0.879 / 0.878 |
@@ -98,11 +107,11 @@ chain. The error uses waveforms, divided by the native output RMS.
 
 | Generated room sound | Worst preset at 0.20–0.40 s, 0.61.0 / candidate | Worst preset at 1.50–1.92 s, 0.61.0 / candidate |
 | --- | --- | --- |
-| Quiet white noise | 78.57% / 61.83% | 77.09% / 77.02% |
-| Strongly filtered fan-like noise | 46.24% / 38.31% | 48.73% / 48.75% |
+| Quiet white noise | 78.57% / 61.83% | 77.09% / 77.06% |
+| Strongly filtered fan-like noise | 46.24% / 38.30% | 48.73% / 48.74% |
 
 Both early windows moved closer to the native reference in every preset.
-Later error changed by at most 0.08 percentage points for any preset and
+Later error changed by at most 0.07 percentage points for any preset and
 channel. The isolated noise-reduction test above uses different settings
 to measure the stage directly. Listening and physical microphone
 acceptance are still open.

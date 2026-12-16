@@ -366,6 +366,9 @@ move closer to the native processor in the first 0.20–0.40 seconds after
 sound begins for all 12 presets. Six isolated-stage room fixtures show
 greater early output than 0.61.0. Listening on a physical microphone
 still needs verification.
+The estimate handover counts its decision frame once. A review variant
+that kept the gain open during initial silence increased first-speech
+error against the guarded reference, so the startup gain ramp remains.
 [Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
 
 ## Link stereo de-popping and de-essing across channels

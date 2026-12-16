@@ -182,11 +182,16 @@ impl StartupNoise {
         }
     }
 
-    fn observe(&mut self, energy: &[f64; BANDS], levels: &[f64; BANDS]) -> bool {
+    fn advance_estimate(&mut self, levels: &[f64; BANDS]) {
         for (i, &level) in levels.iter().enumerate() {
             self.warm_hold.advance(i, level);
             self.warm_quick.advance(i, level);
-            self.power[i / (BANDS / STARTUP_GROUPS)] += energy[i];
+        }
+    }
+
+    fn observe(&mut self, energy: &[f64; BANDS]) -> bool {
+        for (i, &band_energy) in energy.iter().enumerate() {
+            self.power[i / (BANDS / STARTUP_GROUPS)] += band_energy;
         }
         self.hops += 1;
         if !self.hops.is_multiple_of(STARTUP_WINDOW_HOPS) {
@@ -342,9 +347,14 @@ impl NoiseReducer {
             let levels = band_energy.map(|energy| {
                 (10. * energy.max(f64::from(f32::MIN_POSITIVE)).log10() - normalization).max(-144.)
             });
-            if self.startup.active && self.startup.observe(&band_energy, &levels) {
-                self.low_hold.values = self.startup.warm_hold.values;
-                self.quick_fall.values = self.startup.warm_quick.values;
+            if self.startup.active {
+                if self.startup.observe(&band_energy) {
+                    // update_gains advances the copied estimates for this frame.
+                    self.low_hold.values = self.startup.warm_hold.values;
+                    self.quick_fall.values = self.startup.warm_quick.values;
+                } else if self.startup.active {
+                    self.startup.advance_estimate(&levels);
+                }
             }
             self.update_gains(levels);
         }
@@ -420,10 +430,7 @@ mod tests {
                 if !stable && hop > STARTUP_WINDOW_HOPS {
                     energy[0] = 100.;
                 }
-                assert_eq!(
-                    probe.observe(&energy, &[-60.; BANDS]),
-                    stable && hop == decision_at
-                );
+                assert_eq!(probe.observe(&energy), stable && hop == decision_at);
             }
             assert!(!probe.active);
         }
@@ -438,12 +445,33 @@ mod tests {
         probe.active = true;
         let decision_at = STARTUP_WINDOW_HOPS * BROADBAND_STARTUP_WINDOWS;
         for hop in 1..=decision_at {
-            assert_eq!(
-                probe.observe(&[1.; BANDS], &[-60.; BANDS]),
-                hop == decision_at
-            );
+            assert_eq!(probe.observe(&[1.; BANDS]), hop == decision_at);
         }
         assert!(!probe.active);
+    }
+
+    #[test]
+    fn steady_startup_handover_counts_the_decision_frame_once() {
+        let settings = &crate::dsp::bluevoice::presets()[0].settings.noise_reduction;
+        let mut after_silence = NoiseReducer::new(RATE as f32, settings);
+        let mut immediate = NoiseReducer::new(RATE as f32, settings);
+        for _ in 0..SIZE {
+            after_silence.sample(0., true);
+        }
+        let mut seed = 21_u32;
+        for _ in 0..(BLOCK + STARTUP_WINDOW_HOPS * STARTUP_WINDOWS * HOP) {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let white = (f64::from(seed >> 8) / 8388608. - 1.) * 0.02;
+            after_silence.sample(white, false);
+            immediate.sample(white, false);
+            if !after_silence.startup.active {
+                break;
+            }
+        }
+        assert!(!after_silence.startup.active);
+        assert!(after_silence.startup.hops > 0);
+        assert_eq!(after_silence.low_hold.values, immediate.low_hold.values);
+        assert_eq!(after_silence.quick_fall.values, immediate.quick_fall.values);
     }
 
     #[test]
