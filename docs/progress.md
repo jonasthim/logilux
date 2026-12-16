@@ -27,6 +27,14 @@ failure and the new capture release. Start and Stop worked again after
 restoring on KDE and GNOME.
 [Verification](research/2026-12-16-camera-preview-external-minimize.md).
 
+## Check the AppImage after actual Arch package removal
+
+Arch release CI now tests the packed AppImage before and after removing its
+matching AUR-built package. The 0.66.0 preview kept the generated profile,
+replaced the old daemon after removal and released its socket on Stop. The
+same test caught the old daemon reuse in 0.64.0.
+[Package handoff verification](research/2026-12-16-unlinked-service-handoff.md#packed-appimage-after-actual-arch-package-removal).
+
 ## Switch to the AppImage after removing a native install
 
 The development client replaces an idle service whose executable was removed,
