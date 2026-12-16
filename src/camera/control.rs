@@ -333,15 +333,19 @@ fn has_current_mode_baseline(
     controls: &[CameraControl],
     mode: u32,
     expected: &[(u32, i32)],
+    require_complete: bool,
 ) -> bool {
     let mut dependents = writable_mode_dependents(controls, mode);
-    // Refuse a newly writable manual setting without a recorded baseline.
-    if !dependents.all(|control| {
-        control.flags & VOLATILE == 0
-            && control
-                .current
-                .is_some_and(|value| expected.contains(&(control.id, value)))
-    }) {
+    // Applying a profile requires a baseline for every writable dependent.
+    // Restoring a mode can make a previously inactive control writable.
+    if require_complete
+        && !dependents.all(|control| {
+            control.flags & VOLATILE == 0
+                && control
+                    .current
+                    .is_some_and(|value| expected.contains(&(control.id, value)))
+        })
+    {
         return false;
     }
     // Also protect a previously writable setting that stopped reporting.
@@ -349,8 +353,11 @@ fn has_current_mode_baseline(
         .iter()
         .filter(|(id, _)| camera_dependency(*id) == Some(mode))
         .all(|&(id, value)| {
-            writable_mode_dependents(controls, mode)
-                .any(|control| control.id == id && control.current == Some(value))
+            controls.iter().any(|control| {
+                control.id == id
+                    && (!require_complete || control.writable())
+                    && readable_mode(control) == Some(value)
+            })
         })
 }
 
@@ -450,9 +457,9 @@ fn apply_controls(
         }
         let matching = control.current == Some(value);
         if !matching {
-            if let Some(values) = expected_values.filter(|_| require_mode_baseline)
+            if let Some(values) = expected_values
                 && MODE_CONTROLS.contains(&id)
-                && !has_current_mode_baseline(&live, id, values)
+                && !has_current_mode_baseline(&live, id, values, require_mode_baseline)
             {
                 report.errors.push(format!(
                     "{} could not be changed because the manual camera value changed or became unavailable",
@@ -805,6 +812,38 @@ mod tests {
                 };
                 assert!(message.contains("Camera connection changed"));
                 assert!(driver.changes.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn restoring_a_mode_rechecks_its_recorded_manual_value_before_writing() {
+        let desired = [(AUTO_EXPOSURE, 3), (BRIGHTNESS, 75)].into();
+        for (manual, recorded, can_restore_mode) in [
+            (21, Some(20), false),
+            (20, Some(20), true),
+            (20, None, true),
+        ] {
+            let mut driver = BatchCamera::new();
+            driver.values.insert(AUTO_EXPOSURE, 1);
+            driver.values.insert(EXPOSURE, manual);
+            let mut expected = vec![(AUTO_EXPOSURE, 1), (BRIGHTNESS, 10)];
+            expected.extend(recorded.map(|value| (EXPOSURE, value)));
+            let guard = ApplyGuard {
+                connection: "connection-1".into(),
+                expected: Some(expected),
+                require_mode_baseline: false,
+            };
+            // Exercise the per-control checks after the full batch preflight.
+            let batch = apply_controls(&mut driver, "camera", &desired, Some(&guard)).unwrap();
+            if can_restore_mode {
+                assert_eq!(batch.written, [AUTO_EXPOSURE, BRIGHTNESS]);
+                assert!(batch.report.errors.is_empty());
+            } else {
+                assert_eq!(batch.written, [BRIGHTNESS]);
+                assert_eq!(driver.values[&AUTO_EXPOSURE], 1);
+                assert_eq!(driver.values[&EXPOSURE], manual);
+                assert!(batch.report.errors[0].contains("manual camera value"));
             }
         }
     }
