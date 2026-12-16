@@ -4899,3 +4899,14 @@ application profile job. A local workflow comparison confirmed all 14
 original test steps, the same artifact verification and failure diagnostics
 in both jobs, and a `linux` check that requires success from each job.
 [Previous job timings](https://github.com/jonasthim/logilux/actions/runs/49633812634).
+
+## Verify native device policy on a running desktop seat
+
+An Arch guest on CachyOS 7.3.8 upgraded the `logilux-bin` package with
+systemd, udev and logind running. The installer granted the active user
+access to an existing generated HID node, loaded uinput and started the
+ownership socket. Two local users exchanged device access when switching
+terminals. The service ran unprivileged and discovered a generated BRIO.
+Uninstall preserved the profile and Arch's stock camera access. The
+existing HID node retained its ACL until it was reconnected.
+[Live seat verification](research/2026-12-16-device-access-live-seat.md).

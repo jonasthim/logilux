@@ -956,7 +956,15 @@ Physical firmware installation and recovery still require hardware acceptance.
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 
-To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. This removes the installer’s audio component and environment link. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
+To uninstall a portable user installation, close the GUI, run `logilux stop`,
+disable `logilux.service` if you enabled it, then run
+`sh scripts/install-user.sh --uninstall`. This removes the installer’s audio
+component and environment link and preserves user data and shared portable
+device-access policy.
+
+Native package removal removes its device-access files and stops its ownership
+socket. The shared uinput module stays loaded. A USB device can keep its current
+access permissions until it is reconnected. [Native device-access verification](docs/research/2026-12-16-device-access-live-seat.md).
 
 ## Contributing
 
