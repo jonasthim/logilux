@@ -78,6 +78,7 @@ pub struct Failure {
     pub message: String,
     pub upgrade: Option<UpgradeNotice>,
     pub reachable: bool,
+    pub headset_offline: bool,
 }
 impl std::ops::Deref for Failure {
     type Target = str;
@@ -91,6 +92,7 @@ impl From<String> for Failure {
             message,
             upgrade: None,
             reachable: true,
+            headset_offline: false,
         }
     }
 }
@@ -106,6 +108,10 @@ impl From<Error> for Failure {
             error,
             Error::Remote { .. } | Error::Model(_) | Error::Store(_)
         );
+        let headset_offline = matches!(
+            &error,
+            Error::Remote { kind, .. } if kind == crate::protocol::RemoteError::HEADSET_OFFLINE
+        );
         let upgrade = if let Error::Upgrade(notice) = error {
             Some(*notice)
         } else {
@@ -115,6 +121,7 @@ impl From<Error> for Failure {
             message,
             upgrade,
             reachable,
+            headset_offline,
         }
     }
 }

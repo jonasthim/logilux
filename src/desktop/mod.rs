@@ -743,16 +743,28 @@ impl App {
                                     })
                             })
                     });
+                    let offline_headset = error.headset_offline
+                        && automatic.as_ref().is_some_and(|ticket| {
+                            self.editor
+                                .snapshot
+                                .devices
+                                .iter()
+                                .any(|device| device.id == ticket.id && device.has_pro_x2_hid())
+                        });
                     if let Some(ticket) = &automatic {
                         let now = std::time::Instant::now();
-                        if paired {
+                        if offline_headset {
+                            self.automatic.retry_offline_headset(ticket, now);
+                        } else if paired {
                             self.automatic.fail_paired_read(ticket, now);
                         } else {
                             self.automatic.complete(ticket, false, now);
                         }
                     }
                     if let Some(target) = device_results::read_target(request.as_ref()) {
-                        if paired {
+                        if offline_headset {
+                            self.readings.headset_offline(target);
+                        } else if paired {
                             self.readings.failed_paired_read(target, &error.message);
                         } else {
                             self.readings.failed(target, &error.message);

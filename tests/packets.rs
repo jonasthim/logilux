@@ -96,9 +96,7 @@ fn rejected_bridge_request_reports_offline_only_after_confirmed_status() {
         .unwrap();
         let error = receiver.feature(0x0636).unwrap_err();
         if disconnected {
-            assert!(
-                matches!(error, Error::Unavailable(ref message) if message.contains("Headset is powered off"))
-            );
+            assert!(matches!(error, Error::HeadsetOffline));
         } else {
             assert!(matches!(error, Error::Protocol(ref message) if message.contains("error 0b")));
         }

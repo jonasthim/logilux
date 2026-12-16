@@ -111,6 +111,13 @@ impl AutomaticReads {
         self.complete_read(ticket, false, now, true);
     }
 
+    pub fn retry_offline_headset(&mut self, ticket: &Ticket, now: Instant) {
+        if let Some(entry) = self.finish(ticket) {
+            entry.failures = 0;
+            entry.due = Some(now + Duration::from_secs(30));
+        }
+    }
+
     fn complete_read(
         &mut self,
         ticket: &Ticket,
@@ -232,6 +239,27 @@ mod tests {
         reads.reconcile(&[state("camera", 2, false)], t + Duration::from_secs(101));
         assert!(reads.next(None, t + Duration::from_secs(101)).is_some());
     }
+    #[test]
+    fn confirmed_offline_headset_retries_without_another_hotplug() {
+        let start = Instant::now();
+        let mut reads = AutomaticReads::default();
+        let receiver = [state("headset", 1, false)];
+        reads.reconcile(&receiver, start);
+        let mut ticket = reads.next(None, start).unwrap();
+        for poll in 1..=4 {
+            let at = start + Duration::from_secs(30 * (poll - 1));
+            reads.retry_offline_headset(&ticket, at);
+            let due = at + Duration::from_secs(30);
+            reads.reconcile(&receiver, due - Duration::from_secs(1));
+            assert!(reads.next(None, due - Duration::from_secs(1)).is_none());
+            ticket = reads.next(None, due).unwrap();
+            assert_eq!(ticket.epoch, 1);
+        }
+        let recovered = start + Duration::from_secs(120);
+        assert!(reads.complete(&ticket, true, recovered));
+        assert_eq!(reads.wait(recovered), Some(Duration::from_secs(30)));
+    }
+
     #[test]
     fn a_late_old_epoch_completion_cannot_complete_the_reconnected_device() {
         let t = Instant::now();

@@ -89,3 +89,18 @@ The readback transcript SHA-256 is
 This establishes a live parameter round trip on the connected receiver.
 The earlier Flat preset case, acoustic response, headset flash and other
 devices remain open.
+
+## Resume automatic reads after the headset powers on
+
+A physical PRO X 2 USB receiver stayed present while its headset was
+offline. A private instance of the development service received the
+offline report from the receiver and returned a distinct status over
+IPC. The fixture issued the automatic headset read in isolation.
+
+On private X11 and Weston Wayland displays, a generated offline reply
+showed the retry status and cleared previous live controls. The desktop
+reissued one read after 30 seconds with the same connection epoch. When
+the generated receiver responded, the desktop showed verified controls
+again. Neither fixture requested a manual probe or wrote to hardware.
+Rust tests keep incomplete and unresolved bridge replies on the existing
+error path. A physical headset power-on and recovery check remains open.

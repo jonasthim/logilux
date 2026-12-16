@@ -3035,6 +3035,103 @@ mod tests {
         assert_eq!(a.notice.as_ref().unwrap().0, "Previous manual feedback");
     }
     #[test]
+    fn confirmed_offline_headset_invalidates_controls_and_recovers_on_the_same_receiver() {
+        let (mut app, _, events, _t) = app();
+        let mut headset = camera_device("headset");
+        headset.kind = "HEADSET".into();
+        headset.usb_id = "046d:0af7".into();
+        headset.hid_path = Some("/dev/hidraw77".into());
+        let id = headset.id.clone();
+        let mut snapshot = app.editor.snapshot.clone();
+        snapshot.devices = vec![headset];
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        let state = Response::HeadsetState {
+            device_id: id.clone(),
+            state: crate::devices::centurion::HeadsetState {
+                battery: 62,
+                charging: false,
+                sidetone: Some(40),
+                sleep_minutes: Some(15),
+                onboard_eq: None,
+                diagnostics: Vec::new(),
+            },
+        };
+        let observed = std::time::SystemTime::now();
+        app.readings.observe(&state, observed);
+        let epoch = app.readings.connection_epoch(&id).unwrap();
+        let now = std::time::Instant::now();
+        app.automatic.reconcile(
+            &[automatic::ReadState {
+                id: id.clone(),
+                epoch,
+                stamp: Some(observed),
+            }],
+            now,
+        );
+        let due = now + std::time::Duration::from_secs(30);
+        assert!(app.automatic.next(Some(&id), due).is_some());
+        let request = Request::AutomaticReadDevice {
+            device_id: id.clone(),
+            connection_epoch: epoch,
+        };
+        let before_reply = std::time::Instant::now();
+        events
+            .send(worker::Event::Reply {
+                request: Some(request.clone()),
+                result: Err(Error::Remote {
+                    kind: crate::protocol::RemoteError::HEADSET_OFFLINE.into(),
+                    message: Error::HeadsetOffline.to_string(),
+                }
+                .into()),
+            })
+            .unwrap();
+        app.receive();
+        assert_eq!(
+            app.readings.status(&id),
+            Some("Headset offline · will retry automatically")
+        );
+        assert!(!app.readings.headsets.contains_key(&id));
+        assert!(!app.readings.proof.contains_key(&id));
+        assert_eq!(app.readings.last_read(&id), Some(observed));
+        assert!(app.connected && app.notice.is_none());
+        assert!(
+            app.automatic
+                .next(Some(&id), before_reply + std::time::Duration::from_secs(29))
+                .is_none()
+        );
+        let retry = app
+            .automatic
+            .next(
+                Some(&id),
+                std::time::Instant::now() + std::time::Duration::from_secs(30),
+            )
+            .unwrap();
+        assert_eq!(retry.epoch, epoch);
+        app.readings.loading(&id);
+        assert_eq!(
+            app.readings.status(&id),
+            Some("Headset offline · will retry automatically")
+        );
+        events
+            .send(worker::Event::Reply {
+                request: Some(request),
+                result: Ok(state),
+            })
+            .unwrap();
+        app.receive();
+        assert_eq!(app.readings.connection_epoch(&id), Some(epoch));
+        assert!(app.readings.status(&id).is_none());
+        assert_eq!(app.readings.headsets[&id].battery, 62);
+        assert_eq!(app.readings.headsets[&id].sidetone, Some(40));
+    }
+
+    #[test]
     fn coalesced_hotplug_waits_for_discovery_then_rereads_an_unchanged_camera_identity() {
         let (mut a, requests, events, _t) = app();
         let mut camera = camera_device("046d:086b:usb-path:abcd:devices/pci/usb1/1-2");

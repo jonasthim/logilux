@@ -547,6 +547,9 @@ pub struct RemoteError {
     pub kind: String,
     pub message: String,
 }
+impl RemoteError {
+    pub(crate) const HEADSET_OFFLINE: &'static str = "headset_offline";
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WireResponse {
     #[serde(default)]

@@ -403,9 +403,7 @@ impl<T: Transport> Centurion<T> {
                 BridgeReply::Data(reply) => return Ok(reply),
                 BridgeReply::Rejected(code) => {
                     if let Ok(true) = self.receiver_is_disconnected(deadline) {
-                        return Err(Error::Unavailable(
-                            "Headset is powered off or not connected".into(),
-                        ));
+                        return Err(Error::HeadsetOffline);
                     }
                     return Err(receiver_rejection(code));
                 }
