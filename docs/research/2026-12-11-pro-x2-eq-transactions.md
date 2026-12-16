@@ -89,3 +89,29 @@ The readback transcript SHA-256 is
 This establishes a live parameter round trip on the connected receiver.
 The earlier Flat preset case, acoustic response, headset flash and other
 devices remain open.
+
+## Resume automatic reads after the headset powers on
+
+A physical PRO X 2 USB receiver stayed present while its headset was
+offline. A private instance of the development service received the
+offline report from the receiver and returned a distinct status over
+IPC. The fixture issued the automatic headset read in isolation.
+
+On private X11 and Weston Wayland displays, a generated offline reply
+showed the retry status and cleared previous live controls. The desktop
+reissued one read after 30 seconds with the same connection epoch. When
+the generated receiver responded, the desktop showed verified controls
+again. Neither fixture requested a manual probe or wrote to hardware.
+Packet tests keep incomplete and unresolved bridge replies on the existing
+error path. They also confirm that losing the headset after a valid battery
+reply interrupts the state read during sidetone, sleep timer, or EQ requests.
+A desktop regression exhausts the ordinary retry schedule, then verifies that
+**Refresh headset** rearms polling after the receiver confirms it is offline.
+A disposable CachyOS guest used the active-seat device policy and sent the same
+reads through Linux hidraw to a scripted USB receiver. The service reported
+an offline headset, then read 68% battery, 40% sidetone and a 15-minute sleep
+timer. A manual probe lost the headset after a valid battery reply and reported
+it offline. Another automatic read restored the verified state with the same
+USB identity and hidraw inode. A receiver replacement test rejects the offline
+result if it came from an interface that is no longer current. A physical headset
+power-on and recovery check remains open.

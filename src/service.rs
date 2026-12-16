@@ -3328,10 +3328,10 @@ impl Service {
             version: response_version,
             id,
             result: result.map_err(|e: Error| RemoteError {
-                kind: if matches!(e, Error::ServiceBuild { .. }) {
-                    "build_mismatch"
-                } else {
-                    "request_failed"
+                kind: match e {
+                    Error::ServiceBuild { .. } => "build_mismatch",
+                    Error::HeadsetOffline => RemoteError::HEADSET_OFFLINE,
+                    _ => "request_failed",
                 }
                 .into(),
                 message: e.to_string(),
