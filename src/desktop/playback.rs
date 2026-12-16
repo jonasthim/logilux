@@ -1199,6 +1199,7 @@ mod tests {
                 profile_id: id,
                 device_id: "headset".into(),
                 expected_revision: 1,
+                camera_connection: None,
             },
             Response::Applied(crate::protocol::AppliedDevice {
                 profile_id: id,

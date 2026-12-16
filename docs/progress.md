@@ -163,6 +163,15 @@ original connection. The linked-camera fixture records one preview write,
 one restore, and no profile save or Apply request. The camera and profile
 tests also verify that a pending save keeps Discard from replacing the draft.
 
+## Bind saved camera Apply to the preceding controls read
+
+The desktop sends the verified camera connection with the saved profile
+revision. The helper rejects a replacement camera before writing, including
+one at the same port. In the native X11 and Wayland fixture, the stale request
+leaves brightness at 128 and the next request after a controls read applies
+175 to the new connection. This changes service protocol 32 to 33. Saved
+profiles keep schema 11.
+
 ## Verify automatic webcam reconnect in the installed desktop
 
 Gear explains automatic discovery and uses a singular count for one device.
