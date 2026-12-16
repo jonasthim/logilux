@@ -1,4 +1,5 @@
 //! Transfers a sealed mapping at graph activation. Audio callbacks only write atomics.
+use super::pipewire::VOICE_CONTROL_COUNT;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, fstat, ftruncate, memfd_create},
@@ -20,7 +21,7 @@ use std::{
         unix::net::{SocketAddr, UnixListener, UnixStream},
     },
     ptr::NonNull,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence},
     thread::{self, JoinHandle},
 };
 use uuid::Uuid;
@@ -58,6 +59,9 @@ pub fn graph_id(values: [f32; PORTS.len()]) -> Option<Uuid> {
 struct Reading {
     frames: AtomicU64,
     peak: AtomicU32,
+    active: AtomicBool,
+    generation: AtomicU64,
+    controls: [AtomicU32; VOICE_CONTROL_COUNT],
 }
 
 const LENGTH: usize = size_of::<Reading>();
@@ -66,9 +70,12 @@ const SEALS: SealFlags = SealFlags::SEAL
     .union(SealFlags::GROW);
 #[doc(hidden)]
 pub const HELPER_ENV: &str = "LOGILUX_MICROPHONE_LEVEL";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
-pub struct Meter(NonNull<Reading>);
+pub struct Meter {
+    mapping: NonNull<Reading>,
+    activation: Option<u64>,
+}
 
 // The mapping is shared only through atomic fields, and the owner can move
 // to the worker before any reads. Each process owns its own mapping lifetime.
@@ -102,13 +109,16 @@ impl Meter {
             unsafe { libc::munmap(address, LENGTH) };
             return Err(io::Error::other("Invalid meter mapping address"));
         };
-        Ok(Self(address))
+        Ok(Self {
+            mapping: address,
+            activation: None,
+        })
     }
 
     fn reading(&self) -> &Reading {
         // mmap returns an aligned, initialized (zero-filled on creation) record.
         // Every writer and reader accesses the fields using atomics.
-        unsafe { self.0.as_ref() }
+        unsafe { self.mapping.as_ref() }
     }
 
     pub fn connect(graph: Uuid) -> Option<Self> {
@@ -135,6 +145,48 @@ impl Meter {
         Self::map(&receive_mapping(&socket)?).ok()
     }
 
+    /// Record the values accepted by this plugin instance during activation.
+    pub fn record_activation(&mut self, values: &[f32; VOICE_CONTROL_COUNT]) {
+        let reading = self.reading();
+        let generation = reading.generation.load(Ordering::Acquire);
+        let Some(next) = generation.checked_add(2) else {
+            return;
+        };
+        if !generation.is_multiple_of(2)
+            || reading
+                .generation
+                .compare_exchange(
+                    generation,
+                    generation + 1,
+                    Ordering::AcqRel,
+                    Ordering::Relaxed,
+                )
+                .is_err()
+        {
+            return;
+        }
+        for (slot, value) in reading.controls.iter().zip(values) {
+            slot.store(value.to_bits(), Ordering::Relaxed);
+        }
+        reading.active.store(true, Ordering::Relaxed);
+        reading.generation.store(next, Ordering::Release);
+        self.activation = Some(next);
+    }
+
+    pub fn active_controls(&self) -> Option<[f32; VOICE_CONTROL_COUNT]> {
+        let reading = self.reading();
+        let generation = reading.generation.load(Ordering::Acquire);
+        if !generation.is_multiple_of(2) || !reading.active.load(Ordering::Relaxed) {
+            return None;
+        }
+        let controls =
+            std::array::from_fn(|i| f32::from_bits(reading.controls[i].load(Ordering::Relaxed)));
+        // A replacement may be writing through a different mapping. Read the
+        // sequence again after reading its payload to reject a partial record.
+        fence(Ordering::Acquire);
+        (reading.generation.load(Ordering::Relaxed) == generation).then_some(controls)
+    }
+
     pub fn publish(&self, frames: usize, peak: f32) {
         let reading = self.reading();
         if peak.is_finite() {
@@ -149,8 +201,24 @@ impl Meter {
 
 impl Drop for Meter {
     fn drop(&mut self) {
+        let reading = self.reading();
+        if let Some(generation) = self.activation
+            && let Some(next) = generation.checked_add(2)
+            && reading
+                .generation
+                .compare_exchange(
+                    generation,
+                    generation + 1,
+                    Ordering::AcqRel,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+        {
+            reading.active.store(false, Ordering::Relaxed);
+            reading.generation.store(next, Ordering::Release);
+        }
         // The address and length are exactly those returned by map.
-        unsafe { libc::munmap(self.0.as_ptr().cast(), LENGTH) };
+        unsafe { libc::munmap(self.mapping.as_ptr().cast(), LENGTH) };
     }
 }
 
@@ -180,7 +248,7 @@ fn receive_mapping(socket: &OwnedFd) -> Option<OwnedFd> {
 }
 
 fn socket_name(graph: Uuid) -> String {
-    format!("logilux-microphone-level-v1-{}", graph.simple())
+    format!("logilux-microphone-level-v2-{}", graph.simple())
 }
 
 pub(crate) struct MeterOwner {
@@ -292,6 +360,28 @@ mod tests {
         drop(owner);
         assert!(Meter::connect(graph).is_none());
         meter.publish(32, 0.5);
+    }
+
+    #[test]
+    fn older_plugin_cannot_withdraw_a_replacement_activation() {
+        let graph = Uuid::new_v4();
+        let _owner = MeterOwner::start(graph).unwrap();
+        let receipt = Meter::connect(graph).unwrap();
+        assert_eq!(receipt.active_controls(), None);
+
+        let mut first = Meter::connect(graph).unwrap();
+        let before = super::super::pipewire::voice_controls(&Default::default());
+        first.record_activation(&before);
+        assert_eq!(receipt.active_controls(), Some(before));
+
+        let mut replacement = Meter::connect(graph).unwrap();
+        let mut after = before;
+        after[1] = 3.0;
+        replacement.record_activation(&after);
+        drop(first);
+        assert_eq!(receipt.active_controls(), Some(after));
+        drop(replacement);
+        assert_eq!(receipt.active_controls(), None);
     }
 
     #[test]

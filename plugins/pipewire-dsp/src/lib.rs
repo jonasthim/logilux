@@ -306,23 +306,32 @@ unsafe extern "C" fn activate(handle: Handle) {
         }
         .and_then(direct_meter::graph_id)
         .and_then(direct_meter::Meter::connect);
-        unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..meter]) }
-            .and_then(|values| voice_config(&values))
-            .and_then(|config| {
-                if config.effects_bypassed() {
-                    return None;
-                }
-                let voice = VoiceStream::for_channels(&config, channels).ok()?;
-                Some(if instance.rate != 48000 {
-                    Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
-                        voice,
-                        channels,
-                        instance.rate as u32,
-                    )))
-                } else {
-                    Processor::Voice(Box::new(voice))
-                })
-            })
+        let activated =
+            unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..meter]) }
+                .and_then(|values| {
+                    let config = voice_config(&values)?;
+                    let processor = if config.effects_bypassed() {
+                        None
+                    } else {
+                        let voice = VoiceStream::for_channels(&config, channels).ok()?;
+                        Some(if instance.rate != 48000 {
+                            Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
+                                voice,
+                                channels,
+                                instance.rate as u32,
+                            )))
+                        } else {
+                            Processor::Voice(Box::new(voice))
+                        })
+                    };
+                    Some((values, processor))
+                });
+        activated.and_then(|(values, processor)| {
+            if let Some(meter) = &mut instance.meter {
+                meter.record_activation(&values);
+            }
+            processor
+        })
     } else if instance.id == EQ_ID {
         let controls = unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) };
         let rate = instance.rate as f64;

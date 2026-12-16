@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Measure graph readback and audio only in a disposable PipeWire session."""
+import argparse
+import array
+from contextlib import nullcontext
+import copy
+import fcntl
+import json
+import mmap
+import os
+from pathlib import Path
+import socket
+import struct
+import tempfile
+import threading
+import uuid
+
+from in_place_audio import capture_command, command, endpoints, node_record, running_client, set_graph
+from microphone_leases import input_fixture
+from microphone_release_handoff import spectrum, wait_for
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('graph', type=Path)
+parser.add_argument('--expect-props', action=argparse.BooleanOptionalAction, required=True)
+parser.add_argument('--observe-activation', action='store_true')
+args = parser.parse_args()
+assert os.environ['LOGILUX_PRIVATE_AUDIO'] == '1'
+runtime = Path(os.environ['PIPEWIRE_RUNTIME_DIR'])
+assert runtime.parent.name.startswith('logilux-audio-qa-')
+graphs = args.graph.read_text().splitlines()
+config = json.loads(graphs[0])
+plugin = config['nodes'][0]
+graph_id = uuid.uuid4()
+instance = 'logilux_microphone_' + graph_id.hex
+plugin.update(name=instance, plugin='liblogilux_pipewire_dsp')
+plugin['control'].update(character=3, bv_limiter_boost=0)
+controls = frozenset(plugin['control'])
+source = 'logilux_qa_unreadable_props_source'
+name = 'logilux_qa_unreadable_props_recorder'
+
+
+class ActivationProbe:
+    def __init__(self):
+        self.names = graphs[2].split(",")
+        assert set(self.names) == controls, self.names
+        # repr(C) layout of the prototype activation mapping on x86-64.
+        length = 24 + 4 * len(self.names)
+        size = (length + 7) // 8 * 8
+        self.fd = os.memfd_create('logilux-test-microphone-activation', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        os.ftruncate(self.fd, size)
+        fcntl.fcntl(self.fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SEAL | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW)
+        self.mapping = mmap.mmap(self.fd, size)
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.socket.bind('\0logilux-microphone-level-v2-' + graph_id.hex)
+        self.socket.listen(3)
+        self.socket.settimeout(0.1)
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self.share, daemon=True)
+        self.thread.start()
+        words = struct.unpack('>8h', graph_id.bytes)
+        plugin['control'].update({f'meter_{i}': value for i, value in enumerate(words)})
+
+    def share(self):
+        while not self.stopped.is_set():
+            try:
+                peer, _ = self.socket.accept()
+            except TimeoutError:
+                continue
+            with peer:
+                _, uid, _ = struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                assert uid == os.geteuid(), uid
+                peer.sendmsg([b'\x02'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [self.fd]))])
+
+    def read(self):
+        generation, = struct.unpack_from('=Q', self.mapping, 16)
+        if generation & 1:
+            return None
+        live = bool(self.mapping[12])
+        payload = self.mapping[24:24 + 4 * len(self.names)]
+        end, = struct.unpack_from('=Q', self.mapping, 16)
+        return (generation, live, payload) if generation == end else None
+
+    def verify(self, settings, previous):
+        expected = struct.pack(f'={len(self.names)}f', *(settings[key] for key in self.names))
+
+        def confirmed():
+            value = self.read()
+            if value and value[0] > previous and value[1] and value[2] == expected:
+                return value[0]
+
+        return wait_for(confirmed, 'DSP did not confirm the requested settings')
+
+    def verify_removed(self, previous):
+        def withdrawn():
+            value = self.read()
+            if value and value[0] > previous and not value[1]:
+                return value[0]
+
+        return wait_for(withdrawn, 'DSP did not withdraw its activation')
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stopped.set()
+        self.thread.join()
+        self.socket.close()
+        self.mapping.close()
+        os.close(self.fd)
+
+
+recorder = [*capture_command(source), f'--property=node.name={name}']
+
+
+def defaults():
+    return [command('pactl', f'get-default-{kind}') for kind in ('sink', 'source')]
+
+
+def measure(recording, effect, carrier):
+    for _ in range(5):
+        levels = spectrum(recording, (375, 305, 445))
+        if effect == 'robot' and min(levels['305.00'], levels['445.00']) > 0.25 * carrier:
+            return levels
+        if effect == 'dry' and max(levels['305.00'], levels['445.00']) < 0.05 * carrier:
+            assert levels['375.00'] > 0.90 * carrier, levels
+            return levels
+    raise AssertionError((effect, carrier, levels))
+
+
+def enumerated(node, kind):
+    reply = command('pw-cli', 'enum-params', str(node), kind)
+    observed = {control for control in controls if f'"{instance}:{control}"' in reply}
+    return observed
+
+
+with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
+    with input_fixture(runtime, source, 'aux0'):
+        original_endpoints, original_defaults = endpoints(), defaults()
+        endpoint = node_record(source)
+        target = endpoint['id']
+        serial = endpoint['info']['props']['object.serial']
+        with tempfile.TemporaryFile(dir=runtime) as recording, running_client(recorder, stdout=recording):
+            base = spectrum(recording, (375, 305, 445))
+            assert base["375.00"] > 3000, base
+            stream = node_record(name)['info']['props']['object.serial']
+            try:
+                set_graph(target, json.dumps(config, separators=(',', ':')))
+                robot = measure(recording, 'robot', base['375.00'])
+                initial_activation = probe.verify(plugin['control'], 0) if probe else None
+                props = enumerated(target, 'Props')
+                info = enumerated(target, 'PropInfo')
+                assert info == controls, (info, controls - info)
+                assert props == (controls if args.expect_props else set()), (props, controls - props)
+                boosted_graph = copy.deepcopy(config)
+                boosted_graph['nodes'][0]['control']['bv_limiter_boost'] = 6
+                set_graph(target, json.dumps(boosted_graph, separators=(',', ':')))
+                for _ in range(5):
+                    boosted = measure(recording, 'robot', base['375.00'])
+                    if 1.85 < boosted['305.00'] / robot['305.00'] < 2.10:
+                        break
+                else:
+                    raise AssertionError(('boosted update did not reach recorder', robot, boosted))
+                updated_activation = probe.verify(boosted_graph['nodes'][0]['control'], initial_activation) if probe else None
+                assert enumerated(target, 'PropInfo') == controls
+                assert enumerated(target, 'Props') == props
+            finally:
+                set_graph(target, None)
+            restored = measure(recording, 'dry', base['375.00'])
+            cleared_activation = probe.verify_removed(updated_activation) if probe else None
+            remaining_info = enumerated(target, 'PropInfo')
+            remaining_props = enumerated(target, 'Props')
+            assert node_record(name)['info']['props']['object.serial'] == stream
+            assert node_record(source)['info']['props']['object.serial'] == serial
+            assert endpoints() == original_endpoints and defaults() == original_defaults
+            print(json.dumps(dict(profile_controls=len(controls), props=len(props), propinfo=len(info),
+                                props_after_remove=len(remaining_props), propinfo_after_remove=len(remaining_info),
+                                dry=base, robot=robot, boosted=boosted, restored=restored,
+                                activations=[initial_activation, updated_activation, cleared_activation],
+                                same_recorder=True, same_source=True, endpoints_and_defaults_unchanged=True)),
+                  flush=True)
