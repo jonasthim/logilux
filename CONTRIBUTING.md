@@ -888,7 +888,9 @@ python3 tests/application_profiles.py --out target/application-profiles
 ```
 
 For KDE Plasma 6 Wayland, install KWin, Konsole, `qdbus6` and the D-Bus tools.
-The fixture starts a private bus and virtual compositor.
+The fixture starts a private bus and virtual compositor. It leaves an
+unrelated KWin script loaded, checks the daemon's Wayland subscription
+and verifies fallback and recovery while the compositor is stopped.
 
 ```bash
 python3 tests/application_profiles_kwin.py --out target/application-profiles-kwin

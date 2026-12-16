@@ -1346,8 +1346,7 @@ impl Service {
             if let Some(monitor) = &self.application_focus {
                 monitor.set_read_steam_ids(read_steam_ids);
             } else {
-                self.application_focus =
-                    application_focus::Monitor::start(&self.state_dir, read_steam_ids);
+                self.application_focus = application_focus::Monitor::start(read_steam_ids);
             }
         }
         self.application_profiles = if cache_profiles { profiles } else { Vec::new() };

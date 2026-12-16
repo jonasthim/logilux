@@ -278,8 +278,10 @@ detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 On KDE Wayland, if the focused process exits before the next focus event,
 Logilux uses the fallback until KWin reports the new window. The development
-build also recovers when KWin reuses a script ID that is still in use.
-[KWin profile verification](docs/research/2026-12-11-steam-profile-links.md#recovering-from-a-reused-kwin-script-id).
+build reads KDE's window events through a local Wayland connection. It uses
+the fallback if the compositor stops responding or the session does not
+expose the window-management interface.
+[KWin profile verification](docs/research/2026-12-11-steam-profile-links.md#reading-kde-foreground-state-from-wayland).
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
 settings passed readback. If a hardware request times out, Logilux can try the

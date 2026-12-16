@@ -6,10 +6,10 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
-import time
 
 from application_profiles import ROOT, create_profile, request, wait_for
 from native_session import NativeSession
@@ -55,7 +55,7 @@ def exercise(binary, out, state):
 
     def leave_script_id_gap():
         script = state / "idle.js"
-        script.write_text("// This fixture has no window or keyboard actions.\n")
+        script.write_text('print("unexpected-foreign-focus-script-execution");\n')
         first, retained = "logilux-fixture-first", "logilux-fixture-retained"
         script_ids = [int(call("qdbus6", "org.kde.KWin", "/Scripting",
                                "org.kde.kwin.Scripting.loadScript",
@@ -70,19 +70,22 @@ def exercise(binary, out, state):
         kwin = compositor("kwin")
         retained_script, retained_path = leave_script_id_gap()
         service_state = state / "service"
-        service = spawn("daemon", [binary, "daemon", "--state-dir", service_state])
+        original_paths = {retained_path}
+        service = spawn("daemon", [binary, "daemon", "--state-dir", service_state],
+                        {"WAYLAND_DEBUG": "client"})
         wait_for((service_state / "service.sock").is_socket, True, "service socket")
 
         fallback = create_profile(service_state, "Desktop")
         request(service_state, "SelectProfile", {"id": fallback})
         konsole = Path(shutil.which("konsole")).resolve()
         linked = create_profile(service_state, "Terminal", str(konsole))
-        state_path = service_state.resolve()
-        script_names = [f"logilux-focus:{state_path}",
-                        *(f"logilux-focus-slot-{index}:{state_path}" for index in range(1, 8))]
+        def scripts():
+            tree = call("busctl", "--user", "--list", "tree", "org.kde.KWin").stdout
+            return {line.strip() for line in tree.splitlines() if "/Scripting/Script" in line}
 
-        def loaded():
-            return any(script_loaded(name) for name in script_names)
+        def subscribed(name):
+            return any("bind(" in line and "org_kde_plasma_window_management" in line
+                       for line in (out / f"{name}.log").read_text().splitlines())
 
         def verify_retained_script():
             assert script_loaded(retained_script)
@@ -96,22 +99,17 @@ def exercise(binary, out, state):
             wait_for(observed, (expected, detection, persistent, fallback), "Wayland profile snapshot")
 
         observe(None)
-        assert loaded()
+        assert subscribed("daemon")
         terminal = spawn("terminal", [konsole, "--separate", "-e", "sleep", "25"])
         observe(linked)
-        names = [entry.split() for entry in call("busctl", "--user", "--no-legend", "--no-pager", "list").stdout.splitlines()]
-        endpoint = next(fields[0] for fields in names if fields[0].startswith(":") and fields[1] == str(service.pid))
-        call("qdbus6", endpoint, "/io/github/jonasthim/Logilux/ApplicationFocus",
-             "io.github.jonasthim.Logilux.ApplicationFocus.Observe", "99999", "0")
-        time.sleep(0.35)
-        observe(linked)
+        assert scripts() == original_paths
         request(service_state, "SetPersistentProfile", {"id": fallback})
         observe(None, persistent=fallback)
         request(service_state, "SetPersistentProfile", {"id": None})
         observe(linked)
         request(service_state, "DeleteProfile", {"id": linked})
         observe(None, detection="unconfigured")
-        wait_for(loaded, False, "last application link removed all Logilux scripts")
+        assert scripts() == original_paths
         verify_retained_script()
         linked = create_profile(service_state, "Terminal", str(konsole))
         observe(linked)
@@ -120,12 +118,20 @@ def exercise(binary, out, state):
         steam_window = spawn("steam-terminal", [konsole, "--separate", "-e", "sleep", "25"],
                              {"SteamAppId": "730", "SteamGameId": "730", "STEAM_COMPAT_APP_ID": "730"})
         observe(steam)
+        kwin.send_signal(signal.SIGSTOP)
+        try:
+            observe(None, detection="unavailable")
+        finally:
+            kwin.send_signal(signal.SIGCONT)
+        observe(steam)
         request(service_state, "Shutdown")
         assert service.wait(timeout=6) == 0
-        wait_for(loaded, False, "focus scripts removed before service restart")
+        assert scripts() == original_paths
         verify_retained_script()
-        service = spawn("restarted-daemon", [binary, "daemon", "--state-dir", service_state])
-        wait_for(loaded, True, "service reloads KWin script before any client connects")
+        service = spawn("restarted-daemon", [binary, "daemon", "--state-dir", service_state],
+                        {"WAYLAND_DEBUG": "client"})
+        wait_for(lambda: subscribed("restarted-daemon"), True,
+                 "service binds the window feed before any IPC client connects")
         observe(steam)
         NativeSession.stop_process(steam_window)
         observe(linked)
@@ -137,14 +143,16 @@ def exercise(binary, out, state):
         compositor("restarted-kwin")
         terminal = spawn("new-terminal", [konsole, "--separate", "-e", "sleep", "25"])
         observe(linked)
-        assert loaded()
+        assert not scripts()
         request(service_state, "Shutdown")
         assert service.wait(timeout=6) == 0
-        wait_for(loaded, False, "focus script removed on service shutdown")
-        return {"executable_path": True, "foreign_bus_callback_ignored": True, "exit_fallback": True,
+        assert not scripts()
+        assert "unexpected-foreign-focus-script-execution" not in (out / "kwin.log").read_text()
+        return {"executable_path": True, "foreign_script_left_unrun": True, "exit_fallback": True,
                 "persistent_override": True, "display_loss_fallback": True,
                 "steam_id_selected_from_focused_process": True, "background_monitor_started_on_restart": True,
-                "script_id_gap_recovered": True, "last_link_unloaded_script": True, "compositor_reconnect": True, "shutdown_unloaded_script": True}
+                "works_with_unrelated_script_id_gap": True, "last_link_unconfigured": True,
+                "unresponsive_compositor_recovery": True, "compositor_reconnect": True, "shutdown_completed": True}
     finally:
         for child in reversed(children):
             NativeSession.stop_process(child)

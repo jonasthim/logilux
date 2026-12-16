@@ -1244,6 +1244,9 @@ and the persistent selector holds its profile through focus changes.
 The service monitors configured links even while the desktop window is
 closed.
 The executable field reports when the desktop session lacks detection.
+On KDE Plasma 6, the service uses the local compositor's Wayland window
+events. The manually selected profile takes over while the compositor is
+unavailable.
 On GNOME Wayland, **Install GNOME integration** installs the bundled
 per-user extension. The confirmation explains how to activate it after signing
 in again. When the service detects foreground apps, the setup button is hidden.

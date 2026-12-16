@@ -34,9 +34,8 @@ The Proton process checks below were added after these initial fixtures.
 
 Both focus fixtures restart the daemon with a linked app already focused.
 The X11 fixture observes the monitor thread before the first IPC request.
-The KWin fixture queries the compositor and observes the focus script
-before connecting to the service. Then each verifies the Steam-linked
-profile. The checks failed against the previous build and passed after the
+The current KWin fixture observes the window subscription before connecting
+to the service. Then each fixture verifies the Steam-linked profile. The checks failed against the previous build and passed after the
 service began configuring its monitor at launch.
 
 ## Keeping a KWin focus observation tied to one process
@@ -80,28 +79,39 @@ without a Steam account. This verifies the actual Windows window and process
 boundary. Launches initiated from the signed-in Steam client remain open.
 [Published build](https://github.com/jonasthim/logilux/releases/tag/v0.59.0).
 
-## Recovering from a reused KWin script ID
+## Reading KDE foreground state from Wayland
 
-KWin 6.8.4 assigns a new script ID from the current number of loaded scripts.
-Unloading an earlier script can leave that ID occupied by a later script,
-and KWin still returns the reused ID when it fails to export the new object.
-[Upstream KWin loader](https://raw.githubusercontent.com/KDE/kwin/v6.8.4/src/scripting/scripting.cpp).
+KWin 6.8.4 can return an occupied D-Bus path when a script is unloaded and the
+loader reuses its numeric ID. With an earlier script unloaded and a later
+one present, the published 0.62.0 binary reported application detection
+unavailable. The D-Bus script interface exposes no script identity for that
+path. [KWin loader source](https://raw.githubusercontent.com/KDE/kwin/v6.8.4/src/scripting/scripting.cpp).
 
-The private KWin fixture preloads two inert scripts and unloads the first.
-The published 0.62.0 binary reported application detection unavailable in
-that session. The development build compares the exported paths before and
-after loading a temporary script. It holds a bounded set of inert
-reservations until KWin provides a new path and starts only the observer
-registered at that path. The callback still checks the compositor's
-D-Bus sender. Removing the last link or shutting down unloads the named
-Logilux scripts and retains the unrelated fixture's script and object path.
+The development daemon uses `org_kde_plasma_window_management` on a separate
+Wayland connection. It accepts a peer in the local user and process namespace,
+reads the compositor's active flag and owner PID, and retains the original
+process directory. It ignores window titles, and resolves a linked profile
+only for one reported active window. Loss of the window interface, socket or
+compositor replies falls back to the manually selected profile. KDE sessions
+that expose version 13 or later of the interface can use this transport.
+[KWin window state source](https://raw.githubusercontent.com/KDE/kwin/v6.8.4/src/window.cpp)
+· [Plasma window protocol](https://github.com/KDE/plasma-wayland-protocols/blob/master/src/protocols/plasma-window-management.xml).
 
-With the change, the fixture also passed executable and Steam App ID
-selection, persistent override, fallback on client exit, and recovery after
-service and compositor restart. On the host KWin 6.8.4 session, an isolated
-daemon detected an already running Steam Proton game in the foreground and
-selected its temporary linked profile. Setting a temporary persistent
-profile overrode it, and clearing the override restored the game profile.
-The check left focus under desktop control, and the set of pre-existing
-KWin script paths matched before launch and after shutdown. Starting a new
-game from the signed-in Steam client during the test remains unverified.
+The private KWin fixture left a gap in its script IDs and checked that a
+retained script stayed loaded without running. It selected executable
+and Steam-linked profiles, applied a persistent override and restored
+the fallback when the window exited. Freezing the private KWin process
+made detection unavailable. Resuming and restarting KWin restored
+detection. The fixture also observed a fresh Wayland subscription on
+daemon restart before querying the service.
+
+GE-Proton11-3 also ran two generated Windows windows on the private native
+Wayland backend. The daemon selected their distinct Steam App IDs, switched
+to the native Konsole profile, restored the Proton profile afterward and
+passed persistent override, daemon restart and exit fallback.
+
+An isolated daemon on the live KWin 6.8.4 desktop selected the linked
+profile for an already running Steam Proton game and restored it after
+clearing a temporary persistent override. The test did not launch a new
+game or change window focus. The pre-existing script paths were the same
+before and after the check.
