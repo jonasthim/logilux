@@ -21,4 +21,14 @@
 {"action":"click_text","text":"Restart microphone","hold_before_release":0.08}
 {"action":"assert_text","contains":["Microphone restarted","Robot is applied"],"absent":["restart to hear changes"]}
 {"action":"assert_ops","sequence":["SaveProfile","StartMicrophone","SaveProfile","SaveProfile","RestartMicrophone"],"counts":{"SaveProfile":3,"StartMicrophone":1,"RestartMicrophone":1,"StopMicrophone":0,"ApplyDevice":0},"voice_restart_source":{"device_source":"qa_input","serial":31}}
+{"action":"locate_text","text":"Stop microphone","remember_as":"microphone-stop"}
+{"action":"hold","ops":["StopMicrophone"]}
+{"action":"click_last_text_target","target":"microphone-stop","hold_before_release":0.08}
+{"action":"assert_text","contains":["Mic stopping","Stopping"],"timeout_seconds":5,"absent":["Microphone restarted"]}
+{"action":"capture","path":"microphone-stop-pending.png"}
+{"action":"click_text","text":"Mic stopping","hold_before_release":0.08}
+{"action":"click_last_text_target","target":"microphone-stop","hold_before_release":0.08}
+{"action":"release"}
+{"action":"assert_text","contains":["Microphone stopped"],"absent":["Mic stopping"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":["SaveProfile","StartMicrophone","SaveProfile","SaveProfile","RestartMicrophone","StopMicrophone"],"counts":{"SaveProfile":3,"StartMicrophone":1,"RestartMicrophone":1,"StopMicrophone":1,"ApplyDevice":0},"voice_restart_source":{"device_source":"qa_input","serial":31}}
 {"action":"quit"}

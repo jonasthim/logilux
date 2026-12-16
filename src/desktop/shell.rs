@@ -84,6 +84,7 @@ impl App {
             pending_apply: Default::default(),
             last_apply: Default::default(),
             mic_start_pending: false,
+            mic_stop_pending: false,
             notice_since: None,
             notice_key: None,
             close_requested: false,
@@ -441,30 +442,32 @@ impl App {
                         {
                             self.send(Request::PairingCancel { job_id });
                         }
-                        if (self.voice_running() || self.mic_start_pending)
-                            && ui
-                                .button(
-                                    RichText::new(if !self.voice_running() {
-                                        "Mic starting  Stop"
-                                    } else if !self.editor.snapshot.voice.in_place {
-                                        "Virtual mic  Stop"
-                                    } else if self.editor.snapshot.voice.phase
-                                        == "Waiting for audio"
-                                    {
-                                        "Mic ready  Stop"
-                                    } else if self.editor.snapshot.voice.phase
-                                        == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN
-                                    {
-                                        "Mic status unknown  Stop"
-                                    } else {
-                                        "● Mic live  Stop"
-                                    })
-                                    .color(ACCENT),
+                        if self.voice_running() || self.mic_start_pending || self.mic_stop_pending {
+                            let label = if self.mic_stop_pending {
+                                "Mic stopping"
+                            } else if !self.voice_running() {
+                                "Mic starting  Stop"
+                            } else if !self.editor.snapshot.voice.in_place {
+                                "Virtual mic  Stop"
+                            } else if self.editor.snapshot.voice.phase == "Waiting for audio" {
+                                "Mic ready  Stop"
+                            } else if self.editor.snapshot.voice.phase
+                                == crate::voice::MICROPHONE_ACTIVITY_UNKNOWN
+                            {
+                                "Mic status unknown  Stop"
+                            } else {
+                                "● Mic live  Stop"
+                            };
+                            if ui
+                                .add_enabled(
+                                    !self.mic_stop_pending,
+                                    egui::Button::new(RichText::new(label).color(ACCENT)),
                                 )
                                 .on_hover_text("Stop microphone capture")
                                 .clicked()
-                        {
-                            self.stop_voice();
+                            {
+                                self.stop_voice();
+                            }
                         }
                         if self.playback_stop_visible()
                             && ui
@@ -2032,8 +2035,13 @@ mod tests {
         let (mut a, requests, events, _t) = app();
         a.restart_voice();
         let restart = requests.recv().unwrap();
+        a.notice = Some(("Microphone restarted".into(), false));
+        a.stop_voice();
         a.stop_voice();
         assert!(matches!(requests.recv().unwrap(), Request::StopMicrophone));
+        assert!(requests.try_recv().is_err(), "Repeated Stop was queued");
+        assert!(a.mic_stop_pending);
+        assert!(a.notice.is_none());
         events
             .send(worker::Event::Reply {
                 request: Some(restart),
@@ -2042,6 +2050,8 @@ mod tests {
                 )),
             })
             .unwrap();
+        a.receive();
+        assert!(a.mic_stop_pending && a.notice.is_none());
         let mut stopped = a.editor.snapshot.voice.clone();
         stopped.phase = "Stopped".into();
         events
@@ -2053,9 +2063,40 @@ mod tests {
         a.receive();
         assert!(requests.try_recv().is_err());
         assert_eq!(a.pending, 0);
-        assert!(!a.mic_start_pending && !a.voice_running());
+        assert!(!a.mic_start_pending && !a.mic_stop_pending && !a.voice_running());
         assert_eq!(a.notice, Some(("Microphone stopped".into(), false)));
     }
+
+    #[test]
+    fn microphone_stop_retry_remains_available_after_a_failed_reply() {
+        let (mut app, requests, events, _state) = app();
+        app.connected = true;
+        app.stop_voice();
+        let stop = requests.recv().unwrap();
+        assert!(matches!(stop, Request::StopMicrophone));
+        events
+            .send(worker::Event::Reply {
+                request: Some(stop),
+                result: Err(Error::Remote {
+                    kind: "Unavailable".into(),
+                    message: "Cleanup could not be verified".into(),
+                }
+                .into()),
+            })
+            .unwrap();
+        app.receive();
+        assert!(!app.mic_stop_pending);
+        assert!(app.connected && app.voice_running());
+        assert_eq!(
+            app.notice,
+            Some(("Cleanup could not be verified".into(), true))
+        );
+
+        app.stop_voice();
+        assert!(matches!(requests.try_recv(), Ok(Request::StopMicrophone)));
+        assert!(app.mic_stop_pending);
+    }
+
     #[test]
     fn microphone_restart_queues_behind_a_background_device_read_once() {
         let (mut app, requests, _, _state) = app();

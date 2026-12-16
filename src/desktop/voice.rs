@@ -501,6 +501,7 @@ impl App {
                         });
                 });
                 let phase = match status.phase.as_str() {
+                    _ if self.mic_stop_pending => "Stopping",
                     "" => "Stopped",
                     "Processing" if status.effects_bypassed => "Bypassed",
                     phase => phase,
@@ -530,7 +531,8 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        running || self.mic_start_pending || status.error.is_some(),
+                        !self.mic_stop_pending
+                            && (running || self.mic_start_pending || status.error.is_some()),
                         egui::Button::new("Stop microphone"),
                     )
                     .clicked()
