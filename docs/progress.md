@@ -1,3 +1,13 @@
+## Preserve the service when displaying CLI help
+
+The published CLI treated `stop --help` as a shutdown command. The new
+CLI recognizes help before opening state, validates the arguments to Stop,
+profiles and macros, and builds the request before it starts or upgrades
+the service. A private active-service fixture reproduced the original
+shutdown request and verifies that help and invalid commands send no
+requests. The existing CLI tests cover explicit Stop and ordinary profile
+creation, export and reload.
+
 ## Keep wheel controls available during automatic reads
 
 The Device page accepts range, pedal mode and centering spring Apply while

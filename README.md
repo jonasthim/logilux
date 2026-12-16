@@ -897,6 +897,9 @@ running service's build, protocol, compatibility, and reserved work.
 The command uses the read-only service inspection path and keeps the current
 session running.
 
+Use `logilux --help` or put `--help` after a command such as
+`logilux stop --help`. Help prints usage without contacting the service.
+Supply a single `--state-dir` to target a custom state directory.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
