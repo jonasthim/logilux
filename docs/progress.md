@@ -1,3 +1,14 @@
+## Rehearse the 0.60.0 package upgrade
+
+On Ubuntu 26.04, the active 0.59.0 service kept Robot on the same regular
+microphone through a native package upgrade. Stop restored dry audio, and
+the replacement service reapplied the saved effect to the same recorder.
+A private PipeWire 1.6.12 session verified both playback EQ and microphone
+effects through the same executable handoff and stopped EQ independently.
+On CachyOS, the Arch package replaced the idle service, preserved the
+profile and read two generated wheels on the active seat.
+[0.60.0 candidate acceptance](research/2026-12-16-0.60.0-candidate-acceptance.md).
+
 ## Make Catalogue types and product names searchable
 
 Catalogue results, details and filters use readable names such as Racing
