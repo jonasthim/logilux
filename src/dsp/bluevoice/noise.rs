@@ -8,6 +8,9 @@ const HOP: usize = SIZE / 2;
 const BLOCK: usize = 256;
 const BANDS: usize = 32;
 const RATE: usize = 48_000;
+const STARTUP_GROUPS: usize = 8;
+const STARTUP_WINDOW_HOPS: usize = 12;
+const STARTUP_WINDOWS: usize = 4;
 pub(super) const REFERENCE_RELEASE_MS: f32 = 270.;
 #[derive(Clone, Copy, Default)]
 struct Complex {
@@ -123,6 +126,7 @@ fn make_weights() -> [Weight; HOP] {
     })
 }
 
+#[derive(Clone, Copy)]
 struct Envelope {
     values: [f64; BANDS],
     up: f64,
@@ -154,6 +158,61 @@ impl Envelope {
     }
 }
 
+struct StartupNoise {
+    warm_hold: Envelope,
+    warm_quick: Envelope,
+    power: [f64; STARTUP_GROUPS],
+    minimum: [f64; STARTUP_GROUPS],
+    maximum: [f64; STARTUP_GROUPS],
+    hops: usize,
+    active: bool,
+}
+
+impl StartupNoise {
+    fn new(warm_hold: Envelope, warm_quick: Envelope) -> Self {
+        Self {
+            warm_hold,
+            warm_quick,
+            power: [0.; STARTUP_GROUPS],
+            minimum: [f64::INFINITY; STARTUP_GROUPS],
+            maximum: [0.; STARTUP_GROUPS],
+            hops: 0,
+            active: false,
+        }
+    }
+
+    fn observe(&mut self, energy: &[f64; BANDS], levels: &[f64; BANDS]) -> bool {
+        for (i, &level) in levels.iter().enumerate() {
+            self.warm_hold.advance(i, level);
+            self.warm_quick.advance(i, level);
+            self.power[i / (BANDS / STARTUP_GROUPS)] += energy[i];
+        }
+        self.hops += 1;
+        if !self.hops.is_multiple_of(STARTUP_WINDOW_HOPS) {
+            return false;
+        }
+        for (i, power) in self.power.iter_mut().enumerate() {
+            self.minimum[i] = self.minimum[i].min(*power);
+            self.maximum[i] = self.maximum[i].max(*power);
+            *power = 0.;
+        }
+        if self.hops < STARTUP_WINDOW_HOPS * STARTUP_WINDOWS {
+            return false;
+        }
+        self.active = false;
+        // Compare four consecutive power averages. Their combined duration
+        // is 512 ms. Ignore groups far below the peak and require the
+        // remaining groups to stay within about 4 dB.
+        let peak = self.maximum.iter().copied().fold(0., f64::max);
+        peak > 0.
+            && self
+                .minimum
+                .into_iter()
+                .zip(self.maximum)
+                .all(|(low, high)| high <= peak / 256. || high <= 2.5 * low)
+    }
+}
+
 pub(super) struct NoiseReducer {
     transform: &'static Transform,
     input: [f64; SIZE],
@@ -165,6 +224,8 @@ pub(super) struct NoiseReducer {
     written: usize,
     read: usize,
     muted_samples: usize,
+    received_signal: bool,
+    startup: StartupNoise,
     low_hold: Envelope,
     quick_fall: Envelope,
     quick_gain: Envelope,
@@ -179,6 +240,8 @@ impl NoiseReducer {
     pub fn new(rate: f32, settings: &NoiseReductionSettings) -> Self {
         debug_assert_eq!(rate, RATE as f32);
         static TRANSFORM: OnceLock<Transform> = OnceLock::new();
+        let low_hold = Envelope::new(-60., 5000., 1250.);
+        let quick_fall = Envelope::new(-60., 5000., 50.);
         Self {
             transform: TRANSFORM.get_or_init(Transform::new),
             input: [0.; SIZE],
@@ -192,8 +255,10 @@ impl NoiseReducer {
             written: SIZE - BLOCK,
             read: HOP,
             muted_samples: SIZE,
-            low_hold: Envelope::new(-60., 5000., 1250.),
-            quick_fall: Envelope::new(-60., 5000., 50.),
+            received_signal: false,
+            startup: StartupNoise::new(low_hold, quick_fall),
+            low_hold,
+            quick_fall,
             quick_gain: Envelope::new(1., 0., 100.),
             // Keep the measured 100 ms opening time at the standard profile
             // value. Logilux also lets a profile adjust the gain recovery.
@@ -210,6 +275,7 @@ impl NoiseReducer {
     }
 
     pub fn sample(&mut self, value: f64, muted: bool) -> f64 {
+        self.received_signal |= !muted;
         self.muted_samples = if muted {
             (self.muted_samples + 1).min(SIZE)
         } else {
@@ -229,10 +295,18 @@ impl NoiseReducer {
     }
 
     fn frame(&mut self) {
-        // Check the original input so a decaying high-pass tail does not
-        // change the room estimate. Keep filtering that tail at the last gain.
+        // Before the first signal, advance the trackers through digital silence.
+        // After the first signal, keep the estimate during a mute, even while
+        // filtering the tail from the high-pass stage.
         let muted = self.muted_samples == SIZE;
+        let hold_estimate = muted && self.received_signal;
         if muted && self.input.iter().all(|&sample| sample == 0.) {
+            if !hold_estimate {
+                self.startup.active = true;
+                self.update_gains([-144.; BANDS]);
+            } else {
+                self.startup.active = false;
+            }
             self.output.copy_from_slice(&self.overlap);
             self.overlap.fill(0.);
             return;
@@ -244,8 +318,22 @@ impl NoiseReducer {
             };
         }
         self.transform.fft(&mut self.spectrum, false);
-        if !muted {
-            self.update_gains();
+        if !hold_estimate {
+            let mut band_energy = [0.; BANDS];
+            for (bin, weight) in self.spectrum.iter().zip(&self.weights) {
+                let energy = bin.re * bin.re + bin.im * bin.im;
+                band_energy[weight.lower] += (1. - weight.above) * energy;
+                band_energy[weight.upper] += weight.above * energy;
+            }
+            let normalization = f64::from(20_f32 * (HOP as f32).log10());
+            let levels = band_energy.map(|energy| {
+                (10. * energy.max(f64::from(f32::MIN_POSITIVE)).log10() - normalization).max(-144.)
+            });
+            if self.startup.active && self.startup.observe(&band_energy, &levels) {
+                self.low_hold.values = self.startup.warm_hold.values;
+                self.quick_fall.values = self.startup.warm_quick.values;
+            }
+            self.update_gains(levels);
         }
         let gains: [f64; BANDS] = std::array::from_fn(|band| {
             self.quick_gain.values[band].min(self.slow_gain.values[band])
@@ -270,17 +358,8 @@ impl NoiseReducer {
         }
     }
 
-    fn update_gains(&mut self) {
-        let mut band_energy = [0.; BANDS];
-        for (bin, weight) in self.spectrum.iter().zip(&self.weights) {
-            let energy = bin.re * bin.re + bin.im * bin.im;
-            band_energy[weight.lower] += (1. - weight.above) * energy;
-            band_energy[weight.upper] += weight.above * energy;
-        }
-        let normalization = f64::from(20_f32 * (HOP as f32).log10());
-        for (band, energy) in band_energy.into_iter().enumerate() {
-            let level =
-                (10. * energy.max(f64::from(f32::MIN_POSITIVE)).log10() - normalization).max(-144.);
+    fn update_gains(&mut self, levels: [f64; BANDS]) {
+        for (band, level) in levels.into_iter().enumerate() {
             let held = self.low_hold.advance(band, level);
             let quick = self.quick_fall.advance(band, level);
             let threshold = quick + ((held - quick) * self.bias).min(self.sensitivity);
@@ -301,6 +380,40 @@ impl NoiseReducer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initial_silence_advances_the_uncalibrated_noise_floor() {
+        let settings = &crate::dsp::bluevoice::presets()[0].settings.noise_reduction;
+        let mut reducer = NoiseReducer::new(RATE as f32, settings);
+        for _ in 0..SIZE {
+            assert_eq!(reducer.sample(0., true), 0.);
+        }
+        assert!(reducer.startup.active);
+        assert!(reducer.quick_fall.values.iter().all(|&level| level < -60.));
+    }
+
+    #[test]
+    fn steady_startup_noise_requires_four_stable_windows() {
+        for stable in [true, false] {
+            let mut probe = StartupNoise::new(
+                Envelope::new(-60., 5000., 1250.),
+                Envelope::new(-60., 5000., 50.),
+            );
+            probe.active = true;
+            let decision_at = STARTUP_WINDOW_HOPS * STARTUP_WINDOWS;
+            for hop in 1..=decision_at {
+                let mut energy = [1.; BANDS];
+                if !stable && hop > STARTUP_WINDOW_HOPS {
+                    energy[0] = 100.;
+                }
+                assert_eq!(
+                    probe.observe(&energy, &[-60.; BANDS]),
+                    stable && hop == decision_at
+                );
+            }
+            assert!(!probe.active);
+        }
+    }
 
     #[test]
     fn fully_muted_frames_filter_the_tail_without_updating_the_room_estimate() {
