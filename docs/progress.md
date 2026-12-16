@@ -134,6 +134,16 @@ and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
 
+## Publish and verify the 0.65.0 packages
+
+The stable release passed six package targets and hosted comparisons of all
+nine public files, repeated locally against the tested artifact. Its tag
+points to the built commit, and the product page resolves the four new
+versioned downloads. The public Debian package confirmed that Dilla kept
+its regular microphone and playback routes while the character effects
+changed and after a private WirePlumber restart.
+[0.65.0 release acceptance](research/2026-12-16-0.65.0-release-acceptance.md).
+
 ## Verify the public 0.64.0 packages and regular microphone
 
 The public downloads matched the tested GitHub Actions artifact and the
