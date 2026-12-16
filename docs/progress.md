@@ -1,3 +1,11 @@
+## Read the installed StreamCam firmware version
+
+The Device tab and `logilux firmware DEVICE_ID` show the StreamCam
+application version using a read-only UVC extension query in the
+owned camera helper. Two CLI reads on the physical camera reported
+1.0.214 with the existing capture format and rate intact.
+[StreamCam firmware evidence](research/2026-12-11-firmware-inventory.md#streamcam-application-firmware).
+
 ## Preserve the service when displaying CLI help
 
 The published CLI treated `stop --help` as a shutdown command. The new

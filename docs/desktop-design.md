@@ -786,8 +786,9 @@ exact saved values, explicit request counts and the separate audio evidence.
 
 ## Installed firmware versions
 
-The Device tab reads installed versions on first visit for eligible HID
-connections. **Refresh versions** retries a read. The PRO X 2 lists USB
+The Device tab reads installed versions on first visit for StreamCam and
+eligible HID connections. **Refresh versions** retries a read. StreamCam
+reports its camera application version. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
 contact. **Hardware revision · Device code** displays the raw hexadecimal
 value from Device Information when available. A connection change
@@ -815,6 +816,7 @@ process exits. Physical firmware installation and recovery remain open.
 
 [Synthetic lost reply](images/firmware-inventory/camera-firmware-waiting.png) ·
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
+[Synthetic StreamCam version](images/firmware-inventory/streamcam.png) ·
 [Synthetic lookup in progress](images/firmware-inventory/checking.png) ·
 [Synthetic headset lookup](images/firmware-inventory/updates.png) ·
 [Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png) ·

@@ -32,6 +32,8 @@ def device(usb,kind,name):
  m=next((m for m in models if usb in m['usb_ids']),None)
  return {'id':'qa-'+kind.lower(),'model_id':m['model_id'] if m else 'fixture','name':name,'kind':kind,'usb_id':usb,'hid_path':'/dev/fixture-only','capabilities':m['capabilities'] if m else [],'status':'Receiver detected' if kind=='HEADSET' else 'Detected','battery':None}
 headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
+if os.environ.get('QA_MODE')=='firmware_versions':
+ camera.update(id='046d:0893:usb-path::devices/fixture-streamcam',hid_path=None)
 if os.environ.get('QA_MODE')=='firmware_updates':
  headset.update(id='046d:0af7:usb-path::devices/fixture',name='Fixture USB Headset')
  camera=device('046d:086b','CAMERA','Fixture BRIO 4K Stream')
@@ -281,7 +283,11 @@ def serve():
     elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
     elif op=='FirmwareVersions':
      target=req['request']['data'];assert target['connection_epoch']>0
-     if os.environ.get('QA_MODE')=='onboard_profiles':
+     if target['device_id']==camera['id']:
+      assert camera['usb_id']=='046d:0893'
+      result={'FirmwareVersions':{'device_id':camera['id'],'versions':[
+       {'component':'Device','entities':[{'kind':0,'name':'','version':'2.7.605'}],'issue':None}]}}
+     elif os.environ.get('QA_MODE')=='onboard_profiles':
       assert target['device_id']==mouse['id']
       result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}
      else:

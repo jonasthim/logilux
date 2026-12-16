@@ -221,3 +221,45 @@ The check used the connected USB receiver and did not write hardware
 settings, capture audio or install firmware. The installed version of the
 application firmware and physical firmware installation remain unverified.
 [Published 0.62.0 AppImage](https://github.com/jonasthim/logilux/releases/tag/v0.62.0).
+
+## StreamCam application firmware
+
+The Device tab and `logilux firmware DEVICE_ID` read the installed version on
+the StreamCam (`046d:0893`). The existing bounded camera helper uses a
+read-only V4L2 file descriptor. It finds the Device Information extension in
+the selected camera's active USB configuration and video-control interface,
+checks the supported requests and length, and reads the four-byte version.
+The selected USB instance is checked when opening capture and again before
+the service reports the result.
+
+The pinned G HUB agent's SHA-256 is
+`fee879d9c091fd0d585e68dbb1b044ec9c35d3805b7e82978eda33cfa4bac9fc`.
+REA inspected the PE resources under
+`ev_e5cf94464f56547b7d99b056a02216bbec4ebf87bf3a04ef734511d7ef2d150e`.
+Ghidra's analysis timed out on the full executable. The disassembly of
+the Device Information getter at `0x1425a4960` identifies the four response
+fields as minor, major and a two-byte little-endian build number. The agent's observed device mapping uses selector 11 on its newer
+list of camera models. That selector reported a one-byte control on the
+physical StreamCam, so the four-byte reader skipped it. The published legacy
+UVC mapping assigns selector 1 on the Device Information extension to the
+four-byte firmware response. The physical StreamCam advertised that exact
+control and returned `00 01 d6 00`. Two normal Logilux CLI reads both
+reported 1.0.214. Two more reads returned the same version during an
+independent V4L2 capture, which completed all 120 frames. The camera kept
+its capture format and frame interval. The test discarded the frames and
+stopped the isolated service. All 22 commands passed on each of X11 and
+Weston Wayland, including refresh, simulated permission loss, and retry.
+The desktop fixture waits for each asynchronous firmware reply before
+checking the rendered fields. It still requires exactly six version
+requests and zero device-control writes for the complete scenario.
+[Synthetic Device tab](../images/firmware-inventory/streamcam.png).
+[Linux UVC query documentation](https://docs.kernel.org/userspace-api/media/drivers/uvcvideo.html) ·
+[Legacy Logitech control mapping](https://github.com/llmike/v4l2-tools/blob/master/libwebcam-src-0.2.4/uvcdynctrl/data/046d/logitech.xml).
+
+The public 0.63.0 executable also passed the real-daemon update fixtures
+under Bubblewrap. The normal case installed and read back 1.2.4 on fwupd's
+test camera. The lost-reply case kept the update reserved until the original
+fwupd process exited. The fixture used its own signed cabinet, USB tree,
+D-Bus and network namespace. The physical StreamCam check only read the
+running version. Firmware readback on other UVC camera models and physical
+firmware installation remain open.
