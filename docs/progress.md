@@ -1,21 +1,11 @@
-## Return microphone Stop before refreshing the device inventory
+## Keep camera Discard available during a live write
 
-Stop now returns microphone status directly through service protocol 35.
-A private five-second WirePlumber delay previously held the Stop response
-until the audio inventory returned. The candidate reported unconfirmed
-cleanup in 2.448 seconds and kept the lease journal. A retry verified
-retirement and restored dry capture on the same recorder. The public 0.65.0
-service handed off the same recorder and profile from protocol 34 to 35.
-[Stop response and upgrade verification](research/2026-12-16-microphone-stop-response.md).
-
-## Confirm microphone Stop after delayed WirePlumber retirement
-
-The direct microphone helper waits longer for the original graph's verified
-retirement. The service gives it time to finish and retains its separate
-recovery check. On Arch, delaying the private WirePlumber process for 1.85
-seconds made the previous service report Failed. The development build
-reported Stopped and returned the same recorder and input to dry capture.
-[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
+The camera dock now uses the same Discard readiness check as the restoration
+handler. A private test held a contrast write, clicked Discard once and
+verified that the dialog waited for readback. The app restored contrast and
+an earlier brightness edit before clearing the draft. The 0.65.0 preview
+AppImage dropped the same click. The candidate passed on X11 and Wayland.
+[Trace and screenshot](research/2026-12-16-camera-discard-during-write.md).
 
 ## Report which device-access activation step failed
 
@@ -351,6 +341,15 @@ checks the source tag at both ends of the run. The optional AUR publish
 starts after the public checks pass. The verifier compared every public
 0.57.0 download with the original workflow artifact without GitHub credentials.
 [Release download verification](releases/README.md#recover-publication-from-a-verified-build).
+
+## Confirm microphone Stop after delayed WirePlumber retirement
+
+The direct microphone helper waits longer for the original graph's verified
+retirement. The service gives it time to finish and retains its separate
+recovery check. On Arch, delaying the private WirePlumber process for 1.85
+seconds made the previous service report Failed. The development build
+reported Stopped and returned the same recorder and input to dry capture.
+[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
 
 ## Verify microphone Stop after a lost PipeWire notification
 
@@ -1218,6 +1217,16 @@ PipeWire’s active PulseAudio service let Robot process the regular emulated
 ALSA input. The original post-restart recorder received the processed signal
 until Stop returned it to dry audio.
 [AppImage reload verification](research/2026-12-15-restart-audio-session.md#reload-the-appimage-setup).
+
+## Return microphone Stop before refreshing the device inventory
+
+Stop now returns microphone status directly through service protocol 35.
+A private five-second WirePlumber delay previously held the Stop response
+until the audio inventory returned. The candidate reported unconfirmed
+cleanup in 2.448 seconds and kept the lease journal. A retry verified
+retirement and restored dry capture on the same recorder. The public 0.65.0
+service handed off the same recorder and profile from protocol 34 to 35.
+[Stop response and upgrade verification](research/2026-12-16-microphone-stop-response.md).
 
 ## Keep direct microphone recovery visible after Stop
 
@@ -2644,6 +2653,14 @@ three attempts before installation.
 The 0.23.0 preview then failed to resolve Ubuntu's security archive while
 fetching dependencies after a successful index refresh. The validator now
 retries dependency downloads before a single install from the local cache.
+
+## Refresh stale Ubuntu indexes before retrying package downloads
+
+An Ubuntu 24.04 package check kept requesting an unavailable Python build.
+The download retries now refresh the signed APT indexes first. The fixture
+covers successful recovery, a failed refresh, exhaustion of the download
+budget and a single final installation after acquisition succeeds.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49849511915/job/153621712841).
 
 ## Recover from a late direct surround helper
 
