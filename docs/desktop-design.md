@@ -1120,8 +1120,10 @@ after its exact acknowledgement. Discard, Discard and switch, and Discard and cl
 restore camera values in reverse order before clearing edits or leaving. A visible
 restoration dialog offers Keep editing, refresh/retry, and an explicit choice to
 leave camera changes when restoration fails. It keeps Stop preview available.
-Discard opens the restoration dialog even during an automatic device read.
-The camera write waits for the read to finish.
+Discard opens the restoration dialog during an automatic device read or a
+live camera write. Restoration waits for the request to finish and reverses the
+confirmed edits before clearing the draft.
+[Discard during a camera write](research/2026-12-16-camera-discard-during-write.md).
 Restoration checks the last previewed value, preserves detected external changes,
 and never sends an old connection's queued writes to a reconnected device. A crash
 or power loss cannot guarantee restoration; the camera may retain its last value.
