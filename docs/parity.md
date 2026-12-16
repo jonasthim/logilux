@@ -6,6 +6,12 @@ The stable 0.61.0 package verification covers all nine public files, the
 Debian service handoff on stock PipeWire 1.6.2 and FUSE cleanup and resize
 on X11 and Wayland. [0.61.0 release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
 
+
+The local 0.62.0 combined-branch rehearsal passed ten synthetic desktop
+runs and private PipeWire playback and microphone upgrade checks. The
+hosted package matrix and public-download validation are pending.
+[0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
+
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
 | Audio stack compatibility | Published 0.9.0; generated audio on two stacks, packages on four distributions | Native playback, capture and virtual microphone are integrated; live publication adapts to forced server quanta within 64KiB. The virtual microphone uses low automatic routing priority and stays selectable by name. Ten helper and seventeen application cases pass on current PipeWire and Ubuntu 22.04, including measured PCM, stable Restart, failure/Stop and exact legacy recovery. Corrected package CI and public-file verification pass; the published app/helper bytes equal the accepted packaged pair. Physical acceptance remains open. [Audio evidence](research/2026-12-09-native-voice-source-integration-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
