@@ -493,6 +493,14 @@ It kept the recorder and audio defaults through the handoff. The Arch
 recipe is available from the release.
 [0.51.0 acceptance](research/2026-12-15-0.51.0-release-acceptance.md).
 
+## Queue playback EQ behind an automatic read
+
+Start and Update can wait behind a background device read in the serial
+worker. The saved profile and target output still apply. The private
+surround fixture holds a camera read during a switch from 5.1 to 7.1.
+The public 0.61.0 AppImage dropped the start click in that overlap.
+The corrected application sends the 7.1 start after the read returns.
+
 ## Bind playback EQ to the observed output
 
 Start checks the PipeWire output identity shown in Headphones before
