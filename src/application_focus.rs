@@ -76,7 +76,7 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
-    pub(crate) fn start(state_dir: &Path, read_steam_ids: bool) -> Option<Self> {
+    pub(crate) fn start(read_steam_ids: bool) -> Option<Self> {
         let sample = Arc::new(Mutex::new(Sample {
             detection: ApplicationDetection::Waiting,
             foreground: None,
@@ -90,13 +90,12 @@ impl Monitor {
                 let sample = Arc::clone(&sample);
                 let stop = Arc::clone(&stop);
                 let steam_links = Arc::clone(&steam_links);
-                let state_dir = state_dir.to_path_buf();
                 move || {
                     if wayland_session() {
                         if gnome::is_desktop() {
                             gnome::watch(&sample, &stop, &steam_links);
                         } else {
-                            kwin::watch(&state_dir, &sample, &stop, &steam_links);
+                            kwin::watch(&sample, &stop, &steam_links);
                         }
                     } else {
                         watch_x11(&sample, &stop, &steam_links);

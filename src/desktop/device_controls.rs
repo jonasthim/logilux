@@ -33,6 +33,31 @@ pub(super) struct PairingConfirmation {
     slot: Option<u8>,
 }
 
+impl PairingConfirmation {
+    pub(super) fn from_request(request: &Request) -> Option<Self> {
+        let (device_id, epoch, approval, slot) = match request {
+            Request::PairingStart {
+                device_id,
+                connection_epoch,
+                approval,
+            } => (device_id, *connection_epoch, *approval, None),
+            Request::PairingRemove {
+                device_id,
+                connection_epoch,
+                approval,
+                slot,
+            } => (device_id, *connection_epoch, *approval, Some(*slot)),
+            _ => return None,
+        };
+        Some(Self {
+            device_id: device_id.clone(),
+            epoch,
+            approval,
+            slot,
+        })
+    }
+}
+
 pub(super) struct GShiftDraft {
     device_id: String,
     epoch: u64,
@@ -463,6 +488,19 @@ impl App {
         }
     }
 
+    pub(super) fn reviewing_pairing(&self) -> bool {
+        self.page == Page::Device
+            && self.tab == DeviceTab::Identity
+            && self
+                .pairing_confirmation
+                .as_ref()
+                .is_some_and(|confirmation| {
+                    self.editor.selected_device.as_ref() == Some(&confirmation.device_id)
+                        && self.readings.connection_epoch(&confirmation.device_id)
+                            == Some(confirmation.epoch)
+                })
+    }
+
     fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         use crate::protocol::PairingPhase;
 
@@ -472,9 +510,20 @@ impl App {
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
+        if let Some(pending) = &self.pairing_action_pending
+            && pending.device_id == device.id
+            && pending.epoch == epoch
+        {
+            ui.label(match pending.slot {
+                Some(slot) => format!("Unpairing slot {slot} queued…"),
+                None => "Pairing queued…".into(),
+            });
+            ui.separator();
+            return;
+        }
         let progress = self.editor.snapshot.pairing.as_ref();
-        let active = progress.is_some_and(|job| job.phase.active());
-        let ready = self.connected && !self.topology_pending && self.pending == 0 && !active;
+        let active = self.pairing_active();
+        let ready = self.connected && !self.topology_pending && self.foreground_idle() && !active;
         let needs_initial_read = self
             .pairing_read_visit
             .as_ref()
@@ -640,7 +689,7 @@ impl App {
             }
         }
         ui.separator();
-        if refresh || (ready && needs_initial_read) {
+        if refresh || (ready && needs_initial_read && self.pending == 0) {
             self.pairing_read_visit = Some((device.id.clone(), epoch));
             self.pairing_inventory = Default::default();
             self.pairing_confirmation = None;
@@ -1720,6 +1769,113 @@ mod tests {
             Request::AutomaticReadDevice { device_id, connection_epoch }
                 if device_id == camera.id && connection_epoch == epoch
         ));
+    }
+
+    #[test]
+    fn automatic_reads_wait_for_pairing_confirmation_and_active_work() {
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let receiver = crate::devices::Device {
+            id: "qa-receiver".into(),
+            model_id: "fixture".into(),
+            name: "Fixture LIGHTSPEED Receiver".into(),
+            kind: "RECEIVER".into(),
+            usb_id: "046d:c539".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let camera = crate::devices::Device {
+            id: "qa-camera".into(),
+            model_id: "4kpro".into(),
+            name: "Fixture BRIO 4K Stream".into(),
+            kind: "CAMERA".into(),
+            usb_id: "046d:086b".into(),
+            ..receiver.clone()
+        };
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(crate::protocol::Snapshot {
+                    devices: vec![receiver.clone(), camera.clone()],
+                    ..Default::default()
+                }))),
+            })
+            .unwrap();
+        app.receive();
+        let epoch = app.readings.connection_epoch(&receiver.id).unwrap();
+        app.page = Page::Device;
+        app.tab = DeviceTab::Identity;
+        app.editor.selected_device = Some(receiver.id.clone());
+        let ctx = egui::Context::default();
+        for slot in [None, Some(2)] {
+            app.pairing_confirmation = Some(PairingConfirmation {
+                device_id: receiver.id.clone(),
+                epoch,
+                approval: uuid::Uuid::new_v4(),
+                slot,
+            });
+            app.automatic_reads(&ctx);
+            assert!(
+                requests.try_recv().is_err(),
+                "automatic read during confirmation"
+            );
+        }
+
+        app.pairing_confirmation = None;
+        app.page = Page::Devices;
+        app.editor.snapshot.pairing = Some(crate::protocol::PairingProgress {
+            job_id: uuid::Uuid::new_v4(),
+            device_id: receiver.id.clone(),
+            phase: crate::protocol::PairingPhase::Open,
+        });
+        app.automatic_reads(&ctx);
+        assert!(
+            requests.try_recv().is_err(),
+            "automatic read during pending pairing"
+        );
+
+        app.editor.snapshot.pairing.as_mut().unwrap().phase =
+            crate::protocol::PairingPhase::Cancelled;
+        app.automatic_reads(&ctx);
+        assert!(matches!(
+            requests.try_recv().unwrap(),
+            Request::AutomaticReadDevice { device_id, .. } if device_id == camera.id
+        ));
+        let mut frame = ctx.run_ui(Default::default(), |ui| {
+            app.pairing_inventory(ui, &receiver)
+        });
+        frame.textures_delta.clear();
+        assert!(
+            requests.try_recv().is_err(),
+            "initial inventory must wait for an idle worker"
+        );
+        assert_eq!(app.pending, 1);
+
+        let request = Request::PairingStart {
+            device_id: receiver.id.clone(),
+            connection_epoch: epoch,
+            approval: uuid::Uuid::new_v4(),
+        };
+        app.send(request.clone());
+        assert_eq!(
+            app.pairing_action_pending
+                .as_ref()
+                .map(|pending| pending.device_id.as_str()),
+            Some(receiver.id.as_str())
+        );
+        events
+            .send(worker::Event::Reply {
+                request: Some(request),
+                result: Err("Fixture receiver disappeared".into()),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.pairing_action_pending.is_none());
     }
 
     #[test]

@@ -277,7 +277,11 @@ application links. Keep each link unique. Ambiguous links and unavailable
 detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
 On KDE Wayland, if the focused process exits before the next focus event,
-Logilux uses the fallback until KWin reports the new window.
+Logilux uses the fallback until KWin reports the new window. The development
+build reads KDE's window events through a local Wayland connection. It uses
+the fallback if the compositor stops responding or the session does not
+expose the window-management interface.
+[KWin profile verification](docs/research/2026-12-11-steam-profile-links.md#reading-kde-foreground-state-from-wayland).
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
 settings passed readback. If a hardware request times out, Logilux can try the
@@ -948,6 +952,9 @@ Choose **Start pairing**, wait for the open-window message, then put the device
 in pairing mode. Use **Cancel pairing** on the Device page or **Stop pairing**
 in the title bar. To remove a pairing, select **Unpair**
 beside the intended slot and choose **Confirm unpair**. The device disconnects.
+If an automatic device read is already running, the Device page shows
+which action is queued and starts it after that read. New automatic reads
+wait during confirmation and active pairing.
 Logilux shows the remaining slots after it verifies the result, including
 any extended identities it read before removal. If verification fails, use
 **Refresh pairings** to see the receiver’s current state. Slots without a

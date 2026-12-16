@@ -603,6 +603,16 @@ terminal took focus. The persistent profile remained in control when set. Restar
 profile, and closing the last Proton window restored the manual selection.
 [Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops).
 
+## Keep receiver pairing usable during automatic device reads
+
+Pairing and unpairing can queue behind one ongoing automatic read. The
+Device page names the queued action until the service responds. Initial
+pairing inventory waits for an idle worker. New automatic reads wait
+during confirmation and active pairing. The X11 and Wayland fixtures
+hold a simulated camera read while confirming each action, then verify
+that the request reaches the service once after the read finishes.
+[Pairing verification](research/2026-12-12-lightspeed-pairing-reference.md#pairing-confirmation-during-automatic-device-reads).
+
 ## Keep KWin focus profiles tied to the observed process
 
 The foreground monitor keeps the process directory from KWin's focus
@@ -610,6 +620,15 @@ event. A generated process replacement verified that a reused ID cannot
 change the executable or Steam profile associated with an older focus
 observation. Private KWin and X11 profile checks passed.
 [Process identity verification](research/2026-12-11-steam-profile-links.md#keeping-a-kwin-focus-observation-tied-to-one-process).
+
+## Read KDE foreground profiles from the Wayland compositor
+
+Published 0.62.0 lost detection when KWin reused a script ID. The
+development daemon now reads KDE window events from a dedicated Wayland
+connection. The private KWin test kept the other script loaded, selected
+executable and Steam profiles, fell back while the compositor stopped
+responding and recovered after resume and restart.
+[KDE Wayland verification](research/2026-12-11-steam-profile-links.md#reading-kde-foreground-state-from-wayland).
 
 ## Preserve the other wheel setting after Apply
 
