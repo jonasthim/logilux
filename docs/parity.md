@@ -113,6 +113,10 @@ readback when the report is available. The original level mapping worked
 through the private handoff with the previous installed DSP.
 [DSP activation measurements](research/2026-12-16-pipewire-microphone-readback.md#dsp-activation-and-removal-on-stock-pipewire-162).
 
+The virtual microphone shows component setup on early PipeWire 1.6 when
+the current session still has the previous Logilux policy loaded.
+[Older component handling](research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
+
 Discard can complete after an unconfirmed camera mode change when the helper
 returned a valid pre-write snapshot and readback verifies the previous mode
 and every stable writable value. An unavailable or different value keeps the

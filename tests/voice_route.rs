@@ -219,7 +219,7 @@ enum MicrophoneRoute {
     VirtualUnsupportedClock,
 }
 
-fn private_server_has_microphone_readback() -> bool {
+fn private_server_supports_direct_microphone() -> bool {
     let graph = Command::new("pw-dump").output().unwrap();
     assert!(graph.status.success());
     let objects: Vec<serde_json::Value> = serde_json::from_slice(&graph.stdout).unwrap();
@@ -235,7 +235,7 @@ fn private_server_has_microphone_readback() -> bool {
         .split('.')
         .map(|part| part.parse().expect("numeric server version"))
         .collect();
-    matches!(version.as_slice(), [1, minor, patch] if (*minor, *patch) >= (6, 9))
+    matches!(version.as_slice(), [1, minor, _] if *minor >= 6)
 }
 
 fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: u8) {
@@ -246,8 +246,8 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
         !policy_missing
     );
     private_audio();
-    // Loading the component can help only if the server can report its controls.
-    let suggest_policy_setup = policy_missing && private_server_has_microphone_readback();
+    // The component can supply its own readback on early PipeWire 1.6.
+    let suggest_policy_setup = policy_missing && private_server_supports_direct_microphone();
     use logilux::{
         client::Client,
         model::{DeviceSettings, Profile},

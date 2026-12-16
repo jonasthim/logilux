@@ -109,6 +109,13 @@ loaded WirePlumber component advertises the activation-report format. Start
 and live updates require a complete report from the active DSP. Stop requires
 the policy to retire the lease and the DSP to release the graph. The cleanup
 record preserves the verification mode for service restarts.
+On those servers the app offers component setup if the activation marker
+is missing. This also covers a previous component left running after a
+package update. Pre-1.6 servers keep the virtual route instructions.
+The stock 1.6.2 service reported setup when the component was absent. The
+same helper reported setup with the 0.58.0 policy loaded and preserved the
+selected source. The 1.6.12 late-load fixture preserved the existing recorder
+and rejected duplicate owners with the new activation marker present.
 
 On stock Ubuntu 26.04 with PipeWire 1.6.2, the native helper retained the
 same recording stream. Robot produced 305 and 445 Hz sidebands at about 1350

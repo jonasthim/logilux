@@ -513,13 +513,14 @@ fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
     let mut session = connect(effect, false)?;
     session.sync()?;
     let microphone = matches!(session.state.effect.kind, Kind::Microphone(_));
-    let use_receipt = microphone
-        && !session.state.microphone_readback_supported
-        && session.state.microphone_receipt_compatible
-        && session.state.microphone_receipt_policy.is_some();
-    let available = if microphone && !session.state.microphone_readback_supported && !use_receipt {
+    let needs_receipt = microphone && !session.state.microphone_readback_supported;
+    let available = if needs_receipt && !session.state.microphone_receipt_compatible {
         "no"
-    } else if session.policy_available() {
+    } else if !session.policy_available()
+        || (needs_receipt && session.state.microphone_receipt_policy.is_none())
+    {
+        "no-policy"
+    } else {
         session.bind_target()?;
         if session.state.audio_convert
             && (!microphone
@@ -528,12 +529,10 @@ fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
                     && session.verify_microphone_clock()?
                     && session.check_running_microphone_clock()?))
         {
-            if use_receipt { "receipt" } else { "yes" }
+            if needs_receipt { "receipt" } else { "yes" }
         } else {
             "no"
         }
-    } else {
-        "no-policy"
     };
     println!("{protocol} {available}");
     Ok(())

@@ -167,6 +167,9 @@ confirmed that a missing activation retires the trial before the virtual input
 starts. The original source stayed dry during fallback.
 The Ubuntu 26.04 package check runs the graph fixture with the installed
 Debian package and requires the lease to use DSP activation readback.
+If PipeWire 1.6 supports direct effects and the loaded policy lacks the
+activation marker, the virtual microphone status shows how to load the
+updated component.
 [Native lease verification](research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
 
 ## Confirm Discard after an unconfirmed camera mode write
