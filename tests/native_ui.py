@@ -151,6 +151,8 @@ if os.environ.get('QA_MODE')=='camera_profile':
  linked.update(id=str(uuid.uuid4()), name='Example Call', application='/usr/bin/example-call', follow_camera=True)
  linked['devices'][camera['id']]['camera']={'9963776':175}
  snapshot.update(profiles=[profile,linked],foreground_profile=linked['id'],application_detection='ready')
+if os.environ.get('QA_MODE')=='camera_apply_connection':
+ profile['devices'][camera['id']]['camera']={'9963776':175}
 if os.environ.get('QA_MODE')=='empty':snapshot.update(devices=[],profiles=[],selected=None,macros=[])
 if os.environ.get('QA_MODE')=='application_focus':
  mouse['hidpp']={'index':255,'bluetooth':False,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
@@ -484,6 +486,14 @@ def serve():
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
      assert data['device_id'] in saved['devices']
      applied='Synthetic hardware revision confirmed'
+     if os.environ.get('QA_MODE')=='camera_apply_connection':
+      assert data['device_id']==camera['id']
+      if data.get('camera_connection')!=camera_connection():
+       c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Camera connection changed before the profile could be applied'}}}).encode()+b'\n')
+       continue
+      next(control for control in controls if control['id']==9963776)['current']=saved['devices'][camera['id']]['camera']['9963776']
+      camera_writes+=1
+      applied='Brightness (readback verified)'
      if os.environ.get('QA_MODE')=='wheel_range_profile':
       assert data['device_id']==g29['id']
       degrees=saved['devices'][g29['id']]['wheel_range']

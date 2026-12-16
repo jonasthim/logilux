@@ -1109,6 +1109,12 @@ connection observed by the read. This published 0.13.0 interaction uses IPC13.
 
 ![Camera restoration waiting for a held background read in a synthetic Wayland session](images/camera-discard-background-read.png)
 
+Saved camera Apply uses the connection from the most recent verified camera
+read. If the camera reconnects before the request runs, Apply reports the
+connection change and waits for a new read before enabling another attempt.
+
+![Saved settings Apply rejected after a synthetic camera reconnect](images/camera-apply-connection-refused.png)
+
 These screenshots use generated frames, fabricated devices and private profiles.
 The frame color follows the fixture camera's verified brightness; no user image or
 physical camera state is included.

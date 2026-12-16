@@ -122,7 +122,8 @@ pub struct ReadReply {
 #[serde(deny_unknown_fields)]
 pub struct ApplyGuard {
     pub connection: String,
-    pub expected: Vec<(u32, i32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<Vec<(u32, i32)>>,
     #[serde(default)]
     pub require_mode_baseline: bool,
 }
@@ -132,8 +133,7 @@ pub struct ApplyCommand {
     pub device_id: String,
     pub intent: Uuid,
     pub saved_controls: Vec<(u32, i32)>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub guard: Option<ApplyGuard>,
+    pub guard: ApplyGuard,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -252,11 +252,15 @@ impl ControlOperation {
                     || command.device_id.len() > 4096
                     || command.intent.is_nil()
                     || !valid_values(&command.saved_controls)
-                    || command.guard.as_ref().is_some_and(|guard| {
-                        guard.connection.is_empty()
-                            || guard.connection.len() > 1024
-                            || !valid_values(&guard.expected)
-                    })
+                    || command.guard.connection.is_empty()
+                    || command.guard.connection.len() > 1024
+                    || command
+                        .guard
+                        .expected
+                        .as_ref()
+                        .map_or(command.guard.require_mode_baseline, |expected| {
+                            !valid_values(expected)
+                        })
                 {
                     return Err(Error::Protocol(
                         "Invalid saved camera settings request".into(),
@@ -491,6 +495,7 @@ impl ControlHelpers {
     pub fn apply(
         &mut self,
         device_id: &str,
+        connection: String,
         saved_controls: &std::collections::BTreeMap<u32, i32>,
     ) -> Result<crate::devices::ApplyReport> {
         let result = self.submit(ControlOperation::Apply(ApplyCommand {
@@ -500,7 +505,11 @@ impl ControlHelpers {
                 .iter()
                 .map(|(&id, &value)| (id, value))
                 .collect(),
-            guard: None,
+            guard: ApplyGuard {
+                connection,
+                expected: None,
+                require_mode_baseline: false,
+            },
         }))?;
         let ControlResult::Apply(reply) = result else {
             return Err(Error::Protocol(
@@ -715,7 +724,7 @@ pub fn run() -> Result<()> {
                         Ok(device) => super::control::apply_saved(
                             &device,
                             &command.saved_controls.iter().copied().collect(),
-                            command.guard.as_ref(),
+                            Some(&command.guard),
                         ),
                         Err(error) => ApplyOutcome::Rejected {
                             message: error.to_string(),

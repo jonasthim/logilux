@@ -641,6 +641,9 @@ builds: profiles remain readable, but camera preferences saved under old IDs mus
 be entered and saved again for the newly identified camera. Discovery can list a camera before video-node access is available;
 **Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
+**Apply saved settings** uses the camera connection from the latest verified
+controls read. If the camera reconnects before Apply reaches it, read the
+controls again and retry.
 If the driver reports a control but its current value cannot be read, Image
 marks it **Value unreadable**. **Refresh controls** retries the read. **Use
 defaults** adjusts controls with a readable baseline so Discard can restore them.

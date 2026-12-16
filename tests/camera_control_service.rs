@@ -147,14 +147,38 @@ fn saved_camera_profile_uses_owned_helper_after_revision_validation() {
             .iter()
             .find(|saved| saved.id == profile.id)
             .unwrap();
-        let apply = |expected_revision| Request::ApplyDevice {
+        let connection = if mode == "normal" {
+            let Response::CameraControls { connection, .. } = service
+                .request(Request::CameraControls {
+                    device_id: "generated-camera".into(),
+                })
+                .unwrap()
+            else {
+                panic!("expected camera control read");
+            };
+            connection
+        } else {
+            "fixture-connection-1".into()
+        };
+        let apply = |expected_revision, camera_connection| Request::ApplyDevice {
             device_id: "generated-camera".into(),
             profile_id: profile.id,
             expected_revision,
+            camera_connection,
         };
-        assert!(service.request(apply(0)).is_err());
-        assert_eq!(count.load(Ordering::Acquire), 0);
-        let response = service.request(apply(saved.revision));
+        assert!(service.request(apply(0, Some(connection.clone()))).is_err());
+        assert!(service.request(apply(saved.revision, None)).is_err());
+        assert_eq!(count.load(Ordering::Acquire), usize::from(mode == "normal"));
+        if mode == "normal" {
+            let stale = service.request(apply(saved.revision, Some("old-connection".into())));
+            assert!(
+                stale
+                    .unwrap_err()
+                    .to_string()
+                    .contains("connection changed")
+            );
+        }
+        let response = service.request(apply(saved.revision, Some(connection)));
         if mode == "normal" {
             let Response::Applied(applied) = response.unwrap() else {
                 panic!("expected application report")
@@ -164,7 +188,10 @@ fn saved_camera_profile_uses_owned_helper_after_revision_validation() {
         } else {
             assert!(response.unwrap_err().to_string().contains("uncertain"));
         }
-        assert_eq!(count.load(Ordering::Acquire), 1);
+        assert_eq!(
+            count.load(Ordering::Acquire),
+            if mode == "normal" { 3 } else { 1 }
+        );
     }
 }
 

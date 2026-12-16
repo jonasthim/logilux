@@ -206,6 +206,8 @@ pub enum Request {
         device_id: String,
         profile_id: Uuid,
         expected_revision: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        camera_connection: Option<String>,
     },
     SetAudioVolume {
         sink: String,

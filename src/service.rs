@@ -2296,6 +2296,7 @@ impl Service {
                 device_id,
                 profile_id,
                 expected_revision,
+                camera_connection,
             } => {
                 let profile = self.store.profile(profile_id)?;
                 if profile.revision != expected_revision {
@@ -2305,11 +2306,17 @@ impl Service {
                     Error::Protocol("No saved configuration for this device".into())
                 })?;
                 let cameras = (self.control_inventory)();
-                if cameras
-                    .iter()
-                    .any(|device| device.id == device_id && device.kind == "CAMERA")
+                if camera_connection.is_some()
+                    || cameras
+                        .iter()
+                        .any(|device| device.id == device_id && device.kind == "CAMERA")
                 {
                     crate::camera::control_helper::selected_camera(&cameras, &device_id)?;
+                    let connection = camera_connection.ok_or_else(|| {
+                        Error::Unavailable(
+                            "Read the camera controls before applying saved settings.".into(),
+                        )
+                    })?;
                     self.camera_profile_idle(&device_id)?;
                     check_device_command_window(
                         client_deadline,
@@ -2319,7 +2326,11 @@ impl Service {
                     return Ok(Response::Applied(crate::protocol::AppliedDevice {
                         profile_id,
                         revision: profile.revision,
-                        report: self.camera_controls.apply(&device_id, &settings.camera)?,
+                        report: self.camera_controls.apply(
+                            &device_id,
+                            connection,
+                            &settings.camera,
+                        )?,
                     }));
                 }
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
@@ -3630,6 +3641,7 @@ mod tests {
                 device_id,
                 profile_id: uuid::Uuid::nil(),
                 expected_revision: 0,
+                camera_connection: None,
             },
         ]
         .into_iter()
@@ -3717,6 +3729,7 @@ mod tests {
                 device_id: "missing mouse".into(),
                 profile_id: uuid::Uuid::nil(),
                 expected_revision: 0,
+                camera_connection: None,
             },
         };
         serde_json::to_writer(&mut client, &wire).unwrap();
@@ -5417,6 +5430,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             device_id: id.clone(),
             profile_id: desktop.id,
             expected_revision: revision,
+            camera_connection: None,
         };
         assert!(service.dispatch(saved_apply(0)).is_err());
         assert_eq!(read(), "620\n");

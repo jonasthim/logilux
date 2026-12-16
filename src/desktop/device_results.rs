@@ -143,6 +143,7 @@ pub(super) fn validate_device_response(
                     device_id,
                     profile_id,
                     expected_revision,
+                    ..
                 }
                 | Request::ApplyButtonMappings {
                     device_id,

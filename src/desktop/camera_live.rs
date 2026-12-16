@@ -1909,6 +1909,7 @@ mod integration_tests {
             profile_id: saved.id,
             device_id: "camera".into(),
             expected_revision: saved.revision,
+            camera_connection: Some("observed-enumeration-42".into()),
         };
         app.send(request.clone());
         assert!(matches!(

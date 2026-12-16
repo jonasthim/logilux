@@ -203,7 +203,24 @@ impl App {
     }
 
     fn hardware_apply_ready(&self, device_id: &str) -> bool {
-        self.device_action_ready(device_id) && !self.editor.dirty && !self.camera_live.busy()
+        self.device_action_ready(device_id)
+            && !self.editor.dirty
+            && !self.camera_live.busy()
+            && self.editor.snapshot.devices.iter().all(|device| {
+                device.id != device_id
+                    || device.kind != "CAMERA"
+                    || (self.readings.current_stamp(device_id).is_some()
+                        && self.readings.camera_connections.contains_key(device_id))
+            })
+    }
+
+    fn apply_hardware(&mut self, device_id: &str, profile_id: uuid::Uuid, expected_revision: u64) {
+        self.send(Request::ApplyDevice {
+            device_id: device_id.into(),
+            profile_id,
+            expected_revision,
+            camera_connection: self.readings.camera_connections.get(device_id).cloned(),
+        });
     }
 
     fn button_restore_ready(&self) -> bool {

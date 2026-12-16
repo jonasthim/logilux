@@ -231,15 +231,16 @@ fn apply_saved_to(
             message: error.to_string(),
         };
     }
+    let return_readings = guard.is_some_and(|guard| guard.expected.is_some());
     match apply_controls(io, device_id, desired, guard) {
         Ok(batch) => ApplyOutcome::Verified {
             report: batch.report,
-            controls: if guard.is_some() {
+            controls: if return_readings {
                 batch.controls
             } else {
                 Vec::new()
             },
-            written: if guard.is_some() {
+            written: if return_readings {
                 batch.written
             } else {
                 Vec::new()
@@ -261,8 +262,11 @@ fn check_guard(
             "Camera connection changed before the profile could be applied".into(),
         ));
     }
+    let Some(expected) = &guard.expected else {
+        return Ok(());
+    };
     let controls = io.controls()?;
-    for (id, value) in &guard.expected {
+    for (id, value) in expected {
         // The per-mode guard can reject a changed manual baseline while
         // still applying independent settings in a foreground profile.
         if guard.require_mode_baseline
@@ -386,6 +390,8 @@ fn apply_controls(
     if guard.is_some_and(|guard| guard.connection != connection) {
         return Err(changed());
     }
+    let require_mode_baseline = guard.is_some_and(|guard| guard.require_mode_baseline);
+    let expected_values = guard.and_then(|guard| guard.expected.as_deref());
     let mut verify = Vec::new();
     let mut written = Vec::new();
     let mut confirmed_modes = Vec::new();
@@ -400,21 +406,19 @@ fn apply_controls(
                 .push(format!("Control {id:08x} is no longer available"));
             continue;
         };
-        let expected = guard.and_then(|guard| {
-            guard
-                .expected
+        let expected = expected_values.and_then(|values| {
+            values
                 .iter()
                 .find_map(|&(target, expected)| (target == id).then_some(expected))
         });
         let mode = camera_dependency(id);
         let mode_applied = mode.is_some_and(|mode| confirmed_modes.contains(&mode));
-        if let Some(guard) = guard
+        if let Some(values) = expected_values
             && let Some(mode) = mode
         {
             let mode_control = live.iter().find(|entry| entry.id == mode);
             let live_mode = mode_control.and_then(readable_mode);
-            let observed_mode = guard
-                .expected
+            let observed_mode = values
                 .iter()
                 .find_map(|&(target, value)| (target == mode).then_some(value));
             let requested_mode_unavailable = desired
@@ -429,7 +433,7 @@ fn apply_controls(
                 ));
                 continue;
             }
-            if guard.require_mode_baseline && !mode_applied && expected.is_none() {
+            if require_mode_baseline && !mode_applied && expected.is_none() {
                 report.errors.push(format!(
                     "{} could not be changed because there is no reversible manual baseline",
                     control.name
@@ -446,9 +450,9 @@ fn apply_controls(
         }
         let matching = control.current == Some(value);
         if !matching {
-            if let Some(guard) = guard.filter(|guard| guard.require_mode_baseline)
+            if let Some(values) = expected_values.filter(|_| require_mode_baseline)
                 && MODE_CONTROLS.contains(&id)
-                && !has_current_mode_baseline(&live, id, &guard.expected)
+                && !has_current_mode_baseline(&live, id, values)
             {
                 report.errors.push(format!(
                     "{} could not be changed because the manual camera value changed or became unavailable",
@@ -456,7 +460,7 @@ fn apply_controls(
                 ));
                 continue;
             }
-            if guard.is_some() && control.flags & VOLATILE != 0 {
+            if expected_values.is_some() && control.flags & VOLATILE != 0 {
                 report
                     .errors
                     .push(format!("{} is changing automatically", control.name));
@@ -735,7 +739,7 @@ mod tests {
             expected.extend(recorded.map(|value| (EXPOSURE, value)));
             let guard = ApplyGuard {
                 connection: "connection-1".into(),
-                expected,
+                expected: Some(expected),
                 require_mode_baseline: true,
             };
             let batch = apply_controls(
@@ -763,7 +767,7 @@ mod tests {
         driver.values.insert(AUTO_EXPOSURE, 1);
         let guard = ApplyGuard {
             connection: "connection-1".into(),
-            expected: vec![(AUTO_EXPOSURE, 1)],
+            expected: Some(vec![(AUTO_EXPOSURE, 1)]),
             require_mode_baseline: false,
         };
         let batch = apply_controls(
@@ -778,15 +782,31 @@ mod tests {
     }
 
     #[test]
-    fn saved_modes_enable_controls_before_values_are_applied() {
-        let mut driver = BatchCamera::new();
-        let report = apply_controls(&mut driver, "synthetic-camera", &saved(), None)
-            .unwrap()
-            .report;
-        assert_eq!(driver.changes, [AUTO_EXPOSURE, BRIGHTNESS, EXPOSURE]);
-        assert_eq!(driver.values, saved());
-        assert_eq!(report.applied.len(), 3);
-        assert!(report.errors.is_empty());
+    fn saved_modes_enable_controls_only_on_the_reviewed_connection() {
+        for connection in ["connection-1", "previous-connection"] {
+            let mut driver = BatchCamera::new();
+            let guard = ApplyGuard {
+                connection: connection.into(),
+                expected: None,
+                require_mode_baseline: false,
+            };
+            let outcome = apply_saved_to(&mut driver, "synthetic-camera", &saved(), Some(&guard));
+            if connection == "connection-1" {
+                let ApplyOutcome::Verified { report, .. } = outcome else {
+                    panic!("expected verified camera writes");
+                };
+                assert_eq!(driver.changes, [AUTO_EXPOSURE, BRIGHTNESS, EXPOSURE]);
+                assert_eq!(driver.values, saved());
+                assert_eq!(report.applied.len(), 3);
+                assert!(report.errors.is_empty());
+            } else {
+                let ApplyOutcome::Rejected { message } = outcome else {
+                    panic!("expected stale connection rejection");
+                };
+                assert!(message.contains("Camera connection changed"));
+                assert!(driver.changes.is_empty());
+            }
+        }
     }
 
     #[test]
@@ -798,7 +818,7 @@ mod tests {
             driver.unreadable = unreadable;
             let mut guard = ApplyGuard {
                 connection: "connection-1".into(),
-                expected: vec![(AUTO_EXPOSURE, 1), (EXPOSURE, 20), (BRIGHTNESS, 10)],
+                expected: Some(vec![(AUTO_EXPOSURE, 1), (EXPOSURE, 20), (BRIGHTNESS, 10)]),
                 require_mode_baseline: false,
             };
             let desired = [(AUTO_EXPOSURE, 3), (EXPOSURE, 30), (BRIGHTNESS, 75)].into();
@@ -832,7 +852,7 @@ mod tests {
         driver.manual_became_writable = true;
         let guard = ApplyGuard {
             connection: "connection-1".into(),
-            expected: vec![(AUTO_EXPOSURE, 3), (BRIGHTNESS, 10)],
+            expected: Some(vec![(AUTO_EXPOSURE, 3), (BRIGHTNESS, 10)]),
             require_mode_baseline: true,
         };
         let apply = apply_saved_to(&mut driver, "synthetic-camera", &saved(), Some(&guard));
@@ -864,11 +884,11 @@ mod tests {
         ] {
             let mut guard = ApplyGuard {
                 connection: "connection-1".into(),
-                expected: vec![(EXPOSURE, 20), (BRIGHTNESS, 10)],
+                expected: Some(vec![(EXPOSURE, 20), (BRIGHTNESS, 10)]),
                 require_mode_baseline: true,
             };
             if mode_observed {
-                guard.expected.push((AUTO_EXPOSURE, 1));
+                guard.expected.as_mut().unwrap().push((AUTO_EXPOSURE, 1));
             }
             let mut driver = BatchCamera::new();
             if mode_exposed {
@@ -905,7 +925,7 @@ mod tests {
     fn guarded_exposure_write_respects_the_observed_mode() {
         let guard = ApplyGuard {
             connection: "connection-1".into(),
-            expected: vec![(AUTO_EXPOSURE, 2), (EXPOSURE, 20), (BRIGHTNESS, 10)],
+            expected: Some(vec![(AUTO_EXPOSURE, 2), (EXPOSURE, 20), (BRIGHTNESS, 10)]),
             require_mode_baseline: true,
         };
         for (live_mode, expected_writes) in [(1, vec![BRIGHTNESS]), (2, vec![BRIGHTNESS, EXPOSURE])]
@@ -935,7 +955,7 @@ mod tests {
     fn guarded_exposure_write_rechecks_a_mode_after_its_own_write() {
         let guard = ApplyGuard {
             connection: "connection-1".into(),
-            expected: vec![(AUTO_EXPOSURE, 3), (BRIGHTNESS, 10)],
+            expected: Some(vec![(AUTO_EXPOSURE, 3), (BRIGHTNESS, 10)]),
             require_mode_baseline: true,
         };
         for mode_after_readback in [Some(2), None] {
@@ -993,7 +1013,7 @@ mod tests {
         driver.immediate_failure = Some(BRIGHTNESS);
         let guard = ApplyGuard {
             connection: "connection-1".into(),
-            expected: vec![(BRIGHTNESS, 10)],
+            expected: Some(vec![(BRIGHTNESS, 10)]),
             require_mode_baseline: true,
         };
         let batch = apply_controls(
