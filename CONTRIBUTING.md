@@ -782,8 +782,11 @@ cargo test --locked --no-default-features --lib devices::wheel
 QA_MODE=wheel_driver_coverage python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
 ```
 
-The adjustment fixtures cover steering range, pedal modes, explicit Apply
-and a read-only wheel. The service tests use generated sysfs attributes.
+The adjustment fixtures cover steering range, pedal modes, centering spring,
+explicit Apply and a read-only wheel. They hold a generated camera read while
+the wheel controls accept a click. A driver adjustment is sent once after
+release, even when Apply is clicked twice. The fixture also copies and
+clears the profile range while the read is still held. The service tests use generated sysfs attributes.
 Repeat the desktop cases with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 
 ```bash
@@ -791,6 +794,7 @@ cargo test --locked --no-default-features --lib devices::wheel
 cargo build --locked --bin logilux
 QA_MODE=wheel_range LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
 QA_MODE=wheel_pedals LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
+QA_MODE=wheel_centering LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_centering_ui.jsonl
 cargo test --locked --lib saved_wheel_range_applies_manually
 QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
 ```

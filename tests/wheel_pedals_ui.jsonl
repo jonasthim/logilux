@@ -9,7 +9,13 @@
 {"action":"assert_text","contains":["Combine accelerator and clutch","Accelerator and brake combined"]}
 {"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0}}
 {"action":"capture","path":"wheel-pedal-mode-draft.png"}
-{"action":"click_text","text":"Apply pedal mode","hold_before_release":0.12}
+{"action":"locate_text","text":"Apply pedal mode"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-wheel-read-camera"}
+{"action":"connect_fixture_camera","id":"qa-wheel-read-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-wheel-read-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.12}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"release"}
 {"action":"assert_text","contains":["540","720","Accelerator and clutch combined"]}
 {"action":"capture","path":"wheel-pedal-mode-confirmed.png"}
 {"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1,"ApplyDevice":0,"SaveProfile":0}}
