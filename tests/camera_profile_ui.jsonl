@@ -6,10 +6,17 @@
 {"action":"assert_capture_text","contains":["Waiting for linked camera settings to release"],"path":"camera-editing-wait.png"}
 {"action":"wait","seconds":0.8}
 {"action":"assert_text","contains":["Brightness"],"absent":["Waiting for linked camera settings to release"]}
-{"action":"drag_from_text","text":"Brightness","offset":[120,0],"drag_by":[100,0]}
+{"action":"click_text","text":"Brightness","offset":[219,0],"hold_before_release":0.15}
 {"action":"assert_camera_hardware","id":9963776,"minimum":150}
 {"action":"wait","seconds":0.3}
-{"action":"click_text","text":"Discard","region":[300,700,980,100]}
+{"action":"locate_text","text":"Discard","region":[300,700,980,100]}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
+{"action":"click_last_text_target"}
+{"action":"assert_ops","sequence":["SetCameraControl","AutomaticReadDevice"],"counts":{"SetCameraControl":1}}
+{"action":"capture","path":"camera-discard-wait.png"}
+{"action":"release"}
 {"action":"assert_camera_hardware","id":9963776,"value":128}
-{"action":"assert_ops","sequence":["CameraEditing","CameraControls","SetCameraControl","SetCameraControl"],"counts":{"SaveProfile":0,"ApplyDevice":0}}
+{"action":"assert_ops","sequence":["CameraEditing","CameraControls","SetCameraControl","AutomaticReadDevice","SetCameraControl"],"counts":{"SetCameraControl":2,"SaveProfile":0,"ApplyDevice":0}}
 {"action":"quit"}

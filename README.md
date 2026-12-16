@@ -77,9 +77,11 @@ all lighting writes are complete.
 
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
 immediately. **Save profile** keeps previewed settings;
-**Discard** restores previous camera values before clearing the draft. Close and
-profile switching wait for restoration. If a camera disconnects or a value has
-changed externally, the draft stays open with a restoration error and an explicit
+**Discard** restores previous camera values before clearing the draft. It
+stays available during an automatic device read and restores the camera when
+that read finishes. Close and profile switching wait for restoration. If a
+camera disconnects or a value has changed externally, the draft stays open
+with a restoration error and an explicit
 choice to leave camera changes. A failed or uncertain write requires refreshing
 controls before further changes. These checks do not provide an atomic lock
 against other camera applications. Preview Start/Stop remains independent, and

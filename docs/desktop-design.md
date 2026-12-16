@@ -1060,6 +1060,8 @@ after its exact acknowledgement. Discard, Discard and switch, and Discard and cl
 restore camera values in reverse order before clearing edits or leaving. A visible
 restoration dialog offers Keep editing, refresh/retry, and an explicit choice to
 leave camera changes when restoration fails. It keeps Stop preview available.
+Discard opens the restoration dialog even during an automatic device read.
+The camera write waits for the read to finish.
 Restoration checks the last previewed value, preserves detected external changes,
 and never sends an old connection's queued writes to a reconnected device. A crash
 or power loss cannot guarantee restoration; the camera may retain its last value.
@@ -1075,6 +1077,8 @@ connection observed by the read. This published 0.13.0 interaction uses IPC13.
 ![Generated camera image after a live slider edit](images/v0.13.0/camera-live-preview.png)
 
 ![Generated camera image restored by Discard](images/v0.13.0/camera-live-restored.png)
+
+![Camera restoration waiting for a held background read in a synthetic Wayland session](images/camera-discard-background-read.png)
 
 These screenshots use generated frames, fabricated devices and private profiles.
 The frame color follows the fixture camera's verified brightness; no user image or
