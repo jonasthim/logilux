@@ -68,12 +68,20 @@ Package previews and releases validate the same built archive independently
 on Ubuntu 22.04, Ubuntu 24.04, Fedora and Arch, with a separate AppImage
 administrator check. Every target must pass before the workflow stages
 release downloads. [Release procedure](releases/README.md).
+
 The published 0.53.0 files passed digest verification, and its AppImage
 passed a generated idle and active microphone upgrade to the local 0.54.0
 candidate. [0.53.0 acceptance](research/2026-12-15-0.53.0-release-acceptance.md).
 The stable 0.54.0 release passed five package targets and verification of
 all nine downloads. Its AUR recipe is available as a release download.
 [0.54.0 public downloads and runtime checks](research/2026-12-15-0.54.0-release-acceptance.md).
+
+Lighting Apply validates the saved effect in every zone. The setter stops
+enumerating a zone once it finds the preferred variant. Full device reads
+still populate the effect menu. A timed receiver fixture finished both
+writes within the automatic profile deadline at 12 ms per reply on two
+zones advertising nine effects each. Physical lighting remains open.
+[Effect lookup evidence](research/device-families.md#lighting-effect-availability).
 
 The development build reports legacy pairing rejections received while
 polling, after checking the stored slots. Synthetic hidraw tests on three

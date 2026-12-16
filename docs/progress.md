@@ -1767,6 +1767,16 @@ emulated device was paused. Afterward, both a replacement service and a
 second service with a different state directory required a reconnect.
 [Protocol coverage](research/device-families.md#implemented-contracts).
 
+## Reduce lighting effect lookups during Apply
+
+When applying a saved effect, each zone's lookup stops as soon as the
+preferred variant is available. If only a fallback variant has been seen,
+the lookup continues. Generated HID++ replies verify that Apply checks
+all zones before writing. At 12 ms per reply, the two-zone fixture with
+nine effects per zone finished both writes in about 253 ms. The full
+descriptor scan previously reached its 300 ms limit.
+[Lighting effect lookup](research/device-families.md#lighting-effect-availability).
+
 ## Match the Lighting menu to the connected zones
 
 The Lighting page uses the same effect IDs as the RAM write path. After a
