@@ -147,3 +147,33 @@ and installed a staged Debian package with the candidate executables, DSP
 and policy. The lease recorded DSP readback, both graph-rate scenarios passed,
 and package removal removed the helper, DSP and policy. A separate 1.6.12
 run verified that the same check rejects a lease using PipeWire properties.
+
+## Chrome call on the regular microphone
+
+Chrome for Testing 156.0.8078.4 opened the default microphone before
+Logilux started processing. The container used stock Ubuntu 26.04 with
+PipeWire 1.6.2 and a staged package carrying the development binaries
+and component. The service recorded DSP readback on every verified lease.
+
+Both ends of the local WebRTC loopback stayed connected. The call retained
+its input device, PulseAudio recording stream, received track and Opus
+stream while Logilux applied Giant, Chipmunk, Robot and Radio, returned to
+Off, and stopped. The receiving peer measured the expected pitch changes
+and Radio attenuation. With Robot active, a WirePlumber restart retired
+the initial effects lease. The replacement recovered the 305 and 445 Hz
+sidebands on the same call. Their normalized amplitudes were about 0.041
+before the restart and 0.040 after it. Stop restored the dry 375 Hz carrier
+to within 0.1% of its initial amplitude.
+
+The test kept the endpoint list and defaults unchanged and used generated
+audio in a network-isolated container without hardware monitors. The
+measurements confirm recovery after the restart. Physical speech,
+the length of the restart gap and conferencing service acceptance remain
+open.
+
+The checksum-verified Debian preview repeated this test through the normal
+installed binaries and WirePlumber component. The first run stopped when
+`pw-dump` timed out during the policy restart. The repeat checked the
+service lease record and measured the received audio. It verified a
+replacement DSP lease, both Robot sidebands and the original Opus stream.
+[Hosted package preview](https://github.com/jonasthim/logilux/actions/runs/49692547703).
