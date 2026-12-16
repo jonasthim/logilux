@@ -317,6 +317,18 @@ if tool == 'git':
     if result is None:
         sys.exit(128)
     print(result, end='')
+elif tool == 'curl':
+    assert arguments[0] == '-q'
+    assert arguments[arguments.index('--proto-redir') + 1] == '=https'
+    asset = Path(arguments[-1]).name
+    expected_url = f"https://github.com/fixtures/logilux/releases/download/v{os.environ['VERSION']}/{asset}"
+    assert arguments[-1] == expected_url
+    if asset == os.environ['PUBLISH_FIXTURE_MISSING_DOWNLOAD']:
+        sys.exit(22)
+    contents = Path(asset).read_bytes()
+    if asset == os.environ['PUBLISH_FIXTURE_WRONG_DOWNLOAD']:
+        contents += b'changed'
+    Path(arguments[arguments.index('--output') + 1]).write_bytes(contents)
 elif arguments[:3] == ['api', '--paginate', 'repos/fixtures/logilux/releases/123/assets']:
     result = json.loads(os.environ['PUBLISH_FIXTURE_ASSETS'])
     if result is None:
@@ -366,10 +378,15 @@ else:
             ('published a different API release', ['', ''], ['', draft], False, publish, 'Could not verify'),
             ('checksum missing entry', [], [], False, [], 'do not match SHA256SUMS'),
             ('wrong build receipt', [], [], False, [], 'built from a different source commit'),
+            ('verifying public release', [current, current], [], False, [], ''),
+            ('verifying public with missing tag', [''], [], False, [], 'does not point'),
+            ('verifying public with moved tag', [current, moved], [], False, [], 'changed during download'),
+            ('verifying public with missing asset', [current], [], False, [], 'Could not download public asset'),
+            ('verifying public with wrong bytes', [current], [], False, [], 'differs from the tested artifact'),
         ):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as name:
                 root = Path(name)
-                for tool in ('git', 'gh'):
+                for tool in ('git', 'gh', 'curl'):
                     (root / tool).write_text(mock)
                     (root / tool).chmod(0o755)
                 artifact = root / 'artifact'
@@ -404,12 +421,16 @@ else:
                            SKIP_PUBLISHED=str(skip_published).lower(), PUBLISH_FIXTURE_TRACE=str(trace),
                            PUBLISH_FIXTURE_REFS=json.dumps(refs), PUBLISH_FIXTURE_RELEASES=json.dumps(releases),
                            PUBLISH_FIXTURE_DRAFT_URL=draft_url,
+                           PUBLISH_FIXTURE_MISSING_DOWNLOAD=(payloads[0] if case.endswith('missing asset') else ''),
+                           PUBLISH_FIXTURE_WRONG_DOWNLOAD=(payloads[0] if case.endswith('wrong bytes') else ''),
                            PUBLISH_FIXTURE_ASSETS=json.dumps(
                                None if case == 'asset listing failed' else '\n'.join(reversed(uploaded))
                            ),
                            PUBLISH_FIXTURE_PATCH_REPLY=(publish_reply.replace('123', '789', 1)
                                                         if case == 'published a different API release' else publish_reply))
-                result = subprocess.run(['bash', ROOT / 'scripts/publish-release.sh', artifact],
+                verify_public = case.startswith('verifying public')
+                mode = ['--verify-public'] if verify_public else []
+                result = subprocess.run(['bash', ROOT / 'scripts/publish-release.sh', *mode, artifact],
                                         env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode == 0, not error, result.stderr)
                 self.assertIn(error, result.stderr)
@@ -423,6 +444,13 @@ else:
                     for call in gh_calls
                 ]
                 self.assertEqual(observed, expected_gh)
+                downloads = [call[-1].rsplit('/', 1)[-1] for call in calls if call[0] == 'curl']
+                if case in ('verifying public release', 'verifying public with moved tag'):
+                    self.assertEqual(downloads, ['SHA256SUMS', *payloads])
+                elif case in ('verifying public with missing asset', 'verifying public with wrong bytes'):
+                    self.assertEqual(downloads, ['SHA256SUMS', payloads[0]])
+                else:
+                    self.assertEqual(downloads, [])
                 if 'create' in expected_gh:
                     create_args = gh_calls[observed.index('create')][2:]
                     self.assertEqual(create_args[:10], [f'v{VERSION}', *payloads, 'SHA256SUMS'])

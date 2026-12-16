@@ -28,6 +28,15 @@ The GitHub Pages product site through Pangolin resolved its four download
 buttons to the public 0.57.0 assets.
 [0.57.0 release acceptance](research/2026-12-16-0.57.0-release-acceptance.md).
 
+## Check release downloads from the public URLs
+
+The release workflow can retry download verification independently after
+publishing. It compares all nine public files with the tested artifact and
+checks the source tag at both ends of the run. The optional AUR publish
+starts after the public checks pass. The verifier compared every public
+0.57.0 download with the original workflow artifact without GitHub credentials.
+[Release download verification](releases/README.md#recover-publication-from-a-verified-build).
+
 ## Verify microphone meter samples and onboard profile refreshes
 
 The private microphone fixture now generates its next sample in response to a

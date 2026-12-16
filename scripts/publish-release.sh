@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+verify_only=false
+if [[ "${1:-}" == --verify-public ]]; then
+    verify_only=true
+    shift
+fi
 cd "${1:?Release artifact directory required}"
 : "${GH_REPO:?GitHub repository required}"
 : "${VERSION:?Release version required}"
@@ -34,7 +39,11 @@ declared_manifest=$(LC_ALL=C sort SHA256SUMS)
 
 remote_tag_commit() {
     local refs sha ref tag_sha='' peeled_sha=''
-    refs=$(git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+    local git_config=(-c credential.helper=)
+    if [[ "$verify_only" != true ]]; then
+        git_config+=(-c 'credential.helper=!gh auth git-credential')
+    fi
+    refs=$(GIT_TERMINAL_PROMPT=0 git "${git_config[@]}" \
         ls-remote "https://github.com/$GH_REPO.git" "$tag_ref" "$tag_ref^{}") ||
         fail "Could not read the remote tag $tag"
     while IFS=$'\t' read -r sha ref; do
@@ -50,6 +59,31 @@ check_tag() {
     [[ -z "$1" || "$1" == "$SOURCE_SHA" ]] ||
         fail "Remote tag $tag points to $1, expected $SOURCE_SHA"
 }
+
+verify_public_downloads() (
+    [[ $(remote_tag_commit) == "$SOURCE_SHA" ]] ||
+        fail "Public tag $tag does not point to the tested source $SOURCE_SHA"
+    download=$(mktemp)
+    trap 'unlink -- "$download"' EXIT
+    for asset in SHA256SUMS "${payloads[@]}"; do
+        curl -q --fail --silent --show-error --location \
+            --proto '=https' --proto-redir '=https' \
+            --retry 3 --retry-all-errors --retry-delay 3 --retry-max-time 180 \
+            --connect-timeout 10 --max-time 120 --output "$download" \
+            "https://github.com/$GH_REPO/releases/download/$tag/$asset" ||
+            fail "Could not download public asset $asset"
+        cmp -s -- "$download" "$asset" ||
+            fail "Public download $asset differs from the tested artifact"
+        printf 'Verified public download %s\n' "$asset"
+    done
+    [[ $(remote_tag_commit) == "$SOURCE_SHA" ]] ||
+        fail "Public tag $tag changed during download verification"
+)
+
+if [[ "$verify_only" == true ]]; then
+    verify_public_downloads
+    exit 0
+fi
 
 releases_for_tag() {
     gh api --paginate "repos/$GH_REPO/releases" \
