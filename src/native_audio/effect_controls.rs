@@ -1536,7 +1536,9 @@ impl Session {
         running_generation: u64,
     ) -> Result<u8> {
         if self.state.microphone_policy_lost {
-            return Ok(b'2');
+            // A replacement with the required markers can retire this lease
+            // now. Missing markers still need the worker's recovery grace.
+            return Ok(if self.policy_available() { b'3' } else { b'2' });
         }
         self.deadline = Instant::now() + Duration::from_millis(250);
         self.watch_metadata(self.state.settings)?;

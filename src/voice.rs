@@ -97,6 +97,7 @@ pub(crate) enum MicrophoneActivity {
     Idle,
     Processing,
     GraphMissing,
+    PolicyReplaced,
     TimedOut,
 }
 

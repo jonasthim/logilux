@@ -149,6 +149,37 @@ after the restart. Closing the helper's input then confirms detachment and
 the recorder returns to its dry signal. The separate duplicate-policy
 fixture still rejects overlapping policy owners.
 
+## Resume when the replacement policy appears
+
+The helper tracks the metadata objects on its connected PipeWire core. If
+the policy disappears and its required markers return, the next microphone
+activity check reports that the policy was replaced. The service retires
+the old graph and verifies the replacement on the same input. Missing
+markers and other uncertain activity still use the existing grace period.
+The old graph must pass retirement verification, and the replacement
+still requires the running graph rate and matching effects readback.
+
+A network-isolated Ubuntu 26.04 session ran Chrome for Testing
+156.0.8078.4 with PipeWire 1.6.2. The same 48 kHz loopback call received
+Giant and Chipmunk before switching to Robot and restarting WirePlumber.
+A second recorder measured the same PipeWire source directly. Both
+recorders used 50 ms windows. The interval below half of the pre-restart
+Robot sideband level measured 700–750 ms at the receiving browser in
+three runs with a local 0.61.0 baseline. Three runs with the development
+fix measured 50–150 ms at the browser and 50–100 ms at the source. The raw
+source measured 700 ms in all three baseline runs. The browser reported
+zero concealed Opus samples in the measured interval. The tests retained
+the source, recording stream, received track and audio defaults.
+[Web Audio sample-frame timing](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorkletGlobalScope/currentFrame).
+
+Separate dry controls kept the generated 375 Hz carrier through the
+policy restart with both file-backed and oscillator sources. The full
+microphone graph suite also passed on stock Ubuntu 26.04 and CachyOS,
+including forced and unforced rates, pending settings and Stop after
+recovery. The browser timing comparison measures one character effect
+on generated audio at 48 kHz. Physical speech and other conferencing
+services remain open.
+
 ## Keep capture-link proxies until server removal
 
 Under contention on Ubuntu 26.04, two of 48 instrumented startup runs saw

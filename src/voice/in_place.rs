@@ -420,7 +420,11 @@ impl Route {
                         "Processing"
                     });
                 }
-                Some(MicrophoneActivity::GraphMissing | MicrophoneActivity::TimedOut) => {
+                Some(
+                    MicrophoneActivity::GraphMissing
+                    | MicrophoneActivity::PolicyReplaced
+                    | MicrophoneActivity::TimedOut,
+                ) => {
                     return Err(Error::Unavailable(
                         "The replacement microphone graph is unavailable".into(),
                     ));
@@ -636,14 +640,15 @@ impl Job {
                     }
                     // The status query shares the lease without delaying a saved
                     // update or Stop when PipeWire takes longer to reply.
+                    let mut policy_replaced = false;
                     match route.activity.poll(&mut route.lease, Instant::now()) {
                         Ok(Some(activity)) => {
                             let phase = match activity {
                                 MicrophoneActivity::Idle => "Waiting for audio",
                                 MicrophoneActivity::Processing => "Processing",
-                                MicrophoneActivity::GraphMissing | MicrophoneActivity::TimedOut => {
-                                    MICROPHONE_ACTIVITY_UNKNOWN
-                                }
+                                MicrophoneActivity::GraphMissing
+                                | MicrophoneActivity::PolicyReplaced
+                                | MicrophoneActivity::TimedOut => MICROPHONE_ACTIVITY_UNKNOWN,
                             };
                             let level = route.meter.as_mut().and_then(MeterOwner::take_level);
                             if let Ok(mut status) = shared.lock() {
@@ -656,6 +661,7 @@ impl Job {
                                     status.clear_direct_level();
                                 }
                             }
+                            policy_replaced = activity == MicrophoneActivity::PolicyReplaced;
                             if matches!(
                                 activity,
                                 MicrophoneActivity::GraphMissing | MicrophoneActivity::TimedOut
@@ -671,8 +677,9 @@ impl Job {
                     // If a reply never arrives, the status query can stay in its
                     // draining state indefinitely. Retire the uncertain lease if no
                     // fresh observation confirms it during the recovery grace period.
-                    if graph_missing_since
-                        .is_some_and(|missing| missing.elapsed() >= Duration::from_millis(650))
+                    if policy_replaced
+                        || graph_missing_since
+                            .is_some_and(|missing| missing.elapsed() >= Duration::from_millis(650))
                     {
                         if let Err(error) = route.restore_graph(&cancel, &mut cleanup) {
                             break if cancel.load(Ordering::Acquire) {
@@ -1442,6 +1449,71 @@ esac
         assert_eq!(first["config"], second["config"]);
         assert_ne!(first["graph"], second["graph"]);
         assert_eq!(job.stop().0.phase, "Stopped");
+    }
+
+    #[test]
+    fn confirmed_policy_replacement_retires_the_old_lease_after_one_query() {
+        let scratch = tempfile::tempdir().unwrap();
+        let helper = scratch.path().join("helper");
+        fs::write(
+            &helper,
+            format!(
+                r#"#!/bin/sh
+state=${{0%/*}}
+case "$1" in
+    probe-mic) printf '%s\n' '{MIC_POLICY} yes';;
+    start-mic)
+        printf '%s\n' 'abc12345'
+        if [ ! -e "$state/first" ]; then
+            printf '%s' "$2" > "$state/first"
+            printf '%s' '{ready}'
+            while [ "$(dd bs=1 count=1 2>/dev/null)" = '?' ]; do
+                printf 'query\n' >> "$state/old-queries"
+                printf '3'
+            done
+        else
+            printf '%s' "$2" > "$state/second"
+            printf '%s' '{ready}'
+            while [ "$(dd bs=1 count=1 2>/dev/null)" = '?' ]; do printf '1'; done
+        fi
+        ;;
+    verify-mic-detached) printf 'Detached\n';;
+    *) exit 1;;
+esac
+"#,
+                ready = crate::playback::HELPER_READY,
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        let input = handoff_input("fixture-microphone", 42);
+        let job = Job::start(
+            &helper,
+            input.clone(),
+            &handoff_config(),
+            Readback::Properties,
+            Instant::now() + Duration::from_secs(3),
+            &mut Vec::new(),
+            None,
+        )
+        .unwrap();
+
+        expect_activity(&job, "Processing");
+        assert_eq!(job.status().input, input.source);
+        assert_eq!(job.status().output, input.source);
+        let old_queries = fs::read_to_string(scratch.path().join("old-queries")).unwrap();
+        assert_eq!(old_queries.lines().count(), 1);
+        let first: serde_json::Value =
+            serde_json::from_slice(&fs::read(scratch.path().join("first")).unwrap()).unwrap();
+        let second: serde_json::Value =
+            serde_json::from_slice(&fs::read(scratch.path().join("second")).unwrap()).unwrap();
+        assert_eq!(first["source"], serde_json::to_value(input).unwrap());
+        assert_eq!(first["source"], second["source"]);
+        assert_eq!(first["config"], second["config"]);
+        assert_ne!(first["graph"], second["graph"]);
+        let (status, cleanup) = job.stop();
+        assert_eq!(status.phase, "Stopped");
+        assert!(cleanup.is_empty());
     }
 
     #[test]
