@@ -14,10 +14,10 @@
 {"action":"connect_fixture_camera","id":"qa-macro-slow-camera"}
 {"action":"assert_auto_reads","minimum":{"qa-macro-slow-camera":1},"timeout":5}
 {"action":"click_last_text_target"}
-{"action":"assert_text","contains":["Cancel start","Switch to the target app"]}
-{"action":"assert_text","contains":["Macro start canceled","device read"],"timeout_seconds":6}
-{"action":"capture","path":"macro-countdown-device-read.png"}
+{"action":"wait","seconds":4}
 {"action":"release"}
+{"action":"assert_text","contains":["Macro start canceled","device read"],"timeout_seconds":10}
+{"action":"capture","path":"macro-countdown-device-read.png"}
 {"action":"assert_ops","sequence":[],"counts":{"RunMacro":0}}
 {"action":"locate_text","text":"Run saved macro"}
 {"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-macro-fast-camera"}

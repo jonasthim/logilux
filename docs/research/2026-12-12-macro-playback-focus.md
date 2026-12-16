@@ -36,5 +36,7 @@ the countdown.
 The added Rust regression failed with 0.61.0's scheduling logic and passed
 with the change. The 31-command fixture passed on both Openbox/X11 and
 Weston/Wayland, including zero playback requests for the slow read and one
-revision-scoped request after the fast read and focus change.
+revision-scoped request after the fast read and focus change. The slow-read
+fixture holds the reply through the deadline before checking the cancellation
+message, so screenshot processing speed cannot determine when it checks.
 [Cancellation screenshot](../images/macro-playback-focus/device-read-canceled.png).
