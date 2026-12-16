@@ -96,9 +96,11 @@ restoration reports the unresolved value and offers an explicit leave choice.
 The user confirms live slider changes and Discard restoration on a StreamCam
 with 0.13.0; this is a scoped physical-device report, not complete camera parity.
 [Report and footer correction](docs/research/2026-12-10-camera-footer-stability.md).
-Physical StreamCam sessions on 0.23.0 verified that Stop and a preview client
-disconnect release the camera and restore its original video format at 30 fps.
-[StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
+Physical StreamCam checks verified that Stop and a preview client disconnect
+restore the previous format and frame rate. The 0.63.0 package preview also
+left an independent 24 fps capture running when it reported the camera was
+busy. [StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md) ·
+[Busy camera verification](docs/research/2026-12-13-busy-camera-preview.md#physical-streamcam-contention-and-24-fps-restoration).
 
 Webcam preview skips short runs of damaged or empty buffers. The development
 build also skips truncated frames and MJPEG frames at an old resolution while

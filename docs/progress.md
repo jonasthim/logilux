@@ -17,6 +17,16 @@ and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
 
+## Verify physical StreamCam contention and frame-rate restoration
+
+The checksum-verified 0.63.0 package preview reported a busy camera while
+an independent V4L2 client completed all 168 frames. Once that client
+closed, two 720p previews succeeded. Stop and a client disconnect both
+restored the client's 640 × 360 YUYV format and configured 24 fps.
+The bench check also restored the session's initial 640 × 480 format and
+30 fps. No frame files were written.
+[Physical verification](research/2026-12-13-busy-camera-preview.md#physical-streamcam-contention-and-24-fps-restoration).
+
 ## Verify StreamCam controls during a physical preview
 
 The checksum-verified 0.62.0 package preview switched stabilization on and

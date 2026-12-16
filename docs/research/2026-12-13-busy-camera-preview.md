@@ -61,3 +61,32 @@ The hosted compact preview screenshots show the focused Stop control with
 the correct label. The fixture now targets the label inside the outline.
 On both X11 and Wayland, the corrected ten-command flow opens preview
 without a profile and stops it through that pointer target.
+
+## Physical StreamCam contention and 24 fps restoration
+
+The checked 0.63.0 GitHub package preview used source
+`ac7b6215a11bc6471761687e7fa1f71faed017ec`. Its source tree matched the
+merged release commit `cbaf198e5aef8a207af2441b0b883587e7785e1e`.
+The AppImage SHA-256 was
+`db811074150e3f6991266bd809dcdf57e40ff33cd34736ae89991433f92b68f7`.
+The extracted executable SHA-256 was
+`ec78c519977c9a24f958745b3c7ecf31995dbb39c3efd952d442718e95729a2d`.
+The test used one physical StreamCam (`046d:0893`) on CachyOS kernel
+`7.3.8-1-cachyos`, an isolated service as the logged-in user and the
+normal preview protocol.
+[Package preview](https://github.com/jonasthim/logilux/actions/runs/49770704891).
+
+| Check | Observed result |
+|---|---|
+| Preview while an independent V4L2 client streamed at 640 × 360 YUYV with a configured 24 fps | Logilux reported “Camera is busy” before a preview frame. The first client completed all 168 frames and kept its format and interval. |
+| Retry and explicit Stop | Preview delivered six decoded frames at 1280 × 720 MJPEG, with a configured 30 fps. Stop acknowledged and returned the camera to 640 × 360 YUYV at 24 fps. |
+| Second retry and preview client disconnect | Preview delivered six frames at the same format. Closing the preview client released the camera and restored 640 × 360 YUYV at 24 fps. |
+| Cleanup | The test restored the initial 640 × 480 YUYV format and 30 fps. Both video nodes were idle. |
+
+Fourteen setting readbacks, including the automatic mode switches and the
+manual geometry settings, matched the initial reads. Gain, white balance
+temperature and focus position varied during normal automatic operation.
+The independent client streamed to `/dev/null`, and the preview client
+discarded decoded frames in memory. The test sent no camera-control writes.
+The readback rates are configured V4L2 frame intervals. Physical USB
+unplug, frame corruption recovery on this camera and other models remain open.
