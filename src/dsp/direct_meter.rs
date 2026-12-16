@@ -205,37 +205,41 @@ impl Meter {
     }
 
     pub fn activation(&self, expected: &[f32]) -> Activation {
+        match self.read_active_controls() {
+            Ok(values) => Activation::Active {
+                matches_expected: values.as_slice() == expected,
+            },
+            Err(state) => state,
+        }
+    }
+
+    pub fn active_controls(&self) -> Option<[f32; VOICE_CONTROL_COUNT]> {
+        self.read_active_controls().ok()
+    }
+
+    fn read_active_controls(&self) -> Result<[f32; VOICE_CONTROL_COUNT], Activation> {
         let Some(reading) = self.receipt.as_ref().map(Mapping::record) else {
-            return Activation::Unobserved;
+            return Err(Activation::Unobserved);
         };
         let generation = reading.generation.load(Ordering::Acquire);
         if generation == 0 {
-            return Activation::Unobserved;
+            return Err(Activation::Unobserved);
         }
         if !generation.is_multiple_of(2) {
-            return Activation::Changing;
+            return Err(Activation::Changing);
         }
-        let active = reading.active.load(Ordering::Relaxed);
-        let matches_expected = active
-            && expected.len() == VOICE_CONTROL_COUNT
-            && reading
-                .controls
-                .iter()
-                .zip(expected)
-                .all(|(stored, expected)| {
-                    f32::from_bits(stored.load(Ordering::Relaxed)) == *expected
-                });
+        let controls = reading.active.load(Ordering::Relaxed).then(|| {
+            std::array::from_fn(|index| {
+                f32::from_bits(reading.controls[index].load(Ordering::Relaxed))
+            })
+        });
         // A replacement may be writing through a different mapping. Read the
         // sequence again after reading its payload to reject a partial record.
         fence(Ordering::Acquire);
         if reading.generation.load(Ordering::Relaxed) != generation {
-            return Activation::Changing;
+            return Err(Activation::Changing);
         }
-        if active {
-            Activation::Active { matches_expected }
-        } else {
-            Activation::Retired
-        }
+        controls.ok_or(Activation::Retired)
     }
 
     pub fn publish(&self, frames: usize, peak: f32) {

@@ -29,6 +29,11 @@ stereo, 5.1 or 7.1 processing. Each uses the package helper, the same
 compiled input digests and a fresh PipeWire server. The installed microphone
 graph test restarts WirePlumber during a recording and checks that the
 previously applied effects return on the same input.
+When checking a build on stock Ubuntu 26.04, run the same graph test with
+the current WirePlumber component and DSP installed. Repeat with the
+preceding DSP and `--expect-virtual` to verify that the trial is retired
+before fallback and that the original recording stays dry.
+[Stock PipeWire verification](../research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
 
 The workflow also verifies the portable archive from the preceding public
 stable release against GitHub's published digest. Arch QA uses that binary

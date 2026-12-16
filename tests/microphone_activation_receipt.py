@@ -12,18 +12,20 @@ import os
 from pathlib import Path
 import socket
 import struct
+import subprocess
 import tempfile
 import threading
 import uuid
 
-from in_place_audio import capture_command, command, endpoints, node_record, running_client, set_graph
-from microphone_leases import input_fixture
+from in_place_audio import capture_command, command, effect_lease, endpoints, node_record, running_client, set_graph
+from microphone_leases import input_fixture, voice_config
 from microphone_release_handoff import spectrum, wait_for
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('graph', type=Path)
 parser.add_argument('--expect-props', action=argparse.BooleanOptionalAction, required=True)
 parser.add_argument('--observe-activation', action='store_true')
+parser.add_argument('--lease-helper', type=Path)
 args = parser.parse_args()
 assert os.environ['LOGILUX_PRIVATE_AUDIO'] == '1'
 runtime = Path(os.environ['PIPEWIRE_RUNTIME_DIR'])
@@ -148,6 +150,58 @@ def enumerated(node, kind):
     reply = command('pw-cli', 'enum-params', str(node), kind)
     observed = {control for control in controls if f'"{instance}:{control}"' in reply}
     return observed
+
+
+def verify_helper_lease(helper):
+    with input_fixture(runtime, source, 'aux0'):
+        selected = node_record(source)['info']['props']['object.serial']
+        spec = dict(source=dict(source=source, node=source, serial=int(selected), monitor=False,
+                                layout='AuxMono'),
+                    graph=graph_id.hex, config={**voice_config(0.), 'character': 'robot'},
+                    report_cookie=True, receipt_required=True)
+        answer = ' yes' if args.expect_props else ' receipt'
+        assert command(helper, 'probe-mic', json.dumps(spec)).endswith(answer)
+        original_endpoints, original_defaults = endpoints(), defaults()
+        with tempfile.TemporaryFile(dir=runtime) as recording, running_client(recorder, stdout=recording):
+            base = spectrum(recording, (375, 305, 445))
+            assert base['375.00'] > 3000, base
+            stream = node_record(name)['info']['props']['object.serial']
+            missing = subprocess.run([helper, 'start-mic', json.dumps(spec)], capture_output=True,
+                                     text=True, timeout=4)
+            assert missing.returncode != 0 and 'DSP readback is unavailable' in missing.stderr, missing
+            assert not dsp_is_active()
+            with ActivationProbe() as probe:
+                with effect_lease(helper, 'start-mic', spec) as lease:
+                    robot = measure(recording, 'robot', base['375.00'])
+                    initial, active, _ = probe.read()
+                    assert initial > 0 and active and dsp_is_active()
+                    updated = {**spec, 'config': {**voice_config(6.), 'character': 'robot'}}
+                    assert command(helper, 'set-mic', json.dumps(updated)) == 'Verified'
+                    for _ in range(5):
+                        boosted = measure(recording, 'robot', base['375.00'])
+                        if 1.85 < boosted['305.00'] / robot['305.00'] < 2.10:
+                            break
+                    else:
+                        raise AssertionError(('boosted update did not reach recorder', robot, boosted))
+                    revised, active, _ = probe.read()
+                    assert revised > initial and active
+                    lease_cookie = lease.server_cookie
+                probe.verify_removed(revised)
+                assert command(helper, 'verify-mic-detached',
+                               json.dumps({**spec, 'server_cookie': lease_cookie})) == 'Detached'
+                restored = measure(recording, 'dry', base['375.00'])
+            assert not dsp_is_active()
+            assert node_record(name)['info']['props']['object.serial'] == stream
+            assert node_record(source)['info']['props']['object.serial'] == selected
+            assert endpoints() == original_endpoints and defaults() == original_defaults
+            print(json.dumps(dict(dry=base, robot=robot, boosted=boosted, restored=restored,
+                                  same_recorder=True, same_source=True,
+                                  endpoints_and_defaults_unchanged=True)), flush=True)
+
+
+if args.lease_helper:
+    verify_helper_lease(args.lease_helper)
+    raise SystemExit(0)
 
 
 with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:

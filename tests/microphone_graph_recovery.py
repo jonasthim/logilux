@@ -132,7 +132,7 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         wait_for(lambda: routes() == original_routes, "The unforced fixture did not restore its private routes")
 
 
-def verify(binary):
+def verify(binary, expect_virtual=False):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
@@ -228,6 +228,31 @@ def verify(binary):
                 def dry():
                     levels = measure()
                     assert levels["375.00"] > 3200 and max(levels["305.00"], levels["445.00"]) < 100, levels
+
+                if expect_virtual:
+                    dry()
+                    save("robot")
+                    status = request("StartMicrophone", target)["voice"]
+                    assert not status["in_place"] and status["output"].startswith("logilux_microphone"), status
+                    assert lease_instance(source) is None
+                    assert not list(state.glob("direct-mic-*.json")), list(state.iterdir())
+                    try:
+                        with tempfile.TemporaryFile(dir=runtime) as processed_recording, running_client(
+                            capture_command(status["output"]), stdout=processed_recording,
+                        ):
+                            levels = spectrum(processed_recording, (375, 305, 445))
+                            assert min(levels["305.00"], levels["445.00"]) > 600, levels
+                            original = spectrum(recording, (375, 305, 445))
+                            assert original["375.00"] > 3200 and max(
+                                original["305.00"], original["445.00"],
+                            ) < 100, original
+                    finally:
+                        request("StopMicrophone")
+                    wait_for(lambda: endpoints() == initial_endpoints, "The virtual endpoint did not retire")
+                    dry()
+                    print(json.dumps({"fallback_to_virtual": True, "original_recorder_dry": True,
+                                      "defaults_unchanged": True, "robot": levels}))
+                    return
 
                 def verify_peak():
                     # Wait out any PCM queued before the latest effects update.
@@ -368,4 +393,4 @@ def verify(binary):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve())
+    verify(Path(sys.argv[1]).resolve(), expect_virtual="--expect-virtual" in sys.argv[2:])

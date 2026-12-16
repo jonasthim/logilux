@@ -153,8 +153,19 @@ removal. PipeWire `PropInfo` kept the names after removal on both versions.
 The new helper also verifies the activation report during service use on
 newer PipeWire. It preserves the original level transport with an older DSP.
 The strict receipt format stays dry when a new activation cannot reach its
-meter server. The current service still uses its older-server fallback.
+meter server.
 [Microphone activation verification](research/2026-12-16-pipewire-microphone-readback.md#dsp-activation-and-removal-on-stock-pipewire-162).
+
+## Keep the regular microphone on stock PipeWire 1.6.2
+
+The development service can use the DSP activation report when the loaded
+WirePlumber component advertises support for it. The isolated 1.6.2 helper
+test retained the same recorder and source through Start, a verified 6 dB
+update and Stop. The full service also kept the recorder live during a
+WirePlumber restart and graph-rate changes. A run with the released 0.57.0 DSP
+confirmed that a missing activation retires the trial before the virtual input
+starts. The original source stayed dry during fallback.
+[Native lease verification](research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
 
 ## Verify an open browser call and live camera edits
 

@@ -369,9 +369,10 @@ On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
 WirePlumber component loaded, compatible PipeWire inputs run EQ, signal cleanup
 and character voices on the microphone already selected in your apps.
-The development build uses the **Logilux Microphone** input on versions
-older than PipeWire 1.6.9. Select it in the app where you record or call.
-Direct processing requires the control readback fix in PipeWire 1.6.9.
+The development build can also keep your regular microphone on PipeWire
+1.6.0–1.6.8 when the loaded Logilux component confirms the active effects.
+If the page reports **Logilux Microphone** as the output, select that input
+in the app where you record or call.
 The development build supports 16, 22.05, 24, 32, 44.1, 48, 88.2, 96,
 176.4, and 192 kHz graphs. It
 uses the live PipeWire graph rate to check whether effects can run on your

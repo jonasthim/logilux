@@ -245,8 +245,9 @@ Direct effects depend on the live PipeWire graph and the installed audio
 component. The development build supports 16, 22.05, 24, 32, 44.1, 48,
 88.2, 96, 176.4, and 192 kHz graphs. The converter keeps more high-frequency
 detail at the four rates above 48 kHz. Your regular microphone can stay
-selected in other apps when the graph supports direct effects. With direct
-effects ready, the Microphone page shows **Waiting for audio**
+selected in other apps when the graph supports direct effects. On PipeWire
+1.6.0–1.6.8, the development build verifies the applied effects through the
+loaded Logilux component. With direct effects ready, the Microphone page shows **Waiting for audio**
 and the title bar shows **Mic ready**. **Processing** and **Mic live** appear
 when the selected input has an active recording link and a verified effects
 graph. When that graph reports levels, the Microphone page uses the existing

@@ -93,9 +93,7 @@ alive and cleared it after that core exited.
 The strict control format requires an activation report before applying
 effects. When the fixture requested reactivation after the meter server had
 closed, the output returned to dry audio and the previous activation was
-released. The fixture uses explicit graph writes. The service still selects
-its existing virtual microphone on stock 1.6.2. Admission through the desktop
-and service needs verification with the full package pair on that stack.
+released. The fixture uses explicit graph writes.
 
 To reproduce, build the DSP workspace member and run its `verification_graphs`
 example with the module path and `--with-control-order` to generate the
@@ -103,3 +101,34 @@ fixture input. Run `tests/microphone_activation_receipt.py` through
 `tests/private_audio.py` with the built DSP directory in `LADSPA_PATH` and
 `--observe-activation` on the fixture. Use `--no-expect-props` on the stock
 1.6.2 server and `--expect-props` on 1.6.12.
+
+## Selecting the regular input on older servers
+
+The development helper can use DSP readback on PipeWire 1.6.0–1.6.8 when the
+loaded WirePlumber component advertises the activation-report format. Start
+and live updates require a complete report from the active DSP. Stop requires
+the policy to retire the lease and the DSP to release the graph. The cleanup
+record preserves the verification mode for service restarts.
+
+On stock Ubuntu 26.04 with PipeWire 1.6.2, the native helper retained the
+same recording stream. Robot produced 305 and 445 Hz sidebands at about 1350
+units of 16-bit PCM amplitude. The verified 6 dB update raised both to about
+2693. Stop restored the dry 375 Hz carrier and removed the activation.
+The same helper rejected Start without an activation-report server.
+
+The full service used the same original input and recording stream through
+live profile updates, forced graph-rate changes and a WirePlumber restart.
+The meter agreed with the recorded peak, and Stop returned that recording
+to dry audio. A run with the public 0.57.0 DSP instead verified that the trial
+lease and its cleanup record cleared before the virtual route was reported.
+The original recorder stayed dry, the virtual recorder heard Robot, and
+Stop removed the virtual endpoint. Both runs preserved the system defaults.
+These checks use generated PCM and staged package components in a private
+session. Physical microphone acceptance is still open.
+
+To retest the helper, run the activation fixture with `--lease-helper` and
+`--no-expect-props` through `tests/private_audio.py` with the new
+WirePlumber component. For service acceptance, run
+`tests/microphone_graph_recovery.py` with the staged Logilux executable and
+`--expect-wireplumber-restart` on the private runner. With the older DSP
+installed, run `tests/microphone_graph_recovery.py` with `--expect-virtual`.
