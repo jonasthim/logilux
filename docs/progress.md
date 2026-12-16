@@ -80,6 +80,15 @@ The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
 
+## Verify automatic webcam reconnect in the installed desktop
+
+Gear explains automatic discovery and uses a singular count for one device.
+The installed Arch build discovered and read a generated BRIO without Refresh.
+Unplug cleared the live preview, and reconnect read brightness while leaving
+capture off until Start. Stop released the restarted preview. X11 and Wayland
+also passed the new wording and count checks with generated fixtures.
+[Installed camera reconnect](research/2026-12-16-camera-package-reconnect.md).
+
 ## Keep microphone effects usable on older PipeWire servers
 
 Ubuntu 26.04's PipeWire 1.6.2 applied Robot to the original microphone but
@@ -4899,12 +4908,3 @@ application profile job. A local workflow comparison confirmed all 14
 original test steps, the same artifact verification and failure diagnostics
 in both jobs, and a `linux` check that requires success from each job.
 [Previous job timings](https://github.com/jonasthim/logilux/actions/runs/49633812634).
-
-## Verify automatic webcam reconnect in the installed desktop
-
-Gear explains automatic discovery and uses a singular count for one device.
-The installed Arch build discovered and read a generated BRIO without Refresh.
-Unplug cleared the live preview, and reconnect read brightness while leaving
-capture off until Start. Stop released the restarted preview. X11 and Wayland
-also passed the new wording and count checks with generated fixtures.
-[Installed camera reconnect](research/2026-12-16-camera-package-reconnect.md).
