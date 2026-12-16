@@ -21,3 +21,34 @@ The managed-service check waits for the previous unit to finish and requires
 that it have no main process before relinquishing ownership of a removed
 installation. The hosted fixture exercises this with a temporary user,
 an enabled user unit and two copies of the same candidate binary.
+
+## Installed Arch package on CachyOS
+
+A disposable CachyOS guest built and installed `logilux-bin 0.64.0-1` from
+the public AUR recipe and its checksum-verified release archive. The packaged
+systemd user unit started Logilux for an ordinary account with a generated
+profile. After `pacman -R`, the native binary, unit file and WirePlumber
+script were gone. The running unit still owned the socket, and Linux
+reported that its executable had been unlinked.
+
+The public 0.64.0 AppImage reused the running native service. The rebuilt
+AppImage of the same version replaced it in the idle case. The new
+unprivileged process ran from its AppImage extraction, systemd reported no
+main process for the previous unit, and the saved profile was unchanged.
+
+A second guest boot started a macro that contained only a delay before
+removing the native package. The rebuilt AppImage reported the active
+macro and left the old process running. After explicit macro cancellation,
+it replaced the service and returned the same profile. Both boots ran
+without network access or physical devices.
+
+## Fedora package verification for the handoff change
+
+The handoff pull request's hosted Fedora job was still downloading the
+package validation artifact when the other targets finished. The local
+check downloaded that same artifact and verified the input archive and
+every packaged file. The build source commit `c296f8bf` had the same
+source tree as the pull request head. The repository's Fedora check
+passed installation, desktop launch, LADSPA loading, `rpm -V` and
+removal in a disposable container.
+[Handoff package run](https://github.com/jonasthim/logilux/actions/runs/49818152036).
