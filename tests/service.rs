@@ -151,6 +151,58 @@ fn first_request_waits_for_the_previous_service_to_unlock() {
 }
 
 #[test]
+fn cli_preserves_profiles_in_a_deep_state_directory() {
+    use std::{
+        fs,
+        os::unix::{ffi::OsStrExt, fs::FileTypeExt},
+        process::Command,
+        time::{Duration, Instant},
+    };
+
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
+    let root = private_temp();
+    let state = root.path().join("nested-directory-".repeat(9));
+    let socket = state.join("service.sock");
+    assert!(socket.as_os_str().as_bytes().len() > 108);
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(args)
+            .arg("--state-dir")
+            .arg(&state)
+            .env_remove("APPIMAGE")
+            .env_remove("APPDIR")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .env_remove("XDG_RUNTIME_DIR")
+            .output()
+            .unwrap()
+    };
+    let created = cli(&["profiles", "create", "Deep state profile"]);
+    let listed = cli(&["profiles", "list"]);
+    let socket_metadata = fs::symlink_metadata(&socket);
+    let stopped = cli(&["stop"]);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while socket.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    for output in [&created, &listed, &stopped] {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let profiles: Vec<Profile> = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].name, "Deep state profile");
+    let metadata = socket_metadata.unwrap();
+    assert!(metadata.file_type().is_socket());
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+    assert!(!socket.exists());
+    assert!(state.join("profiles.db").is_file());
+}
+
+#[test]
 fn first_launch_profile_flow_uses_real_private_socket_and_database() {
     let _fixture = SERVICE_FIXTURES.lock().unwrap();
     let t = private_temp();

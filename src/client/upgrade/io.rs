@@ -8,10 +8,10 @@ use std::{
         unix::{
             ffi::OsStrExt,
             fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-            net::UnixStream,
+            net::{SocketAddr, UnixStream},
         },
     },
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -58,6 +58,32 @@ pub(super) fn pin_owned_socket(path: &Path) -> Result<(File, Metadata)> {
         .open(path)?;
     let metadata = check_owned_socket(pin.metadata()?)?;
     Ok((pin, metadata))
+}
+
+fn descriptor_path(file: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+/// Pin the parent when the full pathname exceeds Linux's socket address limit.
+pub(crate) fn service_socket_address(path: &Path) -> Result<(SocketAddr, Option<File>)> {
+    match SocketAddr::from_pathname(path) {
+        Ok(address) => Ok((address, None)),
+        Err(error)
+            if error.kind() == io::ErrorKind::InvalidInput
+                && !path.as_os_str().as_bytes().contains(&0) =>
+        {
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                return Err(error.into());
+            };
+            let directory = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(parent)?;
+            let address = SocketAddr::from_pathname(descriptor_path(&directory).join(name))?;
+            Ok((address, Some(directory)))
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn check_owned_socket(m: Metadata) -> Result<Metadata> {
@@ -150,9 +176,16 @@ fn connect_inner(
         Ok(())
     };
     check()?;
-    let (_pin, before) = pin_owned_socket(path)?;
-    let bytes = path.as_os_str().as_bytes();
+    let (pin, before) = pin_owned_socket(path)?;
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let alias;
+    let bytes = if path.as_os_str().as_bytes().len() >= address.sun_path.len() {
+        // Resolve the long pathname through the socket's already validated inode.
+        alias = descriptor_path(&pin);
+        alias.as_os_str().as_bytes()
+    } else {
+        path.as_os_str().as_bytes()
+    };
     if bytes.len() >= address.sun_path.len() || bytes.contains(&0) {
         return Err(Error::Unavailable(
             "Service socket path is too long or contains NUL".into(),

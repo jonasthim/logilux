@@ -127,7 +127,6 @@ fn private_state_directory(state: &Path) -> Result<()> {
 }
 
 fn publish_service_listener(socket: &Path) -> Result<UnixListener> {
-    // Keep the staging name shorter than service.sock for long state paths.
     // The instance lock is held for staging, publication and cleanup.
     let staging = socket.with_file_name(".sock-new");
     match fs::symlink_metadata(&staging) {
@@ -148,7 +147,8 @@ fn publish_service_listener(socket: &Path) -> Result<UnixListener> {
 
     // Publishing the bound path before chmod lets clients observe the
     // initial permissions and reject a daemon that is still starting.
-    let listener = UnixListener::bind(&staging)?;
+    let (address, _directory) = crate::client::upgrade::service_socket_address(&staging)?;
+    let listener = UnixListener::bind_addr(&address)?;
     let publish = || -> Result<()> {
         fs::set_permissions(&staging, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
@@ -327,7 +327,8 @@ impl Service {
                     "Service socket path is occupied by another file".into(),
                 ));
             }
-            if UnixStream::connect(&socket).is_ok() {
+            let (address, _directory) = crate::client::upgrade::service_socket_address(&socket)?;
+            if UnixStream::connect_addr(&address).is_ok() {
                 return Err(Error::Unavailable(
                     "An existing service is using this socket".into(),
                 ));

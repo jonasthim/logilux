@@ -895,7 +895,15 @@ The command uses the read-only service inspection path and keeps the current
 session running.
 
 
-State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
+State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It
+must be owned by you with permissions `0700`. Use
+`--state-dir /absolute/private/directory` to isolate development state. The
+local service can open its socket from a nested directory even when the full
+socket path exceeds Linux's Unix socket address limit.
+
+SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
+total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
+saves preserve previous data.
 
 The current source uses database and profile schema 11 and service protocol 33. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 

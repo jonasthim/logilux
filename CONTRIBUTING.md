@@ -82,7 +82,10 @@ Run `cargo test --locked --test service` for the private socket integration
 tests. The large-reply test injects one interrupted read and uses `read_exact`
 to resume receiving the reply. It keeps the first byte for response
 validation and checks that another client can read its reply while the large
-response is pending.
+response is pending. The deep-directory test starts the real CLI and
+service from a scratch state directory with a socket path longer than Linux's
+108-byte address field. It checks profile persistence, socket mode `0600`,
+and cleanup after `logilux stop`.
 
 The desktop CI jobs share one executable artifact from the Rust build. Each
 job retries a failed download once after clearing the partial files.
