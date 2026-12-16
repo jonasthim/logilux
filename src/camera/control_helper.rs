@@ -191,12 +191,28 @@ impl ApplyReply {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FirmwareCommand {
+    device_id: String,
+    intent: Uuid,
+    usb_instance: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FirmwareReply {
+    command: FirmwareCommand,
+    result: std::result::Result<[u8; 4], String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ControlOperation {
     Adjust(ControlCommand),
     Apply(ApplyCommand),
     Read(ReadCommand),
+    Firmware(FirmwareCommand),
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(untagged)]
@@ -204,6 +220,7 @@ pub enum ControlResult {
     Adjust(ControlReply),
     Apply(ApplyReply),
     Read(ReadReply),
+    Firmware(FirmwareReply),
 }
 pub(crate) fn valid_metadata(controls: &[super::CameraControl]) -> bool {
     controls.len() <= 512
@@ -268,6 +285,17 @@ impl ControlOperation {
                 }
                 Ok(())
             }
+            Self::Firmware(command) => {
+                if command.device_id.is_empty()
+                    || command.device_id.len() > 4096
+                    || command.intent.is_nil()
+                    || command.usb_instance.is_empty()
+                    || command.usb_instance.len() > 1024
+                {
+                    return Err(Error::Protocol("Invalid camera firmware request".into()));
+                }
+                Ok(())
+            }
             Self::Read(command) => {
                 if command.device_id.is_empty()
                     || command.device_id.len() > 4096
@@ -301,6 +329,10 @@ impl ControlOperation {
                     ApplyOutcome::Rejected { message }
                 },
             }),
+            Self::Firmware(command) => ControlResult::Firmware(FirmwareReply {
+                command: command.clone(),
+                result: Err(message),
+            }),
             Self::Read(command) => ControlResult::Read(ReadReply {
                 command: command.clone(),
                 outcome: if unknown {
@@ -317,6 +349,11 @@ impl ControlResult {
         match (self, operation) {
             (Self::Adjust(reply), ControlOperation::Adjust(command)) => reply.validate_for(command),
             (Self::Read(reply), ControlOperation::Read(command)) => reply.validate_for(command),
+            (Self::Firmware(reply), ControlOperation::Firmware(command))
+                if reply.command == *command =>
+            {
+                Ok(())
+            }
             (Self::Apply(reply), ControlOperation::Apply(command)) => reply.validate_for(command),
             _ => Err(Error::Protocol(
                 "Camera reply belongs to another operation".into(),
@@ -492,6 +529,22 @@ impl ControlHelpers {
             _ => Err(Error::Protocol("Unexpected camera read reply".into())),
         }
     }
+    pub(crate) fn read_firmware(
+        &mut self,
+        device_id: &str,
+        usb_instance: String,
+    ) -> Result<[u8; 4]> {
+        let response = self.submit(ControlOperation::Firmware(FirmwareCommand {
+            device_id: device_id.into(),
+            intent: Uuid::new_v4(),
+            usb_instance,
+        }))?;
+        let ControlResult::Firmware(reply) = response else {
+            return Err(Error::Protocol("Unexpected camera firmware reply".into()));
+        };
+        reply.result.map_err(Error::Unavailable)
+    }
+
     pub fn apply(
         &mut self,
         device_id: &str,
@@ -671,6 +724,7 @@ fn exchange(
         ControlOperation::Adjust(_) => ControlResult::Adjust(serde_json::from_slice(&bytes)?),
         ControlOperation::Apply(_) => ControlResult::Apply(serde_json::from_slice(&bytes)?),
         ControlOperation::Read(_) => ControlResult::Read(serde_json::from_slice(&bytes)?),
+        ControlOperation::Firmware(_) => ControlResult::Firmware(serde_json::from_slice(&bytes)?),
     };
     response.validate_for(operation)?;
     if Instant::now() >= deadline {
@@ -733,6 +787,15 @@ pub fn run() -> Result<()> {
                     ControlResult::Apply(ApplyReply {
                         command: command.clone(),
                         outcome,
+                    })
+                }
+                ControlOperation::Firmware(command) => {
+                    let result = selected_camera(&devices, &command.device_id)
+                        .and_then(|device| super::read_firmware(&device, &command.usb_instance))
+                        .map_err(|error| error.to_string());
+                    ControlResult::Firmware(FirmwareReply {
+                        command: command.clone(),
+                        result,
                     })
                 }
                 ControlOperation::Read(command) => {
