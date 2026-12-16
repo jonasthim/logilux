@@ -67,6 +67,16 @@ and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
 
+## Queue manual device refreshes during automatic reads
+
+The 0.64.0 package preview dropped **Refresh controls** when the fixture
+held another camera's automatic read. The updated Overview, Image,
+Headphones and HID++ device controls share the existing foreground-request
+queue. The native regression holds a generated read, clicks the camera and
+headset refresh buttons twice each and checks the requested device IDs.
+X11 and Weston Wayland each passed 25 actions with one camera read, one
+headset read and no hardware setting writes.
+
 ## Queue saved camera settings during an automatic read
 
 The Device page accepts one **Apply saved settings** click while an automatic

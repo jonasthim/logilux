@@ -1,8 +1,12 @@
 use super::*;
 use presentation::{Feature, Section, Support};
 impl App {
+    pub(super) fn can_refresh_device(&self) -> bool {
+        self.connected && !self.topology_pending && self.foreground_idle()
+    }
+
     pub(super) fn read_device(&mut self, d: &crate::devices::Device) {
-        if self.pending > 0 {
+        if !self.can_refresh_device() {
             return;
         }
         if d.kind == "CAMERA" {
@@ -43,7 +47,7 @@ impl App {
             let can_read = d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some();
             if ui
                 .add_enabled(
-                    can_read && self.pending == 0,
+                    can_read && self.can_refresh_device(),
                     egui::Button::new(if d.kind == "CAMERA" {
                         "Refresh camera"
                     } else if d.kind == "HEADSET" {

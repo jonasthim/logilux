@@ -862,6 +862,8 @@ Power the headset on to resume automatic readings. Ordinary read failures
 retry after two and five seconds before waiting for a manual **Refresh**.
 If **Refresh headset** confirms the headset is offline, it resumes checking
 in the background.
+Manual camera, headset and HID++ refreshes queue one read when Logilux is
+already reading device settings automatically.
 Read failures remain visible on the device page. Saved preferences
 and unsaved drafts are retained. Automatic reads start no microphone or camera
 stream and apply no settings. Catalogue-only devices without a read adapter are
