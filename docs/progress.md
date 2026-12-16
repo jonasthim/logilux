@@ -1,3 +1,13 @@
+## Preserve the service when displaying CLI help
+
+The published CLI treated `stop --help` as a shutdown command. The new
+CLI recognizes help before opening state, validates the arguments to Stop,
+profiles and macros, and builds the request before it starts or upgrades
+the service. A private active-service fixture reproduced the original
+shutdown request and verifies that help and invalid commands send no
+requests. The existing CLI tests cover explicit Stop and ordinary profile
+creation, export and reload.
+
 ## Verify wheel draft edits within the held-read deadline
 
 The hosted X11 wheel profile scenario exceeded its read deadline while

@@ -2,6 +2,13 @@
 
 Device reports, reproducible bugs, original Rust patches and test fixtures all help. For a device report, start with the feature you need and the exact model and connection you use. The [feature ledger](docs/parity.md) records which operations have been tested.
 
+## Command-line service checks
+
+Run `cargo test --locked --test cli --test service_upgrade` to verify
+command help, argument validation and service handoff. The upgrade fixture
+provides a private socket and records the requests. Help and rejected
+command forms must complete without sending any request to that socket.
+
 ## Run a development build
 
 Use Rust 1.95 or newer on Linux. On Ubuntu 24.04, these commands install the system build dependencies and compile the app.
