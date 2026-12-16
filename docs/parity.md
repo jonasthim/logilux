@@ -100,6 +100,12 @@ endpoints. [Policy restart verification](research/2026-12-13-microphone-graph-re
 Recovery checks the selected running graph before opening a replacement lease.
 [Automatic rate verification](research/2026-12-13-microphone-graph-recovery.md#wait-for-a-supported-running-rate).
 
+Direct microphone activity tracking keeps capture-link proxies until PipeWire
+reports removal. A disappearing observation link can clear activity without
+interrupting the original input. The helper still checks the identity of the
+selected source and the running effects graph.
+[Capture-link lifetime checks](research/2026-12-13-microphone-graph-recovery.md#keep-capture-link-proxies-until-server-removal).
+
 The StreamCam's advertised Video Pipe extension exposes image stabilization
 in the development build. Private Linux UVC and native desktop checks cover
 live readback, stale values and restoration. Physical checks remain open.

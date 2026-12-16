@@ -498,6 +498,14 @@ the background read. It captures the pending dialog during the hold and
 checks the captured text after releasing the read. The duplicate click and
 single-save assertion still run. [Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49542028326/job/152538815331).
 
+## Keep microphone capture links valid during startup
+
+Retired capture-link proxies now wait for PipeWire's removal event. A late
+reply about an observation link no longer reports a failure for the selected
+microphone. Private Ubuntu 26.04 checks covered starting and stopping the
+original stream, rapid recorder turnover and a WirePlumber restart.
+[Capture-link lifetime verification](research/2026-12-13-microphone-graph-recovery.md#keep-capture-link-proxies-until-server-removal).
+
 ## Keep microphone setup buffers moving during control checks
 
 The temporary input setup stream now returns buffers on PipeWire's audio

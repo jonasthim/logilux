@@ -949,14 +949,22 @@ struct CaptureLink {
 struct CaptureLinkState {
     source: u32,
     active_destination: Option<u32>,
+    removed: bool,
 }
 
 struct CaptureLinkBinding {
     proxy: *mut pw::pw_proxy,
     hook: Box<spa::spa_hook>,
     state: Box<CaptureLinkState>,
-    serial: u64,
+    proxy_hook: Box<spa::spa_hook>,
 }
+
+static CAPTURE_PROXY_EVENTS: pw::pw_proxy_events = {
+    let mut events: pw::pw_proxy_events = unsafe { zeroed() };
+    events.version = pw::PW_VERSION_PROXY_EVENTS;
+    events.removed = Some(capture_link_removed);
+    events
+};
 
 static CAPTURE_LINK_EVENTS: pw::pw_link_events = pw::pw_link_events {
     version: pw::PW_VERSION_LINK_EVENTS,
@@ -984,16 +992,21 @@ impl CaptureLinkBinding {
             state: Box::new(CaptureLinkState {
                 source: link.source,
                 active_destination: None,
+                removed: false,
             }),
-            serial: link.serial,
+            proxy_hook: Box::new(unsafe { zeroed() }),
         };
+        let data = (&mut *binding.state as *mut CaptureLinkState).cast();
+        unsafe {
+            pw::pw_proxy_add_listener(
+                binding.proxy,
+                &mut *binding.proxy_hook,
+                &CAPTURE_PROXY_EVENTS,
+                data,
+            );
+        }
         ffi::checked(unsafe {
-            ffi::link_listen(
-                proxy,
-                &mut *binding.hook,
-                &CAPTURE_LINK_EVENTS,
-                (&mut *binding.state as *mut CaptureLinkState).cast(),
-            )?
+            ffi::link_listen(proxy, &mut *binding.hook, &CAPTURE_LINK_EVENTS, data)?
         })?;
         Ok(binding)
     }
@@ -1002,10 +1015,17 @@ impl CaptureLinkBinding {
 impl Drop for CaptureLinkBinding {
     fn drop(&mut self) {
         unsafe {
+            ffi::remove_hook(&mut self.proxy_hook);
             ffi::remove_hook(&mut self.hook);
             pw::pw_proxy_destroy(self.proxy);
         }
     }
+}
+
+unsafe extern "C" fn capture_link_removed(data: *mut c_void) {
+    let state = unsafe { &mut *data.cast::<CaptureLinkState>() };
+    state.removed = true;
+    state.active_destination = None;
 }
 
 unsafe extern "C" fn capture_link_info(data: *mut c_void, info: *const pw::pw_link_info) {
@@ -1013,6 +1033,9 @@ unsafe extern "C" fn capture_link_info(data: *mut c_void, info: *const pw::pw_li
         && info.change_mask & u64::from(pw::PW_LINK_CHANGE_MASK_STATE) != 0
     {
         let state = unsafe { &mut *data.cast::<CaptureLinkState>() };
+        if state.removed {
+            return;
+        }
         state.active_destination = (info.output_node_id == state.source
             && info.state == pw::pw_link_state_PW_LINK_STATE_ACTIVE)
             .then_some(info.input_node_id);
@@ -1033,7 +1056,7 @@ struct Session {
     metadata_serial: Option<u64>,
     profiler_loaded: bool,
     graph_clock: Option<(u64, GraphClock)>,
-    capture_bindings: HashMap<u32, CaptureLinkBinding>,
+    capture_bindings: HashMap<(u32, u64), CaptureLinkBinding>,
     core_hook: Box<spa::spa_hook>,
     registry_hook: Box<spa::spa_hook>,
     node_hook: Box<spa::spa_hook>,
@@ -1148,25 +1171,32 @@ fn pipewire_peer(socket: &UnixStream) -> Option<direct_journal::PipeWirePeer> {
 impl Session {
     fn capture_linked(&self) -> bool {
         self.state.playing
-            && self.capture_bindings.values().any(|binding| {
-                binding.state.active_destination.is_some_and(|destination| {
-                    !self.state.setup_capture_nodes.contains(&destination)
+            && self
+                .capture_bindings
+                .iter()
+                .any(|(&(id, serial), binding)| {
+                    self.state
+                        .capture_links
+                        .get(&id)
+                        .is_some_and(|link| link.serial == serial)
+                        && binding.state.active_destination.is_some_and(|destination| {
+                            !self.state.setup_capture_nodes.contains(&destination)
+                        })
                 })
-            })
     }
 
     fn watch_capture_links(&mut self) {
         let links = &self.state.capture_links;
-        self.capture_bindings.retain(|id, previous| {
-            links
-                .get(id)
-                .is_some_and(|link| link.serial == previous.serial)
-        });
+        // A global can disappear before the server processes its queued bind.
+        // Keep the proxy until the server confirms removal so Drop cannot send
+        // a destroy for a resource that was never created.
+        self.capture_bindings
+            .retain(|_, binding| !binding.state.removed);
         if let Some((source, _)) = self.state.target {
             for (&id, &link) in links {
                 if link.source == source
                     && let std::collections::hash_map::Entry::Vacant(slot) =
-                        self.capture_bindings.entry(id)
+                        self.capture_bindings.entry((id, link.serial))
                     && let Ok(binding) = CaptureLinkBinding::new(self.registry, id, link)
                 {
                     slot.insert(binding);
@@ -2419,6 +2449,7 @@ mod tests {
         let mut capture = CaptureLinkState {
             source: 11,
             active_destination: None,
+            removed: false,
         };
         let mut info: pw::pw_link_info = unsafe { zeroed() };
         info.output_node_id = 11;
@@ -2438,6 +2469,15 @@ mod tests {
 
         info.output_node_id = 12;
         info.state = pw::pw_link_state_PW_LINK_STATE_ACTIVE;
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, None);
+
+        info.output_node_id = 11;
+        unsafe { capture_link_info(data, &info) };
+        assert_eq!(capture.active_destination, Some(20));
+        unsafe { capture_link_removed(data) };
+        assert!(capture.removed);
+        assert_eq!(capture.active_destination, None);
         unsafe { capture_link_info(data, &info) };
         assert_eq!(capture.active_destination, None);
     }
