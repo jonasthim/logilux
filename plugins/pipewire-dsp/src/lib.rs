@@ -6,7 +6,7 @@ use logilux::{
     dsp::{
         Equalizer, SmoothEqualizer, VoiceStream, direct_meter,
         pipewire::{
-            EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
+            EQ_C_NAMES, RECEIPT_CONTROL_VERSION, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
             supports_direct_microphone_rate, voice_config,
         },
     },
@@ -306,23 +306,38 @@ unsafe extern "C" fn activate(handle: Handle) {
         }
         .and_then(direct_meter::graph_id)
         .and_then(direct_meter::Meter::connect);
-        unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..meter]) }
-            .and_then(|values| voice_config(&values))
-            .and_then(|config| {
-                if config.effects_bypassed() {
-                    return None;
-                }
-                let voice = VoiceStream::for_channels(&config, channels).ok()?;
-                Some(if instance.rate != 48000 {
-                    Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
-                        voice,
-                        channels,
-                        instance.rate as u32,
-                    )))
-                } else {
-                    Processor::Voice(Box::new(voice))
-                })
-            })
+        let activated =
+            unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..meter]) }
+                .and_then(|values| {
+                    let config = voice_config(&values)?;
+                    let processor = if config.effects_bypassed() {
+                        None
+                    } else {
+                        let voice = VoiceStream::for_channels(&config, channels).ok()?;
+                        Some(if instance.rate != 48000 {
+                            Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
+                                voice,
+                                channels,
+                                instance.rate as u32,
+                            )))
+                        } else {
+                            Processor::Voice(Box::new(voice))
+                        })
+                    };
+                    Some((values, processor))
+                });
+        activated.and_then(|(values, processor)| {
+            let confirmed = instance
+                .meter
+                .as_mut()
+                .is_some_and(|meter| meter.record_activation(&values));
+            // Legacy servers with incomplete Props must have a graph-scoped
+            // receipt. An orphaned request stays dry if it reactivates.
+            if values[0] == RECEIPT_CONTROL_VERSION && !confirmed {
+                return None;
+            }
+            processor
+        })
     } else if instance.id == EQ_ID {
         let controls = unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) };
         let rate = instance.rate as f64;
@@ -525,6 +540,24 @@ mod tests {
             }
             (descriptor.cleanup)(handle);
         }
+    }
+
+    #[test]
+    fn receipt_required_microphone_stays_dry_without_its_owner() {
+        let config = VoiceConfig {
+            character: CharacterVoice::Robot,
+            ..VoiceConfig::default()
+        };
+        let mut controls = voice_controls(&config);
+        let dry = vec![0.25; 1024];
+        let mut ordinary = dry.clone();
+        render(VOICE_ID, &mut controls, &mut ordinary);
+        assert_ne!(ordinary, dry);
+
+        controls[0] = RECEIPT_CONTROL_VERSION;
+        let mut required = dry.clone();
+        render(VOICE_ID, &mut controls, &mut required);
+        assert_eq!(required, dry);
     }
 
     fn render_stereo_voice_at_rate(

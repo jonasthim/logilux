@@ -144,6 +144,34 @@ readback, restoration and stale-write rejection with an emulated camera.
 Discard restores an observed zoom change after restoring the switch.
 [StreamCam stabilization verification](research/2026-12-12-camera-image-processing.md#streamcam-stabilization-extension).
 
+## Verify exact DSP activation on stock PipeWire 1.6.2
+
+In private 1.6.2 and 1.6.12 sessions, the same recorder heard Robot, the
+verified gain update and dry audio after removal. The prototype DSP reported
+all 67 settings exactly after each activation and withdrew its report on
+removal. PipeWire `PropInfo` kept the names after removal on both versions.
+The new helper also verifies the activation report during service use on
+newer PipeWire. It preserves the original level transport with an older DSP.
+The strict receipt format stays dry when a new activation cannot reach its
+meter server.
+[Microphone activation verification](research/2026-12-16-pipewire-microphone-readback.md#dsp-activation-and-removal-on-stock-pipewire-162).
+
+## Keep the regular microphone on stock PipeWire 1.6.2
+
+The development service can use the DSP activation report when the loaded
+WirePlumber component advertises support for it. The isolated 1.6.2 helper
+test retained the same recorder and source through Start, a verified 6 dB
+update and Stop. The full service also kept the recorder live during a
+WirePlumber restart and graph-rate changes. A run with the released 0.57.0 DSP
+confirmed that a missing activation retires the trial before the virtual input
+starts. The original source stayed dry during fallback.
+The Ubuntu 26.04 package check runs the graph fixture with the installed
+Debian package and requires the lease to use DSP activation readback.
+If PipeWire 1.6 supports direct effects and the loaded policy lacks the
+activation marker, the virtual microphone status shows how to load the
+updated component.
+[Native lease verification](research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
+
 ## Confirm Discard after an unconfirmed camera mode write
 
 A state regression demonstrated that Discard stayed incomplete even after
