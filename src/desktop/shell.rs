@@ -1789,7 +1789,7 @@ mod tests {
         }
     }
     #[test]
-    fn stop_notice_uses_its_own_snapshot_instead_of_stale_restart_feedback() {
+    fn stop_notice_uses_its_own_status_instead_of_stale_restart_feedback() {
         for cleanup_error in [None, Some("Export cleanup failed".to_owned())] {
             for previous_error in [false, true] {
                 let (mut a, _requests, events, _t) = app();
@@ -1804,7 +1804,7 @@ mod tests {
                 events
                     .send(worker::Event::Reply {
                         request: Some(Request::StopMicrophone),
-                        result: Ok(Response::Snapshot(Box::new(snapshot))),
+                        result: Ok(Response::MicrophoneStatus(snapshot.voice)),
                     })
                     .unwrap();
                 a.receive();
@@ -2042,18 +2042,19 @@ mod tests {
                 )),
             })
             .unwrap();
-        let mut stopped = a.editor.snapshot.clone();
-        stopped.voice.phase.clear();
+        let mut stopped = a.editor.snapshot.voice.clone();
+        stopped.phase = "Stopped".into();
         events
             .send(worker::Event::Reply {
                 request: Some(Request::StopMicrophone),
-                result: Ok(Response::Snapshot(Box::new(stopped))),
+                result: Ok(Response::MicrophoneStatus(stopped)),
             })
             .unwrap();
         a.receive();
         assert!(requests.try_recv().is_err());
         assert_eq!(a.pending, 0);
         assert!(!a.mic_start_pending && !a.voice_running());
+        assert_eq!(a.notice, Some(("Microphone stopped".into(), false)));
     }
     #[test]
     fn microphone_restart_queues_behind_a_background_device_read_once() {

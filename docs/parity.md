@@ -288,7 +288,7 @@ An unresolved direct graph stays with the service after the worker exits.
 Another Stop verifies the graph before clearing the warning. A private
 Arch fixture delayed WirePlumber for 1.85 seconds. The candidate verified
 Stop and restored dry capture on the same input without losing the recording.
-[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
+[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md). A separate Arch check held the policy for five seconds. Stop returned the cleanup warning while the graph remained reserved. A retry verified release and returned the same recorder to dry capture. [Stop response and protocol handoff](research/2026-12-16-microphone-stop-response.md).
 [Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
 
 Direct microphone startup and recovery verify detachment if a helper fails

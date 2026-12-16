@@ -131,6 +131,8 @@ def run(binary, helper):
             if error is not None:
                 assert error in str(reply['result'].get('Err', '')), reply
                 return str(reply['result']['Err'])
+            if op == 'StopMicrophone':
+                return {'voice': reply['result']['Ok']['MicrophoneStatus']}
             return reply['result']['Ok']['Snapshot']
 
         daemon = [str(app), 'daemon', '--state-dir', str(state)]
