@@ -107,6 +107,16 @@ fn run() -> Result<()> {
         }
         return logilux::camera::helper::run(&args[1], session, args.get(3).map(String::as_str));
     }
+    if args.first().is_some_and(|arg| arg == "help")
+        || args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
+    {
+        println!(
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|firmware-install|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nfirmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm: install the offered firmware through fwupd\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop | authorize-text | text-status | revoke-text\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+        );
+        return Ok(());
+    }
     // Administrator setup is independent of HOME, profiles and the user service.
     if args.first().is_some_and(|arg| arg == "device-access") {
         let usage = || {
@@ -156,19 +166,34 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
-    let mut state = state_directory()?;
-    if let Some(index) = args.iter().position(|a| a == "--state-dir") {
-        if index + 1 >= args.len() {
+    let state = if let Some(index) = args.iter().position(|arg| arg == "--state-dir") {
+        let Some(path) = args
+            .get(index + 1)
+            .filter(|path| !path.is_empty() && !path.starts_with("--"))
+        else {
             return Err(Error::Protocol("--state-dir requires a directory".into()));
+        };
+        if args[index + 2..].iter().any(|arg| arg == "--state-dir") {
+            return Err(Error::Protocol("Specify --state-dir once".into()));
         }
-        state = PathBuf::from(args.remove(index + 1));
-        args.remove(index);
-    }
+        let state = PathBuf::from(path);
+        args.drain(index..index + 2);
+        state
+    } else {
+        state_directory()?
+    };
     let command = args.first().map(String::as_str).unwrap_or("gui");
+    if args.len() > 1
+        && matches!(
+            command,
+            "daemon" | "devices" | "doctor" | "gui" | "probe" | "stop"
+        )
+    {
+        return Err(Error::Protocol(format!(
+            "Usage: logilux {command} [--state-dir DIR]"
+        )));
+    }
     match command {
-        "--help" | "help" => println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|firmware-install|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nfirmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm: install the offered firmware through fwupd\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop | authorize-text | text-status | revoke-text\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
-        ),
         "daemon" => {
             cancellation_signals();
             logilux::service::Service::bind(&state)?.run_until(Arc::new(AtomicBool::new(false)))?;
@@ -420,70 +445,67 @@ fn run() -> Result<()> {
             Err(error) => return Err(error),
         },
         "profiles" | "macros" => {
-            ensure_service(&state)?;
-            let client = Client::new(&state);
             let action = args.get(1).map(String::as_str).unwrap_or("list");
-            let id = || -> Result<uuid::Uuid> {
-                uuid::Uuid::parse_str(
-                    args.get(2)
-                        .ok_or_else(|| Error::Protocol("This operation requires an ID".into()))?,
-                )
-                .map_err(|e| Error::Protocol(e.to_string()))
+            let operands = args.get(2..).unwrap_or_default();
+            let id = |value: &str| {
+                uuid::Uuid::parse_str(value).map_err(|error| Error::Protocol(error.to_string()))
             };
             let request = if command == "macros" {
-                match action {
-                    "list" | "text-status" => Request::Snapshot,
-                    "authorize-text" => Request::AuthorizeMacroText,
-                    "revoke-text" => Request::RevokeMacroText,
-                    "run" => Request::RunMacro {
-                        id: id()?,
+                match (action, operands) {
+                    ("list" | "text-status", []) => Request::Snapshot,
+                    ("authorize-text", []) => Request::AuthorizeMacroText,
+                    ("revoke-text", []) => Request::RevokeMacroText,
+                    ("run", [macro_id]) => Request::RunMacro {
+                        id: id(macro_id)?,
                         expected_revision: None,
                     },
-                    "arm" if args.len() == 5 => Request::ArmButtonMacro {
-                        id: id()?,
-                        device_id: args[3].clone(),
+                    ("arm", [macro_id, device_id, control]) => Request::ArmButtonMacro {
+                        id: id(macro_id)?,
+                        device_id: device_id.clone(),
                         proof: None,
-                        control_id: u16::from_str_radix(args[4].trim_start_matches("0x"), 16)
+                        control_id: u16::from_str_radix(control.trim_start_matches("0x"), 16)
                             .map_err(|_| {
                                 Error::Protocol("Enter the button control ID in hexadecimal".into())
                             })?,
                     },
-                    "arm" => {
+                    ("stop", []) => Request::CancelMacro,
+                    _ => {
                         return Err(Error::Protocol(
-                            "Usage: logilux macros arm UUID DEVICE_ID CONTROL_HEX".into(),
+                            "Invalid macro command; run logilux macros --help".into(),
                         ));
                     }
-                    "stop" => Request::CancelMacro,
-                    _ => return Err(Error::Protocol("Unknown macros command".into())),
                 }
             } else {
-                match action {
-                    "list" | "status" => Request::Snapshot,
-                    "persistent" => match args.get(2).map(String::as_str) {
-                        None => Request::Snapshot,
-                        Some("none") => Request::SetPersistentProfile { id: None },
-                        Some(_) => Request::SetPersistentProfile { id: Some(id()?) },
+                match (action, operands) {
+                    ("list" | "status" | "persistent", []) => Request::Snapshot,
+                    ("persistent", [target]) if target == "none" => {
+                        Request::SetPersistentProfile { id: None }
+                    }
+                    ("persistent", [target]) => Request::SetPersistentProfile {
+                        id: Some(id(target)?),
                     },
-                    "create" => {
-                        let name = args.get(2..).unwrap_or_default().join(" ");
-                        Request::SaveProfile {
-                            profile: logilux::model::Profile::new(&name)?,
-                            expected_revision: 0,
+                    ("create", name @ [_, ..]) => Request::SaveProfile {
+                        profile: logilux::model::Profile::new(&name.join(" "))?,
+                        expected_revision: 0,
+                    },
+                    ("duplicate", [profile_id, name @ ..]) if !name.is_empty() => {
+                        Request::DuplicateProfile {
+                            id: id(profile_id)?,
+                            name: name.join(" "),
                         }
                     }
-                    "duplicate" => Request::DuplicateProfile {
-                        id: id()?,
-                        name: args.get(3..).unwrap_or_default().join(" "),
+                    ("select", [profile_id]) => Request::SelectProfile {
+                        id: id(profile_id)?,
                     },
-                    "select" => Request::SelectProfile { id: id()? },
-                    "delete" => Request::DeleteProfile { id: id()? },
-                    "export" => Request::ExportProfile { id: id()? },
-                    "import" => {
+                    ("delete", [profile_id]) => Request::DeleteProfile {
+                        id: id(profile_id)?,
+                    },
+                    ("export", [profile_id]) => Request::ExportProfile {
+                        id: id(profile_id)?,
+                    },
+                    ("import", [path]) => {
                         use logilux::model::MAX_PROFILE_JSON;
                         use std::io::Read;
-                        let path = args
-                            .get(2)
-                            .ok_or_else(|| Error::Protocol("Import requires a JSON file".into()))?;
                         let mut bytes = Vec::new();
                         std::fs::File::open(path)?
                             .take((MAX_PROFILE_JSON + 2) as u64)
@@ -500,10 +522,15 @@ fn run() -> Result<()> {
                                 .map_err(|e| Error::Protocol(e.to_string()))?,
                         }
                     }
-                    _ => return Err(Error::Protocol("Unknown profiles command".into())),
+                    _ => {
+                        return Err(Error::Protocol(
+                            "Invalid profile command; run logilux profiles --help".into(),
+                        ));
+                    }
                 }
             };
-            match client.request(request)? {
+            ensure_service(&state)?;
+            match Client::new(&state).request(request)? {
                 Response::ProfileExport(json) => println!("{json}"),
                 Response::ProfileCreated(profile) => {
                     println!("{}", serde_json::to_string_pretty(&profile)?)

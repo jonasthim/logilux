@@ -34,6 +34,44 @@ fn version_reports_the_executable_build_without_user_state() {
 }
 
 #[test]
+fn help_and_invalid_commands_do_not_create_profile_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("unused");
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_logilux"))
+            .args(args)
+            .arg("--state-dir")
+            .arg(&state)
+            .env_remove("HOME")
+            .env_remove("XDG_STATE_HOME")
+            .current_dir(directory.path())
+            .output()
+            .unwrap()
+    };
+    for args in [
+        &["--help"][..],
+        &["profiles", "create", "--help"][..],
+        &["device-access", "install-system", "--help"][..],
+        &["audio-setup", "remove", "--help"][..],
+    ] {
+        let output = invoke(args);
+        assert!(output.status.success(), "{args:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Usage: logilux"));
+    }
+    for args in [
+        &["profiles", "create"][..],
+        &["profiles", "list", "extra"][..],
+        &["macros", "unknown"][..],
+        &["stop", "--state-dir", "unused"][..],
+    ] {
+        let output = invoke(args);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+    assert!(directory.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
 fn doctor_reports_an_absent_or_stale_service_as_stopped() {
     use std::{
         fs,
