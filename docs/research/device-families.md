@@ -194,6 +194,25 @@ Full-app compatibility still requires other protocol families, device-specific
 quirks, additional controls, onboard persistence, racing, firmware and physical
 acceptance. This increment does not label all150 models fully supported.
 
+### Final lighting readback
+
+On a `0x8070` device advertising readback, the adapter writes the validated
+RAM effects and then reads the zones. A successful result requires every
+final reply to match the requested bytes. The write loop still checks
+the selected connection before each zone. An error stops further writes
+and may leave some settings changed. `0x8071` still reports command
+acknowledgement.
+
+The generated two-zone fixture accepts the first write, then changes that
+zone again when it receives the second write. An immediate read after each
+setter used to return success. With final readback, the application reports
+a mismatch. A second run verifies both matching values. The test does not
+establish that a particular physical device has coupled zones.
+
+```sh
+cargo test --locked --test hidpp_controls lighting_checks_earlier_zones_after_the_last_setter
+```
+
 ## Review fixes and remaining polish
 
 The fresh read-only review found8 Important issues. The fix pass corrected the

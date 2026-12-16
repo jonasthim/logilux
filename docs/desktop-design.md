@@ -438,6 +438,10 @@ replacement. It hides while the recording connection is uncertain and after
 Stop. Processing bypass reports Character Off. Saved changes use the existing
 restart workflow.
 
+If Restart refuses saved settings before they change, the page reports the
+reason and keeps the previous applied effect. The saved update can be applied
+with Restart once the original input has recovered.
+
 ![Robot is applied while Chipmunk is selected in the saved profile](images/character-applied-voice.png)
 
 Character native acceptance covers all choices, persisted payloads, unchanged
@@ -1241,6 +1245,11 @@ returns individual readback results. If a command times out, Apply only tries
 the remaining settings after it confirms the same connection and checks control
 mode again. A connection change stops the remaining writes. Refresh the device
 before trying Apply again.
+
+**Apply mouse and keyboard settings when active** checks the same HID++
+connection after the last reply for each automatic DPI, polling rate or lighting
+change. If the device changed during the command, leaving the linked app
+does not schedule a fallback write for the displaced device.
 
 **Apply saved camera settings when active** uses the linked profile's saved
 image settings. When you focus the Image page, the service releases the

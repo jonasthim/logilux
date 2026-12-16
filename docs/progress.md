@@ -1,3 +1,12 @@
+## Publish and verify 0.61.0
+
+The stable workflow passed six package targets and verified all nine public
+files. An upgrade from the previous stable Debian package kept the same
+recording, regular microphone and saved profile on stock PipeWire 1.6.2.
+The public AppImage passed FUSE cleanup and seven resize checks each on X11
+and Wayland. All four product page download buttons resolve to 0.61.0.
+[Release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
+
 ## Publish and verify 0.60.0
 
 All six package jobs and the public download check passed. The stable Debian
@@ -76,6 +85,14 @@ after ordinary errors have exhausted the retry schedule. A disposable CachyOS
 guest also verified offline, mid-read disconnect and recovery through Linux
 hidraw with an emulated receiver and the installed device access policy.
 [Receiver transaction scope](research/2026-12-11-pro-x2-eq-transactions.md).
+
+## Recheck profile hardware after the last reply
+
+Automatic DPI, polling rate and lighting changes now recheck the selected
+mouse or keyboard after the last reply. Generated HID++ tests replace the
+paired unit after successful device replies and verify that leaving the
+linked application schedules no fallback write for the displaced unit.
+[Automatic HID++ acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
 
 ## Check release downloads from the public URLs
 
@@ -164,6 +181,15 @@ under CPU contention, Ubuntu passed all 24 candidate runs. The public
 0.60.0 package reported three Stop failures in 24 runs with the same
 fixture.
 [Combined microphone verification](research/2026-12-16-combined-microphone-recovery.md).
+
+## Keep microphone processing after a verified rejection
+
+If a restart request reaches the helper while the WirePlumber policy is
+away, the helper reports that it rejected the settings before writing.
+The worker keeps the session and lets it restore the last applied effects
+on the same input. A verified rollback also preserves the session.
+An unconfirmed write still retires the graph.
+[Microphone update checks](research/2026-12-16-microphone-update-outcomes.md).
 
 ## Verify Dilla on the regular microphone with stock PipeWire 1.6.2
 
@@ -1673,6 +1699,13 @@ uses background command IDs, leaving the manual pool available. An automatic pai
 fails leaves the previous values visible as stale and clears their write proof.
 Retries can reach the background pool's paused response, and a fresh manual read
 restores proof. Reconnect clears stale values for the previous connection.
+
+## Verify readable lighting after the last zone write
+
+The lighting adapter reads back the zones after every write has finished.
+A generated two-zone device that changes the first zone during the second
+write now returns a readback mismatch. A matching batch still verifies.
+[Final lighting readback](research/device-families.md#final-lighting-readback).
 
 ## Restore hardware control after rejected lighting takeover
 

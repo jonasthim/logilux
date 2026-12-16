@@ -2,6 +2,10 @@
 
 User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. A Windows 11 reference VM now runs G HUB2026.8; its installed app.asar matches the previously analyzed artifact by SHA-256. Guest Additions7.2.22 and resolution changes are verified. The PRO X2 receiver was temporarily passed through with explicit authorization: G HUB recognized it, microphone controls were inspected, Blue VO!CE was restored off, and the receiver returned to Linux.
 
+The stable 0.61.0 package verification covers all nine public files, the
+Debian service handoff on stock PipeWire 1.6.2 and FUSE cleanup and resize
+on X11 and Wayland. [0.61.0 release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
+
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
 | Audio stack compatibility | Published 0.9.0; generated audio on two stacks, packages on four distributions | Native playback, capture and virtual microphone are integrated; live publication adapts to forced server quanta within 64KiB. The virtual microphone uses low automatic routing priority and stays selectable by name. Ten helper and seventeen application cases pass on current PipeWire and Ubuntu 22.04, including measured PCM, stable Restart, failure/Stop and exact legacy recovery. Corrected package CI and public-file verification pass; the published app/helper bytes equal the accepted packaged pair. Physical acceptance remains open. [Audio evidence](research/2026-12-09-native-voice-source-integration-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
@@ -68,6 +72,13 @@ Package previews and releases validate the same built archive independently
 on Ubuntu 22.04, Ubuntu 24.04, Fedora and Arch, with a separate AppImage
 administrator check. Every target must pass before the workflow stages
 release downloads. [Release procedure](releases/README.md).
+
+Automatic HID++ DPI, polling rate and lighting changes require the same
+connection after the last reply. Generated receiver replies confirm that a
+replacement at the end of the command clears the old control record without
+scheduling a fallback write. Physical receiver switching remains open.
+[HID++ profile acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
 The published 0.53.0 files passed digest verification, and its AppImage
 passed a generated idle and active microphone upgrade to the local 0.54.0
 candidate. [0.53.0 acceptance](research/2026-12-15-0.53.0-release-acceptance.md).
@@ -88,6 +99,12 @@ Linux kernels verify the error and the empty inventory. Physical receiver
 behavior remains open.
 [Receiver rejection evidence](research/2026-12-12-lightspeed-pairing-reference.md#receiver-rejection-reasons).
 
+Readable HID++ lighting verifies the zones after the last write. A
+two-zone fixture catches an earlier zone changing during a later write,
+and still accepts a batch whose final values match. Physical verification
+of coupled zones remains open.
+[Final lighting readback](research/device-families.md#final-lighting-readback).
+
 The development stereo de-popper and de-esser share each band's attenuation
 across channels. The 48 kHz reference comparison covers all 12 factory
 cleanup chains with unequal left and right signals. The largest measured
@@ -104,6 +121,11 @@ WirePlumber restarts over the same PipeWire session. The private package check
 verifies the last applied effects, the retained recording and unchanged
 endpoints. [Policy restart verification](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
 [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
+A rejected microphone update preserves the applied settings and lets the active
+session recover when the helper confirms that it made no write or verified
+restoration. An update that cannot be verified still retires the affected graph.
+[Update verification](research/2026-12-16-microphone-update-outcomes.md).
+
 Recovery checks the selected running graph before opening a replacement lease.
 [Automatic rate verification](research/2026-12-13-microphone-graph-recovery.md#wait-for-a-supported-running-rate).
 

@@ -371,6 +371,84 @@ fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
         .unwrap()
     );
 }
+
+#[test]
+fn lighting_checks_earlier_zones_after_the_last_setter() {
+    struct Zones {
+        discovery: Wire,
+        values: [[u8; 12]; 2],
+        reset_first: bool,
+    }
+
+    impl Transport for Zones {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            let function = data[3] >> 4;
+            if data[2] != 6 || !matches!(function, 3 | 14) {
+                return self.discovery.send(data);
+            }
+            assert!(self.discovery.steps.is_empty());
+            let zone = usize::from(data[4]);
+            let mut reply = vec![0; 20];
+            reply[..4].copy_from_slice(&[17, data[1], data[2], data[3]]);
+            if function == 3 {
+                assert_eq!(data[16], 0);
+                self.values[zone].copy_from_slice(&data[4..16]);
+                if zone == 1 && self.reset_first {
+                    self.values[0][2] = 0xff;
+                }
+            } else {
+                reply[4..16].copy_from_slice(&self.values[zone]);
+            }
+            self.discovery.reply = Some(reply);
+            Ok(())
+        }
+
+        fn receive(&mut self, remaining: Duration) -> Result<Vec<u8>> {
+            self.discovery.receive(remaining)
+        }
+    }
+
+    for reset_first in [false, true] {
+        let mut steps = lighting_steps();
+        steps[2].3[0] = 2;
+        steps.extend([
+            (6, 1, vec![1], vec![1, 0, 4, 1, 0]),
+            (6, 2, vec![1, 0], vec![1, 0, 0, 1, 0, 0, 0, 0]),
+        ]);
+        let mut client = Hidpp::connect_with_software_id(
+            Zones {
+                discovery: Wire {
+                    steps: steps.into(),
+                    reply: None,
+                    timeout_at: None,
+                    software_id: 12,
+                    assert_consumed: true,
+                    delayed_ownership: None,
+                    late_reply: None,
+                    reply_delay: Duration::ZERO,
+                },
+                values: [[0; 12]; 2],
+                reset_first,
+            },
+            255,
+            ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+            None,
+            12,
+        )
+        .unwrap();
+        let outcome = client.set_lighting(&Lighting::default());
+        if reset_first {
+            assert!(outcome.unwrap_err().to_string().contains("readback"));
+        } else {
+            assert!(outcome.unwrap());
+        }
+    }
+}
+
 #[test]
 fn cycle_uses_each_rgb_zones_advertised_variant_in_ram() {
     let mut device = device(vec![
