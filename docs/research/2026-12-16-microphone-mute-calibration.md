@@ -59,3 +59,31 @@ digital-zero path. The candidate preserves the existing Rust calibration
 policy for both inputs. All 12 digital-zero candidate renders match the
 previous Rust renders byte for byte. Voice quality on a physical microphone
 and full-chain vendor equivalence remain open.
+
+## Replay through the regular PipeWire source
+
+Four private PipeWire sessions compared the two mute inputs using AM with
+the checksum-verified 0.63.0 package preview and the candidate. WirePlumber
+0.5.21 ran the package's policy on PipeWire 1.6.12 with hardware monitors
+disabled. A paced FIFO fed the regular 48 kHz stereo source. One PulseAudio
+recorder stayed connected through the mute, speech and Stop in each run.
+The source and recorder retained their object identities and the default
+input, default output and visible source list stayed the same.
+
+An initial run used the default graph quantum and captured the two candidate
+inputs at different phases of the DSP's 512-frame hop. It measured up to
+23.13% RMS difference. The controlled comparison below uses a 512-frame
+PipeWire quantum and 512-frame FIFO writes. The measured capture offsets
+were multiples of 512 frames for all four runs.
+
+| Window | 0.63.0 preview | Candidate |
+| --- | ---: | ---: |
+| First 200 ms of background after mute | 267.28% | 0.045% |
+| Later background before speech | 899.42% | 0.075% |
+| First 500 ms after speech starts | 911.47% | 0.070% |
+| Rest of the recorded speech | 24.61% | 0.0072% |
+
+The values are the larger of the two channels' RMS differences between
+the digital-zero and residual captures, relative to the digital-zero
+capture of the same build. These checks cover one preset and matched
+48 kHz stereo transport. They used recorded speech and generated noise.
