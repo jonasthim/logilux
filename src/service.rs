@@ -2517,13 +2517,29 @@ impl Service {
                 let changed = || {
                     Error::Unavailable("Device connection changed during the firmware read".into())
                 };
-                if !connections.owns_hid(&self.sysfs, &device) {
-                    return Err(changed());
-                }
-                let versions = crate::devices::firmware::read(&self.sysfs, &connections, &device)?;
-                if !connections.owns_hid(&self.sysfs, &device) {
-                    return Err(changed());
-                }
+                let versions = if crate::camera::firmware_supported(&device) {
+                    let usb = connections
+                        .current_usb_path(&self.sysfs, &device)
+                        .ok_or_else(changed)?;
+                    let instance = crate::devices::video::UsbInstance::read(usb)?;
+                    let firmware = self
+                        .camera_controls
+                        .read_firmware(&device_id, instance.to_string())?;
+                    if connections.current_usb_path(&self.sysfs, &device) != Some(usb) {
+                        return Err(changed());
+                    }
+                    vec![crate::devices::firmware::camera_version(firmware)]
+                } else {
+                    if !connections.owns_hid(&self.sysfs, &device) {
+                        return Err(changed());
+                    }
+                    let versions =
+                        crate::devices::firmware::read(&self.sysfs, &connections, &device)?;
+                    if !connections.owns_hid(&self.sysfs, &device) {
+                        return Err(changed());
+                    }
+                    versions
+                };
                 return Ok(Response::FirmwareVersions {
                     device_id,
                     versions,

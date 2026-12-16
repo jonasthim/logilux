@@ -78,12 +78,25 @@ impl Versions {
 }
 
 pub fn supported(device: &Device) -> bool {
-    device.hid_path.is_some()
-        && (device.usb_id == "046d:0af7"
-            || device.hidpp.as_ref().is_some_and(|address| {
-                address.reports.available()
-                    && (address.parent_id.is_none() || address.identity.is_some())
-            }))
+    crate::camera::firmware_supported(device)
+        || (device.hid_path.is_some()
+            && (device.usb_id == "046d:0af7"
+                || device.hidpp.as_ref().is_some_and(|address| {
+                    address.reports.available()
+                        && (address.parent_id.is_none() || address.identity.is_some())
+                })))
+}
+
+pub(crate) fn camera_version([minor, major, low, high]: [u8; 4]) -> Versions {
+    Versions {
+        component: Component::Device,
+        entities: vec![Entity {
+            name: String::new(),
+            kind: 0,
+            version: format!("{major}.{minor}.{}", u16::from_le_bytes([low, high])),
+        }],
+        issue: None,
+    }
 }
 
 pub(crate) fn read(
@@ -191,6 +204,14 @@ fn parse_name(bytes: &[u8]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streamcam_application_version_uses_the_little_endian_build_number() {
+        let version = camera_version([7, 2, 0x5d, 0x02]);
+        assert_eq!(version.component, Component::Device);
+        assert_eq!(version.entities[0].label(), "Application");
+        assert_eq!(version.entities[0].version, "2.7.605");
+    }
 
     #[test]
     fn firmware_versions_preserve_protocol_specific_version_formats() {

@@ -9,9 +9,13 @@ use std::{
 
 // Logilux profile ID outside the V4L2 control ID mask.
 pub(crate) const FIELD_OF_VIEW: u32 = 0x1000_0001;
-const GUID: [u8; 16] = [
+const VIDEO_PIPE_GUID: [u8; 16] = [
     0x15, 0x02, 0xe4, 0x49, 0x34, 0xf4, 0xfe, 0x47, 0xb1, 0x58, 0x0e, 0x88, 0x50, 0x23, 0xe5, 0x1b,
 ];
+const DEVICE_INFO_GUID: [u8; 16] = [
+    0xe4, 0x8e, 0x67, 0x69, 0x0f, 0x41, 0xdb, 0x40, 0xa8, 0x50, 0x74, 0x20, 0xd7, 0xd8, 0x24, 0x0e,
+];
+const STREAMCAM_FIRMWARE_SELECTOR: u8 = 1;
 const GET_CUR: u8 = 0x81;
 const GET_MIN: u8 = 0x82;
 const GET_MAX: u8 = 0x83;
@@ -82,25 +86,8 @@ impl VideoPipeControl {
     }
 
     pub(super) fn find(self, file: &File, path: &Path) -> Option<LogitechControl> {
-        let interface = Path::new("/sys/class/video4linux")
-            .join(path.file_name()?)
-            .join("device");
-        let usb = crate::devices::video::usb_parent(&interface)?;
-        let config = fs::read_to_string(usb.join("bConfigurationValue")).ok()?;
-        let config = config.trim().parse().ok()?;
-        let number = fs::read_to_string(interface.join("bInterfaceNumber")).ok()?;
-        let number = u8::from_str_radix(number.trim(), 16).ok()?;
-        let mut descriptors = Vec::new();
-        File::open(usb.join("descriptors"))
-            .ok()?
-            .take(MAX_DESCRIPTOR_BYTES + 1)
-            .read_to_end(&mut descriptors)
-            .ok()?;
-        if descriptors.len() as u64 > MAX_DESCRIPTOR_BYTES {
-            return None;
-        }
         let control = LogitechControl {
-            unit: extension_unit(&descriptors, config, number, self.selector())?,
+            unit: find_unit(path, &VIDEO_PIPE_GUID, self.selector())?,
             kind: self,
         };
         let mut bytes = [0; 2];
@@ -127,14 +114,7 @@ pub(super) struct LogitechControl {
 
 impl LogitechControl {
     fn query(self, file: &File, request: u8, data: &mut [u8]) -> io::Result<()> {
-        let mut query = Query {
-            unit: self.unit,
-            selector: self.kind.selector(),
-            request,
-            size: data.len() as u16,
-            data: data.as_mut_ptr(),
-        };
-        ioctl(file, QUERY_CONTROL, &mut query)
+        query(file, self.unit, self.kind.selector(), request, data)
     }
 
     fn read(self, file: &File, request: u8) -> io::Result<u8> {
@@ -155,6 +135,69 @@ impl LogitechControl {
         let mut encoded = [encode(self.kind, value, self.read(file, GET_INFO)?)?];
         self.query(file, SET_CUR, &mut encoded)
     }
+}
+
+fn find_unit(path: &Path, guid: &[u8; 16], selector: u8) -> Option<u8> {
+    let interface = Path::new("/sys/class/video4linux")
+        .join(path.file_name()?)
+        .join("device");
+    let usb = crate::devices::video::usb_parent(&interface)?;
+    let config = fs::read_to_string(usb.join("bConfigurationValue")).ok()?;
+    let config = config.trim().parse().ok()?;
+    let number = fs::read_to_string(interface.join("bInterfaceNumber")).ok()?;
+    let number = u8::from_str_radix(number.trim(), 16).ok()?;
+    let mut descriptors = Vec::new();
+    File::open(usb.join("descriptors"))
+        .ok()?
+        .take(MAX_DESCRIPTOR_BYTES + 1)
+        .read_to_end(&mut descriptors)
+        .ok()?;
+    if descriptors.len() as u64 > MAX_DESCRIPTOR_BYTES {
+        return None;
+    }
+    extension_unit(&descriptors, config, number, guid, selector)
+}
+
+fn query(file: &File, unit: u8, selector: u8, request: u8, data: &mut [u8]) -> io::Result<()> {
+    let mut query = Query {
+        unit,
+        selector,
+        request,
+        size: data.len() as u16,
+        data: data.as_mut_ptr(),
+    };
+    ioctl(file, QUERY_CONTROL, &mut query)
+}
+
+pub(super) fn read_streamcam_firmware(file: &File, path: &Path) -> io::Result<[u8; 4]> {
+    let unit =
+        find_unit(path, &DEVICE_INFO_GUID, STREAMCAM_FIRMWARE_SELECTOR).ok_or_else(|| {
+            io::Error::other("Camera does not advertise its firmware version control")
+        })?;
+    read_firmware_payload(|request, data| {
+        query(file, unit, STREAMCAM_FIRMWARE_SELECTOR, request, data)
+    })
+}
+
+fn read_firmware_payload(
+    mut get: impl FnMut(u8, &mut [u8]) -> io::Result<()>,
+) -> io::Result<[u8; 4]> {
+    let mut info = [0];
+    get(GET_INFO, &mut info)?;
+    if info[0] & 1 == 0 {
+        return Err(io::Error::other("Camera firmware version is not readable"));
+    }
+    let mut length = [0; 2];
+    get(GET_LEN, &mut length)?;
+    if u16::from_le_bytes(length) != 4 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Camera firmware version has an unknown format",
+        ));
+    }
+    let mut version = [0; 4];
+    get(GET_CUR, &mut version)?;
+    Ok(version)
 }
 
 fn decode(kind: VideoPipeControl, value: u8) -> io::Result<i32> {
@@ -231,7 +274,13 @@ fn control_metadata(
     })
 }
 
-fn extension_unit(mut bytes: &[u8], config: u8, interface: u8, selector: u8) -> Option<u8> {
+fn extension_unit(
+    mut bytes: &[u8],
+    config: u8,
+    interface: u8,
+    guid: &[u8; 16],
+    selector: u8,
+) -> Option<u8> {
     let mut active_config = false;
     let mut video_control = false;
     let mut result = None;
@@ -255,7 +304,7 @@ fn extension_unit(mut bytes: &[u8], config: u8, interface: u8, selector: u8) -> 
                 video_control = active_config && *number == interface && *alternate == 0;
             }
             [_, 4, ..] => video_control = false,
-            [_, 0x24, 6, unit, rest @ ..] if video_control && rest.starts_with(&GUID) => {
+            [_, 0x24, 6, unit, rest @ ..] if video_control && rest.starts_with(guid) => {
                 let pins = usize::from(*rest.get(17)?);
                 let selector_map = rest.get(18 + pins..)?;
                 let size = usize::from(*selector_map.first()?);
@@ -281,9 +330,36 @@ fn extension_unit(mut bytes: &[u8], config: u8, interface: u8, selector: u8) -> 
 mod tests {
     use super::*;
 
+    #[test]
+    fn firmware_reads_only_the_advertised_four_byte_reply() {
+        for (info, length, expected) in [
+            (0, 4, vec![GET_INFO]),
+            (1, 1, vec![GET_INFO, GET_LEN]),
+            (1, 4, vec![GET_INFO, GET_LEN, GET_CUR]),
+        ] {
+            let mut observed = Vec::new();
+            let version = read_firmware_payload(|request, data| {
+                observed.push(request);
+                match request {
+                    GET_INFO => data.copy_from_slice(&[info]),
+                    GET_LEN => data.copy_from_slice(&[length, 0]),
+                    GET_CUR => data.copy_from_slice(&[0, 1, 0xd6, 0]),
+                    _ => panic!("unexpected firmware control request"),
+                }
+                Ok(())
+            });
+            assert_eq!(observed, expected);
+            if info == 1 && length == 4 {
+                assert_eq!(version.unwrap(), [0, 1, 0xd6, 0]);
+            } else {
+                assert!(version.is_err());
+            }
+        }
+    }
+
     fn extension(unit: u8, selectors: u8) -> Vec<u8> {
         let mut bytes = vec![26, 0x24, 6, unit];
-        bytes.extend(GUID);
+        bytes.extend(VIDEO_PIPE_GUID);
         bytes.extend([1, 1, 3, 1, selectors, 0]);
         bytes
     }
@@ -298,21 +374,39 @@ mod tests {
         let with_extension =
             |selectors| [collection.as_slice(), &extension(19, selectors)].concat();
         let bytes = with_extension(1 << (selector - 1));
-        assert_eq!(extension_unit(&bytes, 1, 2, selector), Some(19));
-        assert_eq!(extension_unit(&bytes, 2, 2, selector), None);
-        assert_eq!(extension_unit(&bytes, 1, 0, selector), None);
-        assert_eq!(extension_unit(&with_extension(0), 1, 2, selector), None);
         assert_eq!(
-            extension_unit(&bytes[..bytes.len() - 1], 1, 2, selector),
+            extension_unit(&bytes, 1, 2, &VIDEO_PIPE_GUID, selector),
+            Some(19)
+        );
+        assert_eq!(
+            extension_unit(&bytes, 2, 2, &VIDEO_PIPE_GUID, selector),
+            None
+        );
+        assert_eq!(
+            extension_unit(&bytes, 1, 0, &VIDEO_PIPE_GUID, selector),
+            None
+        );
+        assert_eq!(
+            extension_unit(&with_extension(0), 1, 2, &VIDEO_PIPE_GUID, selector),
+            None
+        );
+        assert_eq!(
+            extension_unit(&bytes[..bytes.len() - 1], 1, 2, &VIDEO_PIPE_GUID, selector),
             None
         );
 
         let mut other_guid = bytes.clone();
         other_guid[collection.len() + 4] ^= 0x01;
-        assert_eq!(extension_unit(&other_guid, 1, 2, selector), None);
+        assert_eq!(
+            extension_unit(&other_guid, 1, 2, &VIDEO_PIPE_GUID, selector),
+            None
+        );
 
         let repeated = [bytes.as_slice(), &extension(20, 1 << (selector - 1))].concat();
-        assert_eq!(extension_unit(&repeated, 1, 2, selector), None);
+        assert_eq!(
+            extension_unit(&repeated, 1, 2, &VIDEO_PIPE_GUID, selector),
+            None
+        );
     }
 
     #[test]
@@ -353,11 +447,17 @@ mod tests {
         let without_stabilization = [config.as_slice(), &extension(10, 0x10)].concat();
         let with_stabilization = [config.as_slice(), &extension(10, 0x50)].concat();
         assert_eq!(
-            extension_unit(&without_stabilization, 1, 0, kind.selector()),
+            extension_unit(
+                &without_stabilization,
+                1,
+                0,
+                &VIDEO_PIPE_GUID,
+                kind.selector()
+            ),
             None
         );
         assert_eq!(
-            extension_unit(&with_stabilization, 1, 0, kind.selector()),
+            extension_unit(&with_stabilization, 1, 0, &VIDEO_PIPE_GUID, kind.selector()),
             Some(10)
         );
 

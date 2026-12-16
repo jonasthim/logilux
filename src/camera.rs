@@ -450,6 +450,29 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
         node.rdev()
     ))
 }
+pub(crate) fn firmware_supported(device: &Device) -> bool {
+    device.kind == "CAMERA" && device.usb_id == "046d:0893"
+}
+
+/// Run only in the owned camera helper.
+fn read_firmware(device: &Device, expected_usb: &str) -> Result<[u8; 4]> {
+    if !firmware_supported(device) {
+        return Err(Error::Unavailable(
+            "Camera firmware reporting is unavailable for this model".into(),
+        ));
+    }
+    let (path, file) = open_capture_node(device, false, Some(expected_usb))?;
+    let sysfs = Path::new("/sys");
+    let connection = connection_in(&file, &path, sysfs)?;
+    let version = logitech::read_streamcam_firmware(&file, &path)?;
+    if connection_in(&file, &path, sysfs)? != connection {
+        return Err(Error::Unavailable(
+            "Camera connection changed while reading firmware".into(),
+        ));
+    }
+    Ok(version)
+}
+
 /// Run only in an owned deadline-bounded child; never on the service thread.
 pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
     use control::ControlIo;
