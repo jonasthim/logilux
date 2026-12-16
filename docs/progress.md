@@ -1,3 +1,12 @@
+## Keep wheel controls available during automatic reads
+
+The Device page accepts range, pedal mode and centering spring Apply while
+an automatic device read is in progress. The worker sends the connection-bound
+adjustment after the read finishes. Copying or clearing a profile range
+edits the draft locally and can complete immediately. The native regression holds a generated
+camera read and verifies one request and the corresponding driver readback
+for each hardware adjustment. The old build lost the range Apply click.
+
 ## Publish and verify 0.62.0
 
 All six package targets passed. The nine public downloads match the tested
