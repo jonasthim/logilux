@@ -14,6 +14,9 @@ with microphone processing and one also installing firmware. Both received
 only the read-only information request. Firmware installation still blocks
 an explicit restart.
 
+The candidate client passed the same checks from a local test AppImage
+using the public 0.64.0 image's runtime and packaged audio helper.
+
 The managed-service check waits for the previous unit to finish and requires
 that it have no main process before relinquishing ownership of a removed
 installation. The hosted fixture exercises this with a temporary user,

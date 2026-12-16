@@ -2,10 +2,21 @@
 
 The development client replaces an idle service whose executable was removed,
 even when its build version and protocol match. An isolated transition from
-the public 0.64.0 archive kept its saved profile. A private service fixture
+the public 0.64.0 archive to a rebuilt test AppImage kept its saved profile.
+A private service fixture
 verified that an active microphone session requires confirmation and
 firmware installation prevents replacement.
 [Handoff verification](research/2026-12-16-unlinked-service-handoff.md).
+
+## Keep receiver queue checks within the held-read deadline
+
+A CI pairing test spent the fixture's held-read interval locating the
+confirmation button and recognizing its queued label. The simulated read
+timed out before the request-count check. The pairing and unpairing fixtures
+now locate both buttons before holding a read. They capture the queued state
+and check for zero requests before releasing the read, then recognize the
+saved frame. The final request counts and verified results remain checked.
+[Receiver fixture evidence](research/2026-12-12-lightspeed-pairing-reference.md#verify-queued-pairing-under-slow-screen-recognition).
 
 ## Queue a firmware version refresh during an automatic read
 

@@ -1,19 +1,21 @@
 {"action":"route","query":"fixture lightspeed receiver device"}
 {"action":"resize","width":940,"height":640}
 {"action":"assert_text","contains":["No paired devices reported","Pair a device"]}
-{"action":"click_text","text":"Pair a"}
+{"action":"click_text","text":"Pair a","remember_as":"open-confirmation"}
 {"action":"assert_text","contains":["15-second pairing window","Start pairing"]}
+{"action":"locate_text","text":"Start pairing","remember_as":"confirm-queued-operation"}
 {"action":"assert_ops","sequence":["PairingInventory"],"counts":{"PairingInventory":1,"PairingStart":0,"PairingCancel":0}}
 {"action":"click_text","text":"Back","region":[450,538,64,40]}
 {"action":"assert_text","contains":["Pair a device"],"absent":["Start pairing"]}
 {"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
 {"action":"connect_fixture_camera"}
 {"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
-{"action":"click_text","text":"Pair a"}
-{"action":"click_text","text":"Start pairing"}
-{"action":"assert_text","contains":["Pairing queued"],"absent":["Reading pairings"]}
+{"action":"click_last_text_target","target":"open-confirmation","hold_before_release":0.1}
+{"action":"click_last_text_target","target":"confirm-queued-operation","hold_before_release":0.1}
+{"action":"capture","path":"pairing-queued-during-read.png"}
 {"action":"assert_ops","sequence":["PairingInventory"],"counts":{"PairingStart":0}}
 {"action":"release"}
+{"action":"assert_capture_text","contains":["Pairing queued"],"absent":["Reading pairings"],"path":"pairing-queued-during-read.png"}
 {"action":"assert_text","contains":["Checking that the receiver is empty","Cancel pairing"]}
 {"action":"pairing_phase","phase":"open"}
 {"action":"assert_text","contains":["Pairing window open","Cancel pairing"]}
