@@ -275,6 +275,8 @@ lighting after focus settles, and restores the fallback values when leaving the
 linked app. Automatic HID++ controls and steering range restore only on the
 connection they changed. If that connection was replaced, an active linked
 profile can apply its saved values once the new connection is verified.
+Logilux rechecks the mouse or keyboard after the final settings reply before
+recording an automatic change.
 Logilux preserves DPI, polling rate and steering range changes made by another
 tool while the linked profile is active.
 Imported and duplicated profiles start with automatic application off.
