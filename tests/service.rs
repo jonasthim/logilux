@@ -179,13 +179,20 @@ fn cli_preserves_profiles_in_a_deep_state_directory() {
     let created = cli(&["profiles", "create", "Deep state profile"]);
     let listed = cli(&["profiles", "list"]);
     let socket_metadata = fs::symlink_metadata(&socket);
-    let stopped = cli(&["stop"]);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while socket.exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let stop = || {
+        let stopped = cli(&["stop"]);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while socket.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!socket.exists());
+        stopped
+    };
+    let stopped = stop();
+    let reopened = cli(&["profiles", "list"]);
+    let stopped_again = stop();
 
-    for output in [&created, &listed, &stopped] {
+    for output in [&created, &listed, &stopped, &reopened, &stopped_again] {
         assert!(
             output.status.success(),
             "{}",
@@ -195,10 +202,13 @@ fn cli_preserves_profiles_in_a_deep_state_directory() {
     let profiles: Vec<Profile> = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(profiles.len(), 1);
     assert_eq!(profiles[0].name, "Deep state profile");
+    let persisted: Vec<Profile> = serde_json::from_slice(&reopened.stdout).unwrap();
+    assert_eq!(persisted.len(), 1);
+    assert_eq!(persisted[0].id, profiles[0].id);
+    assert_eq!(persisted[0].name, profiles[0].name);
     let metadata = socket_metadata.unwrap();
     assert!(metadata.file_type().is_socket());
     assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
-    assert!(!socket.exists());
     assert!(state.join("profiles.db").is_file());
 }
 
@@ -270,6 +280,25 @@ fn stale_socket_recovers_but_symlink_state_is_rejected() {
     symlink(t.path(), &link).unwrap();
     assert!(Service::bind(&link).is_err());
 }
+#[test]
+fn binding_preserves_an_existing_listener() {
+    use std::os::unix::{fs::MetadataExt, net::UnixListener};
+
+    let _fixture = SERVICE_FIXTURES.lock().unwrap();
+    let state = private_temp();
+    let socket = state.path().join("service.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let before = std::fs::symlink_metadata(&socket).unwrap();
+
+    let Err(error) = Service::bind(state.path()) else {
+        panic!("Binding replaced the existing service socket");
+    };
+    assert!(error.to_string().contains("An existing service"));
+    let after = std::fs::symlink_metadata(socket).unwrap();
+    assert_eq!((after.dev(), after.ino()), (before.dev(), before.ino()));
+}
+
 #[test]
 fn oversized_and_malformed_requests_do_not_kill_service() {
     let _fixture = SERVICE_FIXTURES.lock().unwrap();

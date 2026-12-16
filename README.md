@@ -899,7 +899,8 @@ State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It
 must be owned by you with permissions `0700`. Use
 `--state-dir /absolute/private/directory` to isolate development state. The
 local service can open its socket from a nested directory even when the full
-socket path exceeds Linux's Unix socket address limit.
+socket path exceeds Linux's Unix socket address limit. Deep paths require
+access to Linux's `/proc/self/fd`.
 
 SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected

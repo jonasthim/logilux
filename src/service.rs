@@ -321,20 +321,7 @@ impl Service {
         private_state_directory(state)?;
         let lock = ServiceLock::acquire(&state.join("service.lock"))?;
         let socket = state.join("service.sock");
-        if let Ok(metadata) = fs::symlink_metadata(&socket) {
-            if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
-                return Err(Error::Unavailable(
-                    "Service socket path is occupied by another file".into(),
-                ));
-            }
-            let (address, _directory) = crate::client::upgrade::service_socket_address(&socket)?;
-            if UnixStream::connect_addr(&address).is_ok() {
-                return Err(Error::Unavailable(
-                    "An existing service is using this socket".into(),
-                ));
-            }
-            fs::remove_file(&socket)?;
-        }
+        crate::client::upgrade::remove_stale_service_socket(&socket)?;
         let store = Store::open(&state.join("profiles.db"))?;
         let mut profile_mappings = profile_mappings::ProfileMappings::default();
         profile_mappings.load(store.mapping_journal()?);

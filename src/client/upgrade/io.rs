@@ -1,10 +1,14 @@
 //! Bounded, same-user management sockets and state-file ownership.
 use crate::error::{Error, Result};
+use rustix::{
+    io::Errno,
+    net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType},
+};
 use std::{
     fs::{self, File, Metadata, OpenOptions},
     io,
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::AsRawFd,
         unix::{
             ffi::OsStrExt,
             fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -49,13 +53,17 @@ pub fn owned_socket(path: &Path) -> Result<Metadata> {
     check_owned_socket(fs::symlink_metadata(path)?)
 }
 
-pub(super) fn pin_owned_socket(path: &Path) -> Result<(File, Metadata)> {
+fn pin_socket_path(path: &Path) -> io::Result<File> {
     // Keep an unlinked socket's inode alive until the path comparison completes.
     // O_PATH only takes a filesystem reference. It does not open a connection.
-    let pin = OpenOptions::new()
+    OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)?;
+        .open(path)
+}
+
+pub(super) fn pin_owned_socket(path: &Path) -> Result<(File, Metadata)> {
+    let pin = pin_socket_path(path)?;
     let metadata = check_owned_socket(pin.metadata()?)?;
     Ok((pin, metadata))
 }
@@ -84,6 +92,73 @@ pub(crate) fn service_socket_address(path: &Path) -> Result<(SocketAddr, Option<
         }
         Err(error) => Err(error.into()),
     }
+}
+
+fn pinned_socket_address(path: &Path, pin: &File) -> io::Result<(SocketAddrUnix, bool)> {
+    match SocketAddrUnix::new(path) {
+        Ok(address) => Ok((address, false)),
+        Err(Errno::NAMETOOLONG) => Ok((SocketAddrUnix::new(descriptor_path(pin))?, true)),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn connect_once(address: &SocketAddrUnix) -> rustix::io::Result<UnixStream> {
+    let fd = net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+        None,
+    )?;
+    net::connect(&fd, address)?;
+    Ok(fd.into())
+}
+
+fn connect_failure(path: &Path, aliased: bool, error: io::Error) -> Error {
+    if aliased && error.kind() == io::ErrorKind::NotFound {
+        match fs::symlink_metadata(path) {
+            Ok(_) => {
+                return Error::Unavailable(
+                    "Cannot resolve the existing service socket through /proc/self/fd".into(),
+                );
+            }
+            Err(path_error) => return path_error.into(),
+        }
+    }
+    error.into()
+}
+
+/// Called under the instance lock, before opening the database or starting helpers.
+pub(crate) fn remove_stale_service_socket(path: &Path) -> Result<()> {
+    let pin = match pin_socket_path(path) {
+        Ok(pin) => pin,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let before = pin.metadata()?;
+    // An older daemon can leave a socket behind before setting its final mode.
+    if !before.file_type().is_socket() || before.uid() != unsafe { libc::geteuid() } {
+        return Err(Error::Unavailable(
+            "Service socket path is occupied by another file".into(),
+        ));
+    }
+    let (address, aliased) = pinned_socket_address(path, &pin)?;
+    match connect_once(&address) {
+        Ok(_) | Err(Errno::AGAIN | Errno::INPROGRESS | Errno::ALREADY) => {
+            return Err(Error::Unavailable(
+                "An existing service is using this socket".into(),
+            ));
+        }
+        Err(Errno::CONNREFUSED) => {}
+        Err(error) => return Err(connect_failure(path, aliased, error.into())),
+    }
+    let after = fs::symlink_metadata(path)?;
+    if (before.dev(), before.ino()) != (after.dev(), after.ino()) {
+        return Err(Error::Unavailable(
+            "Service socket changed while checking whether it was in use".into(),
+        ));
+    }
+    fs::remove_file(path)?;
+    Ok(())
 }
 
 fn check_owned_socket(m: Metadata) -> Result<Metadata> {
@@ -177,58 +252,17 @@ fn connect_inner(
     };
     check()?;
     let (pin, before) = pin_owned_socket(path)?;
-    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    let alias;
-    let bytes = if path.as_os_str().as_bytes().len() >= address.sun_path.len() {
-        // Resolve the long pathname through the socket's already validated inode.
-        alias = descriptor_path(&pin);
-        alias.as_os_str().as_bytes()
-    } else {
-        path.as_os_str().as_bytes()
-    };
-    if bytes.len() >= address.sun_path.len() || bytes.contains(&0) {
-        return Err(Error::Unavailable(
-            "Service socket path is too long or contains NUL".into(),
-        ));
-    }
-    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    for (out, byte) in address.sun_path.iter_mut().zip(bytes) {
-        *out = *byte as libc::c_char;
-    }
+    let (address, aliased) = pinned_socket_address(path, &pin)?;
     let stream = loop {
         check()?;
         remaining(deadline)?;
-        // SAFETY: socket returns a new owned fd or -1; the sockaddr has a valid
-        // initialized AF_UNIX address and the exact bounded pathname length.
-        let raw = unsafe {
-            libc::socket(
-                libc::AF_UNIX,
-                libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-                0,
-            )
-        };
-        if raw < 0 {
-            return Err(io::Error::last_os_error().into());
+        match connect_once(&address) {
+            Ok(stream) => break stream,
+            // A full Linux Unix socket queue returns EAGAIN. Keep the deadline
+            // and cancellation checks around retries.
+            Err(Errno::AGAIN | Errno::INTR) => pause(deadline)?,
+            Err(error) => return Err(connect_failure(path, aliased, error.into())),
         }
-        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-        let result = unsafe {
-            libc::connect(
-                fd.as_raw_fd(),
-                (&address as *const libc::sockaddr_un).cast(),
-                (std::mem::size_of::<libc::sa_family_t>() + bytes.len() + 1) as libc::socklen_t,
-            )
-        };
-        if result == 0 {
-            break UnixStream::from(fd);
-        }
-        let error = io::Error::last_os_error();
-        // Linux AF_UNIX reports a full listen backlog as EAGAIN. Retry with a
-        // fresh socket; unlike blocking connect this respects the shared bound.
-        if error.kind() == io::ErrorKind::WouldBlock || error.kind() == io::ErrorKind::Interrupted {
-            pause(deadline)?;
-            continue;
-        }
-        return Err(error.into());
     };
     check()?;
     stream.set_nonblocking(false)?;
@@ -309,4 +343,26 @@ pub fn write_until(stream: &mut UnixStream, mut bytes: &[u8], deadline: Instant)
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn alias_lookup_failure_reports_service_absence_only_if_the_path_is_gone() {
+        let state = tempfile::tempdir().unwrap();
+        let path = state.path().join("service.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+
+        let error = connect_failure(&path, true, io::ErrorKind::NotFound.into());
+        assert!(!absent(&error));
+        assert!(error.to_string().contains("/proc/self/fd"));
+
+        drop(listener);
+        fs::remove_file(&path).unwrap();
+        let error = connect_failure(&path, true, io::ErrorKind::NotFound.into());
+        assert!(absent(&error));
+    }
 }
