@@ -23,8 +23,8 @@ A private camera service fixture verified apply, baseline restoration
 before editing, a newly observed manual baseline and refusal to restore
 onto a replacement connection. Mode tests use synthetic control metadata.
 No live capture is opened by this workflow. The physical check below covers
-StreamCam brightness and focus. Other camera models and dependent exposure
-and white balance controls still need verification.
+StreamCam brightness, focus, exposure and white balance. Other camera models
+and physical replacement still need verification.
 
 Private X11 and Weston Wayland desktop tests each completed 14 commands for
 profile opt-in and 14 for the edit handoff. They verified that a pending
@@ -116,24 +116,21 @@ service protocol 33 and profile schema 11. They used control readback only,
 with brightness as the sole changed setting in these runs.
 [GitHub package preview](https://github.com/jonasthim/logilux/actions/runs/49794641244).
 
-## Physical StreamCam focus controls
+## Physical StreamCam dependent controls
 
-The same AppImage preview ran a second isolated X11 test. The idle camera
-initially reported autofocus enabled and focus 30. The test established a
-manual focus baseline of 30 and read the autofocus mode and focus value
-through V4L2 after each transition.
+Separate private X11 sessions started from a readable manual baseline for
+each control. One linked profile enabled the corresponding automatic mode.
+When focus left that profile, the service restored manual mode and the
+original manual value. A second linked profile changed the manual value by
+one step. The service restored the baseline again on focus loss.
 
-| Transition | Autofocus | Manual focus reading |
-| --- | --- | --- |
-| Test baseline | Off | 30 |
-| Linked autofocus profile becomes active | On | — |
-| Autofocus profile loses focus | Off | 30 |
-| Linked manual-focus profile becomes active | Off | 31 |
-| Manual-focus profile loses focus | Off | 30 |
-| Test restores the original camera settings | On | 30 (inactive control) |
+| Control | Automatic mode verified | Manual baseline | Linked manual value | Value restored on focus loss |
+| --- | --- | ---: | ---: | ---: |
+| Focus | Continuous autofocus | 30 | 31 | 30 |
+| Exposure time | Aperture priority | 300 | 301 | 300 |
+| White balance temperature | Automatic white balance | 5238 | 5239 | 5238 |
 
-Both profiles restored the manual baseline through the ordinary service.
-After the service stopped, test cleanup re-enabled the camera's original
-autofocus mode and verified focus 30 on the same connection. The test used
-control readback only. Dependent exposure, white balance and camera
-replacement still need physical checks.
+The checks used V4L2 control readback on the original connection. After
+each private service stopped, the test restored the camera's original
+automatic mode and confirmed its original reported value. Actual device
+replacement and outside changes during the write still need physical checks.

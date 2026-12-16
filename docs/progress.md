@@ -3063,9 +3063,10 @@ linked window became active. Both X11 and KWin Wayland restored 128 when
 the linked profile lost focus, when a persistent Desktop profile took over,
 when the Image editor acquired control and on normal shutdown. Releasing
 the editor reapplied the linked value. The test read each value from the
-camera without opening capture. A separate X11 run applied autofocus and a
-manual focus step, then restored manual focus 30 after each profile lost
-focus. Test cleanup confirmed the camera's original autofocus mode.
+camera without opening capture. Separate X11 checks applied automatic modes
+and one manual step each for focus, exposure and white balance. The service
+restored the manual baselines after focus loss. Test cleanup verified the
+camera's original modes and readings.
 [Physical camera profile evidence](research/2026-12-11-foreground-camera.md#physical-streamcam-profile-switching).
 
 ## Racing wheel driver readback
