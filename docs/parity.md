@@ -68,7 +68,6 @@ Package previews and releases validate the same built archive independently
 on Ubuntu 22.04, Ubuntu 24.04, Fedora and Arch, with a separate AppImage
 administrator check. Every target must pass before the workflow stages
 release downloads. [Release procedure](releases/README.md).
-
 The published 0.53.0 files passed digest verification, and its AppImage
 passed a generated idle and active microphone upgrade to the local 0.54.0
 candidate. [0.53.0 acceptance](research/2026-12-15-0.53.0-release-acceptance.md).
