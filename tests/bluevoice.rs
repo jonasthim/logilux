@@ -862,6 +862,58 @@ fn native_noise_band_stream_matches_a_falling_background_across_reads() {
 }
 
 #[test]
+fn native_noise_reduction_keeps_each_stereo_channel_independent() {
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 5.;
+    noise.bias = 2.;
+    noise.release = 270.;
+    noise.max_attenuation = -30.;
+    let input = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-input.f32le"
+    ));
+    let mut other: Vec<_> = input.iter().rev().map(|sample| sample * 0.33).collect();
+    other[20481..55015].fill(0.);
+    let expected_left = run(&settings, input.clone());
+    let expected_right = run(&settings, other.clone());
+    let mut interleaved: Vec<_> = input
+        .iter()
+        .zip(&other)
+        .flat_map(|(&l, &r)| [l, r])
+        .collect();
+    let mut stereo = VoiceStream::for_channels(
+        &VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        },
+        2,
+    )
+    .unwrap();
+    for block in interleaved.chunks_mut(157 * 2) {
+        stereo.process_samples(block).unwrap();
+    }
+    let (frames, remainder) = interleaved.as_chunks::<2>();
+    assert!(remainder.is_empty());
+    for (index, ([left, right], (expected_left, expected_right))) in frames
+        .iter()
+        .zip(expected_left.into_iter().zip(expected_right))
+        .enumerate()
+    {
+        assert_eq!(
+            left.to_bits(),
+            expected_left.to_bits(),
+            "left frame {index}"
+        );
+        assert_eq!(
+            right.to_bits(),
+            expected_right.to_bits(),
+            "right frame {index}"
+        );
+    }
+}
+
+#[test]
 fn noise_reduction_tracks_background_level() {
     let mut settings = disabled();
     let noise_settings = &mut settings.noise_reduction;

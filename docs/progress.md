@@ -1,3 +1,13 @@
+## Verify stereo microphone noise reduction against the native reference
+
+More than 10,000 guarded 48 kHz calls verified channel independence with
+unequal inputs and separate silence intervals. The public 0.59.0 DSP agreed
+to within 4.51 × 10⁻⁷ sample amplitude without the silence intervals. Its
+retained noise estimate changed the measured recovery after silence.
+An automated Rust regression checks both channels against the corresponding
+mono runs across irregular reads.
+[Stereo noise measurements](research/2026-12-13-native-noise-band-model.md#stereo-isolation-and-recovery-from-digital-silence).
+
 ## Make Catalogue types and product names searchable
 
 Catalogue results, details and filters use readable names such as Racing
