@@ -23,3 +23,8 @@ stopped the isolated service and confirmed that its socket was removed.
 No device was disconnected during these startup checks. Physical hotplug,
 a sleeping headset, other camera models and audio routes are outside this
 check.
+
+The public 0.64.0 AppImage repeated the startup check on X11 and Weston
+Wayland. Each run read both devices once and showed both verified badges.
+The receiver reported 31% in both public-build sessions.
+[Release acceptance](2026-12-16-0.64.0-release-acceptance.md).

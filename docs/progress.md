@@ -77,6 +77,15 @@ and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
 
+## Verify the public 0.64.0 packages and regular microphone
+
+The public downloads matched the tested GitHub Actions artifact and the
+product page served all four versioned package links. The public AppImage
+verified automatic Gear reads and physical StreamCam firmware. The public
+Debian package passed Dilla's four character effects and Off, plus private
+WirePlumber recovery with the regular capture and playback routes intact.
+[0.64.0 release acceptance](research/2026-12-16-0.64.0-release-acceptance.md).
+
 ## Read connected gear automatically on a fresh desktop launch
 
 The 0.64.0 AppImage preview opened Gear on private X11 and native Weston
