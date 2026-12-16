@@ -46,6 +46,9 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 Noise reduction shares its transform tables across microphone channels and
 sessions. The 48 kHz benchmark measured lower processing time with identical
 PCM output. [Processing measurements](docs/research/2026-12-13-noise-fft-performance.md).
+The development build keeps its learned background level through mute
+intervals with trace PCM residue, reducing the background surge on unmute.
+[Mute recovery measurements](docs/research/2026-12-16-microphone-mute-calibration.md).
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Regression tests compare the full cleanup chain for all 12 factory presets against generated 48 kHz mono reference recordings. Physical speech and complete Blue VO!CE equivalence remain open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) · [Factory preset tests](tests/fixtures/native-cleanup-presets/README.md).
 

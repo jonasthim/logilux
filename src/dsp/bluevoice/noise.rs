@@ -318,12 +318,12 @@ impl NoiseReducer {
         // filtering the tail from the high-pass stage.
         let muted = self.muted_samples == SIZE;
         let hold_estimate = muted && self.received_signal;
+        if muted {
+            self.startup.active = !hold_estimate;
+        }
         if muted && self.input.iter().all(|&sample| sample == 0.) {
             if !hold_estimate {
-                self.startup.active = true;
                 self.update_gains([-144.; BANDS]);
-            } else {
-                self.startup.active = false;
             }
             self.output.copy_from_slice(&self.overlap);
             self.overlap.fill(0.);
@@ -347,7 +347,7 @@ impl NoiseReducer {
             let levels = band_energy.map(|energy| {
                 (10. * energy.max(f64::from(f32::MIN_POSITIVE)).log10() - normalization).max(-144.)
             });
-            if self.startup.active {
+            if !muted && self.startup.active {
                 if self.startup.observe(&band_energy) {
                     // update_gains advances the copied estimates for this frame.
                     self.low_hold.values = self.startup.warm_hold.values;

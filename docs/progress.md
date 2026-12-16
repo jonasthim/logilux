@@ -433,6 +433,16 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Preserve noise calibration through near-silent mute intervals
+
+The guarded reference and 0.63.0 Rust processed recorded speech following
+a midstream mute on each channel. Changing only the mute samples from
+zero to a trace residual let the previous Rust noise estimate drift.
+The candidate holds its estimate below half a 24-bit PCM step. All 12
+digital-zero renders remain byte-identical. The residual and digital-zero
+outputs now differ by less than 0.002% RMS across the measured recovery
+windows. [Recorded mute comparison](research/2026-12-16-microphone-mute-calibration.md).
+
 ## Compare factory microphone cleanup on recorded speech
 
 All 12 factory presets processed four LibriSpeech clips in stereo. The
