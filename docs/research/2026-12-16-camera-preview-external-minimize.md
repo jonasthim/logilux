@@ -63,8 +63,8 @@ on Stop. The fixture reads the compositor's current window placement before
 clicking the preview control because Mutter can place the surface after its
 first size event.
 
-The packed AppImage passed 11 additional private Openbox X11 and Weston
-Wayland camera flows, totaling 200 commands. Discard restored the previous
+The packed AppImage passed 11 additional private X11 and Weston Wayland
+camera flows, totaling 200 commands. Discard restored the previous
 values after a held write. The tests also exercised uncertain mode replies,
 an unnoticed reconnect, visibility changes, closing while starting preview,
 and a Wayland redraw stall. They used generated video and settings and left
