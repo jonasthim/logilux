@@ -113,6 +113,11 @@ readback when the report is available. The original level mapping worked
 through the private handoff with the previous installed DSP.
 [DSP activation measurements](research/2026-12-16-pipewire-microphone-readback.md#dsp-activation-and-removal-on-stock-pipewire-162).
 
+The development microphone helper can reread the same retirement marker when
+PipeWire misses its update. Stop still waits for the matching lease receipt
+and verifies that the DSP graph is gone.
+[Recorded retirement checks](research/2026-12-16-pipewire-microphone-readback.md#recover-a-missed-retirement-notification).
+
 The virtual microphone shows component setup on early PipeWire 1.6 when
 the current session still has the previous Logilux policy loaded.
 [Older component handling](research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).

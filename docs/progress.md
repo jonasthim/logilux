@@ -64,6 +64,14 @@ starts after the public checks pass. The verifier compared every public
 0.57.0 download with the original workflow artifact without GitHub credentials.
 [Release download verification](releases/README.md#recover-publication-from-a-verified-build).
 
+## Verify microphone Stop after a lost PipeWire notification
+
+On stock Ubuntu 26.04, the helper can reread WirePlumber's retirement receipt
+when PipeWire 1.6.2 misses the update. The original core, lease and DSP checks
+still apply. Package validation now surfaces a failed Stop before attempting
+another Start.
+[Missed retirement notification verification](research/2026-12-16-pipewire-microphone-readback.md#recover-a-missed-retirement-notification).
+
 ## Verify microphone meter samples and onboard profile refreshes
 
 The private microphone fixture now generates its next sample in response to a

@@ -1207,6 +1207,8 @@ impl Session {
 
     fn verify_microphone_retirement(&mut self) -> Result<()> {
         const UNRETIRED: &str = "WirePlumber has not retired the Logilux microphone lease";
+        const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(80);
+        let mut next_snapshot = Instant::now() + SNAPSHOT_INTERVAL;
         while Instant::now() < self.deadline {
             self.watch_metadata(self.state.retirement_policy)?;
             self.sync().map_err(|error| match error {
@@ -1218,6 +1220,13 @@ impl Session {
                 && self.state.retirement_confirmed
             {
                 return Ok(());
+            }
+            let now = Instant::now();
+            if now >= next_snapshot {
+                // An older PipeWire server can miss a metadata notification.
+                // The next bind reads the stored acknowledgement on the same core.
+                self.unbind_metadata();
+                next_snapshot = now + SNAPSHOT_INTERVAL;
             }
             std::thread::sleep(Duration::from_millis(15));
         }

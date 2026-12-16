@@ -148,6 +148,31 @@ and policy. The lease recorded DSP readback, both graph-rate scenarios passed,
 and package removal removed the helper, DSP and policy. A separate 1.6.12
 run verified that the same check rejects a lease using PipeWire properties.
 
+## Recover a missed retirement notification
+
+Under contention on stock Ubuntu 26.04, WirePlumber 0.5.13 removed a direct
+microphone lease and stored the right retirement receipt. The PipeWire 1.6.2
+helper and an independent metadata subscriber missed the notification. A
+subsequent Stop could time out even after WirePlumber confirmed the lease had
+ended. PipeWire 1.6.2 can suppress delivery while a metadata subscription is
+pending, including when a disconnected subscriber leaves pending state.
+[PipeWire 1.6.2 metadata implementation](https://github.com/PipeWire/pipewire/blob/1.6.2/src/modules/module-metadata/metadata.c#L38-L54)
+· [PipeWire 1.6.12 disconnect cleanup](https://github.com/PipeWire/pipewire/blob/1.6.12/src/modules/module-metadata/metadata.c#L97-L115).
+
+The helper refreshes its subscription within the existing deadline. A new
+subscription reads the stored receipt on the original PipeWire core. The
+receipt must still match the request token and graph, and DSP activation must
+still end before cleanup succeeds. The native package check now inspects the
+Stop response before trying to start again and prints private audio logs on
+failure.
+
+The candidate helper passed the full forced and unforced graph-rate checks,
+including WirePlumber restart. Under contention, 91 of 96 focused runs
+reached Stop and all 91 reported retirement. Three complete runs restored dry
+recording after the independent subscriber saw no receipt update. Five runs
+failed during startup, and one dry-signal check missed its threshold after
+Stop succeeded. Those results leave startup and signal timing under load open.
+
 ## Chrome call on the regular microphone
 
 Chrome for Testing 156.0.8078.4 opened the default microphone before

@@ -296,7 +296,9 @@ def verify(binary, expect_virtual=False, expect_dsp_readback=False):
                 save("robot")
                 start("StartMicrophone")
                 processed()
-                request("StopMicrophone")
+                stopped = request("StopMicrophone")["voice"]
+                assert stopped["phase"] == "Stopped", ("Stop after processing at 96 kHz", stopped)
+                assert not stopped.get("in_place_meter") and stopped["peak"] == 0, stopped
 
                 graph_rate(48000)
                 save("off", bypass=True)
