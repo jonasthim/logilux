@@ -329,7 +329,9 @@ For native packages, **Restart audio session…** is available from the
 missing component message. The confirmation explains that the running audio
 session can be interrupted. After restarting, Logilux checks the previous
 devices and their default selection before prompting the user to start the
-effect and check direct routing. The notice directs the user to sound
+effect and check direct routing. If a virtual endpoint or dummy device was
+the default, the check waits for every previously observed regular device
+in that direction. The notice directs the user to sound
 settings if a device is missing or the default selection changed. The
 AppImage opens Settings so the user can check or update the staged files
 before restarting.
@@ -341,7 +343,7 @@ before restarting.
 
 ![Sound settings notice after a synthetic change of the default audio input](images/in-place-microphone/audio-default-changed.png)
 
-[Audio restart with a delayed microphone in the synthetic fixture](images/in-place-microphone/audio-restart-devices-pending.png)
+[Sound settings notice after only some of the synthetic devices return](images/in-place-microphone/audio-restart-devices-pending.png)
 
 [Synthetic AppImage microphone fallback with the Settings shortcut](images/in-place-microphone/appimage-microphone-direct-setup.png)
 
@@ -1051,10 +1053,14 @@ Synthetic setup screens: [Gear](images/v0.8.4/device-access-gear.png),
 [Settings after refreshing an installed policy](images/device-access-current.png).
 
 Settings also offers **Repair device access** to reapply an installed policy
-after deferred activation, with explicit administrator authentication. A missing HID++ ownership socket
+after deferred activation, with explicit administrator authentication. A
+deferred activation appears as a warning after setup. For HID++ ownership,
+the warning names the systemd step that failed. A missing ownership socket
 produces a setup or repair message when a tracked command is requested. If
 another account owns that connection, the message asks the user to reconnect
 the device or receiver. Both reuse the existing setup and error surfaces.
+
+![Deferred HID++ activation warning in a synthetic setup fixture](images/device-access-deferred.png)
 
 The AppImage offers **Set up direct audio** in Settings. It installs
 the bundled PipeWire and WirePlumber component for the current user

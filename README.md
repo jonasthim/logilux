@@ -230,7 +230,9 @@ configuration and restart PipeWire and WirePlumber, including PipeWire’s
 PulseAudio service if it is running. Close calls and recordings before
 confirming. Logilux waits for the previous audio devices and checks the
 default input and output. If a device is missing or the default selection
-changed, Logilux directs you to sound settings. The next effect start checks
+changed, Logilux directs you to sound settings. When a virtual endpoint or
+dummy device was the default, Logilux checks every regular device it
+detected in that direction before the restart. The next effect start checks
 whether it can use your regular device. Sign out and back in if your desktop cannot
 reload the component this way. **Remove setup** removes the files and takes
 effect after signing out and back in. If Settings reports a different system-installed audio policy,
@@ -1059,4 +1061,6 @@ Three additional PipeWire tests are opt-in and use synthetic sources only. No ve
 Gear checks the installed policy on **Refresh**. Gear and Settings also
 recheck when you return to them or refocus Logilux. Settings offers
 **Repair device access** to reapply an installed policy after deferred
-activation, with explicit administrator authentication.
+activation, with explicit administrator authentication. If systemd
+cannot reload its units, start the HID++ ownership socket, or restart
+the running ownership service, setup names that step in its warning.
