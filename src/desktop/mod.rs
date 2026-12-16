@@ -1299,9 +1299,14 @@ impl App {
                             }
                             self.send(Request::Snapshot);
                         }
-                        Response::HeadsetState { .. } => {
+                        Response::HeadsetState { state, .. } => {
                             if automatic.is_none() {
-                                self.notice = Some(("Live headset settings read".into(), false));
+                                let message = if state.diagnostics.is_empty() {
+                                    "Live headset settings read"
+                                } else {
+                                    "Some headset settings unavailable"
+                                };
+                                self.notice = Some((message.into(), false));
                             }
                             self.send(Request::Snapshot);
                         }

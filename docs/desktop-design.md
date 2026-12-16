@@ -21,6 +21,12 @@ refresh while an automatic read runs. The worker finishes the current read
 before it reads the requested device or receiver. The refresh control is
 disabled while the manual request is queued or running.
 
+Headphones retains verified settings after a partial PRO X 2 refresh. An
+unavailable battery replaces the old percentage, and **Headset read details**
+shows the diagnostic. **Use live values in draft** copies the readable
+sidetone and sleep values and is disabled when neither is available.
+[Synthetic Headphones screenshot](images/headset-partial-read.png).
+
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
 node and recorder; a failed replacement leaves current processing intact. The

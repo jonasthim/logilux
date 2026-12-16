@@ -280,7 +280,12 @@ def serve():
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
-    elif op=='ProbeDevice':result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':headset_state}}
+    elif op=='ProbeDevice':
+     state=headset_state
+     if os.environ.get('QA_MODE')=='headset_partial_read':
+      assert req['request']['data']['device_id']==headset['id']
+      state={**state,'battery':None,'diagnostics':['Battery: Invalid headset battery reply']}
+     result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':state}}
     elif op=='FirmwareVersions':
      target=req['request']['data'];assert target['connection_epoch']>0
      if target['device_id']==camera['id']:

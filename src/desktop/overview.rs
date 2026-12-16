@@ -302,18 +302,14 @@ impl App {
         self.readout(ui, d);
     }
     fn readout(&self, ui: &mut egui::Ui, d: &crate::devices::Device) {
-        let battery = self
-            .readings
-            .headsets
-            .get(&d.id)
-            .map(|h| h.battery)
-            .or_else(|| {
-                self.readings
-                    .hidpp
-                    .get(&d.id)
-                    .and_then(|h| h.battery.as_ref())
-                    .and_then(|b| b.percent)
-            });
+        let headset = self.readings.headsets.get(&d.id);
+        let battery = headset.and_then(|h| h.battery).or_else(|| {
+            self.readings
+                .hidpp
+                .get(&d.id)
+                .and_then(|h| h.battery.as_ref())
+                .and_then(|b| b.percent)
+        });
         let profile = self
             .editor
             .draft
@@ -325,9 +321,14 @@ impl App {
         if d.kind == "HEADSET" || battery.is_some() {
             entries.push((
                 "BATTERY",
-                battery
-                    .map(|v| format!("{v}%"))
-                    .unwrap_or_else(|| "Not read".into()),
+                battery.map(|v| format!("{v}%")).unwrap_or_else(|| {
+                    if headset.is_some() {
+                        "Unavailable"
+                    } else {
+                        "Not read"
+                    }
+                    .into()
+                }),
             ));
         }
         if d.kind == "CAMERA" {

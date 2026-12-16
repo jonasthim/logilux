@@ -1,0 +1,15 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"assert_text","contains":["Your gear","BATTERY 74"]}
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"assert_text","contains":["Refresh headset","Battery 74%","Sidetone 40%","Sleep 15 min"]}
+{"action":"click_text","text":"Refresh headset","hold_before_release":0.12}
+{"action":"assert_text","contains":["Sidetone 40%"],"region":[1021,443,193,21]}
+{"action":"assert_text","contains":["Sleep 15 min"],"region":[1021,464,193,21]}
+{"action":"assert_text","contains":["Battery Unavailable"],"absent":["74%"],"region":[1021,485,193,21]}
+{"action":"click_text","text":"Headset read details","region":[1022,510,211,31]}
+{"action":"assert_text","contains":["Invalid headset battery"],"region":[1039,543,197,22]}
+{"action":"capture","path":"headset-partial-read.png"}
+{"action":"click_text","text":"Onboard EQ"}
+{"action":"assert_text","contains":["Onboard equalizer","Use current gains"]}
+{"action":"assert_ops","sequence":["ProbeDevice"],"counts":{"ProbeDevice":1,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
+{"action":"quit"}

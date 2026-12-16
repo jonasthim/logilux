@@ -209,7 +209,7 @@ fn parse_feature(data: &[u8]) -> Result<Option<Feature>> {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HeadsetState {
-    pub battery: u8,
+    pub battery: Option<u8>,
     pub charging: bool,
     pub sidetone: Option<u8>,
     pub sleep_minutes: Option<u16>,
@@ -464,12 +464,25 @@ impl<T: Transport> Centurion<T> {
         }
         Ok(u16::from(data[index]))
     }
-    pub fn state(&mut self) -> Result<HeadsetState> {
-        let f = self.feature(0x0104)?;
-        let battery = self.request(f.index, 0, &[])?;
-        if battery.len() < 3 || battery[0] > 100 {
+    fn battery(&mut self) -> Result<(u8, bool)> {
+        let feature = self.feature(0x0104)?;
+        let reply = self.request(feature.index, 0, &[])?;
+        let [percent, _, status, ..] = reply.as_slice() else {
+            return Err(protocol("Invalid headset battery reply"));
+        };
+        if *percent > 100 {
             return Err(protocol("Invalid headset battery reply"));
         }
+        Ok((*percent, matches!(status, 1 | 2)))
+    }
+
+    pub fn state(&mut self) -> Result<HeadsetState> {
+        let battery = match self.battery() {
+            Err(error) if !self.healthy || matches!(error, Error::HeadsetOffline) => {
+                return Err(error);
+            }
+            result => result,
+        };
         let mut diagnostics = Vec::new();
         let sidetone = match self.sidetone() {
             Ok(value) => Some(value),
@@ -495,9 +508,19 @@ impl<T: Transport> Centurion<T> {
                 None
             }
         };
+        let (battery, charging) = match battery {
+            Ok((percent, charging)) => (Some(percent), charging),
+            Err(error) => {
+                if sidetone.is_none() && sleep_minutes.is_none() && onboard_eq.is_none() {
+                    return Err(error);
+                }
+                diagnostics.insert(0, format!("Battery: {error}"));
+                (None, false)
+            }
+        };
         Ok(HeadsetState {
-            battery: battery[0],
-            charging: matches!(battery[2], 1 | 2),
+            battery,
+            charging,
             sidetone,
             sleep_minutes,
             diagnostics,
@@ -979,52 +1002,72 @@ mod tests {
         assert!(client.transport.exchanges.is_empty());
     }
 
+    struct HeadsetReadTransport {
+        battery: [u8; 3],
+        sidetone: Option<u8>,
+        reply: Option<Vec<u8>>,
+    }
+
+    impl Transport for HeadsetReadTransport {
+        fn send(&mut self, report: &[u8]) -> Result<()> {
+            let request = payload(report)?.expect("bridge request");
+            let feature = request[5];
+            let value = match (feature, &request[7..]) {
+                (0, [0x01, 0x04]) => [3, 0, 1],
+                (0, [0x06, 0x04]) if self.sidetone.is_some() => [4, 0, 1],
+                (0, _) => [0, 0, 0], // Other headset state features are absent.
+                (3, []) => self.battery,
+                (4, []) => [1, 0, self.sidetone.expect("advertised headset sidetone")],
+                _ => panic!("expected a headset settings read"),
+            };
+            let [a, b, c] = value;
+            let response = [4, 0x10, 0, 6, 0, feature, SOFTWARE_ID, a, b, c];
+            assert!(self.reply.replace(frame(&response, 0)?.to_vec()).is_none());
+            Ok(())
+        }
+
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            Ok(self.reply.take().expect("expected headset settings reply"))
+        }
+    }
+
+    fn read_headset_fixture(battery: [u8; 3], sidetone: Option<u8>) -> Result<HeadsetState> {
+        Centurion {
+            transport: HeadsetReadTransport {
+                battery,
+                sidetone,
+                reply: None,
+            },
+            bridge: 4,
+            healthy: true,
+            operation_deadline: None,
+        }
+        .state()
+    }
+
     #[test]
     fn headset_battery_distinguishes_charging_from_charge_complete() {
-        struct BatteryTransport {
-            battery: [u8; 3],
-            reply: Option<Vec<u8>>,
-        }
-
-        impl Transport for BatteryTransport {
-            fn send(&mut self, report: &[u8]) -> Result<()> {
-                let request = payload(report)?.expect("bridge request");
-                let feature = request[5];
-                let value = match (feature, &request[7..]) {
-                    (0, [0x01, 0x04]) => [3, 0, 1],
-                    (0, _) => [0, 0, 0], // Other headset state features are absent.
-                    (3, []) => self.battery,
-                    _ => panic!("expected a battery or feature read"),
-                };
-                let [a, b, c] = value;
-                let response = [4, 0x10, 0, 6, 0, feature, SOFTWARE_ID, a, b, c];
-                assert!(self.reply.replace(frame(&response, 0)?.to_vec()).is_none());
-                Ok(())
-            }
-
-            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
-                Ok(self
-                    .reply
-                    .take()
-                    .expect("expected battery or feature reply"))
-            }
-        }
-
         for (status, charging) in [(0, false), (1, true), (2, true), (3, false)] {
             let percent = if status == 3 { 100 } else { 52 };
-            let mut client = Centurion {
-                transport: BatteryTransport {
-                    battery: [percent, percent, status],
-                    reply: None,
-                },
-                bridge: 4,
-                healthy: true,
-                operation_deadline: None,
-            };
-            let state = client.state().unwrap();
-            assert_eq!(state.battery, percent);
+            let state = read_headset_fixture([percent, percent, status], None).unwrap();
+            assert_eq!(state.battery, Some(percent));
             assert_eq!(state.charging, charging, "charge status {status}");
         }
+    }
+
+    #[test]
+    fn invalid_battery_read_does_not_discard_verified_sidetone() {
+        let state = read_headset_fixture([255, 255, 0], Some(40)).unwrap();
+        assert_eq!(state.battery, None);
+        assert!(!state.charging);
+        assert_eq!(state.sidetone, Some(40));
+        assert!(
+            state
+                .diagnostics
+                .iter()
+                .any(|message| message.contains("Invalid headset battery"))
+        );
+        assert!(read_headset_fixture([255, 255, 0], None).is_err());
     }
 
     struct Receiver {
