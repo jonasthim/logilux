@@ -134,6 +134,21 @@ read, the menu requires each discovered zone to advertise the effect. The
 encoder checks the zones again before sending a lighting command. A saved
 choice that is unavailable remains selected until the user edits it.
 
+For Apply, a zone's effect lookup ends as soon as it finds the preferred
+variant. Cycle still checks later entries for `0x03` after finding `0x15`.
+All zones must pass validation before the first write, and a full device
+read still enumerates every advertised effect. The wire fixtures include
+unused trailing descriptors and a mixed Cycle configuration.
+
+A timed two-zone receiver fixture used the 300 ms automatic profile deadline
+and generated HID++ replies 12 ms apart. Both builds included the final
+connection check. With the preferred Off effect first
+in each list, scanning five entries per zone previously wrote only one zone.
+With nine entries per zone it wrote neither. Stopping at the preferred entry
+completed both writes and the final identity check in about 253 ms in both
+cases. At 16 ms per reply the final confirmation can still exceed the
+deadline. These measurements describe the generated fixture.
+
 The 20-command desktop fixture passed on X11 and Weston Wayland. Two zones
 both offered Off and Static, with Breathing and Cycle each present on only one
 zone. The editor kept the saved Wave setting until the user replaced it. Saving
