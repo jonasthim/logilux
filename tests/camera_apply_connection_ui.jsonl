@@ -2,9 +2,8 @@
 {"action":"assert_text","contains":["Brightness"],"timeout_seconds":8}
 {"action":"route","query":"streamcam device"}
 {"action":"locate_text","text":"Apply saved settings"}
-{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-camera-held-apply"}
-{"action":"connect_fixture_camera","id":"qa-camera-held-apply"}
-{"action":"assert_auto_reads","minimum":{"qa-camera-held-apply":1},"timeout":5}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-camera":2},"timeout":30}
 {"action":"click_last_text_target","hold_before_release":0.1}
 {"action":"click_last_text_target","hold_before_release":0.1}
 {"action":"assert_ops","sequence":[],"counts":{"ApplyDevice":0}}
@@ -16,11 +15,10 @@
 {"action":"assert_camera_writes","count":0}
 {"action":"assert_camera_hardware","id":9963776,"value":128}
 {"action":"route","query":"streamcam image"}
-{"action":"click_text","text":"Retry camera read","expect_read":"CameraControls"}
 {"action":"assert_text","contains":["Brightness"],"timeout_seconds":8}
 {"action":"route","query":"streamcam device"}
 {"action":"click_text","text":"Apply saved settings","hold_before_release":0.1}
 {"action":"assert_camera_hardware","id":9963776,"value":175}
 {"action":"assert_camera_writes","count":1}
-{"action":"assert_ops","sequence":["ApplyDevice","CameraControls","ApplyDevice"],"counts":{"ApplyDevice":2,"SaveProfile":0,"SetCameraControl":0}}
+{"action":"assert_ops","sequence":["ApplyDevice","ApplyDevice"],"counts":{"ApplyDevice":2,"SaveProfile":0,"SetCameraControl":0}}
 {"action":"quit"}

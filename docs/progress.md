@@ -11,8 +11,10 @@ physical StreamCam stabilization and brightness checks.
 ## Queue saved camera settings during an automatic read
 
 The Device page accepts one **Apply saved settings** click while an automatic
-read is in flight. The queued request retains the profile revision and camera
-connection captured at the click. A generated reconnect before dispatch
+read is in flight, including a refresh of the selected camera. The queued
+request retains the profile revision and camera connection captured at the
+click. An unsuccessful read retires the camera values and requires a fresh
+read before a new Apply. A generated reconnect before dispatch
 returns the connection error and performs no write. The new read and retry
 then apply the saved value. The older build dropped the click during the same
 held-read fixture.

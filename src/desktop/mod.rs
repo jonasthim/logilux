@@ -213,8 +213,7 @@ impl App {
                 .is_some_and(|device| {
                     if device.kind == "CAMERA" {
                         self.foreground_idle()
-                            && self.readings.current_stamp(device_id).is_some()
-                            && self.readings.camera_connections.contains_key(device_id)
+                            && self.readings.camera_apply_connection(device_id).is_some()
                     } else {
                         self.pending == 0
                     }
@@ -226,7 +225,10 @@ impl App {
             device_id: device_id.into(),
             profile_id,
             expected_revision,
-            camera_connection: self.readings.camera_connections.get(device_id).cloned(),
+            camera_connection: self
+                .readings
+                .camera_apply_connection(device_id)
+                .map(str::to_owned),
         });
     }
 
