@@ -814,7 +814,10 @@ The page reads the pairings when it opens and after the receiver reconnects.
 Each record shows the stored slot, the available name or reported device
 type, and its wireless product ID. An empty inventory reports **No paired
 devices reported**. A failed read clears the old records. Use **Refresh
-pairings** to reread or retry.
+pairings** to reread or retry. Pair and Unpair remain available while an
+existing automatic read finishes. The confirmation waits behind that read
+before the service checks the receiver. New automatic reads wait while the
+confirmation is visible or a pairing operation is active.
 
 An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
 opening the 15-second window. Put the device into LIGHTSPEED pairing mode when

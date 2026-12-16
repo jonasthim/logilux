@@ -332,6 +332,14 @@ impl App {
             .is_some_and(|progress| progress.phase.active())
     }
 
+    fn pairing_active(&self) -> bool {
+        self.editor
+            .snapshot
+            .pairing
+            .as_ref()
+            .is_some_and(|progress| progress.phase.active())
+    }
+
     fn poll_pairing(&mut self, ctx: &egui::Context) {
         let Some(job_id) = self
             .editor
@@ -1322,12 +1330,13 @@ impl App {
             })
             .collect();
         self.automatic.reconcile(&states, now);
-        // Keep the worker free during the macro countdown and the firmware
-        // confirmation gesture. A background read can disable the buttons.
+        // Keep the worker free for confirmations and time-sensitive commands.
         if self.pending > 0
             || self.scheduled_macro.is_some()
             || self.reviewing_firmware_update()
             || self.firmware_install_active()
+            || self.reviewing_pairing()
+            || self.pairing_active()
         {
             return;
         }
