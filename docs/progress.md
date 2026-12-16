@@ -1,3 +1,11 @@
+## Publish and verify 0.60.0
+
+All six package jobs and the public download check passed. The stable Debian
+package kept an active recording on its regular input through the 0.59.0
+upgrade, and the same recorder picked up the new service's effects. The
+product page resolved all four download buttons to 0.60.0.
+[0.60.0 release acceptance](research/2026-12-16-0.60.0-release-acceptance.md).
+
 ## Rehearse the 0.60.0 package upgrade
 
 On Ubuntu 26.04, the active 0.59.0 service kept Robot on the same regular
