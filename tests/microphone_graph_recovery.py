@@ -7,10 +7,12 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from in_place_audio import capture_command, command, endpoints, node_record, running_client
@@ -133,7 +135,28 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         wait_for(lambda: routes() == original_routes, "The unforced fixture did not restore its private routes")
 
 
-def verify(binary, expect_virtual=False, expect_dsp_readback=False):
+def stop_with_delayed_retirement(request, runtime):
+    pid = int(os.environ["LOGILUX_PRIVATE_WP_PID"])
+    environment = (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
+    assert f"PIPEWIRE_RUNTIME_DIR={runtime}".encode() in environment
+    delay = 1.85
+    resume = threading.Timer(delay, os.kill, args=(pid, signal.SIGCONT))
+    os.kill(pid, signal.SIGSTOP)
+    started = time.monotonic()
+    try:
+        resume.start()
+        status = request("StopMicrophone")["voice"]
+        elapsed = time.monotonic() - started
+        assert status["phase"] == "Stopped", ("Stop while WirePlumber was delayed", status)
+        assert delay <= elapsed < 4, (elapsed, status)
+        print(json.dumps({"delayed_retirement_seconds": round(elapsed, 3), "phase": status["phase"]}))
+        return status
+    finally:
+        resume.cancel()
+        os.kill(pid, signal.SIGCONT)
+
+
+def verify(binary, expect_virtual=False, expect_dsp_readback=False, delay_stop_retirement=False):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
@@ -296,7 +319,12 @@ def verify(binary, expect_virtual=False, expect_dsp_readback=False):
                 save("robot")
                 start("StartMicrophone")
                 processed()
-                stopped = request("StopMicrophone")["voice"]
+                if delay_stop_retirement:
+                    stopped = stop_with_delayed_retirement(request, runtime)
+                    dry()
+                    assert lease_instance(source) is None
+                else:
+                    stopped = request("StopMicrophone")["voice"]
                 assert stopped["phase"] == "Stopped", ("Stop after processing at 96 kHz", stopped)
                 assert not stopped.get("in_place_meter") and stopped["peak"] == 0, stopped
 
@@ -406,5 +434,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--expect-virtual", action="store_true")
     mode.add_argument("--expect-dsp-readback", action="store_true")
+    parser.add_argument("--delay-stop-retirement", action="store_true")
     args = parser.parse_args()
-    verify(args.binary.resolve(), args.expect_virtual, args.expect_dsp_readback)
+    verify(args.binary.resolve(), args.expect_virtual, args.expect_dsp_readback, args.delay_stop_retirement)
