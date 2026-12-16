@@ -286,6 +286,16 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Verify stereo microphone noise reduction against the native reference
+
+More than 10,000 guarded 48 kHz calls verified channel independence with
+unequal inputs and separate silence intervals. The public 0.59.0 DSP agreed
+to within 4.51 × 10⁻⁷ sample amplitude without the silence intervals. Its
+retained noise estimate changed the measured recovery after silence.
+An automated Rust regression checks both channels against the corresponding
+mono runs across irregular reads.
+[Stereo noise measurements](research/2026-12-13-native-noise-band-model.md#stereo-isolation-and-recovery-from-digital-silence).
+
 ## Link stereo de-popping and de-essing across channels
 
 Guarded 48 kHz reference captures showed that changing either input
@@ -424,6 +434,15 @@ The private cleanup test queues Start with the identity it observed before
 pausing WirePlumber. It verifies the service's cleanup refusal while the
 microphone stays active.
 [Headphones reconnect behavior](desktop-design.md#headphones-09-candidate).
+
+## Verify App ID profiles with Proton Windows windows
+
+The published 0.59.0 service matched two copies of one generated Windows
+executable to different App IDs on private X11 and native KWin Wayland
+desktops. KWin also followed the executable-linked profile when a native
+terminal took focus. The persistent profile remained in control when set. Restart recovered the focused
+profile, and closing the last Proton window restored the manual selection.
+[Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops).
 
 ## Keep KWin focus profiles tied to the observed process
 
