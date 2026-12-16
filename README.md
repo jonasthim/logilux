@@ -647,8 +647,9 @@ be entered and saved again for the newly identified camera. Discovery can list a
 **Retry camera read** or **Refresh controls** retries a read and reports an error if no unique capture
 node can be used. This does not establish physical acceptance of every catalogue model.
 **Apply saved settings** uses the camera connection from the latest verified
-controls read. If the camera reconnects before Apply reaches it, read the
-controls again and retry.
+controls read. A click during an automatic read queues one Apply for when
+the read finishes, including when Logilux is refreshing that camera. If the
+camera reconnects while Apply is waiting, refresh the controls and retry.
 If the driver reports a control but its current value cannot be read, Image
 marks it **Value unreadable**. **Refresh controls** retries the read. **Use
 defaults** adjusts controls with a readable baseline so Discard can restore them.

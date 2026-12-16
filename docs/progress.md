@@ -17,6 +17,17 @@ and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
 
+## Queue saved camera settings during an automatic read
+
+The Device page accepts one **Apply saved settings** click while an automatic
+read is in flight, including a refresh of the selected camera. The queued
+request retains the profile revision and camera connection captured at the
+click. An unsuccessful read retires the camera values and requires a fresh
+read before a new Apply. A generated reconnect before dispatch
+returns the connection error and performs no write. The new read and retry
+then apply the saved value. The older build dropped the click during the same
+held-read fixture.
+
 ## Verify StreamCam controls during a physical preview
 
 The checksum-verified 0.62.0 package preview switched stabilization on and
