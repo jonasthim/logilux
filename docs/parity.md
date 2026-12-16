@@ -13,6 +13,12 @@ and direct playback and microphone upgrade checks. The GitHub preview
 also read the powered PRO X 2 controls and firmware.
 [0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
 
+The Arch release workflow exercises application profiles with the installed
+executable and a private KWin Wayland desktop. A locally built 0.63.0 recipe
+passed executable and Steam profile selection, persistent override, fallback
+and service and compositor restart. The test uses generated clients.
+[Package check](releases/README.md#creating-a-release).
+
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
 | Audio stack compatibility | Published 0.9.0; generated audio on two stacks, packages on four distributions | Native playback, capture and virtual microphone are integrated; live publication adapts to forced server quanta within 64KiB. The virtual microphone uses low automatic routing priority and stays selectable by name. Ten helper and seventeen application cases pass on current PipeWire and Ubuntu 22.04, including measured PCM, stable Restart, failure/Stop and exact legacy recovery. Corrected package CI and public-file verification pass; the published app/helper bytes equal the accepted packaged pair. Physical acceptance remains open. [Audio evidence](research/2026-12-09-native-voice-source-integration-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
