@@ -75,6 +75,19 @@ impl ControlReply {
                 ));
             }
         }
+        if let Adjustment::Uncertain {
+            before: Some(controls),
+            ..
+        } = &self.outcome
+            && (!valid_metadata(controls)
+                || !controls
+                    .iter()
+                    .any(|c| c.id == command.id && c.current == Some(command.expected_current)))
+        {
+            return Err(Error::Protocol(
+                "Camera helper reply did not verify the pre-write control values".into(),
+            ));
+        }
         Ok(())
     }
 }

@@ -132,7 +132,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.56.0 download verification](docs/research/2026-12-15-0.56.0-release-acceptance.md#stable-packages-and-downloads)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.57.0 download verification](docs/research/2026-12-16-0.57.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -622,6 +622,12 @@ defaults** adjusts controls with a readable baseline so Discard can restore them
 If a mode would change a manual setting whose current value is unreadable,
 Image asks you to refresh that setting before changing the mode.
 
+After an unconfirmed camera mode change, choose **Retry camera read** before
+using **Discard**. If the camera returns all previously stable writable values
+after the mode is restored, Discard completes. If a value still differs or the
+original values could not be verified, Logilux keeps the draft and reports the
+incomplete restoration.
+
 Supported BRIO webcams that report the expected Logitech extension show
 **Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
 The setting follows the same live edit and Discard workflow as other camera
@@ -632,7 +638,7 @@ sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
 workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
-The development build also shows **Image stabilization** for a StreamCam
+Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
 zoom change the camera reported during the edit.
 
