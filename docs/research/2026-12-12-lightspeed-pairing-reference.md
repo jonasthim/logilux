@@ -277,3 +277,21 @@ request clears the queued status. At the minimum window size, the X11 and
 Wayland fixtures hold a synthetic camera read while confirming Pair and
 Unpair. They check the queued action and one matching request after the
 read finishes. Physical pairing is still unverified.
+
+## Verify queued pairing under slow screen recognition
+
+A hosted X11 test of receiver pairing timed out its simulated 15-second
+camera read while locating the confirmation button. The app sent the queued
+pairing request when the held read failed, before the fixture checked the
+request count. The local negative control injected eight seconds into each
+OCR call made while the fixture held the read and reproduced the timeout.
+
+The revised Pair and Unpair cases use the actual button positions found
+before holding the camera read. While it is still held, each case clicks
+those positions, captures the queued screen and checks that no pairing or
+unpairing request has been sent. It releases the read before recognizing
+the captured screen. The test still checks the exact request counts and
+final simulated receiver results. Both private X11 and Weston Wayland
+passed the revised cases with the same delay injection armed. Pair ran 40
+commands and Unpair ran 26 on each backend. These scenarios use simulated
+receivers and send no physical pairing commands.
