@@ -518,6 +518,8 @@ restore the last applied curve on the same output. **Stop EQ** cancels the
 attempt. If your headset reconnects and the output changes, stop the old EQ
 session and choose **Start EQ** on the current output. A queued Start checks
 that the selected output is still the one shown when you clicked.
+**Start EQ** and **Update EQ** can queue while a background device read
+finishes. Save the profile first and wait for any pending profile writes.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
 reports the timeout. After the route closes, use **Start EQ** to try again.

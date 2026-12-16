@@ -482,8 +482,9 @@ impl App {
             )
     }
     pub(super) fn playback_intent(&self) -> std::result::Result<Pending, String> {
+        // The serial worker can finish a background read before the EQ command.
         if !self.connected
-            || self.pending > 0
+            || self.pending > usize::from(self.automatic.in_flight())
             || self.playback_ui.pending.is_some()
             || self.copy_save.is_some()
             || self.modal_open()
@@ -735,6 +736,34 @@ mod tests {
             Pending::Start { sink, .. } => assert_eq!(sink, "own-output"),
             _ => panic!("expected a start intent"),
         }
+    }
+    #[test]
+    fn playback_intent_accepts_a_background_read_and_waits_for_a_pending_save() {
+        let (mut a, _requests, _, _state) = app();
+        let now = std::time::Instant::now();
+        a.automatic.reconcile(
+            &[crate::desktop::automatic::ReadState {
+                id: "camera".into(),
+                epoch: 1,
+                stamp: None,
+            }],
+            now,
+        );
+        let read = a.automatic.next(None, now).unwrap();
+        a.send(Request::AutomaticReadDevice {
+            device_id: read.id,
+            connection_epoch: read.epoch,
+        });
+        assert!(matches!(a.playback_intent(), Ok(Pending::Start { .. })));
+        a.editor.snapshot.playback = status(&a, 1, [0.; 10]);
+        assert!(matches!(a.playback_intent(), Ok(Pending::Update { .. })));
+
+        let profile = a.editor.draft.clone().unwrap();
+        a.send(Request::SaveProfile {
+            expected_revision: profile.revision,
+            profile,
+        });
+        assert!(a.playback_intent().is_err());
     }
     #[test]
     fn a_headset_never_starts_on_another_devices_named_output() {

@@ -19,7 +19,12 @@
 {"action":"assert_ops","sequence":[],"counts":{"UpdatePlaybackEq":0}}
 {"action":"click_text","text":"Stop EQ"}
 {"action":"assert_playback","phase":"Stopped"}
-{"action":"click_text","text":"Start EQ"}
+{"action":"locate_text","text":"Start EQ"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":5}
+{"action":"click_last_text_target"}
+{"action":"release"}
 {"action":"assert_playback","phase":"Running","revision":3,"layout":"Surround71","output":"logilux_headphones_fixture","requests":[{"op":"StartPlaybackEq","count":2,"surround_outputs":["LogiluxHeadphones","LogiluxHeadphones"]}]}
 {"action":"click_text","text":"Stop EQ"}
 {"action":"assert_playback","phase":"Stopped"}

@@ -79,6 +79,11 @@ replacement at the end of the command clears the old control record without
 scheduling a fallback write. Physical receiver switching remains open.
 [HID++ profile acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
 
+Playback EQ Start and Update can queue behind a read-only automatic device
+check. The native surround fixture holds a camera read and verifies the
+next saved 7.1 start after the service returns. Pending profile writes
+still gate both EQ actions.
+
 The published 0.53.0 files passed digest verification, and its AppImage
 passed a generated idle and active microphone upgrade to the local 0.54.0
 candidate. [0.53.0 acceptance](research/2026-12-15-0.53.0-release-acceptance.md).
