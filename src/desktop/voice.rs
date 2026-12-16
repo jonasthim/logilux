@@ -508,10 +508,8 @@ impl App {
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
                 let saved_revision = self.microphone_saved_revision(profile_id, device_id);
                 let can_start = !running
-                    && !self.mic_start_pending
-                    && !self.editor.dirty
+                    && !self.microphone_start_blocked()
                     && !*changed
-                    && self.pending == 0
                     && saved_revision.is_some()
                     && self.microphone_input_available();
                 let start = if can_start {
