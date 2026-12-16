@@ -1,3 +1,12 @@
+## Verify App ID profiles with Proton Windows windows
+
+The published 0.59.0 service matched two copies of one generated Windows
+executable to different App IDs on private X11 and native KWin Wayland
+desktops. KWin also followed the executable-linked profile when a native
+terminal took focus. The persistent profile remained in control when set. Restart recovered the focused
+profile, and closing the last Proton window restored the manual selection.
+[Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops).
+
 ## Make Catalogue types and product names searchable
 
 Catalogue results, details and filters use readable names such as Racing
