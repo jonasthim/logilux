@@ -18,6 +18,16 @@ service upgrade and recovered 720p preview after incomplete MJPEG frames on
 two disposable CachyOS guests.
 [0.56.0 release acceptance](research/2026-12-15-0.56.0-release-acceptance.md).
 
+## Publish and verify 0.57.0
+
+All five package jobs passed against the original build after retrying Arch
+and AppImage administrator setup. All nine public downloads matched their
+published digests and the tested artifact. The AppImage passed normal FUSE
+launch and cleanup, plus seven pointer-driven resize checks on each desktop.
+The GitHub Pages product site through Pangolin resolved its four download
+buttons to the public 0.57.0 assets.
+[0.57.0 release acceptance](research/2026-12-16-0.57.0-release-acceptance.md).
+
 ## Verify microphone meter samples and onboard profile refreshes
 
 The private microphone fixture now generates its next sample in response to a
