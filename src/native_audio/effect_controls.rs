@@ -952,6 +952,13 @@ struct CaptureLinkState {
     removed: bool,
 }
 
+impl CaptureLinkState {
+    fn active_destination_for(&self, link: Option<&CaptureLink>, serial: u64) -> Option<u32> {
+        link.filter(|link| link.serial == serial)?;
+        self.active_destination
+    }
+}
+
 struct CaptureLinkBinding {
     proxy: *mut pw::pw_proxy,
     hook: Box<spa::spa_hook>,
@@ -1175,11 +1182,10 @@ impl Session {
                 .capture_bindings
                 .iter()
                 .any(|(&(id, serial), binding)| {
-                    self.state
-                        .capture_links
-                        .get(&id)
-                        .is_some_and(|link| link.serial == serial)
-                        && binding.state.active_destination.is_some_and(|destination| {
+                    binding
+                        .state
+                        .active_destination_for(self.state.capture_links.get(&id), serial)
+                        .is_some_and(|destination| {
                             !self.state.setup_capture_nodes.contains(&destination)
                         })
                 })
@@ -2442,6 +2448,46 @@ mod tests {
         assert_eq!(clock.effective_rate(), Some(48000));
         assert_ne!(clock.generation, initial);
         assert_ne!(clock.generation, forced);
+    }
+
+    #[test]
+    fn reused_link_id_ignores_the_previous_binding_while_awaiting_removal() {
+        let global_id = 42;
+        let selected_source = 11;
+        let original = CaptureLink {
+            source: selected_source,
+            version: 3,
+            serial: 100,
+        };
+        let mut links = HashMap::from([(global_id, original)]);
+        let existing = CaptureLinkState {
+            source: selected_source,
+            active_destination: Some(20),
+            removed: false,
+        };
+        assert_eq!(
+            existing.active_destination_for(links.get(&global_id), original.serial),
+            Some(20)
+        );
+
+        let replacement = CaptureLink {
+            serial: 101,
+            ..original
+        };
+        links.insert(global_id, replacement);
+        // PipeWire has announced the replacement before acknowledging removal of the old proxy.
+        assert_eq!(
+            existing.active_destination_for(links.get(&global_id), original.serial),
+            None
+        );
+        let current = CaptureLinkState {
+            active_destination: Some(21),
+            ..existing
+        };
+        assert_eq!(
+            current.active_destination_for(links.get(&global_id), replacement.serial),
+            Some(21)
+        );
     }
 
     #[test]

@@ -162,7 +162,9 @@ The helper now holds each capture-link proxy until the server reports its
 removal. Graph activity uses the current link serial and ignores activity
 from a removed proxy. This keeps errors from outstanding observation requests
 attributed to their own proxy. The original source and graph checks remain
-part of direct processing.
+part of direct processing. A deterministic test replaces a link at the same
+PipeWire global ID with a new serial while the old binding is still active.
+Only the replacement binding contributes to activity.
 
 The candidate passed the complete stock Ubuntu 26.04 graph suite with the
 retirement receipt fix, including WirePlumber restart and recovery on the
