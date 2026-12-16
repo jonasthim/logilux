@@ -250,7 +250,10 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             if let Some(parent_id) = device.hidpp.as_ref().and_then(|a| a.parent_id.as_ref())
                 && ui
-                    .add_enabled(self.pending == 0, egui::Button::new("Rescan receiver"))
+                    .add_enabled(
+                        self.can_refresh_device(),
+                        egui::Button::new("Rescan receiver"),
+                    )
                     .clicked()
             {
                 self.send(Request::ProbeDevice {
@@ -258,7 +261,10 @@ impl App {
                 });
             }
             if ui
-                .add_enabled(self.pending == 0, egui::Button::new("Read live settings"))
+                .add_enabled(
+                    self.can_refresh_device(),
+                    egui::Button::new("Read live settings"),
+                )
                 .clicked()
             {
                 self.send(Request::ProbeDevice {

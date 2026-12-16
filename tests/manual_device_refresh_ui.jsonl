@@ -1,0 +1,25 @@
+{"action":"route","query":"streamcam image"}
+{"action":"assert_text","contains":["Brightness"],"timeout_seconds":6}
+{"action":"locate_text","text":"Refresh controls"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-background-camera"}
+{"action":"connect_fixture_camera","id":"qa-background-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":15}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"assert_ops","sequence":[],"counts":{"CameraControls":0}}
+{"action":"release"}
+{"action":"assert_text","contains":["Camera controls read"],"timeout_seconds":6}
+{"action":"assert_ops","sequence":["CameraControls"],"counts":{"CameraControls":1,"ApplyDevice":0,"SetCameraControl":0,"SetHostControl":0}}
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"assert_text","contains":["Playback EQ"],"timeout_seconds":6}
+{"action":"locate_text","text":"Refresh headset"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-headset-refresh-camera"}
+{"action":"connect_fixture_camera","id":"qa-headset-refresh-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-headset-refresh-camera":1},"timeout":15}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"assert_ops","sequence":["CameraControls"],"counts":{"CameraControls":1,"ProbeDevice":0}}
+{"action":"release"}
+{"action":"assert_text","contains":["Live headset settings read"],"timeout_seconds":6}
+{"action":"assert_ops","sequence":["CameraControls","ProbeDevice"],"counts":{"CameraControls":1,"ProbeDevice":1,"ApplyDevice":0,"SetCameraControl":0,"SetHostControl":0},"device_requests":{"CameraControls":["qa-camera"],"ProbeDevice":["qa-headset"]}}
+{"action":"quit"}

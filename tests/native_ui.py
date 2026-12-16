@@ -849,6 +849,9 @@ try:
    if 'volume_requests' in command:
     actual=[row['data'] for row in request_details if row['op']=='SetAudioVolume']
     assert actual==command['volume_requests'],actual
+   for op,devices in command.get('device_requests',{}).items():
+    actual=[row['data']['device_id'] for row in request_details if row['op']==op]
+    assert actual==devices,(op,devices,actual)
    for assertion, operation in [('voice_start_source','StartMicrophone'),('voice_restart_source','RestartMicrophone')]:
     if assertion in command:
      source=[row['data']['source'] for row in request_details if row['op']==operation][-1]

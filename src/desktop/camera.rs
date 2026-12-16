@@ -160,7 +160,7 @@ impl App {
                 "Retry camera read"
             };
             if ui
-                .add_enabled(self.pending == 0, egui::Button::new(read_action))
+                .add_enabled(self.can_refresh_device(), egui::Button::new(read_action))
                 .clicked()
             {
                 self.read_device(d);
@@ -234,7 +234,7 @@ impl App {
                         .color(MUTED),
                     );
                 }
-                if widgets::action(ui, self.pending == 0, "Retry camera read").clicked() {
+                if widgets::action(ui, self.can_refresh_device(), "Retry camera read").clicked() {
                     self.read_device(d);
                 }
             });

@@ -22,8 +22,9 @@ can interrupt automatic restoration.
 A private camera service fixture verified apply, baseline restoration
 before editing, a newly observed manual baseline and refusal to restore
 onto a replacement connection. Mode tests use synthetic control metadata.
-No live capture is opened by this workflow. Physical camera acceptance
-and library-wide camera behavior remain open.
+No live capture is opened by this workflow. The physical check below covers
+StreamCam brightness, focus, exposure and white balance. Other camera models
+and physical replacement still need verification.
 
 Private X11 and Weston Wayland desktop tests each completed 14 commands for
 profile opt-in and 14 for the edit handoff. They verified that a pending
@@ -85,6 +86,56 @@ requires a verified baseline or a mode change confirmed by the current
 batch. A stable read-only mode can serve as the baseline. A driver that
 exposes only the manual setting can still apply that setting. The same
 changed manual baseline still prevents a restoration attempt.
+
+## Physical StreamCam profile switching
+
+The checksum-verified 0.64.0 AppImage preview built from
+`cf7b56e25252060ea4db333163c81b34b3569591` ran its normal device service
+in separate private X11 and KWin 6.8.4 Wayland desktops. Each service
+started with its own profile database. A profile linked to a test window
+saved one setting for a physical StreamCam (`046d:0893`), raising brightness
+by one driver step from 128 to 129. The test read the value directly through
+V4L2 after every transition and checked the original USB connection before
+each measurement.
+
+| Transition | X11 | KWin Wayland |
+| --- | ---: | ---: |
+| Initial value | 128 | 128 |
+| Linked window becomes active | 129 | 129 |
+| Linked window loses focus on X11 or exits on Wayland | 128 | 128 |
+| Linked application becomes active again | 129 | 129 |
+| Desktop profile is made persistent | 128 | 128 |
+| Persistent override is cleared | 129 | 129 |
+| The service grants the Image editor reservation | 128 | 128 |
+| The editor reservation is released | 129 | 129 |
+| Service shuts down normally | 128 | 128 |
+
+The test requested and released the reservation through the same service
+command the Image page uses. The service acknowledged the reservation
+after restoring the baseline and reapplied the linked value on release.
+Normal shutdown restored the baseline on both desktops. The checks used
+service protocol 33 and profile schema 11. They used control readback only,
+with brightness as the sole changed setting in these runs.
+[GitHub package preview](https://github.com/jonasthim/logilux/actions/runs/49794641244).
+
+## Physical StreamCam dependent controls
+
+Separate private X11 sessions started from a readable manual baseline for
+each control. One linked profile enabled the corresponding automatic mode.
+When focus left that profile, the service restored manual mode and the
+original manual value. A second linked profile changed the manual value by
+one step. The service restored the baseline again on focus loss.
+
+| Control | Automatic mode verified | Manual baseline | Linked manual value | Value restored on focus loss |
+| --- | --- | ---: | ---: | ---: |
+| Focus | Continuous autofocus | 30 | 31 | 30 |
+| Exposure time | Aperture priority | 300 | 301 | 300 |
+| White balance temperature | Automatic white balance | 5238 | 5239 | 5238 |
+
+The checks used V4L2 control readback on the original connection. After
+each private service stopped, the test restored the camera's original
+automatic mode and confirmed its original reported value. Actual device
+replacement and outside changes during the write still need physical checks.
 
 ## Restore settings independently after an outside edit
 

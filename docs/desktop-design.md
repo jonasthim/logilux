@@ -16,6 +16,11 @@ inventory read. A connect or disconnect during an automatic read invalidates
 queued device adjustments until inventory refresh. Playback Stop stays
 available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
 
+The Overview, Image, Headphones and HID++ device controls accept one manual
+refresh while an automatic read runs. The worker finishes the current read
+before it reads the requested device or receiver. The refresh control is
+disabled while the manual request is queued or running.
+
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source
 node and recorder; a failed replacement leaves current processing intact. The
