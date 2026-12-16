@@ -1219,6 +1219,15 @@ installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
+## Retry Ubuntu audio-builder package acquisition
+
+The release package preview failed while Ubuntu's mirror served an index
+whose size differed from the signed metadata. The Ubuntu audio builders
+now use the existing bounded index and package-download retry helper.
+A controlled APT status-100 check verified that each acquisition phase
+retried and final installation ran once.
+[Hosted build failure](https://github.com/jonasthim/logilux/actions/runs/49846689911/job/153594609751).
+
 ## Give each package validation target its own release job
 
 The package workflow archives the exact candidate and compiled test fixtures

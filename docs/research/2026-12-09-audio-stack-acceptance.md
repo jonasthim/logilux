@@ -135,7 +135,7 @@ The image build needs network access; the test container does not. Run from the
 repository root, using an existing populated Cargo registry cache:
 
 ```sh
-podman --storage-driver=vfs build -t localhost/logilux-audio-ubuntu22-qa:20261209 -f tests/containers/audio-ubuntu22.Containerfile tests/containers
+podman --storage-driver=vfs build -t localhost/logilux-audio-ubuntu22-qa:20261209 -f tests/containers/audio-ubuntu22.Containerfile scripts
 QA_AUDIO_OUT="$PWD/target/headphones-audio-matrix/ubuntu22"
 QA_RUST_SYSROOT="$(rustc --print sysroot)"
 QA_CARGO_REGISTRY="${CARGO_HOME:-$HOME/.cargo}/registry"
