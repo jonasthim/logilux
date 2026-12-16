@@ -544,6 +544,9 @@ elif args[0] == 'run':
     assert '--pull=never' in args and args[-2:] == ['bash', '-exs']
     script = sys.stdin.read()
     assert '/source/tests/' in script
+    extracts_reference = any(line.strip() == 'extract_appimage_reference' for line in script.splitlines())
+    assert extracts_reference == (args[-3] != 'ubuntu:26.04'), args
+    assert '/packages/Logilux.AppDir' not in script
     if args[-3] == 'ubuntu:26.04':
         assert '--installed-wireplumber-eq-leases' in script
         assert 'microphone_graph_recovery.py /usr/bin/logilux --expect-dsp-readback' in script

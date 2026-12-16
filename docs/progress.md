@@ -1,3 +1,11 @@
+## Check native package files against the release AppImage
+
+Package checks now extract the checksummed AppImage inside each disposable
+container that needs its files. The validation bundle omits the unpacked build
+directory. Rebundling the hosted 0.65.0 preview kept every release checksum and
+reduced the validation archive by 56 MB before compression and 21 MB with gzip.
+[Package verification](releases/README.md#creating-a-release).
+
 ## Report which device-access activation step failed
 
 The development installer reports whether systemd could not reload its
