@@ -133,10 +133,85 @@ The unprivileged Rust test sent 36 write reports per run, restored the
 whole backup exactly and removed the fixture on exit. The runner requires
 the verification message, so a binary that runs no matching test fails
 even if its process exits successfully. The existing assignment-read
-guest test also passed with the updated runner. The app
-still offers editing and backup export. A physical mouse write is still
-required before enabling Apply.
+guest test also passed with the updated runner. The published app offers
+editing and backup export. Physical mouse verification is required before
+publishing Apply.
 [Published protocol transaction](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/src/drivers/logitech/hidpp.ts#L1969-L1989).
+
+## Apply through the device service
+
+The draft uses service protocol 33 for approvals and write requests. Reopen
+the desktop to replace an older idle service before using these controls.
+Saved profiles keep schema 11.
+
+The development branch connects the editor to the service on a directly
+connected USB `046d:c09b` PRO X Superlight 2 with the supported format-7
+geometry. A fresh, checksum-verified read grants a one-use approval for that
+connection and backup. A disabled slot with a known, different current slot
+can be selected for writing. The app names the mouse and slot in its
+confirmation. Cancel leaves the draft in the editor. Other layouts can still
+be read, and editable layouts retain draft export.
+
+The service compares the live directory, selected slot, connection and
+whole target sector before Begin. If those checks use up the preparation
+window, the service returns without sending Begin. A separate window gives
+the write and readback time to finish. It verifies the complete edited sector and
+unchanged directory after Commit. A draft matching the stored records sends
+no writes. The app does not change the selected slot or the onboard directory.
+Before Begin the service persists a pending record in the local state database.
+An unconfirmed write withholds new approvals for the same physical USB
+enumeration, even if the daemon restarts or the HID interface is rebound.
+Unplug and reconnect the mouse, then obtain a new checksum-verified backup
+before another attempt. The record protects attempts using this service state.
+Keep other tools idle during the write.
+
+The native synthetic fixture on X11 and Wayland cancelled one confirmation
+without a request and sent one matching request after explicit confirmation.
+Isolated CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 5.15.0 guests used an
+emulated UHID mouse, Linux hidraw and the normal Unix socket service. The
+service changed a disabled profile, read the whole sector back, rejected a
+replayed approval and restored the original backup. After the emulator
+withheld the Begin reply, a new service process with the same database
+allowed a verified backup and rejected a second write on that connection.
+Replacing the HID child or hiding the USB device address kept the gate
+closed. Replacing the USB parent allowed a fresh approval from a verified
+read. The Rust fixture checked that expired preparation sends no flash
+requests. Each guest saw exactly 73 write reports across the low-level and service
+checks, including one unanswered Begin. Physical flash and the resulting
+button behavior still require acceptance on the supported mouse.
+
+After updating the draft to protocol 33, the synthetic X11 and Weston
+fixtures again verified Cancel and one confirmed write request. The
+disposable CachyOS guest replayed the full write and restoration through
+the updated service and Linux hidraw, observing the same 73 write reports.
+The onboard unit tests and daemon upgrade suite passed.
+
+### Verification after updating the 0.62 development tree
+
+The draft was rebuilt against the 0.62.0 development main at `e7bf2d75` with
+service protocol 33. CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 5.15.0 guests
+each ran the unprivileged service against a generated wired mouse through
+UHID and hidraw. The fixture observed 73 write reports while exercising
+confirmed writes, exact restoration, replay and interrupted-write recovery.
+Each guest removed its generated device on exit.
+
+The native confirmation fixture also passed 20 commands each on X11 and
+Weston Wayland. Cancel sent no write request. Confirmation sent one request
+with the selected device and draft. The three guest checks and both desktop
+fixtures passed again after integrating the camera Apply guard at `67638309`.
+Physical verification on a wired PRO X Superlight 2 remains open.
+
+### Verification against the 0.63 development tree
+
+After integrating main at `6c591716`, the confirmation fixture passed 20
+commands each on X11 and Weston Wayland. Cancel sent no request. Confirm
+sent one request for the selected slot. The separate receiver pairing
+fixture also passed all 38 actions on both desktops. Fifteen onboard tests
+and fourteen service upgrade tests passed. The ordinary service verified
+the edited slot and restored it byte for byte with the emulated mouse on
+CachyOS 7.3.8 and 6.18.67 LTS. Each guest exercised interrupted writes and
+observed 73 write reports. The write and restore still need verification on
+a physical wired PRO X Superlight 2.
 
 ## Identify the selected onboard profile
 

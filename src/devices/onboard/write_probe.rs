@@ -1,137 +1,20 @@
 //! Exercise the flash transaction through an emulated format-7 endpoint.
 use super::{
-    Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, check_crc, crc, current_profile,
+    Backup, Hidpp, READ_SIZE, check_crc, crc,
     editing::{
         ButtonLayer::{Alternate, Normal},
-        G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftAction, GShiftEdits, decode_sector,
+        G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftAction, GShiftEdits,
     },
-    read_hidpp, read_sector,
+    read_hidpp,
+    writing::{
+        FORMAT_7, MODEL, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_spare_profile,
+    },
 };
 use crate::{
     devices::{hidpp::ReportSupport, transport::Transport},
     error::{Error, Result},
 };
 use std::{collections::BTreeMap, time::Duration};
-
-const FORMAT_7: [u8; 11] = [1, 7, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
-const SECTOR_SIZE: usize = 255;
-const BEGIN_SECTOR_WRITE: u8 = 6;
-const WRITE_CHUNK: u8 = 7;
-const COMMIT_SECTOR_WRITE: u8 = 8;
-const MODEL: &str = "pro_x_2_wireless_mouse";
-const USB: &str = "046d:c09b";
-
-#[derive(Debug, PartialEq, Eq)]
-enum WriteOutcome {
-    Unchanged,
-    Verified,
-}
-
-fn write_spare_profile<T: Transport>(
-    client: &mut Hidpp<T>,
-    backup: &Backup,
-    slot: u8,
-    actions: &GShiftEdits,
-    mut verify_connection: impl FnMut(&mut Hidpp<T>) -> Result<()>,
-) -> Result<WriteOutcome> {
-    let unsupported = || Error::Unavailable("Expected a wired format-7 PRO X Superlight 2.".into());
-    let stale =
-        || Error::Unavailable("Onboard memory has changed. Read the profiles again.".into());
-    if backup.model_id != MODEL
-        || backup.usb_id != USB
-        || backup.profile_format != FORMAT_7[1]
-        || usize::from(backup.sector_size) != SECTOR_SIZE
-        || client.device != 0xff
-        || client.bluetooth
-        || !client.reports.long
-    {
-        return Err(unsupported());
-    }
-    let edited = backup.edit_g_shift(slot, actions)?;
-    let stored = backup
-        .profiles
-        .iter()
-        .find(|sector| sector.slot == slot)
-        .ok_or_else(stale)?;
-    let updated = edited
-        .profiles
-        .iter()
-        .find(|sector| sector.slot == slot)
-        .ok_or_else(stale)?;
-    let directory = decode_sector(&backup.directory_hex, SECTOR_SIZE).ok_or_else(stale)?;
-    let original = decode_sector(&stored.data_hex, SECTOR_SIZE).ok_or_else(stale)?;
-    let edited = decode_sector(&updated.data_hex, SECTOR_SIZE).ok_or_else(stale)?;
-    let sector = stored.address;
-
-    let feature = client.feature(0x8100)?.ok_or_else(unsupported)?;
-    let header = client.request(feature.index, 0, &[])?;
-    let geometry = Geometry::parse(&header)?;
-    if header.get(..10) != Some(&FORMAT_7[..10]) {
-        return Err(unsupported());
-    }
-    if geometry.shifted_buttons(&original).as_ref() != stored.g_shift.as_ref() {
-        return Err(stale());
-    }
-    let entries = geometry.entries(&directory)?;
-    if entries.get(usize::from(slot) - 1) != Some(&(sector, 0)) {
-        return Err(Error::Unavailable(
-            "The target must be a disabled onboard profile.".into(),
-        ));
-    }
-    let read = |client: &mut Hidpp<T>, address| {
-        read_sector(address, geometry.size, &mut |params| {
-            client.request(feature.index, READ_MEMORY, &params)
-        })
-    };
-    if read(client, DIRECTORY)? != directory || read(client, sector)? != original {
-        return Err(stale());
-    }
-    let active = current_profile(client, feature.index)?;
-    if active == sector || !entries.iter().any(|&(address, _)| address == active) {
-        return Err(Error::Unavailable(
-            "The current onboard profile cannot be ruled out as the write target.".into(),
-        ));
-    }
-    verify_connection(client)?;
-    if original == edited {
-        return Ok(WriteOutcome::Unchanged);
-    }
-
-    // Once Begin may have reached the device, a missing reply cannot prove
-    // the sector is untouched. Never send another write on that assumption.
-    let uncertain = |error| {
-        Error::Unavailable(format!(
-            "Onboard profile write outcome is unconfirmed. Read onboard profiles again before sending another write. {error}"
-        ))
-    };
-    let [high, low] = sector.to_be_bytes();
-    let [size_high, size_low] = geometry.size.to_be_bytes();
-    client
-        .request(
-            feature.index,
-            BEGIN_SECTOR_WRITE,
-            &[high, low, 0, 0, size_high, size_low],
-        )
-        .map_err(uncertain)?;
-    for bytes in edited.chunks(READ_SIZE) {
-        let mut payload = [0xff; READ_SIZE];
-        payload[..bytes.len()].copy_from_slice(bytes);
-        client
-            .request(feature.index, WRITE_CHUNK, &payload)
-            .map_err(uncertain)?;
-    }
-    client
-        .request(feature.index, COMMIT_SECTOR_WRITE, &[])
-        .map_err(uncertain)?;
-
-    let readback = read(client, sector).map_err(uncertain)?;
-    check_crc(sector, &readback).map_err(uncertain)?;
-    if readback != edited || read(client, DIRECTORY).map_err(uncertain)? != directory {
-        return Err(uncertain(stale()));
-    }
-    verify_connection(client).map_err(uncertain)?;
-    Ok(WriteOutcome::Verified)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fault {
@@ -185,10 +68,11 @@ impl Transport for Wire {
         self.reply = None;
         let payload = match &data[2..4] {
             [0, 0x1c] => vec![2, 0, data[6]],
-            [0, 0x0c] => {
-                assert_eq!(&data[4..7], &[0x81, 0, 0]);
-                vec![0x1e, 0, 1]
-            }
+            [0, 0x0c] => match &data[4..7] {
+                [0x81, 0, 0] => vec![0x1e, 0, 1],
+                [0, 3, 0] => vec![0, 0, 0],
+                feature => panic!("unexpected HID++ feature search: {feature:?}"),
+            },
             [0x1e, 0x0c] => FORMAT_7.to_vec(),
             [0x1e, 0x4c] => self.active.to_be_bytes().to_vec(),
             [0x1e, 0x5c] => {
@@ -312,11 +196,18 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
     let original_directory = client.transport.directory;
     let edit = move_trigger();
     let mut verified = 0;
-    let apply = write_spare_profile(&mut client, &backup, 2, &edit, |client| {
-        assert!(client.is_healthy());
-        verified += 1;
-        Ok(())
-    })
+    let apply = write_spare_profile(
+        &mut client,
+        &backup,
+        2,
+        &edit,
+        |client| {
+            assert!(client.is_healthy());
+            verified += 1;
+            Ok(())
+        },
+        |_| Ok(()),
+    )
     .unwrap();
     assert_eq!(apply, WriteOutcome::Verified);
     assert_eq!(verified, 2);
@@ -335,13 +226,13 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
         [1]
     );
     assert_eq!(
-        write_spare_profile(&mut client, &updated, 2, &edit, |_| Ok(())).unwrap(),
+        write_spare_profile(&mut client, &updated, 2, &edit, |_| Ok(()), |_| Ok(())).unwrap(),
         WriteOutcome::Unchanged,
     );
     assert_eq!(client.transport.frames.len(), 18);
     let restore = restore_trigger();
     assert_eq!(
-        write_spare_profile(&mut client, &updated, 2, &restore, |_| Ok(())).unwrap(),
+        write_spare_profile(&mut client, &updated, 2, &restore, |_| Ok(()), |_| Ok(())).unwrap(),
         WriteOutcome::Verified,
     );
     assert_eq!(client.transport.frames.len(), 36);
@@ -401,6 +292,7 @@ fn flash_is_untouched_if_the_target_or_connection_does_not_match() {
                 }
                 Ok(())
             },
+            |_| Ok(()),
         );
         let expectation = match case {
             Guard::EnabledSlot => "disabled onboard profile",
@@ -419,6 +311,22 @@ fn flash_is_untouched_if_the_target_or_connection_does_not_match() {
 }
 
 #[test]
+fn expired_preparation_sends_no_flash_requests() {
+    let (mut client, backup) = session();
+    let expired = std::time::Instant::now();
+    let result = write_spare_profile(
+        &mut client,
+        &backup,
+        2,
+        &alternate_action("Left click"),
+        |_| Ok(()),
+        |client| reserve_flash_window(client, expired, || panic!("must not reserve")),
+    );
+    assert!(matches!(result, Err(Error::Timeout)));
+    assert!(client.transport.frames.is_empty());
+}
+
+#[test]
 fn the_connection_must_still_match_after_commit() {
     let (mut client, backup) = session();
     let mut verified = false;
@@ -433,6 +341,7 @@ fn the_connection_must_still_match_after_commit() {
             }
             Ok(())
         },
+        |_| Ok(()),
     );
     assert!(
         result
@@ -461,6 +370,7 @@ fn an_uncertain_flash_write_never_retries_or_reports_success() {
             &backup,
             2,
             &alternate_action("Left click"),
+            |_| Ok(()),
             |_| Ok(()),
         );
         assert!(
@@ -513,6 +423,8 @@ fn replay_through_guest_hidraw() {
     verify_fixture().unwrap();
     let bridge = UnixStream::connect("/tmp/logilux-flash-qa.sock").unwrap();
     let mut relay = bridge.try_clone().unwrap();
+    let fault = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let relay_fault = fault.clone();
     let firmware = thread::spawn(move || {
         let mut wire = Wire::default();
         loop {
@@ -523,8 +435,16 @@ fn replay_through_guest_hidraw() {
             assert!(matches!(size[0], 7 | 20));
             let mut request = vec![0; usize::from(size[0])];
             relay.read_exact(&mut request).unwrap();
+            wire.fault = *relay_fault.lock().unwrap();
             wire.send(&request).unwrap();
-            let reply = wire.receive(Duration::ZERO).unwrap();
+            let reply = match wire.receive(Duration::ZERO) {
+                Ok(reply) => reply,
+                Err(Error::Timeout) => {
+                    relay.write_all(&[0]).unwrap();
+                    continue;
+                }
+                Err(error) => panic!("unexpected firmware fixture error: {error}"),
+            };
             relay.write_all(&[reply.len() as u8]).unwrap();
             relay.write_all(&reply).unwrap();
         }
@@ -549,7 +469,8 @@ fn replay_through_guest_hidraw() {
             &backup,
             2,
             &move_trigger(),
-            |_| verify_fixture()
+            |_| verify_fixture(),
+            |_| Ok(()),
         )
         .unwrap(),
         WriteOutcome::Verified,
@@ -560,17 +481,231 @@ fn replay_through_guest_hidraw() {
         [1]
     );
     assert_eq!(
-        write_spare_profile(&mut client, &changed, 2, &restore_trigger(), |_| {
-            verify_fixture()
-        })
+        write_spare_profile(
+            &mut client,
+            &changed,
+            2,
+            &restore_trigger(),
+            |_| { verify_fixture() },
+            |_| Ok(())
+        )
         .unwrap(),
         WriteOutcome::Verified,
     );
     assert_eq!(read_hidpp(&mut client, MODEL, USB).unwrap().0, backup);
     drop(client);
+    verify_service_on_guest_hidraw(&path, &uevent, &fault);
     bridge.shutdown(Shutdown::Both).unwrap();
     let wire = firmware.join().unwrap();
-    assert_eq!(wire.frames.len(), 36);
+    assert_eq!(wire.frames.len(), 73);
     assert_eq!(wire.spare, Wire::default().spare);
-    println!("Verified and restored through guest hidraw with 36 write reports");
+    println!("Verified and restored through guest hidraw and the service with 73 write reports");
+}
+
+fn verify_service_on_guest_hidraw(
+    path: &std::path::Path,
+    uevent: &std::path::Path,
+    fault: &std::sync::Mutex<Option<Fault>>,
+) {
+    use crate::{
+        client::Client,
+        devices::onboard::ShiftEdit,
+        protocol::{Request, Response},
+        service::Service,
+    };
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
+        time::Instant,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let sysfs = root.path().join("sys");
+    let usb = sysfs.join("devices/usb-test/1-1");
+    let interface = usb.join("1-1:1.0/0003:046D:C09B.0001");
+    fs::create_dir_all(&interface).unwrap();
+    fs::write(usb.join("idVendor"), b"046d\n").unwrap();
+    fs::write(usb.join("idProduct"), b"c09b\n").unwrap();
+    fs::write(usb.join("busnum"), b"1\n").unwrap();
+    fs::write(usb.join("devnum"), b"2\n").unwrap();
+    fs::copy(uevent, interface.join("uevent")).unwrap();
+    fs::copy(
+        uevent.with_file_name("report_descriptor"),
+        interface.join("report_descriptor"),
+    )
+    .unwrap();
+    let incoming = sysfs.join("class/hidraw").join(path.file_name().unwrap());
+    fs::create_dir_all(&incoming).unwrap();
+    symlink(&interface, incoming.join("device")).unwrap();
+    let (devices, _) = crate::devices::discover_with_connections(&sysfs);
+    let [device] = devices.as_slice() else {
+        panic!("expected only the emulated mouse in the guest")
+    };
+    assert_eq!(device.model_id, MODEL);
+    assert_eq!(device.usb_id, USB);
+    assert_eq!(device.hid_path.as_deref(), Some(path));
+
+    let state = root.path().join("state");
+    fs::create_dir(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    let executable = std::env::current_exe().unwrap();
+    let client = Client::new(&state);
+    let start_service = || {
+        let service =
+            Service::bind_with_platform(&state, "/nonexistent-logilux-audio", &executable, &sysfs)
+                .unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let service_stop = stop.clone();
+        let worker = thread::spawn(move || service.run_until(service_stop).unwrap());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while client.request(Request::ServiceInfo).is_err() {
+            assert!(Instant::now() < deadline, "guest service did not start");
+            thread::sleep(Duration::from_millis(10));
+        }
+        (stop, worker)
+    };
+    let (stop, worker) = start_service();
+    let read = || {
+        let reply = client
+            .request(Request::OnboardProfiles {
+                device_id: device.id.clone(),
+                connection_epoch: 1,
+            })
+            .unwrap();
+        let Response::OnboardProfiles {
+            device_id,
+            backup,
+            approval: Some(approval),
+            write_pending: false,
+        } = reply
+        else {
+            panic!("expected a verified spare slot: {reply:?}");
+        };
+        assert_eq!(device_id, device.id);
+        (backup, approval)
+    };
+    let apply = |approval, slot, edits: GShiftEdits| {
+        client.request(Request::ApplyOnboardGShift {
+            device_id: device.id.clone(),
+            connection_epoch: 1,
+            approval,
+            slot,
+            edits: edits
+                .into_iter()
+                .map(|((layer, button), action)| ShiftEdit {
+                    layer,
+                    button,
+                    action,
+                })
+                .collect(),
+        })
+    };
+    let (original, initial) = read();
+    assert_eq!(original.selected_slot, Some(1));
+    assert!(apply(uuid::Uuid::new_v4(), 2, move_trigger()).is_err());
+    assert!(apply(initial, 1, move_trigger()).is_err());
+    assert!(
+        apply(initial, 2, move_trigger()).is_err(),
+        "a consumed token cannot write"
+    );
+    let (_, approval) = read();
+    let changed = apply(approval, 2, move_trigger()).unwrap();
+    assert!(matches!(
+        changed,
+        Response::OnboardGShiftApplied {
+            slot: 2,
+            outcome: WriteOutcome::Verified,
+            ..
+        }
+    ));
+    assert!(
+        apply(approval, 2, restore_trigger()).is_err(),
+        "a write requires a new read"
+    );
+    let (updated, approval) = read();
+    assert_eq!(
+        updated.profiles[1].g_shift.as_ref().unwrap().trigger_slots,
+        [1]
+    );
+    let restored = apply(approval, 2, restore_trigger()).unwrap();
+    assert!(matches!(
+        restored,
+        Response::OnboardGShiftApplied {
+            slot: 2,
+            outcome: WriteOutcome::Verified,
+            ..
+        }
+    ));
+    let (restored, approval) = read();
+    assert_eq!(restored, original);
+
+    *fault.lock().unwrap() = Some(Fault::LostBegin);
+    let uncertain = apply(approval, 2, move_trigger()).unwrap_err();
+    assert!(
+        uncertain
+            .to_string()
+            .contains("write outcome is unconfirmed"),
+        "{uncertain}"
+    );
+    *fault.lock().unwrap() = None;
+
+    stop.store(true, Ordering::Release);
+    worker.join().unwrap();
+    let (stop, worker) = start_service();
+    let assert_read_only = || {
+        let reply = client
+            .request(Request::OnboardProfiles {
+                device_id: device.id.clone(),
+                connection_epoch: 1,
+            })
+            .unwrap();
+        assert!(matches!(reply, Response::OnboardProfiles {
+            backup, approval: None, write_pending: true, ..
+        } if backup == original));
+    };
+    assert_read_only();
+
+    // Replacing a HID child does not end the parent USB enumeration.
+    let rebound = usb.join("1-1:1.1/0003:046D:C09B.0002");
+    fs::create_dir_all(&rebound).unwrap();
+    for file in ["uevent", "report_descriptor"] {
+        fs::copy(interface.join(file), rebound.join(file)).unwrap();
+    }
+    fs::remove_file(incoming.join("device")).unwrap();
+    symlink(&rebound, incoming.join("device")).unwrap();
+    assert_read_only();
+    fs::remove_file(usb.join("devnum")).unwrap();
+    assert_read_only();
+    let refused = apply(approval, 2, move_trigger()).unwrap_err();
+    assert!(
+        refused.to_string().contains("Reconnect the mouse"),
+        "{refused}"
+    );
+
+    // A replacement USB parent can issue a fresh approval from a verified read.
+    let retired_usb = usb.with_file_name("retired-mouse");
+    fs::rename(&usb, &retired_usb).unwrap();
+    fs::create_dir_all(&rebound).unwrap();
+    for file in ["idVendor", "idProduct", "busnum"] {
+        fs::copy(retired_usb.join(file), usb.join(file)).unwrap();
+    }
+    fs::write(usb.join("devnum"), b"3\n").unwrap();
+    for file in ["uevent", "report_descriptor"] {
+        fs::copy(
+            retired_usb
+                .join(rebound.strip_prefix(&usb).unwrap())
+                .join(file),
+            rebound.join(file),
+        )
+        .unwrap();
+    }
+    assert_eq!(read().0, original);
+
+    stop.store(true, Ordering::Release);
+    worker.join().unwrap();
 }

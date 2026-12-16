@@ -3,7 +3,7 @@ use super::usb::UsbIdentity;
 pub(crate) use super::usb::usb_parent;
 use std::{collections::BTreeMap, fmt, fs, io, os::unix::fs::MetadataExt, path::Path};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct UsbInstance {
     bus: u32,
     number: u32,
@@ -14,6 +14,11 @@ pub(crate) struct UsbInstance {
 }
 
 impl UsbInstance {
+    pub(crate) fn same_enumeration(self, other: Self) -> bool {
+        (self.bus, self.number, self.filesystem, self.inode)
+            == (other.bus, other.number, other.filesystem, other.inode)
+    }
+
     pub fn read(path: &Path) -> io::Result<Self> {
         let stamp = |m: &fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
         let before = stamp(&fs::metadata(path)?);

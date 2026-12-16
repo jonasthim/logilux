@@ -193,6 +193,10 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    {'slot':2,'address':1,'flag':1,'data_hex':bytes(reversed(range(253))).hex()+'91c1'},
   ],
  }
+ if os.environ.get('QA_SHIFT_WRITE')=='1':
+  mouse.update(name='PRO X SUPERLIGHT 2',model_id='pro_x_2_wireless_mouse',usb_id='046d:c09b')
+  onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],selected_slot=2)
+  fixture_onboard_approval=None
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
   profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (5,7)
@@ -213,7 +217,7 @@ VOICE_STAGE_FLAGS=(('high_pass_filter','enabled'),('multi_band_eq','enabled'),('
                    ('de_popper','enabled'),('de_esser','enabled'),('hard_limiter','enabled'))
 
 def serve():
- global pairing_approval,firmware_approval
+ global pairing_approval,firmware_approval,fixture_onboard_approval
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  global microphone_poll_peak
  while not stop.is_set():
@@ -343,7 +347,18 @@ def serve():
      result={'FirmwareInstall':snapshot['firmware_install']}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
-     result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+     if os.environ.get('QA_SHIFT_WRITE')=='1':
+      fixture_onboard_approval=str(uuid.uuid4())
+      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup,'approval':fixture_onboard_approval}}
+     else:
+      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+    elif op=='ApplyOnboardGShift':
+     target=req['request']['data']
+     assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']
+     assert target['connection_epoch']>0 and fixture_onboard_approval and target['approval']==fixture_onboard_approval
+     assert target['slot']==1 and target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
+     fixture_onboard_approval=None
+     result={'OnboardGShiftApplied':{'device_id':mouse['id'],'slot':1,'outcome':'verified'}}
     elif op=='AssignmentControls':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'AssignmentControls':{'device_id':mouse['id'],'inventory':{'feature_version':2,'controls':[
