@@ -72,3 +72,32 @@ session after the four incomplete frames. Sustained loss and the subsequent
 retry restored the same 15 → 30 → 15 → 30 → 15 fps sequence. The camera
 patterns and frame loss were generated entirely inside disposable guests.
 Physical MJPEG recovery remains open.
+
+## Saved camera Apply after re-enumeration
+
+The check saved a brightness setting in a temporary profile, read the
+camera's controls, and disconnected and reattached the generated UVC device
+at the same port. Linux created a new connection while the device ID stayed
+the same. An independent `v4l2-ctl` read measured brightness after each
+request.
+
+| Build | CachyOS kernel | Brightness before Apply, after the queued request, after a fresh Apply, and after restoration |
+|---|---|---|
+| Public 0.61.0 portable package | 7.3.8 | 0 → 32 → 0 after restoration. The queued Apply reached the replacement. |
+| Candidate in [PR 362](https://github.com/jonasthim/logilux/pull/362) | 7.3.8 | 0 → 0 → 32 → 0 |
+| Same candidate | 6.18.67 LTS | 0 → 0 → 32 → 0 |
+
+Both candidate guests rejected the old connection before writing. A fresh
+controls read returned a new connection. The saved Apply then wrote 32 and
+verified it. Applying the temporary baseline restored 0 and verified it on
+the same connection. The public baseline executable came from the
+checksum-verified 0.61.0 portable archive. The candidate guests used the
+debug-stripped executable built from the implementation in `0eb7522`.
+
+A separate check used a physical StreamCam (`046d:0893`) on CachyOS 7.3.8.
+The service read 18 controls and rejected both a missing connection and a
+deliberately mismatched connection for a profile requesting brightness 129.
+Independent driver reads returned the original value of 128. Applying a
+profile that matched the existing brightness with the current connection
+verified 128. The check used temporary state and requested no preview frames.
+Physical unplug and replug remain open.

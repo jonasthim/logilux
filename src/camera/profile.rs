@@ -699,11 +699,11 @@ fn apply_command(
         device_id,
         intent: Uuid::new_v4(),
         saved_controls: values.into_iter().collect(),
-        guard: Some(ApplyGuard {
+        guard: ApplyGuard {
             connection,
-            expected: expected.into_iter().collect(),
+            expected: Some(expected.into_iter().collect()),
             require_mode_baseline,
-        }),
+        },
     }
 }
 

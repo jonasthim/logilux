@@ -1347,7 +1347,7 @@ impl App {
                 .clicked()
                 && let Some((profile_id, expected_revision)) = saved
             {
-                self.send(Request::ApplyDevice { device_id: d.id.clone(), profile_id, expected_revision });
+                self.apply_hardware(&d.id, profile_id, expected_revision);
             }
         }
         ui.add_space(18.);

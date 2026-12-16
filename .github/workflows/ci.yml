@@ -455,6 +455,11 @@ jobs:
         env:
           CAMERA_QA_BACKEND: ${{ matrix.backend }}
         run: python3 tests/camera_live_acceptance.py --backend "$CAMERA_QA_BACKEND"
+      - name: Exercise saved camera settings across a connection change
+        env:
+          LOGILUX_UI_BACKEND: ${{ matrix.backend }}
+          QA_MODE: camera_apply_connection
+        run: LOGILUX_UI_OUT="$PWD/target/camera-apply-connection-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/camera_apply_connection_ui.jsonl
       - name: Retain native camera diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -465,6 +470,7 @@ jobs:
             target/camera-live-*/*.log
             target/camera-live-*/*.json
             target/camera-live-*/*.jsonl
+            target/camera-apply-connection-*/*
             target/webcam-preview-ui-*/*.png
             target/webcam-preview-ui-*/*.log
             target/webcam-preview-ui-*/*.json
