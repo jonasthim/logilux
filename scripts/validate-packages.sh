@@ -122,7 +122,12 @@ if [[ "$check" == all || "$check" == ubuntu:26.04 ]]; then
       --installed-wireplumber-eq-leases --expect-wireplumber-restart -- \
       python3 /source/tests/microphone_graph_recovery.py /usr/bin/logilux --expect-dsp-readback || graph_status=$?
     find "$audio_qa" -maxdepth 1 -name tests.log -exec cat {} \;
-    test "$graph_status" -eq 0
+    if ((graph_status)); then
+      find "$audio_qa" -maxdepth 1 \( \
+        -name pipewire.log -o -name wireplumber.log -o -name wireplumber-restarted.log \) \
+        -exec tail -v -n 40 {} +
+      exit "$graph_status"
+    fi
     dpkg --remove logilux
     test ! -e /usr/bin/logilux-audio
     test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so

@@ -1243,6 +1243,8 @@ impl Session {
 
     fn verify_microphone_retirement(&mut self) -> Result<()> {
         const UNRETIRED: &str = "WirePlumber has not retired the Logilux microphone lease";
+        const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(80);
+        let mut next_snapshot = Instant::now() + SNAPSHOT_INTERVAL;
         while Instant::now() < self.deadline {
             self.watch_metadata(self.state.retirement_policy)?;
             self.sync().map_err(|error| match error {
@@ -1254,6 +1256,13 @@ impl Session {
                 && self.state.retirement_confirmed
             {
                 return Ok(());
+            }
+            let now = Instant::now();
+            if now >= next_snapshot {
+                // An older PipeWire server can miss a metadata notification.
+                // The next bind reads the stored acknowledgement on the same core.
+                self.unbind_metadata();
+                next_snapshot = now + SNAPSHOT_INTERVAL;
             }
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -2421,6 +2430,89 @@ fn serial(props: &serde_json::Map<String, serde_json::Value>) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py with the isolated WirePlumber policy"]
+    fn retirement_rereads_only_the_matching_stored_receipt() {
+        assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
+        assert_eq!(
+            std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+            Ok("1")
+        );
+        let runtime = std::env::var("PIPEWIRE_RUNTIME_DIR").unwrap();
+        assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
+        assert_eq!(
+            std::env::var("PIPEWIRE_REMOTE").as_deref(),
+            Ok("pipewire-0")
+        );
+        let socket = Path::new(&runtime).join("pipewire-0");
+        let graph = Uuid::new_v4();
+        for (published, expected) in [
+            (Some(graph), true),
+            (Some(Uuid::new_v4()), false),
+            (None, false),
+        ] {
+            // Keep the first listener's callback table alive until its binding is reaped.
+            let mut hidden_updates = Box::new(pw::pw_metadata_events {
+                version: pw::PW_VERSION_METADATA_EVENTS,
+                property: None,
+            });
+            let effect = Effect {
+                name: "logilux-retirement-qa".into(),
+                serial: u64::MAX,
+                graph,
+                kind: Kind::Microphone(SourceLayout::AuxMono),
+                expected: Vec::new(),
+                meter: false,
+                receipt_required: true,
+            };
+            let mut session = connect_effect(effect, false, None, Some(&socket)).unwrap();
+            let key = format!("logilux.mic.retired.{}", Uuid::new_v4().simple());
+            session.state.retirement_key = Some(CString::new(key.as_str()).unwrap());
+            session.sync().unwrap();
+            assert!(session.state.retirement_policy.is_some());
+            std::mem::swap(&mut session.metadata_events, &mut hidden_updates);
+            session
+                .watch_metadata(session.state.retirement_policy)
+                .unwrap();
+            session.sync().unwrap();
+            if let Some(published) = published {
+                let result = std::process::Command::new("pw-metadata")
+                    .args([
+                        "-n",
+                        MICROPHONE_RETIREMENT_MARKER,
+                        "0",
+                        &key,
+                        &published.simple().to_string(),
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(result.status.success(), "{result:?}");
+                let stored = std::process::Command::new("pw-metadata")
+                    .args(["-n", MICROPHONE_RETIREMENT_MARKER, "0", &key])
+                    .output()
+                    .unwrap();
+                assert!(stored.status.success(), "{stored:?}");
+                assert!(
+                    String::from_utf8_lossy(&stored.stdout)
+                        .contains(&published.simple().to_string())
+                );
+                session.sync().unwrap();
+            }
+            assert!(!session.state.retirement_confirmed);
+            std::mem::swap(&mut session.metadata_events, &mut hidden_updates);
+            session.deadline = Instant::now() + Duration::from_millis(650);
+            let result = session.verify_microphone_retirement();
+            if expected {
+                result.unwrap();
+                assert!(Instant::now() < session.deadline);
+            } else {
+                assert!(
+                    matches!(result, Err(Error::Unavailable(message)) if message.contains("has not retired"))
+                );
+            }
+        }
+    }
 
     #[test]
     fn full_microphone_readback_requires_the_pipewire_props_buffer_fix() {
