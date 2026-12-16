@@ -85,7 +85,9 @@ compiled fixtures and upgrade baseline. The AppImage runtime fixtures travel
 as a directory with their manifest and all companion images. Each package job
 verifies the archive digest and release file checksums before running. Checks
 that need AppImage files extract the checksummed release image inside the
-disposable container. The bundle omits the unpacked build directory. Arch
+disposable container. Its root-owned reference directories are traversable
+by the test account so the portable device-access check can run as an
+ordinary user. The bundle omits the unpacked build directory. Arch
 also checks simultaneous client startup during idle service replacement and
 a retained recording during explicit replacement of an active service.
 After validation, the staging job uploads `logilux-release`. GitHub publication reads that

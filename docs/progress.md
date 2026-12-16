@@ -4,6 +4,12 @@ Package checks now extract the checksummed AppImage inside each disposable
 container that needs its files. The validation bundle omits the unpacked build
 directory. Rebundling the hosted 0.65.0 preview kept every release checksum and
 reduced the validation archive by 56 MB before compression and 21 MB with gzip.
+The private extraction initially prevented the Ubuntu test account from
+running the portable device-access check. The package check now grants
+traversal to the reference directories only. The public 0.65.0 image
+then ran the status command as the test user on Ubuntu 22.04 and 24.04.
+Both containers matched the installed executable and DSP byte-for-byte
+against the staged AppImage files.
 [Package verification](releases/README.md#creating-a-release).
 
 ## Report which device-access activation step failed

@@ -31,6 +31,9 @@ extract_appimage_reference() {
   appimage=${images[0]}
   (cd "$reference_dir" && "$appimage" --appimage-extract >/dev/null)
   appdir_reference="$reference_dir/squashfs-root"
+  # The runtime extracts private directories. Let the test user traverse
+  # this root-owned copy without changing the extracted files.
+  find "$appdir_reference" -type d -exec chmod a+x {} +
   test -x "$appdir_reference/usr/bin/logilux"
 }
 
