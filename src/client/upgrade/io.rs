@@ -26,6 +26,11 @@ pub struct Peer {
     pub device: u64,
     pub inode: u64,
 }
+pub(super) fn executable_unlinked(proc_exe: &Path) -> bool {
+    // procfs can still stat an executing file after its last link is removed.
+    // A restricted or unavailable /proc does not establish that it was removed.
+    fs::metadata(proc_exe).is_ok_and(|metadata| metadata.nlink() == 0)
+}
 pub fn validate_state(state: &Path) -> Result<()> {
     match fs::symlink_metadata(state) {
         Ok(m)

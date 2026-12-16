@@ -3,9 +3,19 @@
 The development installer reports whether systemd could not reload its
 configuration, start the HID++ ownership socket, or restart the running
 ownership service. Setup reports with deferred activation appear as a
-warning in the desktop app. Setup refreshes the inventory after authorization so users can try their connected
-devices.
+warning in the desktop app. Setup refreshes the inventory after
+authorization so users can try their connected devices.
 [CachyOS traces and forced-step tests](research/2026-12-16-device-access-activation-stage.md).
+
+## Switch to the AppImage after removing a native install
+
+The development client replaces an idle service whose executable was removed,
+even when its build version and protocol match. An isolated transition from
+the public 0.64.0 archive to a rebuilt test AppImage kept its saved profile.
+A private service fixture
+verified that an active microphone session requires confirmation and
+firmware installation prevents replacement.
+[Handoff verification](research/2026-12-16-unlinked-service-handoff.md).
 
 ## Keep receiver queue checks within the held-read deadline
 

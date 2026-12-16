@@ -257,6 +257,12 @@ work started. A private socket fixture verifies that a late camera adjustment
 stays reserved and the upgrade offers an explicit restart. An idle service's
 unrelated refusal keeps its original error.
 
+The development client also detects a removed service executable when the
+version and protocol match. An isolated 0.64.0 transition retained a generated
+profile through idle replacement. A private activity fixture kept the service
+alive during microphone processing and firmware installation.
+[Same-version service verification](research/2026-12-16-unlinked-service-handoff.md).
+
 Native packages offer an in-app restart of the already running WirePlumber
 user service when direct audio is unavailable. The app verifies a new running
 WirePlumber process. Starting the effect again checks direct routing.
