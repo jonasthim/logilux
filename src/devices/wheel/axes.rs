@@ -250,6 +250,17 @@ impl Inputs {
         connections: &Connections,
         id: &str,
     ) -> Result<Sample> {
+        self.read_with_sampler(sysfs, devices, connections, id, Endpoint::sample)
+    }
+
+    fn read_with_sampler(
+        &mut self,
+        sysfs: &Path,
+        devices: &[Device],
+        connections: &Connections,
+        id: &str,
+        mut read_input: impl FnMut(&Endpoint, Option<File>, &[u8]) -> io::Result<(InputState, File)>,
+    ) -> Result<Sample> {
         let mut previous = self.open.remove(id);
         let device = devices
             .iter()
@@ -263,7 +274,7 @@ impl Inputs {
             let cached = previous
                 .take_if(|input| &input.endpoint == endpoint)
                 .map(|input| input.file);
-            let (reading, file) = endpoint.sample(cached, codes)?;
+            let (reading, file) = read_input(endpoint, cached, codes)?;
             if reading
                 .axes
                 .first()
@@ -424,6 +435,96 @@ mod tests {
             flat: 0,
             resolution: 0,
         }
+    }
+
+    fn steering_sample(file: File) -> io::Result<(InputState, File)> {
+        Ok((axes_only(vec![Some(reading(0, -100, 100))])?, file))
+    }
+
+    #[test]
+    fn holds_two_wheel_readers_independently_until_their_idle_deadlines() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let first = super::super::tests::interface(sysfs, "hidraw1", "1-1", "C24F", "logitech");
+        let second = super::super::tests::interface(sysfs, "hidraw2", "1-2", "C24F", "logitech");
+        endpoint(sysfs, &first, "event1");
+        endpoint(sysfs, &second, "event2");
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let first = &devices.iter().find(|d| d.id.ends_with("/1-1")).unwrap().id;
+        let second = &devices.iter().find(|d| d.id.ends_with("/1-2")).unwrap().id;
+        let mut inputs = Inputs::default();
+
+        for id in [first, second] {
+            inputs
+                .read_with_sampler(sysfs, &devices, &connections, id, |_, cached, _| {
+                    assert!(cached.is_none());
+                    steering_sample(tempfile::tempfile().unwrap())
+                })
+                .unwrap();
+        }
+        let first_inode = inputs.open[first].file.metadata().unwrap().ino();
+        let second_inode = inputs.open[second].file.metadata().unwrap().ino();
+        assert_ne!(first_inode, second_inode);
+        for (id, inode) in [(first, first_inode), (second, second_inode)] {
+            inputs
+                .read_with_sampler(sysfs, &devices, &connections, id, |_, cached, _| {
+                    let file = cached.expect("poll should keep the selected device's reader");
+                    assert_eq!(file.metadata().unwrap().ino(), inode);
+                    steering_sample(file)
+                })
+                .unwrap();
+        }
+
+        let first_deadline = inputs.open[first].expires;
+        let second_deadline = first_deadline + INPUT_IDLE_TIMEOUT;
+        inputs.open.get_mut(second).unwrap().expires = second_deadline;
+        inputs.expire(first_deadline - Duration::from_nanos(1));
+        assert_eq!(inputs.open.len(), 2);
+        inputs.expire(first_deadline);
+        assert!(!inputs.open.contains_key(first));
+        assert!(inputs.open.contains_key(second));
+        inputs.expire(second_deadline);
+        assert!(inputs.open.is_empty());
+    }
+
+    #[test]
+    fn closes_denied_readers_and_never_reuses_a_replaced_endpoint() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = super::super::tests::interface(sysfs, "hidraw1", "1-1", "C24F", "logitech");
+        let current = endpoint(sysfs, &wheel, "event1");
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let id = &devices[0].id;
+        let mut inputs = Inputs::default();
+        let new_reader = |_: &Endpoint, cached: Option<File>, _: &[u8]| {
+            assert!(cached.is_none());
+            steering_sample(tempfile::tempfile().unwrap())
+        };
+
+        inputs
+            .read_with_sampler(sysfs, &devices, &connections, id, new_reader)
+            .unwrap();
+        let denied = inputs.read_with_sampler(sysfs, &devices, &connections, id, |_, cached, _| {
+            assert!(cached.is_some());
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        });
+        assert!(denied.unwrap_err().to_string().contains("permission"));
+        assert!(inputs.open.is_empty());
+
+        inputs
+            .read_with_sampler(sysfs, &devices, &connections, id, new_reader)
+            .unwrap();
+        fs::rename(&current, current.with_file_name("retired-event1")).unwrap();
+        fs::create_dir(&current).unwrap();
+        fs::write(current.join("dev"), "13:64\n").unwrap();
+        inputs
+            .read_with_sampler(sysfs, &devices, &connections, id, new_reader)
+            .unwrap();
+        assert!(inputs.open.contains_key(id));
+
+        let disconnected = inputs.read_with_sampler(sysfs, &[], &connections, id, new_reader);
+        assert!(matches!(disconnected, Err(Error::HidDeviceChanged(_))));
+        assert!(inputs.open.is_empty());
     }
 
     #[test]

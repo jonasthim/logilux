@@ -72,6 +72,9 @@ sampling. Each connected wheel keeps its own reader. One second without
 sampling releases the descriptor, including after leaving Wheel inputs or
 closing the app. A failed or removed input is released on its next read.
 
+Rust regression tests verify reuse across polls, independent readers for two
+wheels, idle expiry, permission loss and replacement of the event node.
+
 A local Arch package passed the corrected workflow on CachyOS 7.3.8. Two
 generated G29s used Linux's USB HID and Logitech wheel drivers. The
 unprivileged service read independent steering and pedal levels, Button 1
