@@ -347,6 +347,15 @@ settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
 
+## Compare factory microphone cleanup on recorded speech
+
+All 12 factory presets processed four LibriSpeech clips in stereo. The
+comparison reproduced a mismatch after leading digital silence and
+measured a prototype that reduced it. The prototype failed the existing
+startup noise-learning test, so the shipping processing stays on the
+verified implementation.
+[Recorded speech comparison](research/2026-12-16-recorded-speech-cleanup.md).
+
 ## Verify stereo microphone noise reduction against the native reference
 
 More than 10,000 guarded 48 kHz calls verified channel independence with
