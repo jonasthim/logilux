@@ -134,10 +134,11 @@ impl PreviousDevices {
         list: &mut impl FnMut(&[&str]) -> Result<Vec<u8>>,
     ) -> Result<DevicesAfterRestart> {
         let mut present = |kind, expected: &[String]| -> Result<bool> {
-            Ok(expected.is_empty()
-                || list_device_names(kind, list)?
-                    .iter()
-                    .any(|name| expected.contains(name)))
+            if expected.is_empty() {
+                return Ok(true);
+            }
+            let current = list_device_names(kind, list)?;
+            Ok(expected.iter().all(|name| current.contains(name)))
         };
         if !present("sinks", &self.sinks)? || !present("sources", &self.sources)? {
             return Ok(DevicesAfterRestart::WaitingForPrevious);
@@ -400,6 +401,41 @@ mod tests {
             || false,
         );
         assert_eq!(result, DevicesAfterRestart::WaitingForPrevious);
+    }
+
+    #[test]
+    fn waits_for_all_previous_regular_devices_when_the_defaults_were_virtual() {
+        let before = PreviousDevices::read(|args| match args.last().copied() {
+            Some("info") => Ok(br#"{"default_source_name":"logilux_microphone_1","default_sink_name":"logilux_headphones_1"}"#.to_vec()),
+            Some("sinks") => Ok(br#"[{"name":"usb_headset"},{"name":"hdmi"}]"#.to_vec()),
+            Some("sources") => Ok(br#"[{"name":"streamcam_mic"},{"name":"usb_mic"}]"#.to_vec()),
+            _ => panic!("unexpected inventory query"),
+        }).unwrap();
+        let mut sinks = VecDeque::from([
+            br#"[{"name":"hdmi"}]"#.as_slice(),
+            br#"[{"name":"usb_headset"},{"name":"hdmi"}]"#.as_slice(),
+            br#"[{"name":"usb_headset"},{"name":"hdmi"}]"#.as_slice(),
+        ]);
+        let mut sources = VecDeque::from([
+            br#"[{"name":"streamcam_mic"}]"#.as_slice(),
+            br#"[{"name":"usb_mic"},{"name":"streamcam_mic"}]"#.as_slice(),
+        ]);
+        let mut retries = 0;
+        let result = wait_for_devices(
+            &before,
+            |args| match args.last().copied() {
+                Some("sinks") => Ok(sinks.pop_front().unwrap().to_vec()),
+                Some("sources") => Ok(sources.pop_front().unwrap().to_vec()),
+                _ => panic!("unexpected inventory query"),
+            },
+            || {
+                retries += 1;
+                retries <= 2
+            },
+        );
+        assert_eq!(result, DevicesAfterRestart::Returned);
+        assert_eq!(retries, 2);
+        assert!(sinks.is_empty() && sources.is_empty());
     }
 
     #[test]

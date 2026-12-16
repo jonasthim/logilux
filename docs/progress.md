@@ -1,10 +1,11 @@
-## Verify microphone restart after returning to the active profile
+## Report which device-access activation step failed
 
-The hosted Wayland fixture detected the Restart microphone button, sent a
-press and release in the same compositor millisecond, and observed no restart
-request. The fixture now holds the located button for 80 ms and verifies one
-restart on the original input and the applied Robot effect.
-[Trace and reruns](research/2026-12-16-microphone-profile-restart-test.md).
+The development installer reports whether systemd could not reload its
+configuration, start the HID++ ownership socket, or restart the running
+ownership service. Setup reports with deferred activation appear as a
+warning in the desktop app. Setup refreshes the inventory after
+authorization so users can try their connected devices.
+[CachyOS traces and forced-step tests](research/2026-12-16-device-access-activation-stage.md).
 
 ## Switch to the AppImage after removing a native install
 
@@ -25,6 +26,14 @@ now locate both buttons before holding a read. They capture the queued state
 and check for zero requests before releasing the read, then recognize the
 saved frame. The final request counts and verified results remain checked.
 [Receiver fixture evidence](research/2026-12-12-lightspeed-pairing-reference.md#verify-queued-pairing-under-slow-screen-recognition).
+
+## Verify microphone restart after returning to the active profile
+
+The hosted Wayland fixture detected the Restart microphone button, sent a
+press and release in the same compositor millisecond, and observed no restart
+request. The fixture now holds the located button for 80 ms and verifies one
+restart on the original input and the applied Robot effect.
+[Trace and reruns](research/2026-12-16-microphone-profile-restart-test.md).
 
 ## Queue a firmware version refresh during an automatic read
 
@@ -586,6 +595,16 @@ fell from 700–750 ms to 50–150 ms. The PipeWire source and received tracks
 stayed the same. The unit test verifies that the worker retires the old
 lease after the confirmed replacement reply and restores the same settings.
 [Recovery timing](research/2026-12-13-microphone-graph-recovery.md#resume-when-the-replacement-policy-appears).
+
+## Keep checking when only some audio devices return
+
+When virtual endpoints were the defaults, the 0.64.0 restart check reported
+success after just one of the previous inputs and one output returned.
+The development check waits for each regular device it recorded in those
+directions. A private X11 fixture reproduced the false success and verified
+the sound settings notice from the fixed app. A separate Weston Wayland
+fixture verified success after the full generated inventory returned.
+[Partial audio device recovery](research/2026-12-15-audio-restart-device-recovery.md#when-virtual-endpoints-were-the-defaults).
 
 ## Verify the default input and output after an audio restart
 
