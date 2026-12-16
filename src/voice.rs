@@ -9,7 +9,7 @@ mod legacy;
 mod processing;
 use crate::{
     audio_update,
-    dsp::{VoiceConfig, VoiceStream},
+    dsp::{VoiceConfig, VoiceStream, character::CharacterVoice},
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
@@ -44,8 +44,12 @@ pub struct VoiceStatus {
     pub peak: f32,
     #[serde(default)]
     pub in_place: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_place_meter: bool,
     #[serde(default)]
     pub effects_bypassed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_character: Option<CharacterVoice>,
     #[serde(default)]
     pub started_without_direct_policy: bool,
     pub error: Option<String>,
@@ -61,9 +65,19 @@ pub struct VoiceSettingsStatus {
     pub device_id: String,
     pub revision: u64,
     pub update_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automatic_source_serial: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_source_serial: Option<u64>,
 }
 
 impl VoiceStatus {
+    fn clear_direct_level(&mut self) {
+        self.in_place_meter = false;
+        self.frames = 0;
+        self.peak = 0.;
+    }
+
     pub(crate) fn running(&self) -> bool {
         matches!(
             self.phase.as_str(),
@@ -117,22 +131,33 @@ impl SessionJob {
         verify: impl FnOnce(&[serde_json::Value]) -> Result<()>,
         pending_cleanup: &mut Vec<DirectCleanup>,
     ) -> Result<Self> {
-        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut deadline = Instant::now() + Duration::from_secs(4);
         let input = selected_input(source, deadline, verify)?;
         let availability = if input.monitor {
             in_place::Availability::Unsupported
         } else {
             in_place::availability(helper, &input, config, deadline, &AtomicBool::new(false))?
         };
-        if availability == in_place::Availability::Ready {
-            return Ok(Self(SessionRoute::InPlace(Box::new(in_place::Job::start(
+        if let in_place::Availability::Ready(readback) = availability {
+            match in_place::Job::start(
                 helper,
-                input,
+                input.clone(),
                 config,
+                readback,
                 deadline,
                 pending_cleanup,
                 Some(state),
-            )?))));
+            ) {
+                Ok(job) => return Ok(Self(SessionRoute::InPlace(Box::new(job)))),
+                // PipeWire may still have the preceding package's DSP
+                // loaded. Fall back only after the trial lease is retired.
+                Err(Error::Unavailable(_) | Error::Timeout)
+                    if readback == in_place::Readback::Dsp && pending_cleanup.is_empty() =>
+                {
+                    deadline = Instant::now() + Duration::from_secs(4);
+                }
+                Err(error) => return Err(error),
+            }
         }
         Ok(Self(SessionRoute::Virtual(Box::new(
             VoiceJob::start_resolved(
@@ -573,6 +598,7 @@ fn replace_capture(
         status.frames = 0;
         status.peak = 0.;
         status.effects_bypassed = processor.effects_bypassed();
+        status.applied_character = Some(processor.applied_character());
         status.followed_profile = None;
         previous
     });
@@ -696,6 +722,7 @@ impl VoiceJob {
             input: input.source,
             output,
             effects_bypassed: processor.effects_bypassed(),
+            applied_character: Some(processor.applied_character()),
             started_without_direct_policy,
             ..Default::default()
         }));
@@ -735,6 +762,7 @@ impl VoiceJob {
                 .collect::<Vec<_>>()
                 .join("; ");
             if let Ok(mut state) = shared.lock() {
+                state.applied_character = None;
                 match result {
                     Ok(()) => state.phase = "Stopped".into(),
                     Err(error) => {
@@ -857,6 +885,7 @@ impl VoiceJob {
             && let Ok(mut status) = self.status.lock()
         {
             status.phase = "Failed".into();
+            status.applied_character = None;
             status.error = Some("Audio worker terminated unexpectedly".into());
         }
     }

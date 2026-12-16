@@ -204,6 +204,14 @@ impl<T> ConnectionRead<T> {
     }
 }
 
+#[derive(Default)]
+pub(super) struct WheelInputs {
+    pub pending: bool,
+    pub next: Option<std::time::Instant>,
+    pub sampled_at: Option<std::time::Instant>,
+    pub reading: ConnectionRead<crate::devices::wheel::axes::Sample>,
+}
+
 fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
     slot.name.as_deref().unwrap_or(match slot.device_type {
         1 => "Keyboard",
@@ -311,11 +319,12 @@ impl App {
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
-        let ready = self.connected
+        let available = self.connected
             && !self.topology_pending
-            && self.pending == 0
             && self.firmware_check_pending.is_none()
             && !self.firmware_install_active();
+        let ready = available && self.pending == 0;
+        let can_review = available && self.pending <= usize::from(self.automatic.in_flight());
         let checking = self
             .firmware_check_pending
             .as_ref()
@@ -403,7 +412,7 @@ impl App {
                                 ui.label(format!("Available {version}"));
                                 if ui
                                     .add_enabled(
-                                        ready && self.firmware_confirmation.is_none(),
+                                        can_review && self.firmware_confirmation.is_none(),
                                         egui::Button::new(format!("Install {version}")),
                                     )
                                     .clicked()
@@ -716,6 +725,202 @@ impl App {
                 .color(MUTED),
         );
         ui.separator();
+        let spring = self
+            .editor
+            .snapshot
+            .wheels
+            .get(&device.id)
+            .and_then(|wheel| wheel.centering_spring);
+        if ready && let Some(spring) = spring {
+            self.wheel_centering_editor(ui, &device.id, spring);
+            ui.separator();
+        } else {
+            self.wheel_centering_draft = None;
+        }
+        egui::CollapsingHeader::new("Wheel inputs")
+            .id_salt(&device.id)
+            .show(ui, |ui| self.wheel_input_panel(ui, device));
+        ui.separator();
+    }
+
+    fn wheel_centering_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        spring: crate::devices::wheel::CenteringSpring,
+    ) {
+        use crate::devices::wheel::{Adjustment, CenteringSpring, CenteringSpringChange};
+
+        ui.label(format!(
+            "Centering spring: {}%",
+            CenteringSpring::percent(spring.strength)
+        ));
+        let Some(connection) = spring.connection else {
+            self.wheel_centering_draft = None;
+            ui.label(
+                RichText::new("Read-only centering spring access.")
+                    .small()
+                    .color(MUTED),
+            );
+            return;
+        };
+        if self
+            .wheel_centering_draft
+            .as_ref()
+            .is_none_or(|(id, change)| {
+                id != device_id
+                    || change.connection != connection
+                    || change.expected_strength != spring.strength
+            })
+        {
+            self.wheel_centering_draft = Some((
+                device_id.into(),
+                CenteringSpringChange {
+                    connection,
+                    expected_strength: spring.strength,
+                    strength: spring.strength,
+                },
+            ));
+        }
+        let (_, change) = self
+            .wheel_centering_draft
+            .as_mut()
+            .expect("centering draft was populated");
+        let mut percent = CenteringSpring::percent(change.strength);
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("New spring strength");
+                if ui
+                    .add_enabled(
+                        self.pending == 0,
+                        egui::DragValue::new(&mut percent)
+                            .range(0..=100)
+                            .suffix("%"),
+                    )
+                    .changed()
+                {
+                    change.strength = spring.strength_for_percent(percent);
+                }
+                ui.add_enabled(
+                    self.pending == 0 && change.strength != spring.strength,
+                    egui::Button::new("Apply spring strength"),
+                )
+                .clicked()
+            })
+            .inner;
+        ui.label(
+            RichText::new(
+                "Pulls the wheel toward center. 0% turns it off. A game can change this setting.",
+            )
+            .small()
+            .color(MUTED),
+        );
+        if submit {
+            let change = *change;
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::CenteringSpring(change),
+            });
+        }
+    }
+
+    fn wheel_input_panel(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::devices::wheel::axes::Pedals;
+        use std::time::{Duration, Instant};
+
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            ui.label("Waiting for device inventory…");
+            return;
+        };
+        if !self.connected || self.topology_pending {
+            ui.label("Waiting for device inventory…");
+            return;
+        }
+        let now = Instant::now();
+        let reading = self.wheel_inputs.reading.result(&device.id, epoch);
+        match reading {
+            Some(Ok(sample))
+                if self
+                    .wheel_inputs
+                    .sampled_at
+                    .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2)) =>
+            {
+                let available = ui.available_width();
+                let columns = if available >= 450. { 2 } else { 1 };
+                let width = ((available - ui.spacing().item_spacing.x * (columns - 1) as f32)
+                    / columns as f32)
+                    .min(360.);
+                egui::Grid::new(("wheel-live-meters", &device.id)).show(ui, |ui| {
+                    for (index, reading) in sample.axes.iter().enumerate() {
+                        let text = format!("{} · {}%", reading.axis.label(), reading.percent);
+                        ui.add(
+                            egui::ProgressBar::new(f32::from(reading.percent) / 100.)
+                                .desired_width(width)
+                                .text(text),
+                        );
+                        if (index + 1).is_multiple_of(columns) {
+                            ui.end_row();
+                        }
+                    }
+                });
+                match sample.pedals {
+                    Pedals::Separate => {}
+                    Pedals::Combined => {
+                        ui.label("Switch to separate pedals to check each pedal.");
+                    }
+                    Pedals::UnknownMode => {
+                        ui.label("The driver hasn't reported the pedal mode.");
+                    }
+                }
+                if let Some(buttons) = &sample.buttons {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Wheel buttons");
+                        if buttons.is_empty() {
+                            ui.label(
+                                RichText::new("Hold a button or D-pad direction to check it.")
+                                    .color(MUTED),
+                            );
+                        }
+                        for button in buttons {
+                            ui.label(RichText::new(button.label()).color(ACCENT));
+                        }
+                    });
+                }
+            }
+            Some(Err(issue)) => {
+                ui.colored_label(CAUTION, issue);
+            }
+            _ => {
+                ui.label("Reading wheel inputs…");
+            }
+        };
+
+        // This panel is only drawn on the selected device. Hidden or minimized
+        // windows stop scheduling samples, and at most one sample can be queued.
+        let visible = ui.is_rect_visible(ui.min_rect())
+            && ui.ctx().input(|input| {
+                input.viewport().minimized != Some(true)
+                    && input.viewport().visible() != Some(false)
+                    && !input.viewport().close_requested()
+            });
+        if !visible || self.wheel_inputs.pending {
+            return;
+        }
+        if reading.is_some()
+            && let Some(next) = self.wheel_inputs.next.filter(|next| *next > now)
+        {
+            ui.ctx().request_repaint_after(next - now);
+        } else if self.pending == 0
+            && self
+                .tx
+                .send(Request::WheelAxes {
+                    device_id: device.id.clone(),
+                    connection_epoch: epoch,
+                })
+                .is_ok()
+        {
+            self.wheel_inputs.pending = true;
+        }
     }
 
     fn wheel_profile_range(&mut self, ui: &mut egui::Ui, device_id: &str) {
@@ -1448,7 +1653,7 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         let reading = self.readings.hidpp.get(&d.id);
         let zones = reading.and_then(|state| state.lighting.as_ref());
         let supported = |effect: LightingEffect| {
-            effect.hidpp_id().is_some()
+            !effect.hidpp_ids().is_empty()
                 && (reading.is_none() || zones.is_some_and(|zones| zones.supports_effect(effect)))
         };
         let options: Vec<_> = [
@@ -1486,21 +1691,16 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         let width = ui.available_width();
         let preview_height = if width < 720. { 250. } else { 320. };
         ui.horizontal_top(|ui| {
-            let tint = if matches!(
-                s.lighting.effect,
-                LightingEffect::Static | LightingEffect::Breathing
-            ) {
-                let [r, g, b] = s.lighting.dimmed_color();
-                egui::Color32::from_rgb(r, g, b)
-            } else {
-                CHROME
-            };
-            artwork::draw_tinted(
-                ui,
-                &d.kind,
-                egui::vec2((width - 264.).max(230.), preview_height),
-                Some(tint),
-            );
+            ui.vertical(|ui| {
+                ui.label(label("DRAFT PREVIEW"));
+                artwork::draw_lighting(
+                    ui,
+                    &d.kind,
+                    egui::vec2((width - 264.).max(230.), preview_height),
+                    &s.lighting,
+                    supported(s.lighting.effect),
+                );
+            });
             card().show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(200.);

@@ -93,3 +93,40 @@ capture. The golden test compares the application output after the causal
 adapter and exercises varying read sizes.
 [Golden tests](https://github.com/jonasthim/logilux/blob/81e33b9bd3e852eb9b7f39fa49f020c9758858d5/tests/bluevoice.rs) ·
 [Fixture source and test command](https://github.com/jonasthim/logilux/blob/81e33b9bd3e852eb9b7f39fa49f020c9758858d5/tests/fixtures/native-noise-band/README.md).
+
+## Stereo isolation and recovery from digital silence
+
+The standalone 48 kHz reference processed unequal left and right signals.
+The left channel used changing levels of white noise. The right used a
+filtered background and a tone with its own level changes. Each sequence
+tested stereo bypass, both channels active, either channel silent, swapped
+channels, and each mono channel separately. The experiment repeated those
+seven cases with independent intervals of digital silence in the two
+inputs. All 10,528 calls used 256-frame blocks, intact allocation guards
+and generated PCM. Settings were sensitivity 5, bias 2, maximum attenuation
+−30 dB and Release 270 ms.
+
+Bypass returned the input exactly. Either active channel matched its mono
+run sample for sample, regardless of the other channel. Swapping the inputs
+swapped every output word. The reference reported 768 frames of delay when
+enabled. The published 0.59.0 stereo LADSPA plugin processed the same inputs
+in 157-frame calls. Accounting for its additional 256 frames, the largest
+error without the digital silence intervals was 4.51 × 10⁻⁷ in absolute
+sample amplitude and 4.02 × 10⁻⁸ RMS.
+
+Logilux retains the learned background during extended digital silence.
+The replay differed from the vendor reference after each silent channel
+resumed. At 250–500 ms after the left channel resumed, Logilux attenuation
+was 12.73 dB and the reference attenuation was 0.11 dB relative to dry PCM.
+The right channel measured 6.59 dB and 0.14 dB in the same interval. The
+channel histories remained independent in both implementations. The Rust
+regression checks stereo independence against two equivalent mono runs
+across read boundaries. Existing tests cover retaining noise calibration
+through mute. Physical speech and live parameter changes remain open.
+
+| Generated capture | SHA-256 |
+| --- | --- |
+| Stereo isolation | `94c65ce1e0c95886de00b5886a548d12dc5371e829058e3243e1ee3f65ebf66f` |
+| Stereo with digital silence intervals | `f6d6870ad2851a7c1d4407e5ba28790e2089f236dfe5a30c247b892dacadda18` |
+
+[0.59.0 public packages](https://github.com/jonasthim/logilux/releases/tag/v0.59.0).

@@ -1,7 +1,7 @@
 //! Live camera intents and reversible, readback-checked preview history.
 use crate::camera::{
     CameraControl,
-    control::Adjustment,
+    control::{Adjustment, VOLATILE, camera_dependency},
     control_helper::{ControlCommand, ControlReply},
 };
 use crate::model::Profile;
@@ -31,16 +31,31 @@ struct Queued {
     value: i32,
     due: Instant,
 }
+#[derive(Clone, PartialEq, Eq)]
+enum UndoBaseline {
+    Value(i32),
+    Unavailable,
+    VerifyCameraValues(BTreeMap<u32, i32>),
+}
+
+fn stable_camera_values(controls: &[CameraControl], mode: u32) -> Option<BTreeMap<u32, i32>> {
+    controls
+        .iter()
+        .filter(|control| control.id != mode && control.writable() && control.flags & VOLATILE == 0)
+        .map(|control| control.current.map(|value| (control.id, value)))
+        .collect()
+}
+
 #[derive(Clone)]
 struct Undo {
     context: Context,
     id: u32,
-    previous: Option<i32>,
+    baseline: UndoBaseline,
     after: i32,
     sequence: u64,
     commit_id: u32,
     commit_value: i32,
-    reenabled: Vec<u32>,
+    dependent_controls: Vec<u32>,
 }
 struct Flight {
     context: Context,
@@ -181,7 +196,7 @@ impl State {
                 return None;
             }
             let undo = self.restore_target()?;
-            let Some(previous) = undo.previous else {
+            let UndoBaseline::Value(previous) = undo.baseline else {
                 self.error=Some("A dependent camera baseline could not be verified. Keep editing or explicitly leave the camera changes.".into());
                 return None;
             };
@@ -271,14 +286,23 @@ impl State {
                     if let Some(index) = self.history.iter().rposition(|u| {
                         u.context == flight.context
                             && u.id == reply.command.id
-                            && u.previous == Some(reply.command.value)
+                            && u.baseline == UndoBaseline::Value(reply.command.value)
                             && u.after == reply.command.expected_current
                     }) {
                         let step = self.history.remove(index);
+                        // A lost acknowledgement permits checking for the exact pre-write
+                        // values. It cannot authorize rewriting additional controls.
+                        if let Some(check) = self.history.iter().position(|u| {
+                            u.sequence == step.sequence
+                                && matches!(&u.baseline, UndoBaseline::VerifyCameraValues(expected)
+                                    if stable_camera_values(controls, step.id).as_ref() == Some(expected))
+                        }) {
+                            self.history.remove(check);
+                        }
                         // Only an owned mode reversal can explain an automatic dependent
                         // value changing. A mode already restored elsewhere grants no such authority.
                         if *previous == step.after {
-                            for id in step.reenabled {
+                            for id in step.dependent_controls {
                                 if let Some(c) =
                                     controls.iter().find(|c| c.id == id && c.writable())
                                     && let Some(value) = c.current
@@ -287,6 +311,11 @@ impl State {
                                         .iter_mut()
                                         .rev()
                                         .find(|u| u.context == step.context && u.id == id)
+                                    && before.iter().any(|baseline| {
+                                        baseline.id == id
+                                            && (!baseline.writable()
+                                                || baseline.current == Some(undo.after))
+                                    })
                                 {
                                     undo.after = value;
                                 }
@@ -300,12 +329,18 @@ impl State {
                         .filter(|c| {
                             c.id != reply.command.id
                                 && c.writable()
-                                && controls
-                                    .iter()
-                                    .any(|after| after.id == c.id && !after.writable())
+                                && controls.iter().any(|after| {
+                                    after.id == c.id
+                                        && (!after.writable()
+                                            || (camera_dependency(c.id) == Some(reply.command.id)
+                                                && (c.flags | after.flags) & VOLATILE == 0
+                                                && c.current.zip(after.current).is_some_and(
+                                                    |(before, after)| before != after,
+                                                )))
+                                })
                         })
                         .collect();
-                    let reenabled = dependencies.iter().map(|c| c.id).collect();
+                    let dependent_controls = dependencies.iter().map(|c| c.id).collect();
                     for baseline in dependencies {
                         let linked = self
                             .history
@@ -317,7 +352,9 @@ impl State {
                             self.history.push(Undo {
                                 context: flight.context.clone(),
                                 id: baseline.id,
-                                previous: baseline.current,
+                                baseline: baseline
+                                    .current
+                                    .map_or(UndoBaseline::Unavailable, UndoBaseline::Value),
                                 after: controls
                                     .iter()
                                     .find(|c| c.id == baseline.id)
@@ -327,53 +364,57 @@ impl State {
                                 sequence: self.sequence,
                                 commit_id: reply.command.id,
                                 commit_value: reply.command.value,
-                                reenabled: Vec::new(),
+                                dependent_controls: Vec::new(),
                             });
                         }
                     }
                     self.history.push(Undo {
                         context: flight.context.clone(),
                         id: reply.command.id,
-                        previous: Some(*previous),
+                        baseline: UndoBaseline::Value(*previous),
                         after: reply.command.value,
                         sequence: self.sequence,
                         commit_id: reply.command.id,
                         commit_value: reply.command.value,
-                        reenabled,
+                        dependent_controls,
                     });
                 }
                 Some((flight.context, controls.clone()))
             }
             Adjustment::Rejected { message } | Adjustment::Uncertain { message, .. } => {
-                if matches!(reply.outcome, Adjustment::Uncertain { .. })
+                if let Adjustment::Uncertain { before, .. } = &reply.outcome
                     && !flight.restoring
                     && reply.command.expected_current != reply.command.value
                 {
                     self.sequence += 1;
-                    if flight.before.iter().any(|c| {
+                    if before.as_deref().unwrap_or(&flight.before).iter().any(|c| {
                         c.id == reply.command.id
                             && (matches!(c.kind, 2 | 3 | 9) || c.flags & 8 != 0)
                     }) {
+                        let baseline = before
+                            .as_deref()
+                            .and_then(|controls| stable_camera_values(controls, reply.command.id))
+                            .map_or(UndoBaseline::Unavailable, UndoBaseline::VerifyCameraValues);
                         self.history.push(Undo {
                             context: flight.context.clone(),
                             id: reply.command.id,
-                            previous: None,
+                            baseline,
                             after: reply.command.value,
                             sequence: self.sequence,
                             commit_id: reply.command.id,
                             commit_value: reply.command.value,
-                            reenabled: Vec::new(),
+                            dependent_controls: Vec::new(),
                         });
                     }
                     self.history.push(Undo {
                         context: flight.context.clone(),
                         id: reply.command.id,
-                        previous: Some(reply.command.expected_current),
+                        baseline: UndoBaseline::Value(reply.command.expected_current),
                         after: reply.command.value,
                         sequence: self.sequence,
                         commit_id: reply.command.id,
                         commit_value: reply.command.value,
-                        reenabled: Vec::new(),
+                        dependent_controls: Vec::new(),
                     });
                 }
                 self.queue.clear();
@@ -1199,6 +1240,41 @@ mod tests {
         assert!(s.error.is_some());
     }
     #[test]
+    fn uncertain_mode_discard_requires_the_native_values_after_mode_restoration() {
+        for restored in [true, false] {
+            let (c, mut s, now, cached, automatic) = dependency_scene();
+            s.enqueue(c.clone(), 2, 1, now);
+            let command = s
+                .next(now + Duration::from_secs(1), |_| Some(cached.clone()))
+                .unwrap();
+            let mut native_before = cached;
+            native_before[0].current = Some(12);
+            s.complete(&ControlReply {
+                command,
+                outcome: Adjustment::Uncertain {
+                    before: Some(native_before.clone()),
+                    message: "mode write could not be verified".into(),
+                },
+            });
+            s.fresh_read(&c, &automatic);
+            s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
+            let undo = s
+                .next(now + Duration::from_secs(1), |_| Some(automatic.clone()))
+                .unwrap();
+            assert_eq!((undo.id, undo.value, undo.expected_current), (2, 0, 1));
+            let mut after = native_before;
+            if !restored {
+                after[0].current = Some(25);
+            }
+            verified(&mut s, &undo, 1, after.clone());
+            assert_eq!(s.take_finished(), restored.then_some(AfterRestore::Discard));
+            assert!(s.next(now, |_| Some(after.clone())).is_none());
+            assert_eq!(s.error.is_none(), restored);
+            assert_eq!(s.has_history(), !restored);
+        }
+    }
+
+    #[test]
     fn review_regression_discard_only_consumes_the_selected_profiles_history() {
         let a = context();
         let mut b = a.clone();
@@ -1320,6 +1396,59 @@ mod tests {
             ),
             (1, 10, 25)
         );
+    }
+
+    #[test]
+    fn stabilization_restore_preserves_a_zoom_changed_by_another_app() {
+        use crate::camera::IMAGE_STABILIZATION;
+        let zoom_id = 0x009a090d;
+        let c = context();
+        let mut s = State::default();
+        let now = Instant::now() + Duration::from_secs(1);
+        s.select(Some(c.clone()));
+        let mut before = controls(350);
+        before[0].id = zoom_id;
+        let mut stabilization = controls(0).remove(0);
+        stabilization.id = IMAGE_STABILIZATION;
+        stabilization.kind = 2;
+        stabilization.maximum = 1;
+        before.push(stabilization);
+        s.enqueue(
+            c.clone(),
+            IMAGE_STABILIZATION,
+            1,
+            now - Duration::from_secs(1),
+        );
+        let enable = s.next(now, |_| Some(before.clone())).unwrap();
+        let mut enabled = before.clone();
+        enabled[0].current = Some(180);
+        enabled[1].current = Some(1);
+        verified(&mut s, &enable, 0, enabled.clone());
+
+        enabled[0].current = Some(150);
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
+        let disable = s.next(now, |_| Some(enabled.clone())).unwrap();
+        assert_eq!((disable.id, disable.value), (IMAGE_STABILIZATION, 0));
+        enabled[1].current = Some(0);
+        verified(&mut s, &disable, 1, enabled.clone());
+        let restore_zoom = s.next(now, |_| Some(enabled.clone())).unwrap();
+        assert_eq!(
+            (
+                restore_zoom.id,
+                restore_zoom.value,
+                restore_zoom.expected_current
+            ),
+            (zoom_id, 350, 180)
+        );
+        s.complete(&ControlReply {
+            command: restore_zoom,
+            outcome: Adjustment::Rejected {
+                message: "Camera value changed since preview".into(),
+            },
+        });
+        assert!(s.next(now, |_| Some(enabled.clone())).is_none());
+        assert!(s.error.is_some());
+        assert!(s.has_history());
     }
 }
 

@@ -19,6 +19,9 @@ impl Client {
         }
     }
     pub fn request(&self, request: Request) -> Result<Response> {
+        if matches!(request, Request::MicrophoneStatus) {
+            return self.request_until(request, Instant::now() + Duration::from_millis(100));
+        }
         // Leave room for one lighting command already on the service thread.
         let timeout = HOST_CONTROL_BUDGET
             + match &request {

@@ -4,9 +4,9 @@ mod voice_rate;
 use libc::{c_char, c_int, c_ulong, c_void};
 use logilux::{
     dsp::{
-        Equalizer, SmoothEqualizer, VoiceStream,
+        Equalizer, SmoothEqualizer, VoiceStream, direct_meter,
         pipewire::{
-            EQ_C_NAMES, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
+            EQ_C_NAMES, RECEIPT_CONTROL_VERSION, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
             supports_direct_microphone_rate, voice_config,
         },
     },
@@ -24,9 +24,10 @@ const SURROUND_51_ID: c_ulong = 0x4c5803;
 const SURROUND_71_ID: c_ulong = 0x4c5804;
 const STEREO_VOICE_ID: c_ulong = 0x4c5805;
 const AUDIO_PORTS: usize = 2;
-const VOICE_PORTS: usize = AUDIO_PORTS + VOICE_CONTROL_COUNT;
+const VOICE_PORTS: usize = AUDIO_PORTS + VOICE_CONTROL_COUNT + direct_meter::PORTS.len();
 const STEREO_VOICE_AUDIO_PORTS: usize = 4;
-const STEREO_VOICE_PORTS: usize = STEREO_VOICE_AUDIO_PORTS + VOICE_CONTROL_COUNT;
+const STEREO_VOICE_PORTS: usize =
+    STEREO_VOICE_AUDIO_PORTS + VOICE_CONTROL_COUNT + direct_meter::PORTS.len();
 const EQ_PORTS: usize = AUDIO_PORTS + EQ_C_NAMES.len();
 const SURROUND_51_CHANNELS: usize = 6;
 const SURROUND_71_CHANNELS: usize = 8;
@@ -112,16 +113,28 @@ const fn surround_descriptors<const N: usize>() -> [c_int; N] {
     ports
 }
 
-const fn stereo_voice_names() -> PortNames<STEREO_VOICE_PORTS> {
-    let mut names = [ptr::null(); STEREO_VOICE_PORTS];
-    names[0] = c"Left In".as_ptr();
-    names[1] = c"Right In".as_ptr();
-    names[2] = c"Left Out".as_ptr();
-    names[3] = c"Right Out".as_ptr();
+const fn voice_names<const N: usize>(stereo: bool) -> PortNames<N> {
+    let mut names = [ptr::null(); N];
+    let controls = if stereo {
+        names[0] = c"Left In".as_ptr();
+        names[1] = c"Right In".as_ptr();
+        names[2] = c"Left Out".as_ptr();
+        names[3] = c"Right Out".as_ptr();
+        STEREO_VOICE_AUDIO_PORTS
+    } else {
+        names[0] = c"In".as_ptr();
+        names[1] = c"Out".as_ptr();
+        AUDIO_PORTS
+    };
     let mut index = 0;
     while index < VOICE_CONTROL_COUNT {
-        names[STEREO_VOICE_AUDIO_PORTS + index] = VOICE_CONTROL_C_NAMES[index];
+        names[controls + index] = VOICE_CONTROL_C_NAMES[index];
         index += 1;
+    }
+    let mut meter = 0;
+    while meter < direct_meter::C_PORTS.len() {
+        names[controls + index + meter] = direct_meter::C_PORTS[meter];
+        meter += 1;
     }
     PortNames(names)
 }
@@ -135,8 +148,8 @@ const fn stereo_voice_descriptors() -> [c_int; STEREO_VOICE_PORTS] {
     ports
 }
 
-static VOICE_NAMES: PortNames<VOICE_PORTS> = port_names(VOICE_CONTROL_C_NAMES);
-static STEREO_VOICE_NAMES: PortNames<STEREO_VOICE_PORTS> = stereo_voice_names();
+static VOICE_NAMES: PortNames<VOICE_PORTS> = voice_names(false);
+static STEREO_VOICE_NAMES: PortNames<STEREO_VOICE_PORTS> = voice_names(true);
 static STEREO_VOICE_DESCRIPTORS: [c_int; STEREO_VOICE_PORTS] = stereo_voice_descriptors();
 static EQUALIZER_NAMES: PortNames<EQ_PORTS> = port_names(&EQ_C_NAMES);
 static VOICE_DESCRIPTORS: [c_int; VOICE_PORTS] = port_descriptors();
@@ -242,19 +255,21 @@ struct Instance {
     rate: c_ulong,
     ports: [*mut f32; STEREO_VOICE_PORTS],
     processor: Option<Processor>,
+    meter: Option<direct_meter::Meter>,
 }
 
 unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -> Handle {
     let voice_rate = u32::try_from(rate).is_ok_and(supports_direct_microphone_rate);
+    let surround_rate = u32::try_from(rate).is_ok_and(SurroundStream::supports_rate);
     let id = if ptr::eq(descriptor, &VOICE) && voice_rate {
         VOICE_ID
     } else if ptr::eq(descriptor, &STEREO_VOICE) && voice_rate {
         STEREO_VOICE_ID
     } else if ptr::eq(descriptor, &EQ) && Equalizer::supports_rate(rate as f64) {
         EQ_ID
-    } else if ptr::eq(descriptor, &SURROUND_51) && rate == 48000 {
+    } else if ptr::eq(descriptor, &SURROUND_51) && surround_rate {
         SURROUND_51_ID
-    } else if ptr::eq(descriptor, &SURROUND_71) && rate == 48000 {
+    } else if ptr::eq(descriptor, &SURROUND_71) && surround_rate {
         SURROUND_71_ID
     } else {
         return ptr::null_mut();
@@ -264,6 +279,7 @@ unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -
         rate,
         ports: [ptr::null_mut(); STEREO_VOICE_PORTS],
         processor: None,
+        meter: None,
     }))
     .cast()
 }
@@ -282,26 +298,45 @@ unsafe extern "C" fn activate(handle: Handle) {
     instance.processor = if matches!(instance.id, VOICE_ID | STEREO_VOICE_ID) {
         let channels = if instance.id == STEREO_VOICE_ID { 2 } else { 1 };
         let start = 2 * channels;
-        unsafe {
-            read_controls::<VOICE_CONTROL_COUNT>(
-                &instance.ports[start..start + VOICE_CONTROL_COUNT],
+        let meter = start + VOICE_CONTROL_COUNT;
+        instance.meter = unsafe {
+            read_controls::<{ direct_meter::PORTS.len() }>(
+                &instance.ports[meter..meter + direct_meter::PORTS.len()],
             )
         }
-        .and_then(|values| voice_config(&values))
-        .and_then(|config| {
-            if config.effects_bypassed() {
+        .and_then(direct_meter::graph_id)
+        .and_then(direct_meter::Meter::connect);
+        let activated =
+            unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..meter]) }
+                .and_then(|values| {
+                    let config = voice_config(&values)?;
+                    let processor = if config.effects_bypassed() {
+                        None
+                    } else {
+                        let voice = VoiceStream::for_channels(&config, channels).ok()?;
+                        Some(if instance.rate != 48000 {
+                            Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
+                                voice,
+                                channels,
+                                instance.rate as u32,
+                            )))
+                        } else {
+                            Processor::Voice(Box::new(voice))
+                        })
+                    };
+                    Some((values, processor))
+                });
+        activated.and_then(|(values, processor)| {
+            let confirmed = instance
+                .meter
+                .as_mut()
+                .is_some_and(|meter| meter.record_activation(&values));
+            // Legacy servers with incomplete Props must have a graph-scoped
+            // receipt. An orphaned request stays dry if it reactivates.
+            if values[0] == RECEIPT_CONTROL_VERSION && !confirmed {
                 return None;
             }
-            let voice = VoiceStream::for_channels(&config, channels).ok()?;
-            Some(if instance.rate != 48000 {
-                Processor::ResampledVoice(Box::new(voice_rate::ResampledVoice::new(
-                    voice,
-                    channels,
-                    instance.rate as u32,
-                )))
-            } else {
-                Processor::Voice(Box::new(voice))
-            })
+            processor
         })
     } else if instance.id == EQ_ID {
         let controls = unsafe { read_controls::<10>(&instance.ports[AUDIO_PORTS..EQ_PORTS]) };
@@ -316,7 +351,7 @@ unsafe extern "C" fn activate(handle: Handle) {
         } else {
             (PlaybackLayout::Surround71, SURROUND_71_CHANNELS)
         };
-        SurroundStream::for_layout(layout)
+        SurroundStream::at_rate(layout, instance.rate as u32)
             .map(|stream| Processor::Surround(Box::new(stream), channels))
     };
 }
@@ -401,10 +436,15 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
             }
             eq.process_in_place(samples)
         }
-        None | Some(Processor::Surround(..)) => return,
+        None => Ok(()),
+        Some(Processor::Surround(..)) => return,
     };
     if result.is_err() {
         samples.fill(0.);
+    }
+    if let Some(meter) = &instance.meter {
+        let peak = samples.iter().map(|sample| sample.abs()).fold(0., f32::max);
+        meter.publish(count, peak);
     }
 }
 
@@ -412,6 +452,7 @@ unsafe fn run_stereo_voice(instance: &mut Instance, count: usize) {
     let inputs = &instance.ports[..2];
     let outputs = &instance.ports[2..4];
     let mut buffer = [0.0; 128];
+    let mut peak: f32 = 0.;
     for first in (0..count).step_by(buffer.len() / 2) {
         let frames = (count - first).min(buffer.len() / 2);
         let samples = &mut buffer[..frames * 2];
@@ -434,6 +475,11 @@ unsafe fn run_stereo_voice(instance: &mut Instance, count: usize) {
         if processed.is_err() {
             samples.fill(0.0);
         }
+        if instance.meter.is_some() {
+            for sample in samples.iter() {
+                peak = peak.max(sample.abs());
+            }
+        }
         for (frame, samples) in samples.as_chunks::<2>().0.iter().enumerate() {
             for (&sample, &output) in samples.iter().zip(outputs) {
                 if !output.is_null() {
@@ -441,6 +487,9 @@ unsafe fn run_stereo_voice(instance: &mut Instance, count: usize) {
                 }
             }
         }
+    }
+    if let Some(meter) = &instance.meter {
+        meter.publish(count, peak);
     }
 }
 
@@ -467,12 +516,15 @@ mod tests {
         controls: &mut [f32],
         samples: &mut [f32],
     ) {
-        let descriptor = match id {
-            VOICE_ID => &VOICE,
-            EQ_ID => &EQ,
+        let (descriptor, optional_ports) = match id {
+            VOICE_ID => (&VOICE, direct_meter::PORTS.len()),
+            EQ_ID => (&EQ, 0),
             _ => panic!("Unknown test descriptor"),
         };
-        assert_eq!(descriptor.port_count as usize, AUDIO_PORTS + controls.len());
+        assert_eq!(
+            descriptor.port_count as usize,
+            AUDIO_PORTS + controls.len() + optional_ports
+        );
         // Exercise the host's supported in-place buffer layout across calls.
         unsafe {
             let handle = (descriptor.instantiate)(descriptor, rate);
@@ -488,6 +540,24 @@ mod tests {
             }
             (descriptor.cleanup)(handle);
         }
+    }
+
+    #[test]
+    fn receipt_required_microphone_stays_dry_without_its_owner() {
+        let config = VoiceConfig {
+            character: CharacterVoice::Robot,
+            ..VoiceConfig::default()
+        };
+        let mut controls = voice_controls(&config);
+        let dry = vec![0.25; 1024];
+        let mut ordinary = dry.clone();
+        render(VOICE_ID, &mut controls, &mut ordinary);
+        assert_ne!(ordinary, dry);
+
+        controls[0] = RECEIPT_CONTROL_VERSION;
+        let mut required = dry.clone();
+        render(VOICE_ID, &mut controls, &mut required);
+        assert_eq!(required, dry);
     }
 
     fn render_stereo_voice_at_rate(
@@ -554,7 +624,9 @@ mod tests {
                 .map(|sample| sample.to_bits())
                 .collect::<Vec<_>>()
         };
-        for rate in [32000, 44100, 48000, 96000] {
+        for rate in [
+            16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000,
+        ] {
             let mut mono = original[0].clone();
             render_at_rate(VOICE_ID, rate, 157, &mut voice_controls(&config), &mut mono);
             let mut stereo = original.clone();
@@ -661,47 +733,74 @@ mod tests {
         settings.de_esser.enabled = false;
         settings.hard_limiter.enabled = true;
         settings.hard_limiter.boost = 6.0;
-        let mut config = VoiceConfig {
+        let config = VoiceConfig {
             blue_voice: Some(settings),
             ..VoiceConfig::default()
         };
-        let original: Vec<_> = (0..22050)
-            .map(|index| (std::f32::consts::TAU * 735.0 * index as f32 / 44100.0).sin() * 0.1)
-            .collect();
-        let mut single = original.clone();
-        let mut irregular = original.clone();
-        render_at_rate(
-            VOICE_ID,
-            44100,
-            single.len(),
-            &mut voice_controls(&config),
-            &mut single,
-        );
-        render_at_rate(
-            VOICE_ID,
-            44100,
-            157,
-            &mut voice_controls(&config),
-            &mut irregular,
-        );
-        assert_eq!(single, irregular);
-        // 735 Hz has a 60-frame period at 44.1 kHz. Measure whole periods
-        // after the conversion buffers and limiter have settled.
-        let mut real = 0.0;
-        let mut imaginary = 0.0;
-        let measured = &single[4410..22050];
-        for (index, &sample) in measured.iter().enumerate() {
-            let phase = std::f64::consts::TAU * index as f64 / 60.0;
-            real += f64::from(sample) * phase.cos();
-            imaginary += f64::from(sample) * phase.sin();
-        }
-        let amplitude = 2.0 * real.hypot(imaginary) / measured.len() as f64;
-        assert!((0.196..0.203).contains(&amplitude), "{amplitude}");
+        let bypass = VoiceConfig {
+            bypass: true,
+            ..config.clone()
+        };
+        for (rate, period) in [
+            (16000, 16.0),
+            (22050, 30.0),
+            (24000, 24.0),
+            (44100, 60.0),
+            (88200, 120.0),
+            (176400, 240.0),
+            (192000, 240.0),
+        ] {
+            let phase = |index: usize| std::f64::consts::TAU * index as f64 / period;
+            let original: Vec<_> = (0..rate as usize / 2)
+                .map(|index| (phase(index).sin() * 0.1) as f32)
+                .collect();
+            let mut single = original.clone();
+            let mut irregular = original.clone();
+            render_at_rate(
+                VOICE_ID,
+                rate,
+                single.len(),
+                &mut voice_controls(&config),
+                &mut single,
+            );
+            render_at_rate(
+                VOICE_ID,
+                rate,
+                157,
+                &mut voice_controls(&config),
+                &mut irregular,
+            );
+            assert_eq!(single, irregular, "{rate} Hz");
+            if rate > 48000 {
+                let mut one_frame = original.clone();
+                render_at_rate(
+                    VOICE_ID,
+                    rate,
+                    1,
+                    &mut voice_controls(&config),
+                    &mut one_frame,
+                );
+                assert_eq!(single, one_frame, "{rate} Hz");
+            }
 
-        config.bypass = true;
-        let mut dry = original.clone();
-        render_at_rate(VOICE_ID, 44100, 73, &mut voice_controls(&config), &mut dry);
-        assert_eq!(original, dry);
+            // Measure whole periods after the conversion buffers and limiter have settled.
+            let (mut real, mut imaginary) = (0.0, 0.0);
+            let measured = &single[rate as usize / 10..];
+            for (index, &sample) in measured.iter().enumerate() {
+                let (sin, cos) = phase(index).sin_cos();
+                real += f64::from(sample) * cos;
+                imaginary += f64::from(sample) * sin;
+            }
+            let amplitude = 2.0 * real.hypot(imaginary) / measured.len() as f64;
+            assert!(
+                (0.196..0.203).contains(&amplitude),
+                "{rate} Hz: {amplitude}"
+            );
+
+            let mut dry = original.clone();
+            render_at_rate(VOICE_ID, rate, 73, &mut voice_controls(&bypass), &mut dry);
+            assert_eq!(original, dry, "{rate} Hz");
+        }
     }
 
     #[test]
@@ -721,7 +820,9 @@ mod tests {
             ..VoiceConfig::default()
         };
         let tones = [(375.0, 0.75), (1650.0, 0.05)];
-        for rate in [32000, 44100, 48000, 96000] {
+        for rate in [
+            16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000,
+        ] {
             let phase =
                 |hz: f64, frame: usize| std::f64::consts::TAU * hz * frame as f64 / rate as f64;
             let mut channels = tones.map(|(hz, level)| {
@@ -798,7 +899,7 @@ mod tests {
 
     #[test]
     fn unsupported_voice_rate_does_not_instantiate() {
-        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 24000) };
+        let invalid = unsafe { (VOICE.instantiate)(&VOICE, 12000) };
         assert!(invalid.is_null());
         assert!(ladspa_descriptor(5).is_null());
     }
@@ -819,62 +920,64 @@ mod tests {
             ),
         ] {
             assert_eq!(descriptor.port_count as usize, channels + 2);
-            let mut planar: Vec<_> = (0..channels)
-                .map(|channel| {
-                    (0..FRAMES)
-                        .map(|frame| ((frame * (channel + 3)) as f32 * 0.031).sin() * 0.1)
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-            let input: Vec<_> = (0..FRAMES)
-                .flat_map(|frame| {
-                    planar
-                        .iter()
-                        .map(move |channel| channel[frame].to_le_bytes())
-                })
-                .flatten()
-                .collect();
-            let mut reference = SurroundStream::for_layout(layout).unwrap();
-            let expected: Vec<_> = input
-                .chunks(251 * channels * 4)
-                .flat_map(|block| reference.process_pcm(block).unwrap())
-                .collect();
-            // The test host reuses Front Left/Right for output and connects each
-            // plane for the duration of a complete run callback.
-            unsafe {
-                assert!((descriptor.instantiate)(descriptor, 44100).is_null());
-                let handle = (descriptor.instantiate)(descriptor, 48000);
-                assert!(!handle.is_null());
-                descriptor.activate.unwrap()(handle);
-                for (offset, frames) in [(0, 251), (251, 257), (508, 129)] {
-                    for (port, plane) in planar.iter_mut().enumerate() {
-                        (descriptor.connect_port)(
-                            handle,
-                            port as c_ulong,
-                            plane.as_mut_ptr().add(offset),
-                        );
+            assert!(unsafe { (descriptor.instantiate)(descriptor, 32000) }.is_null());
+            for rate in [44_100, 48_000, 88_200, 96_000, 176_400, 192_000] {
+                let mut planar: Vec<_> = (0..channels)
+                    .map(|channel| {
+                        (0..FRAMES)
+                            .map(|frame| ((frame * (channel + 3)) as f32 * 0.031).sin() * 0.1)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
+                let input: Vec<_> = (0..FRAMES)
+                    .flat_map(|frame| {
+                        planar
+                            .iter()
+                            .map(move |channel| channel[frame].to_le_bytes())
+                    })
+                    .flatten()
+                    .collect();
+                let mut reference = SurroundStream::at_rate(layout, rate).unwrap();
+                let expected: Vec<_> = input
+                    .chunks(251 * channels * 4)
+                    .flat_map(|block| reference.process_pcm(block).unwrap())
+                    .collect();
+                // The test host reuses Front Left/Right for output and connects each
+                // plane for the duration of a complete run callback.
+                unsafe {
+                    let handle = (descriptor.instantiate)(descriptor, rate as c_ulong);
+                    assert!(!handle.is_null());
+                    descriptor.activate.unwrap()(handle);
+                    for (offset, frames) in [(0, 251), (251, 257), (508, 129)] {
+                        for (port, plane) in planar.iter_mut().enumerate() {
+                            (descriptor.connect_port)(
+                                handle,
+                                port as c_ulong,
+                                plane.as_mut_ptr().add(offset),
+                            );
+                        }
+                        for (ear, plane) in planar[..2].iter_mut().enumerate() {
+                            (descriptor.connect_port)(
+                                handle,
+                                (channels + ear) as c_ulong,
+                                plane.as_mut_ptr().add(offset),
+                            );
+                        }
+                        (descriptor.run)(handle, frames as c_ulong);
                     }
-                    for (ear, plane) in planar[..2].iter_mut().enumerate() {
-                        (descriptor.connect_port)(
-                            handle,
-                            (channels + ear) as c_ulong,
-                            plane.as_mut_ptr().add(offset),
-                        );
-                    }
-                    (descriptor.run)(handle, frames as c_ulong);
+                    (descriptor.cleanup)(handle);
                 }
-                (descriptor.cleanup)(handle);
+                let actual: Vec<_> = (0..FRAMES)
+                    .flat_map(|frame| {
+                        [
+                            planar[0][frame].to_le_bytes(),
+                            planar[1][frame].to_le_bytes(),
+                        ]
+                    })
+                    .flatten()
+                    .collect();
+                assert_eq!(actual, expected);
             }
-            let actual: Vec<_> = (0..FRAMES)
-                .flat_map(|frame| {
-                    [
-                        planar[0][frame].to_le_bytes(),
-                        planar[1][frame].to_le_bytes(),
-                    ]
-                })
-                .flatten()
-                .collect();
-            assert_eq!(actual, expected);
         }
     }
 }

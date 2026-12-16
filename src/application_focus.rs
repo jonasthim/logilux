@@ -275,26 +275,37 @@ fn client_pid(connection: &RustConnection, client: u32) -> Result<Option<u32>, R
     Ok(pids.next().filter(|_| pids.next().is_none()))
 }
 
+struct ForegroundProcess(fs::File);
+
+impl ForegroundProcess {
+    fn open(pid: u32) -> Option<Self> {
+        fs::File::open(format!("/proc/{pid}")).ok().map(Self)
+    }
+
+    fn application(&self, read_steam_id: bool) -> Option<Foreground> {
+        if self.0.metadata().ok()?.uid() != unsafe { libc::geteuid() } {
+            return None;
+        }
+        // Resolve both properties through the original process directory.
+        let proc = PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd()));
+        let executable = fs::read_link(proc.join("exe")).ok()?;
+        if !executable.is_absolute() || executable.as_os_str().as_bytes().ends_with(b" (deleted)") {
+            return None;
+        }
+        let steam_app = if read_steam_id {
+            process_steam_app(&proc)
+        } else {
+            None
+        };
+        Some(Foreground {
+            executable,
+            steam_app,
+        })
+    }
+}
+
 fn local_application(pid: u32, read_steam_id: bool) -> Option<Foreground> {
-    // Keep the process directory open so PID reuse cannot redirect the second read.
-    let process = fs::File::open(format!("/proc/{pid}")).ok()?;
-    if process.metadata().ok()?.uid() != unsafe { libc::geteuid() } {
-        return None;
-    }
-    let proc = PathBuf::from(format!("/proc/self/fd/{}", process.as_raw_fd()));
-    let executable = fs::read_link(proc.join("exe")).ok()?;
-    if !executable.is_absolute() || executable.as_os_str().as_bytes().ends_with(b" (deleted)") {
-        return None;
-    }
-    let steam_app = if read_steam_id {
-        process_steam_app(&proc)
-    } else {
-        None
-    };
-    Some(Foreground {
-        executable,
-        steam_app,
-    })
+    ForegroundProcess::open(pid)?.application(read_steam_id)
 }
 
 fn process_steam_app(proc: &Path) -> Option<NonZeroU32> {
@@ -373,6 +384,35 @@ mod tests {
             std::env::current_exe().ok()
         );
         assert!(local_application(u32::MAX, true).is_none());
+    }
+
+    #[test]
+    fn foreground_process_does_not_follow_a_reused_process_directory() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().unwrap();
+        let pid = root.path().join("42");
+        let previous = root.path().join("previous");
+        fs::create_dir(&pid).unwrap();
+        symlink("/fixture/game", pid.join("exe")).unwrap();
+        fs::write(pid.join("environ"), b"SteamAppId=730\0").unwrap();
+        let process = ForegroundProcess(fs::File::open(&pid).unwrap());
+
+        fs::rename(&pid, &previous).unwrap();
+        fs::create_dir(&pid).unwrap();
+        symlink("/fixture/replacement", pid.join("exe")).unwrap();
+        fs::write(pid.join("environ"), b"SteamAppId=440\0").unwrap();
+
+        let observed = process.application(true).unwrap();
+        assert_eq!(observed.executable, Path::new("/fixture/game"));
+        assert_eq!(observed.steam_app, NonZeroU32::new(730));
+        fs::remove_dir_all(&previous).unwrap();
+        assert!(process.application(true).is_none());
+
+        let replacement = ForegroundProcess(fs::File::open(&pid).unwrap());
+        let observed = replacement.application(true).unwrap();
+        assert_eq!(observed.executable, Path::new("/fixture/replacement"));
+        assert_eq!(observed.steam_app, NonZeroU32::new(440));
     }
 
     fn foreground(path: &str, steam_app: Option<u32>) -> Foreground {

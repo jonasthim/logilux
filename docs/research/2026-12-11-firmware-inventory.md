@@ -59,6 +59,26 @@ Generated tests assert one unindexed request at version 5 and distinct
 indexed requests with duplicate detection at version 6. Application
 firmware version, update delivery and recovery remain open.
 
+## Hardware revision code
+
+The PRO X 2 reads Device Information function 0 on each available component
+after reading both firmware inventories. The second byte of the four-byte
+model and product header is the hardware revision field. Logilux displays
+it as a hexadecimal device code and retains the firmware entries if this
+additional read fails. Both reads share the original three-second budget.
+[Solaar receiver query](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/centurion.py#L93-L107) ·
+[Solaar headset query](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/centurion.py#L152-L163).
+
+The physical USB receiver returned `1A FF 05 09` and still reported
+Bootloader 0.02. The field value `0xFF` has no verified board-revision
+mapping. The headset was powered off during this read. Generated X11 and
+Wayland desktop fixtures exercise display, refresh and failure recovery
+without sending settings changes.
+The firmware update fixture scrolls past the installed inventory before
+checking the offered versions. The same hosted executable passed all 63
+update steps on X11 and Weston Wayland with the hardware code visible.
+[Synthetic firmware offers](../images/firmware-inventory/updates.png).
+
 ## Linux update discovery
 
 **Device → Check for updates** and `logilux firmware-updates DEVICE_ID`
@@ -174,3 +194,16 @@ check. The script creates no trust roots or update history on the host.
 Physical installation and recovery remain open.
 [fwupd cabinet detail construction](https://github.com/fwupd/fwupd/blob/2.1.10/src/fu-engine.c#L4978-L5018) ·
 [Synthetic confirmation](../images/firmware-inventory/camera-firmware-confirm.png).
+
+## Logilux 0.56.0 candidate
+
+On CachyOS with fwupd 2.1.10, the candidate discovered a connected StreamCam
+and PRO X 2 LIGHTSPEED. The read-only `firmware-updates` command returned
+`not_listed` for both because fwupd supplied no exact match for either
+observed USB model. The isolated Logilux service stopped cleanly after both
+queries. Physical installation remains unverified.
+
+The same optimized candidate passed both real-daemon fixtures under
+Bubblewrap, using fwupd's synthetic camera and a local HTTPS source. The
+normal path installed and read back version 1.2.4. The lost-reply path kept
+the installation reservation active until the original fwupd daemon exited.

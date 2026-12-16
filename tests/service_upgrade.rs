@@ -3,10 +3,12 @@ use logilux::{
     client::Client,
     protocol::{BUILD_VERSION, Request, VERSION},
 };
+use rustix::fs::inotify;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Write},
+    mem::MaybeUninit,
     os::{
         fd::AsRawFd,
         unix::{
@@ -32,6 +34,12 @@ enum Mode {
         playback: bool,
     },
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IdleShutdown {
+    Normal,
+    Reject,
+    StartCamera,
+}
 struct Fixture {
     state: tempfile::TempDir,
     stop: Arc<AtomicBool>,
@@ -42,6 +50,10 @@ struct Fixture {
 }
 impl Fixture {
     fn new(mode: Mode) -> Self {
+        Self::with_idle_shutdown(mode, IdleShutdown::Normal)
+    }
+
+    fn with_idle_shutdown(mode: Mode, idle_shutdown: IdleShutdown) -> Self {
         let state = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
@@ -76,6 +88,7 @@ impl Fixture {
         let path = state.path().join("service.sock");
         let join = std::thread::spawn(move || {
             let _lock: File = lock;
+            let mut camera_control_active = false;
             while !flag.load(Ordering::Relaxed) {
                 let (mut stream, _) = match listener.accept() {
                     Ok(connection) => connection,
@@ -95,6 +108,9 @@ impl Fixture {
                 let wire: Value = serde_json::from_str(&line).unwrap();
                 let op = wire["request"]["op"].as_str().unwrap();
                 seen.lock().unwrap().push(op.into());
+                if op == "ShutdownIfIdle" && idle_shutdown == IdleShutdown::StartCamera {
+                    camera_control_active = true;
+                }
                 if op == "Snapshot" && !path.exists() {
                     seen.lock().unwrap().push("private_snapshot".into());
                 }
@@ -156,26 +172,29 @@ impl Fixture {
                         Some(*version),
                         match op {
                             "ServiceInfo" => {
-                                json!({"Ok":{"ServiceInfo":{"build_version":version,"protocol_version":protocol,"voice_active":active,"macro_active":false,"playback_active":playback}}})
+                                json!({"Ok":{"ServiceInfo":{"build_version":version,"protocol_version":protocol,"voice_active":active,"macro_active":false,"playback_active":playback,"camera_control_active":camera_control_active}}})
                             }
                             "Shutdown" => json!({"Ok":{"Message":"Stopped"}}),
-                            "ShutdownIfIdle" if !active && !playback => {
+                            "ShutdownIfIdle"
+                                if idle_shutdown == IdleShutdown::Normal
+                                    && !active
+                                    && !playback =>
+                            {
                                 json!({"Ok":{"Message":"Stopped"}})
+                            }
+                            "ShutdownIfIdle" => {
+                                json!({"Err":{"kind":"request_failed","message":"Idle shutdown refused"}})
                             }
                             _ => json!({"Err":{"kind":"request_failed","message":"Active"}}),
                         },
                     ),
                 };
+                let shutdown_succeeded =
+                    matches!(op, "Shutdown" | "ShutdownIfIdle") && result.get("Ok").is_some();
                 let response_version = if op == "Shutdown" { 1 } else { version };
                 let reply = json!({"version":response_version,"service_version":build,"id":wire["id"],"result":result});
                 let _ = writeln!(stream, "{reply}");
-                if op == "Shutdown"
-                    || (op == "ShutdownIfIdle"
-                        && !matches!(
-                            mode,
-                            Mode::Modern { active: true, .. } | Mode::Modern { playback: true, .. }
-                        ))
-                {
+                if shutdown_succeeded {
                     done.store(true, Ordering::Relaxed);
                     break;
                 }
@@ -316,6 +335,17 @@ fn an_older_build_using_current_ipc_uses_atomic_idle_shutdown() {
         active: false,
         playback: false,
     });
+    // A previous daemon can stop between bind and publication.
+    let staged = fixture.state.path().join(".sock-new");
+    drop(UnixListener::bind(&staged).unwrap());
+    let watch =
+        inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+    inotify::add_watch(
+        &watch,
+        fixture.state.path(),
+        inotify::WatchFlags::CREATE | inotify::WatchFlags::MOVED_TO | inotify::WatchFlags::ATTRIB,
+    )
+    .unwrap();
     let result = fixture.cli();
     assert!(
         result.status.success(),
@@ -324,6 +354,73 @@ fn an_older_build_using_current_ipc_uses_atomic_idle_shutdown() {
     );
     assert!(fixture.calls().contains(&"ShutdownIfIdle".into()));
     assert!(!fixture.calls().contains(&"Shutdown".into()));
+
+    let mut buffer = [MaybeUninit::uninit(); 1024];
+    let mut events = inotify::Reader::new(watch, &mut buffer);
+    let mut socket_events = Vec::new();
+    loop {
+        match events.next() {
+            Ok(event) if event.file_name() == Some(c"service.sock") => {
+                socket_events.push(event.events());
+            }
+            Ok(_) => {}
+            Err(rustix::io::Errno::AGAIN) => break,
+            Err(error) => panic!("read service socket events: {error}"),
+        }
+    }
+    assert_eq!(socket_events, [inotify::ReadFlags::MOVED_TO]);
+    assert!(!staged.exists());
+    assert_eq!(
+        fs::metadata(fixture.state.path().join("service.sock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn idle_shutdown_refusal_uses_current_activity_for_the_restart_notice() {
+    for behavior in [IdleShutdown::StartCamera, IdleShutdown::Reject] {
+        let fixture = Fixture::with_idle_shutdown(
+            Mode::Modern {
+                version: "0.53.0",
+                protocol: VERSION - 1,
+                active: false,
+                playback: false,
+            },
+            behavior,
+        );
+        let error = logilux::client::ensure_service(fixture.state.path()).unwrap_err();
+        if behavior == IdleShutdown::StartCamera {
+            let logilux::error::Error::Upgrade(notice) = error else {
+                panic!("missing restart action for newly reserved camera work: {error}");
+            };
+            assert!(notice.can_restart);
+            assert!(
+                notice.reason.contains("camera adjustment"),
+                "{}",
+                notice.reason
+            );
+        } else {
+            assert!(
+                matches!(error, logilux::error::Error::Remote { message, .. }
+                if message == "Idle shutdown refused")
+            );
+        }
+        assert_eq!(
+            fixture.calls(),
+            [
+                "ServiceInfo",
+                "ServiceInfo",
+                "ShutdownIfIdle",
+                "ServiceInfo"
+            ]
+        );
+        assert!(!fixture.stopped.load(Ordering::Relaxed));
+        assert!(fixture.state.path().join("service.sock").exists());
+    }
 }
 
 #[test]

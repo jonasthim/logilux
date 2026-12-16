@@ -42,6 +42,10 @@ impl App {
             transition.error = Some(message.into());
         }
     }
+    fn can_save_and_switch(&self) -> bool {
+        self.foreground_idle() && !self.camera_live.busy()
+    }
+
     pub(super) fn resolve_profile_switch(&mut self, choice: Choice) {
         let Some(transition) = &self.profile_switch else {
             return;
@@ -59,19 +63,15 @@ impl App {
             self.switch_error("The destination profile was removed. Keep editing this profile.");
             return;
         }
-        if self.pending > 0 {
+        let discard = matches!(choice, Choice::Discard);
+        if (discard && self.pending > 0) || (!discard && !self.can_save_and_switch()) {
             return;
         }
-        if matches!(choice, Choice::Discard)
-            && (self.camera_live.has_history() || self.camera_live.busy())
-        {
+        if discard && (self.camera_live.has_history() || self.camera_live.busy()) {
             self.begin_camera_restore(camera_live::AfterRestore::Switch(target));
             return;
         }
-        if self.camera_live.busy() {
-            return;
-        }
-        if !matches!(choice, Choice::Discard)
+        if !discard
             && !self.editor.dirty
             && self
                 .editor
@@ -82,7 +82,7 @@ impl App {
             self.switch_error("The profile is saved, but camera preview changes remain. Discard and switch to restore them, or Keep editing to apply saved settings.");
             return;
         }
-        if matches!(choice, Choice::Discard) || !self.editor.dirty {
+        if discard || !self.editor.dirty {
             self.editor.select_profile(target);
             self.profile_switch = None;
             return;
@@ -217,7 +217,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        !saving && self.pending == 0,
+                        !saving && self.can_save_and_switch(),
                         egui::Button::new("Save and switch"),
                     )
                     .clicked()

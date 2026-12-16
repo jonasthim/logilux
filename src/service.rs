@@ -8,6 +8,7 @@ use crate::{
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::{self, File, OpenOptions, TryLockError},
+    io,
     os::unix::{
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -41,6 +42,8 @@ const PROFILE_BUTTON_DISCOVERY_BUDGET: Duration = Duration::from_millis(1200);
 struct VoiceBinding {
     profile: crate::voice::VoiceProfile,
     device_id: String,
+    automatic_source_serial: Option<u64>,
+    selected_source_serial: Option<u64>,
 }
 
 struct HeadsetBattery {
@@ -123,6 +126,41 @@ fn private_state_directory(state: &Path) -> Result<()> {
     Ok(())
 }
 
+fn publish_service_listener(socket: &Path) -> Result<UnixListener> {
+    // Keep the staging name shorter than service.sock for long state paths.
+    // The instance lock is held for staging, publication and cleanup.
+    let staging = socket.with_file_name(".sock-new");
+    match fs::symlink_metadata(&staging) {
+        Ok(metadata)
+            if metadata.file_type().is_socket()
+                && metadata.uid() == rustix::process::geteuid().as_raw() =>
+        {
+            fs::remove_file(&staging)?;
+        }
+        Ok(_) => {
+            return Err(Error::Unavailable(
+                "Service socket staging path is occupied by another file".into(),
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    // Publishing the bound path before chmod lets clients observe the
+    // initial permissions and reject a daemon that is still starting.
+    let listener = UnixListener::bind(&staging)?;
+    let publish = || -> Result<()> {
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        crate::client::upgrade::rename_no_replace(&staging, socket)
+    };
+    if let Err(error) = publish() {
+        let _ = fs::remove_file(staging);
+        return Err(error);
+    }
+    Ok(listener)
+}
+
 /// The standalone firmware command holds the service's hardware reservation
 /// until fwupd finishes, allowing an ordinary user to authorize the update.
 pub fn install_firmware(
@@ -186,6 +224,7 @@ pub struct Service {
     headset_batteries: BTreeMap<String, HeadsetBattery>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
+    wheel_inputs: crate::devices::wheel::axes::Inputs,
     device_registry: crate::devices::registry::DeviceRegistry,
     onboard_writes: BTreeMap<String, crate::devices::onboard::WriteObservation>,
     firmware_check: Option<PendingFirmwareCheck>,
@@ -211,6 +250,7 @@ pub struct Service {
     voice_follow_notice: Option<&'static str>,
     last_voice_status: crate::voice::VoiceStatus,
     playback_job: Option<crate::playback::PlaybackJob>,
+    playback_stereo_cleanup: Option<crate::playback::StereoCleanup>,
     last_playback_status: crate::playback::PlaybackStatus,
     playback_follow_notice: Option<&'static str>,
     audio_helper: PathBuf,
@@ -305,22 +345,20 @@ impl Service {
             .err()
             .map(|error| error.to_string());
         fs::set_permissions(state.join("profiles.db"), fs::Permissions::from_mode(0o600))?;
-        let listener = UnixListener::bind(&socket)?;
-        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-        listener.set_nonblocking(true)?;
         let previews = crate::camera::preview::PreviewSessions::new_with_sysfs(
             camera_helper.as_ref(),
             &sysfs,
         )?;
+        let camera_controls =
+            crate::camera::control_helper::ControlHelpers::new(camera_helper.as_ref())?;
+        let listener = publish_service_listener(&socket)?;
         let mut service = Self {
             listener,
             audio_helper: audio_helper.into(),
             sysfs,
             previews,
             camera_inventory: Box::new(move || crate::devices::discover(&camera_sysfs)),
-            camera_controls: crate::camera::control_helper::ControlHelpers::new(
-                camera_helper.as_ref(),
-            )?,
+            camera_controls,
             control_inventory: Box::new(move || crate::devices::discover(&control_sysfs)),
             shutdown_requested: false,
             _lock: lock,
@@ -335,6 +373,7 @@ impl Service {
             headset_batteries: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
+            wheel_inputs: Default::default(),
             device_registry: Default::default(),
             onboard_writes: BTreeMap::new(),
             firmware_check: None,
@@ -369,6 +408,7 @@ impl Service {
                 ..Default::default()
             },
             playback_job: None,
+            playback_stereo_cleanup: None,
             playback_follow_notice: None,
             last_playback_status: crate::playback::PlaybackStatus {
                 phase: if playback_cleanup_error.is_some() {
@@ -405,6 +445,7 @@ impl Service {
                 break;
             }
             let now = Instant::now();
+            self.wheel_inputs.expire(now);
             if !installing && now >= next_connection_scan {
                 next_connection_scan = now + Duration::from_secs(1);
                 self.refresh_profile_connections();
@@ -1131,12 +1172,66 @@ impl Service {
             .map(|job| job.status())
             .unwrap_or_else(|| self.last_voice_status.clone())
     }
+    fn describe_voice_settings(
+        &self,
+        voice: &mut crate::voice::VoiceStatus,
+        profile: Option<&crate::model::Profile>,
+    ) {
+        if voice.running()
+            && let (Some(job), Some(binding)) = (&self.voice_job, &self.voice_binding)
+        {
+            let update_pending = profile.is_some_and(|profile| {
+                let already_following = voice.followed_profile.as_ref().is_some_and(|active| {
+                    active.id == profile.id && active.revision == profile.revision
+                });
+                !already_following
+                    && profile
+                        .devices
+                        .get(&binding.device_id)
+                        .is_some_and(|settings| &settings.voice != job.baseline_config())
+            });
+            voice.settings = Some(crate::voice::VoiceSettingsStatus {
+                profile_id: binding.profile.id,
+                device_id: binding.device_id.clone(),
+                revision: binding.profile.revision,
+                update_pending,
+                automatic_source_serial: binding.automatic_source_serial,
+                selected_source_serial: binding.selected_source_serial,
+            });
+        }
+    }
+
+    fn microphone_status(&mut self) -> Result<crate::voice::VoiceStatus> {
+        let mut voice = self.voice_status();
+        if voice.running()
+            && let Some(binding) = &self.voice_binding
+        {
+            let profile = match self.store.profile(binding.profile.id) {
+                Ok(profile) => Some(profile),
+                Err(crate::store::StoreError::NotFound) => None,
+                Err(error) => return Err(error.into()),
+            };
+            self.describe_voice_settings(&mut voice, profile.as_ref());
+        }
+        Ok(voice)
+    }
     fn stop_playback(&mut self) {
         self.playback_follow_notice = None;
         if let Some(mut job) = self.playback_job.take() {
             self.last_playback_status = job.stop();
-        } else if self.last_playback_status.error.is_some() {
-            match crate::playback::recover_orphans(&self.state_dir) {
+            self.playback_stereo_cleanup = job.take_stereo_cleanup();
+        } else if self.last_playback_status.phase == "Failed" {
+            let cleanup = (|| {
+                if let Some(stereo) = &self.playback_stereo_cleanup {
+                    stereo.verify(
+                        std::time::Instant::now() + std::time::Duration::from_millis(850),
+                        &AtomicBool::new(false),
+                    )?;
+                    self.playback_stereo_cleanup = None;
+                }
+                crate::playback::recover_orphans(&self.state_dir)
+            })();
+            match cleanup {
                 Ok(()) => {
                     self.last_playback_status.error = None;
                     self.last_playback_status.phase = "Stopped".into();
@@ -1144,8 +1239,20 @@ impl Service {
                 }
                 Err(error) => self.last_playback_status.error = Some(error.to_string()),
             }
+        } else if self.last_playback_status.phase == "Stopped" {
+            self.last_playback_status.error = None;
         }
     }
+    fn require_stereo_cleanup_for_shutdown(&self) -> Result<()> {
+        if self.playback_stereo_cleanup.is_some() {
+            return Err(Error::Unavailable(
+                "Playback EQ cleanup is still unverified. Keep the service open and retry Stop EQ."
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn playback_status(&mut self) -> crate::playback::PlaybackStatus {
         if self
             .playback_job
@@ -1194,6 +1301,7 @@ impl Service {
             .map(|settings| crate::playback::PlaybackConfig {
                 gains: settings.eq,
                 layout: settings.playback_layout,
+                ..Default::default()
             })
             .unwrap_or_default();
         Ok((
@@ -1816,29 +1924,11 @@ impl Service {
         }
         self.decorate_headset_batteries(&connections, &mut devices);
         let profiles = self.store.profiles()?;
-        if voice.running()
-            && let (Some(job), Some(binding)) = (&self.voice_job, &self.voice_binding)
-        {
-            let update_pending = profiles
-                .iter()
-                .find(|p| p.id == binding.profile.id)
-                .is_some_and(|profile| {
-                    let already_following = voice.followed_profile.as_ref().is_some_and(|active| {
-                        active.id == profile.id && active.revision == profile.revision
-                    });
-                    !already_following
-                        && profile
-                            .devices
-                            .get(&binding.device_id)
-                            .is_some_and(|settings| &settings.voice != job.baseline_config())
-                });
-            voice.settings = Some(crate::voice::VoiceSettingsStatus {
-                profile_id: binding.profile.id,
-                device_id: binding.device_id.clone(),
-                revision: binding.profile.revision,
-                update_pending,
-            });
-        }
+        let voice_profile = self
+            .voice_binding
+            .as_ref()
+            .and_then(|binding| profiles.iter().find(|p| p.id == binding.profile.id));
+        self.describe_voice_settings(&mut voice, voice_profile);
         let persistent_profile = self.store.persistent_profile()?;
         let (application_detection, foreground_profile) =
             self.application_focus.as_ref().map_or_else(
@@ -1905,6 +1995,7 @@ impl Service {
     }
     fn info(&mut self) -> ServiceInfo {
         self.collect_finished_voice();
+        self.playback_status();
         ServiceInfo {
             build_version: BUILD_VERSION.into(),
             protocol_version: VERSION,
@@ -1916,10 +2007,7 @@ impl Service {
             pairing_active: self.pairing.active(),
             firmware_install_active: self.firmware_install.active(),
             voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
-            playback_active: self
-                .playback_job
-                .as_ref()
-                .is_some_and(|job| !job.is_finished()),
+            playback_active: self.playback_job.is_some() || self.playback_stereo_cleanup.is_some(),
             macro_active: !self.button_macros.is_empty()
                 || matches!(
                     self.keyboard_portal.status(),
@@ -1967,6 +2055,7 @@ impl Service {
         let target = match &request {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
+            | Request::WheelAxes { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
@@ -2038,17 +2127,32 @@ impl Service {
             Request::ServiceInfo => return Ok(Response::ServiceInfo(self.info())),
             Request::ShutdownIfIdle => {
                 if !self.info().idle() {
-                    return Err(Error::Unavailable("The service has microphone audio, playback EQ, a macro, a profile button mapping, camera work a headset microphone adjustment or a receiver pairing reserved. Restart it explicitly to stop that work.".into()));
+                    return Err(Error::Unavailable(
+                        "The service has active work reserved. Restart it explicitly to stop that work."
+                            .into(),
+                    ));
                 }
                 self.shutdown_requested = true;
                 return Ok(Response::Message("Idle device service stopped".into()));
             }
             Request::Shutdown => {
+                let playback = self.playback_status();
+                let stop_playback_first = self.playback_stereo_cleanup.is_some()
+                    || (self.playback_job.is_some()
+                        && playback.in_place
+                        && playback.layout == crate::model::PlaybackLayout::Stereo);
+                if stop_playback_first {
+                    self.stop_playback();
+                    self.require_stereo_cleanup_for_shutdown()?;
+                }
                 self.stop_voice();
                 if self.voice_cleanup_pending() {
                     return Err(Error::Unavailable(
                         "Microphone cleanup is still unverified. Keep the service open and retry Stop microphone.".into(),
                     ));
+                }
+                if !stop_playback_first {
+                    self.stop_playback();
                 }
                 self.pairing.stop();
                 self.restore_profile_cameras();
@@ -2058,6 +2162,9 @@ impl Service {
                 return Ok(Response::Message("Device service stopped".into()));
             }
             Request::Snapshot => {}
+            Request::MicrophoneStatus => {
+                return Ok(Response::MicrophoneStatus(self.microphone_status()?));
+            }
             Request::StartCameraPreview {
                 device_id,
                 session_id,
@@ -2648,6 +2755,13 @@ impl Service {
                         .request(self.sysfs.clone(), device_id.clone(), change)?;
                 return Ok(Response::HeadsetMic { device_id, state });
             }
+            Request::WheelAxes { device_id, .. } => {
+                let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
+                let sample =
+                    self.wheel_inputs
+                        .read(&self.sysfs, &devices, &connections, &device_id)?;
+                return Ok(Response::WheelAxes { device_id, sample });
+            }
             Request::AdjustWheel { device_id, change } => {
                 if matches!(change, crate::devices::wheel::Adjustment::Range(_))
                     && self.profile_devices.owns_wheel_range(&device_id)
@@ -2892,6 +3006,8 @@ impl Service {
                         revision: expected_revision,
                     },
                     device_id,
+                    automatic_source_serial: source.automatic_serial(),
+                    selected_source_serial: source.selected_serial(),
                 });
             }
             Request::RestartMicrophone {
@@ -2916,38 +3032,41 @@ impl Service {
                     source.verify(&self.sysfs, &device_id, rows)
                 })?;
                 self.last_voice_status = job.status();
-                let mut status = self.last_voice_status.clone();
-                if status.running() {
-                    status.settings = Some(crate::voice::VoiceSettingsStatus {
-                        profile_id,
-                        device_id: device_id.clone(),
-                        revision: expected_revision,
-                        update_pending: false,
-                    });
-                }
                 self.voice_binding = Some(VoiceBinding {
                     profile: crate::voice::VoiceProfile {
                         id: profile_id,
                         revision: expected_revision,
                     },
                     device_id,
+                    automatic_source_serial: source.automatic_serial(),
+                    selected_source_serial: source.selected_serial(),
                 });
+                let mut status = self.last_voice_status.clone();
+                self.describe_voice_settings(&mut status, None);
                 return Ok(Response::MicrophoneRestarted(status));
             }
             Request::StopMicrophone => self.stop_voice(),
             Request::StartPlaybackEq {
                 sink,
+                expected_output,
                 profile_id,
                 device_id,
                 expected_revision,
+                surround_output,
             } => {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-                let (config, owner) =
+                let (mut config, owner) =
                     self.playback_settings(profile_id, &device_id, expected_revision)?;
-                self.playback_status();
+                config.surround_output = surround_output;
+                let previous = self.playback_status();
                 if self.playback_job.is_some() {
                     return Err(Error::Unavailable(
                         "Stop the running playback EQ first".into(),
+                    ));
+                }
+                if previous.phase == "Failed" {
+                    return Err(Error::Unavailable(
+                        "Stop EQ to finish cleanup before starting again.".into(),
                     ));
                 }
                 let (physical, connections) =
@@ -2975,6 +3094,11 @@ impl Service {
                 let inventory =
                     crate::audio::pactl_until(&["--format=json", "list", "sinks"], preflight_end)?;
                 let target = crate::playback::target::OutputTarget::from_pactl(&inventory, &sink)?;
+                if target.identity() != expected_output {
+                    return Err(Error::Unavailable(
+                        "The selected audio output changed. Review the current output and try again.".into(),
+                    ));
+                }
                 let rows: Vec<serde_json::Value> = serde_json::from_slice(&inventory)?;
                 let selected = rows
                     .iter()
@@ -2988,6 +3112,7 @@ impl Service {
                 {
                     return Err(Error::Unavailable("This audio output is not associated with the selected device; refresh its audio profile".into()));
                 }
+                let mut pending_stereo = None;
                 let job = match crate::playback::PlaybackJob::start_with_target_until(
                     &self.state_dir,
                     target,
@@ -2995,9 +3120,11 @@ impl Service {
                     owner.clone(),
                     &self.audio_helper,
                     deadline,
+                    &mut pending_stereo,
                 ) {
                     Ok(job) => job,
                     Err(error) => {
+                        self.playback_stereo_cleanup = pending_stereo;
                         // A failed start can leave an export awaiting confirmed
                         // cleanup. Keep the error visible and allow explicit
                         // Stop to retry recovery even though no job was returned.
@@ -3293,10 +3420,10 @@ impl Service {
             version: response_version,
             id,
             result: result.map_err(|e: Error| RemoteError {
-                kind: if matches!(e, Error::ServiceBuild { .. }) {
-                    "build_mismatch"
-                } else {
-                    "request_failed"
+                kind: match e {
+                    Error::ServiceBuild { .. } => "build_mismatch",
+                    Error::HeadsetOffline => RemoteError::HEADSET_OFFLINE,
+                    _ => "request_failed",
                 }
                 .into(),
                 message: e.to_string(),
@@ -3637,6 +3764,7 @@ printf 'Detached\n'
                 graph: uuid::Uuid::new_v4(),
                 server_cookie: Some(0xabc12345),
                 config: crate::dsp::VoiceConfig::default(),
+                receipt_required: false,
                 journal: None,
             });
         }
@@ -3710,6 +3838,7 @@ printf 'Detached\n'
             socket: fixture.path().join("pipewire.sock"),
             peer: None,
             config: crate::dsp::VoiceConfig::default(),
+            receipt_required: false,
         }
         .write(&state)
         .unwrap();
@@ -4649,6 +4778,116 @@ print(json.dumps(dict(command=request, outcome=outcome)))
 
     #[test]
     #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
+    fn manual_microphone_start_rejects_a_replacement_with_the_same_name() {
+        use crate::audio::{CaptureChoice, pactl, sources};
+        use crate::model::{DeviceSettings, Profile};
+
+        let root = private_sound_server();
+        let helper =
+            fs::canonicalize(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap()).unwrap();
+        let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
+        let device = "fixture-microphone";
+        let mut profile = Profile::new("Manual microphone").unwrap();
+        profile
+            .devices
+            .insert(device.into(), DeviceSettings::default());
+        let profile = service.store.save_profile(&profile, 0).unwrap();
+
+        let module = |args: &[&str]| {
+            String::from_utf8(pactl(args).unwrap())
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        let bus = module(&[
+            "load-module",
+            "module-null-sink",
+            "sink_name=manual_test_bus",
+            "channels=1",
+            "channel_map=mono",
+        ]);
+        let source_name = "manual_test_input";
+        let load_source = || {
+            module(&[
+                "load-module",
+                "module-remap-source",
+                "master=manual_test_bus.monitor",
+                "source_name=manual_test_input",
+                "channels=1",
+                "channel_map=mono",
+                "master_channel_map=mono",
+            ])
+        };
+        let selection = || {
+            let source = sources()
+                .unwrap()
+                .into_iter()
+                .find(|source| source.name == source_name)
+                .unwrap();
+            assert!(!source.monitor && !source.processed);
+            CaptureChoice::Selected {
+                selected_source: source.name,
+                serial: source.serial.unwrap(),
+            }
+        };
+        let original = load_source();
+        let stale = selection();
+        pactl(&["unload-module", &original]).unwrap();
+        let replacement = load_source();
+        let current = selection();
+        assert_ne!(stale, current);
+        let start = |source| Request::StartMicrophone {
+            source,
+            profile_id: profile.id,
+            device_id: device.into(),
+            expected_revision: profile.revision,
+        };
+        let error = service.dispatch(start(stale.clone())).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("The selected microphone changed"),
+            "{error}"
+        );
+        assert!(service.voice_job.is_none());
+        assert!(!sources().unwrap().iter().any(|source| source.processed));
+
+        service.dispatch(start(current.clone())).unwrap();
+        let active = service.microphone_status().unwrap();
+        assert!(active.running(), "{active:?}");
+        assert_eq!(
+            active.settings.unwrap().selected_source_serial,
+            current.selected_serial()
+        );
+        let error = service
+            .dispatch(Request::RestartMicrophone {
+                source: stale,
+                profile_id: profile.id,
+                device_id: device.into(),
+                expected_revision: profile.revision,
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("The selected microphone changed"),
+            "{error}"
+        );
+        let retained = service.microphone_status().unwrap();
+        assert!(retained.running(), "{retained:?}");
+        assert_eq!(retained.output, active.output);
+        assert_eq!(
+            retained.settings.unwrap().selected_source_serial,
+            current.selected_serial()
+        );
+
+        service.dispatch(Request::StopMicrophone).unwrap();
+        pactl(&["unload-module", &replacement]).unwrap();
+        pactl(&["unload-module", &bus]).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
     fn linked_microphone_changes_processing_without_replacing_capture_or_source() {
         use crate::model::{DeviceSettings, Profile};
         let root = private_sound_server();
@@ -4777,10 +5016,11 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             .unwrap();
         children.0.push(producer);
 
+        const WINDOW_FRAMES: usize = 6000;
         let capture_len = || fs::metadata(&captured).unwrap().len() as usize;
         let mut measure = |foreground, expected: f32, after: usize| {
+            let expected_rms = expected * std::f32::consts::FRAC_1_SQRT_2;
             let deadline = Instant::now() + Duration::from_secs(4);
-            let mut last_rms = 0.;
             loop {
                 service.reconcile_profile_microphone(foreground, Instant::now());
                 let status = service.voice_status();
@@ -4788,17 +5028,17 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 let bytes = fs::read(&captured).unwrap();
                 let total_frames = bytes.len() / 4;
                 let followed = status.followed_profile.as_ref().map(|profile| profile.id);
-                if total_frames >= after / 4 + 12000 && followed == foreground {
-                    let tail = &bytes[(total_frames - 6000) * 4..total_frames * 4];
-                    last_rms = (tail
+                if total_frames >= after / 4 + 2 * WINDOW_FRAMES && followed == foreground {
+                    let tail = &bytes[(total_frames - WINDOW_FRAMES) * 4..total_frames * 4];
+                    let rms = (tail
                         .as_chunks::<4>()
                         .0
                         .iter()
                         .map(|frame| f32::from_le_bytes(*frame).powi(2))
                         .sum::<f32>()
-                        / 6000.)
+                        / WINDOW_FRAMES as f32)
                         .sqrt();
-                    if (last_rms - expected * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.006 {
+                    if (rms - expected_rms).abs() < 0.006 {
                         assert_eq!(status.input, source);
                         assert_eq!(status.output, output);
                         assert_eq!(known_source(), exported);
@@ -4806,10 +5046,33 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                         return status.frames;
                     }
                 }
-                assert!(
-                    Instant::now() < deadline,
-                    "linked microphone did not converge: {status:?}, rms {last_rms}"
-                );
+                if Instant::now() >= deadline {
+                    let captured_after = total_frames.saturating_sub(after / 4);
+                    let window_count = (captured_after / WINDOW_FRAMES).min(8);
+                    let first_frame = total_frames - window_count * WINDOW_FRAMES;
+                    let recent = &bytes[first_frame * 4..total_frames * 4];
+                    eprintln!(
+                        "Linked microphone expected RMS {expected_rms:.6}. Frames since profile selection: {captured_after}."
+                    );
+                    let (windows, _) = recent.as_chunks::<{ WINDOW_FRAMES * 4 }>();
+                    for (index, window) in windows.iter().enumerate() {
+                        let (mut squared, mut peak) = (0., 0_f32);
+                        let (mut quiet, mut longest_quiet) = (0, 0);
+                        for &frame in window.as_chunks::<4>().0 {
+                            let sample = f32::from_le_bytes(frame).abs();
+                            squared += sample.powi(2);
+                            peak = peak.max(sample);
+                            quiet = if sample < 1e-8 { quiet + 1 } else { 0 };
+                            longest_quiet = longest_quiet.max(quiet);
+                        }
+                        let rms = (squared / WINDOW_FRAMES as f32).sqrt();
+                        let start = first_frame + index * WINDOW_FRAMES - after / 4;
+                        eprintln!(
+                            "capture +{start} frames: RMS {rms:.6}, peak {peak:.6}, longest quiet run {longest_quiet} frames"
+                        );
+                    }
+                    panic!("linked microphone did not converge: {status:?}");
+                }
                 std::thread::sleep(Duration::from_millis(40));
             }
         };

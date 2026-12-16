@@ -432,41 +432,127 @@ fn multiband_cleanup_matches_guarded_native_mixed_transients_across_reads() {
 }
 
 #[test]
-fn complete_cleanup_matches_two_guarded_native_preset_captures() {
+fn stereo_band_cleanup_matches_the_linked_native_reference() {
+    let preset = presets()
+        .iter()
+        .find(|preset| preset.name == "Classic Radio")
+        .unwrap();
+    let mut settings = disabled();
+    settings.de_popper = preset.settings.de_popper.clone();
+    settings.de_esser = preset.settings.de_esser.clone();
+    let config = VoiceConfig {
+        blue_voice: Some(settings),
+        ..VoiceConfig::default()
+    };
+    let mut samples = captured_pcm(include_bytes!(
+        "fixtures/native-cleanup-bands/classic-radio-stereo-dry.f32le"
+    ));
+    let expected = captured_pcm(include_bytes!(
+        "fixtures/native-cleanup-bands/classic-radio-stereo-bands.f32le"
+    ));
+    let mut stream = VoiceStream::for_channels(&config, 2).unwrap();
+    for read in samples.chunks_mut(157 * 2) {
+        stream.process_samples(read).unwrap();
+    }
+
+    // The Rust adapter adds 32 frames to the native band stage's delay.
+    let offset = (71_680 + 32) * 2;
+    compare_pcm(&samples[offset..], &expected, 0.00002);
+}
+
+#[test]
+fn factory_cleanup_matches_all_guarded_native_preset_captures() {
     // The delay difference is one noise input block and one block in each
     // of the gate/compressor, band cleanup and limiter adapters.
     const ADAPTER_FRAMES: usize = 256 + 3 * 32;
     let input = captured_pcm(include_bytes!("fixtures/native-cleanup-presets/dry.f32le"));
-    for (name, native) in [
+    let captures = [
         (
             "Warm and Vintage",
             include_bytes!("fixtures/native-cleanup-presets/warm.f32le"),
         ),
         (
+            "Low Voice - Loud",
+            include_bytes!("fixtures/native-cleanup-presets/low-loud.f32le"),
+        ),
+        (
+            "Low Voice - Soft",
+            include_bytes!("fixtures/native-cleanup-presets/low-soft.f32le"),
+        ),
+        (
+            "High Voice - Soft",
+            include_bytes!("fixtures/native-cleanup-presets/high-soft.f32le"),
+        ),
+        (
+            "High Voice - Loud",
+            include_bytes!("fixtures/native-cleanup-presets/high-loud.f32le"),
+        ),
+        (
+            "FM",
+            include_bytes!("fixtures/native-cleanup-presets/fm.f32le"),
+        ),
+        (
+            "Crisp and Warm",
+            include_bytes!("fixtures/native-cleanup-presets/crisp-and-warm.f32le"),
+        ),
+        (
+            "Classic Radio",
+            include_bytes!("fixtures/native-cleanup-presets/classic-radio.f32le"),
+        ),
+        (
+            "Broadcaster 2",
+            include_bytes!("fixtures/native-cleanup-presets/broadcaster-2.f32le"),
+        ),
+        (
             "Broadcaster 1",
             include_bytes!("fixtures/native-cleanup-presets/broadcaster.f32le"),
         ),
-    ] {
-        let settings = &presets()
+        (
+            "Bass Boost",
+            include_bytes!("fixtures/native-cleanup-presets/bass-boost.f32le"),
+        ),
+        (
+            "AM",
+            include_bytes!("fixtures/native-cleanup-presets/am.f32le"),
+        ),
+    ];
+    assert_eq!(presets().len(), captures.len());
+    for (name, native) in captures {
+        let preset = presets()
             .iter()
             .find(|preset| preset.name == name)
-            .unwrap()
-            .settings;
-        let output = run(settings, input.clone());
+            .unwrap_or_else(|| panic!("No factory preset named {name}"));
+        let config = VoiceConfig {
+            blue_voice: Some(preset.settings.clone()),
+            ..VoiceConfig::default()
+        };
+        let mut output = input.clone();
+        let mut stream = VoiceStream::new(&config).unwrap();
+        for read in output.chunks_mut(157) {
+            stream.process_samples(read).unwrap();
+        }
         let expected = captured_pcm(native);
+        assert_eq!(output.len(), expected.len());
         let output = &output[ADAPTER_FRAMES..];
         let expected = &expected[..expected.len() - ADAPTER_FRAMES];
-        compare_pcm(output, expected, 0.0022);
-
-        let error_energy = output
-            .iter()
-            .zip(expected)
-            .map(|(&actual, &reference)| (f64::from(actual) - f64::from(reference)).powi(2))
-            .sum::<f64>();
-        let error_rms = (error_energy / expected.len() as f64).sqrt();
+        let mut squared_error = 0.0;
+        let mut peak_error = 0.0_f64;
+        for (&actual, &reference) in output.iter().zip(expected) {
+            let difference = (f64::from(actual) - f64::from(reference)).abs();
+            assert!(difference.is_finite(), "{name} output must be finite");
+            squared_error += difference * difference;
+            peak_error = peak_error.max(difference);
+        }
+        let rms_error = (squared_error / expected.len() as f64).sqrt();
+        let (rms_limit, peak_limit) = match name {
+            "Warm and Vintage" | "Broadcaster 1" => (0.00015, 0.0022),
+            "AM" => (0.00008, 0.0022),
+            _ => (0.00022, 0.003),
+        };
+        eprintln!("{name}: RMS error {rms_error:.8}, peak error {peak_error:.8}");
         assert!(
-            error_rms < 0.00015,
-            "{name} RMS error {error_rms} exceeded the captured reference range"
+            rms_error < rms_limit && peak_error <= peak_limit,
+            "{name}: expected RMS below {rms_limit} and peak at most {peak_limit}"
         );
     }
 }
@@ -486,13 +572,9 @@ fn factory_am_voice_matches_captured_noise_recovery() {
     for read in output.chunks_mut(157) {
         stream.process_samples(read).unwrap();
     }
-    let reference = captured_pcm(include_bytes!(
-        "fixtures/native-cleanup-presets/am-windows.f32le"
-    ));
-    let (windows, remainder) = reference.as_chunks::<WINDOW>();
-    assert_eq!(windows.len(), 3);
-    assert!(remainder.is_empty());
-    for (offset, expected) in [24_576, 49_152, 196_608].into_iter().zip(windows) {
+    let reference = captured_pcm(include_bytes!("fixtures/native-cleanup-presets/am.f32le"));
+    for offset in [24_576, 49_152, 196_608] {
+        let expected = &reference[offset..offset + WINDOW];
         let start = offset + ADAPTER_FRAMES;
         let actual = &output[start..start + WINDOW];
         compare_pcm(actual, expected, 0.0022);
@@ -777,6 +859,58 @@ fn native_noise_band_stream_matches_a_falling_background_across_reads() {
     assert_eq!(bits(&input), bits(&contiguous));
     assert!(input[..adapter].iter().all(|sample| *sample == 0.));
     compare_pcm(&input[adapter..], &expected, 1e-6);
+}
+
+#[test]
+fn native_noise_reduction_keeps_each_stereo_channel_independent() {
+    let mut settings = disabled();
+    let noise = &mut settings.noise_reduction;
+    noise.enabled = true;
+    noise.sensitivity = 5.;
+    noise.bias = 2.;
+    noise.release = 270.;
+    noise.max_attenuation = -30.;
+    let input = captured_pcm(include_bytes!(
+        "fixtures/native-noise-band/falling-white-input.f32le"
+    ));
+    let mut other: Vec<_> = input.iter().rev().map(|sample| sample * 0.33).collect();
+    other[20481..55015].fill(0.);
+    let expected_left = run(&settings, input.clone());
+    let expected_right = run(&settings, other.clone());
+    let mut interleaved: Vec<_> = input
+        .iter()
+        .zip(&other)
+        .flat_map(|(&l, &r)| [l, r])
+        .collect();
+    let mut stereo = VoiceStream::for_channels(
+        &VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        },
+        2,
+    )
+    .unwrap();
+    for block in interleaved.chunks_mut(157 * 2) {
+        stereo.process_samples(block).unwrap();
+    }
+    let (frames, remainder) = interleaved.as_chunks::<2>();
+    assert!(remainder.is_empty());
+    for (index, ([left, right], (expected_left, expected_right))) in frames
+        .iter()
+        .zip(expected_left.into_iter().zip(expected_right))
+        .enumerate()
+    {
+        assert_eq!(
+            left.to_bits(),
+            expected_left.to_bits(),
+            "left frame {index}"
+        );
+        assert_eq!(
+            right.to_bits(),
+            expected_right.to_bits(),
+            "right frame {index}"
+        );
+    }
 }
 
 #[test]

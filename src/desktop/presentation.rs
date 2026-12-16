@@ -109,6 +109,8 @@ pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support 
 pub(super) struct CatalogueModel {
     pub model_id: String,
     pub name: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
     pub kind: String,
     pub usb_ids: Vec<String>,
     pub capabilities: Vec<String>,
@@ -122,6 +124,26 @@ pub(super) fn catalogue() -> Vec<CatalogueModel> {
         .expect("built-in catalogue")
         .models
 }
+pub(super) fn catalogue_kind_label(kind: &str) -> &str {
+    match kind {
+        "ADAPTER" => "Adapter",
+        "CAMERA" => "Camera",
+        "CHARGE_PAD" => "Charging pad",
+        "EARBUDS" => "Earbuds",
+        "HEADSET" => "Headset",
+        "HID_DEVICE" => "HID device",
+        "H_SHIFTER" => "H-pattern shifter",
+        "ILLUMINATION_LIGHT" => "Light",
+        "KEYBOARD" => "Keyboard",
+        "MICROPHONE" => "Microphone",
+        "MOUSE" => "Mouse",
+        "PEDALS" => "Pedals",
+        "RS_SHIFTER_HANDBRAKE" => "RS shifter / handbrake",
+        "SPEAKER" => "Speaker",
+        "STEERING_WHEEL" => "Racing wheel",
+        _ => kind,
+    }
+}
 pub(super) fn filter_catalogue<'a>(
     models: &'a [CatalogueModel],
     query: &str,
@@ -132,11 +154,16 @@ pub(super) fn filter_catalogue<'a>(
         .iter()
         .filter(|m| kind.is_none_or(|k| k == m.kind))
         .filter(|m| {
+            if words.is_empty() {
+                return true;
+            }
             let hay = format!(
-                "{} {} {} {}",
+                "{} {} {} {} {} {}",
                 m.name,
                 m.model_id,
                 m.kind,
+                catalogue_kind_label(&m.kind),
+                m.aliases.join(" "),
                 m.usb_ids.join(" ")
             )
             .to_lowercase();
@@ -552,6 +579,15 @@ mod tests {
         let found = filter_catalogue(&c, "046d:0af7", None);
         assert_eq!(found.len(), 1);
         assert!(found[0].name.contains("PRO X 2"));
+        let camera = filter_catalogue(&c, "Logitech BRIO 4K Stream Edition", Some("CAMERA"));
+        assert_eq!(camera.len(), 1);
+        assert_eq!(camera[0].usb_ids, ["046d:086b"]);
+        let wheels = filter_catalogue(&c, "racing wheel", Some("STEERING_WHEEL"));
+        assert!(wheels.iter().any(|m| m.model_id == "g29"));
+        assert_eq!(
+            wheels.len(),
+            filter_catalogue(&c, "steering_wheel", Some("STEERING_WHEEL")).len()
+        );
         let mouse = c.iter().find(|m| m.kind == "MOUSE").unwrap();
         assert_eq!(
             model_support(mouse, &Snapshot::default(), &Readings::default()),

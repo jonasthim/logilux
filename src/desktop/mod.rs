@@ -109,8 +109,10 @@ struct App {
     camera_live: camera_live::State,
     camera_editing: camera_live::EditSession,
     headphone_mode: headphones::Mode,
-    microphone_selection: String,
+    microphone_selections: std::collections::BTreeMap<String, Option<crate::audio::CaptureChoice>>,
     microphone_retry_input: Option<(String, crate::audio::CaptureChoice)>,
+    microphone_poll_at: Option<std::time::Instant>,
+    microphone_poll_pending: bool,
     presets_voice: bool,
     voice_panel: VoicePanel,
     voice_advanced: Option<usize>,
@@ -134,8 +136,10 @@ struct App {
     button_macro_picker: assignments::ButtonMacroPicker,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<u8>,
+    wheel_inputs: device_controls::WheelInputs,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
+    wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
     topology_pending: bool,
     device_access: device_access::Setup,
     portable_audio: portable_audio::Setup,
@@ -200,6 +204,11 @@ impl App {
 
     fn hardware_apply_ready(&self, device_id: &str) -> bool {
         self.device_action_ready(device_id) && !self.editor.dirty && !self.camera_live.busy()
+    }
+
+    fn button_restore_ready(&self) -> bool {
+        // The worker can queue one restore behind a read-only device poll.
+        self.connected && self.pending <= usize::from(self.automatic.in_flight())
     }
 
     fn send(&mut self, request: Request) {
@@ -350,10 +359,15 @@ impl App {
             }
         }
     }
+    fn foreground_idle(&self) -> bool {
+        // The worker can queue one user action behind a read-only device refresh.
+        self.pending == usize::from(self.automatic.in_flight())
+    }
+
     fn can_save_profile(&self, ctx: &egui::Context) -> bool {
         self.editor.dirty
             && !self.camera_live.busy()
-            && self.pending == 0
+            && self.foreground_idle()
             && self.copy_save.is_none()
             && !self.modal_open()
             && !self.palette_open
@@ -386,6 +400,13 @@ impl App {
                     continue;
                 }
             };
+            if matches!(request, Some(Request::MicrophoneStatus)) {
+                self.microphone_poll_pending = false;
+                if let Ok(Response::MicrophoneStatus(status)) = result {
+                    self.editor.snapshot.voice = status;
+                }
+                continue;
+            }
             let automatic = automatic::ticket(request.as_ref());
             if let Some(ticket) = &automatic {
                 if !self.automatic.owns(ticket) {
@@ -402,8 +423,36 @@ impl App {
                 self.camera_editing.pending = false;
             } else if matches!(request, Some(Request::FirmwareUpdates { .. })) {
                 self.firmware_check_pending = None;
+            } else if matches!(request, Some(Request::WheelAxes { .. })) {
+                self.wheel_inputs.pending = false;
             } else if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
+            }
+            if let Some(Request::WheelAxes {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let sample = match &result {
+                        Ok(Response::WheelAxes {
+                            device_id: returned,
+                            sample,
+                        }) if returned == device_id => Ok(sample.clone()),
+                        Ok(_) => Err("The input sample did not match this wheel.".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    let now = std::time::Instant::now();
+                    let delay = if sample.is_ok() { 250 } else { 1000 };
+                    self.wheel_inputs.next = Some(now + std::time::Duration::from_millis(delay));
+                    self.wheel_inputs.sampled_at = Some(now);
+                    self.wheel_inputs
+                        .reading
+                        .complete(device_id, *connection_epoch, sample);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
             }
             if let Some(Request::FirmwareVersions {
                 device_id,
@@ -676,8 +725,12 @@ impl App {
                 }
             }
             if let Some(Request::AdjustWheel { device_id, change }) = &request {
-                self.wheel_range_draft = None;
-                self.wheel_pedal_draft = None;
+                use crate::devices::wheel::Adjustment;
+                match change {
+                    Adjustment::Range(_) => self.wheel_range_draft = None,
+                    Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
+                    Adjustment::CenteringSpring(_) => self.wheel_centering_draft = None,
+                }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
                     if let Response::WheelSettings {
@@ -688,20 +741,27 @@ impl App {
                         && !self.topology_pending
                         && previous.is_some_and(|settings| change.matches_before(settings))
                         && change.matches_after(*settings)
+                        && let Some(device) = self
+                            .editor
+                            .snapshot
+                            .devices
+                            .iter()
+                            .find(|device| &device.id == device_id)
                     {
                         self.editor
                             .snapshot
                             .wheels
                             .insert(device_id.clone(), *settings);
                         let confirmation = match change {
-                            crate::devices::wheel::Adjustment::Range(_) => {
+                            Adjustment::Range(_) => {
                                 format!("Driver reported {}°", settings.range_degrees)
                             }
-                            crate::devices::wheel::Adjustment::Pedals(_) => {
-                                "Driver confirmed pedal mode.".into()
+                            Adjustment::Pedals(_) => "Driver confirmed pedal mode".into(),
+                            Adjustment::CenteringSpring(_) => {
+                                "Driver confirmed centering spring strength".into()
                             }
                         };
-                        self.notice = Some((confirmation, false));
+                        self.notice = Some((format!("{confirmation} on {}.", device.name), false));
                     } else {
                         self.notice = Some((
                             "Wheel confirmation could not be matched. Refresh wheel.".into(),
@@ -726,19 +786,41 @@ impl App {
                                     })
                             })
                     });
-                    if let Some(ticket) = &automatic {
-                        let now = std::time::Instant::now();
-                        if paired {
-                            self.automatic.fail_paired_read(ticket, now);
-                        } else {
-                            self.automatic.complete(ticket, false, now);
+                    let offline_headset = match &request {
+                        Some(Request::AutomaticReadDevice { device_id, .. }) => Some(device_id),
+                        Some(Request::ProbeDevice { device_id }) if !self.topology_pending => {
+                            Some(device_id)
                         }
+                        _ => None,
                     }
-                    if let Some(target) = device_results::read_target(request.as_ref()) {
-                        if paired {
-                            self.readings.failed_paired_read(target, &error.message);
-                        } else {
-                            self.readings.failed(target, &error.message);
+                    .filter(|id| {
+                        error.headset_offline
+                            && self
+                                .editor
+                                .snapshot
+                                .devices
+                                .iter()
+                                .any(|device| &device.id == *id && device.has_pro_x2_hid())
+                    })
+                    .and_then(|id| Some((id, self.readings.connection_epoch(id)?)));
+                    let now = std::time::Instant::now();
+                    if let Some((id, epoch)) = offline_headset {
+                        self.automatic.retry_offline_headset(id, epoch, now);
+                        self.readings.headset_offline(id);
+                    } else {
+                        if let Some(ticket) = &automatic {
+                            if paired {
+                                self.automatic.fail_paired_read(ticket, now);
+                            } else {
+                                self.automatic.complete(ticket, false, now);
+                            }
+                        }
+                        if let Some(target) = device_results::read_target(request.as_ref()) {
+                            if paired {
+                                self.readings.failed_paired_read(target, &error.message);
+                            } else {
+                                self.readings.failed(target, &error.message);
+                            }
                         }
                     }
                     if let Some(Request::SaveProfile { profile, .. }) = &request {
@@ -768,7 +850,10 @@ impl App {
                         self.send(Request::Snapshot);
                     }
                     // The upgrade screen already explains the old service and its work.
-                    if self.upgrade.is_none() && (automatic.is_none() || !error.reachable) {
+                    if self.upgrade.is_none()
+                        && offline_headset.is_none()
+                        && (automatic.is_none() || !error.reachable)
+                    {
                         self.notice = Some((error.message, true));
                     }
                 }
@@ -848,7 +933,13 @@ impl App {
                         && let Some(voice) = microphone_reply
                     {
                         self.mic_start_pending = false;
-                        let wrong_input = voice.running() && voice.input != source.name();
+                        let wrong_input = voice.running()
+                            && (voice.input != source.name()
+                                || voice.settings.as_ref().is_some_and(|settings| {
+                                    settings.automatic_source_serial != source.automatic_serial()
+                                        || settings.selected_source_serial
+                                            != source.selected_serial()
+                                }));
                         if voice.running()
                             && !wrong_input
                             && voice.settings.as_ref().is_none_or(|settings| {
@@ -922,6 +1013,7 @@ impl App {
                     }
                     match response {
                         Response::ServiceInfo(_)
+                        | Response::MicrophoneStatus(_)
                         | Response::AutomaticHidppReadPaused { .. }
                         | Response::FirmwareVersions { .. }
                         | Response::FirmwareUpdates { .. }
@@ -930,6 +1022,7 @@ impl App {
                         | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }
                         | Response::WheelSettings { .. }
+                        | Response::WheelAxes { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::OnboardGShiftApplied { .. }
                         | Response::AssignmentControls { .. }
@@ -1349,7 +1442,7 @@ impl eframe::App for App {
             macro_recording::clipboard_shortcuts(ui.ctx());
         }
         self.reconcile_camera_preview(ui.ctx());
-        self.poll_device_access();
+        self.poll_device_access(ui.ctx().input(|input| input.focused));
         self.poll_portable_audio(ui.ctx());
         if let Some(d) = self
             .editor
@@ -1479,6 +1572,7 @@ impl eframe::App for App {
         if !self.camera_live.busy() {
             self.automatic_reads(ui.ctx());
         }
+        self.poll_microphone(ui.ctx());
         self.reconcile_camera_preview(ui.ctx());
         if let Some(id) = ui.ctx().memory(|m| m.focused())
             && let Some(r) = ui.ctx().read_response(id)

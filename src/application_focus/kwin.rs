@@ -1,5 +1,5 @@
 use super::{
-    ApplicationDetection, RETRY_INTERVAL, SAMPLE_INTERVAL, Sample, local_application, publish,
+    ApplicationDetection, ForegroundProcess, RETRY_INTERVAL, SAMPLE_INTERVAL, Sample, publish,
 };
 use std::{
     fs,
@@ -36,7 +36,7 @@ report(workspace.activeWindow);
 struct Update {
     owner: Option<OwnedUniqueName>,
     sequence: u64,
-    pid: u32,
+    process: Option<Arc<ForegroundProcess>>,
 }
 
 struct Receiver(Arc<Mutex<Update>>);
@@ -54,7 +54,8 @@ impl Receiver {
             && sequence > update.sequence
         {
             update.sequence = sequence;
-            update.pid = pid;
+            // Later samples belong to the process reported by this focus event.
+            update.process = ForegroundProcess::open(pid).map(Arc::new);
         }
     }
 }
@@ -154,18 +155,20 @@ fn observe_session(
                 }
                 next_check = Instant::now() + Duration::from_millis(750);
             }
-            let (sequence, pid) = {
+            let (sequence, process) = {
                 let update = update
                     .lock()
                     .map_err(|_| "KWin observation state is unavailable")?;
-                (update.sequence, update.pid)
+                (update.sequence, update.process.clone())
             };
             if sequence > 0 {
                 file.take();
                 publish(
                     sample,
                     ApplicationDetection::Ready,
-                    local_application(pid, steam_links.load(Ordering::Relaxed)),
+                    process.and_then(|process| {
+                        process.application(steam_links.load(Ordering::Relaxed))
+                    }),
                 );
             } else if Instant::now() >= deadline {
                 return Err("KWin did not deliver an initial foreground window".into());

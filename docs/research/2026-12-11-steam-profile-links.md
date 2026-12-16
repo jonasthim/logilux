@@ -38,3 +38,44 @@ The KWin fixture queries the compositor and observes the focus script
 before connecting to the service. Then each verifies the Steam-linked
 profile. The checks failed against the previous build and passed after the
 service began configuring its monitor at launch.
+
+## Keeping a KWin focus observation tied to one process
+
+The service opens the process directory when KWin reports the focused
+window. Subsequent samples for that observation read the executable and
+Steam ID through the same directory descriptor. When the original process
+exits, its link becomes unavailable until KWin reports the new focus.
+
+A Rust fixture replaced a generated process directory with a second
+process at the same path. The original observation retained its executable
+and Steam ID while its directory remained readable, then returned no match
+when the directory was removed. A new observation resolved the replacement.
+The private KWin 6.8.4 session verified executable and Steam profile
+selection, fallback after exit, and recovery after compositor and service
+restarts. The private X11 foreground fixture also passed. Physical desktop
+and Steam game launches remain open.
+
+## Proton Windows processes on private X11 and Wayland desktops
+
+The published 0.59.0 Debian binary selected two profiles for two copies of
+the same generated Win32 window under Proton Experimental
+`experimental-11.0-20261209-x86_64`. Both windows reported a
+`wine64-preloader` process. The three App ID variables agreed on the first
+synthetic ID for one window and the second ID for the other. Focusing each
+window selected its own profile. The persistent override took priority,
+the service recovered the focused profile after restart, and closing the
+last window returned to the manually selected Desktop profile.
+
+The X11 fixture used Openbox and Xvfb. A second fixture ran the same
+two generated Windows windows through GE-Proton11-3 with its native
+Wayland backend on KWin 6.8.4. The sandbox supplied the private Wayland
+socket with no X11 display. Logilux selected each App ID and switched
+to the executable-linked profile while native Wayland Konsole had focus.
+Closing Konsole restored the second Proton profile. Persistent override,
+service restart and returning to the desktop after exit also passed.
+
+Both fixtures used `proton runinprefix` and disposable prefixes. They supplied generated App IDs and a generated Windows
+executable, and ran the Proton children in a private network namespace
+without a Steam account. This verifies the actual Windows window and process
+boundary. Launches initiated from the signed-in Steam client remain open.
+[Published build](https://github.com/jonasthim/logilux/releases/tag/v0.59.0).

@@ -2,12 +2,12 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing']
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
 args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-query='camera fixture image' if args.case=='processing' else 'streamcam image'
+query='camera fixture image' if args.case in ('processing','mode-uncertain') else 'streamcam image'
 start=[{'action':'route','query':query},{'action':'click_text','text':'Start preview'},{'action':'assert_preview','minimum':{'frames':3}}]
 drag={'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[100,0]}
 hardware={'action':'assert_camera_hardware','id':9963776,'minimum':150}
@@ -84,6 +84,7 @@ elif args.case=='compact':
   {'action':'assert_camera_hardware','id':10094861,'value':100},*stop]
 elif args.case=='modes':
  commands += [{'action':'move','x':1140,'y':570},{'action':'scroll','count':6},
+  {'action':'assert_text','contains':['Framerate']},
   {'action':'click_text','text':'Aperture Priority Mode'},
   {'action':'click_text','text':'Manual Mode'},
   {'action':'assert_camera_hardware','id':10094849,'value':1},
@@ -112,28 +113,75 @@ elif args.case=='missed-reconnect':
   {'action':'assert_camera_writes','count':0},
   {'action':'assert_text','contains':['connection changed','Retry camera read']},
   {'action':'click_text','text':'Retry camera read','accent':True},
-  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls'],'counts':{'CameraControls':1}},drag,hardware,discard,original,*stop]
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_text','contains':['Camera reconnected','Retry preview'],'absent':['Stop preview']},
+  drag,hardware,discard,original,
+  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls','SetCameraControl'],
+   'counts':{'CameraControls':1,'StartCameraPreview':1}},
+  {'action':'click_text','text':'Retry preview'},
+  {'action':'assert_preview','counts':{'opens':2,'active':1}},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}}]
 elif args.case=='close':
  commands += [drag,hardware,{'action':'chrome','button':'close'},
   {'action':'assert_text','contains':['Unsaved changes','Discard and close']},
   {'action':'click_text','text':'Discard and close'},
   {'action':'assert_closed'},original,{'action':'assert_preview','counts':{'active':0}}]
 elif args.case=='processing':
+ def switch_labels(wide_range, stabilization):
+  return [
+   {'action':'assert_text','contains':[wide_range],'region':[1018,438,75,27]},
+   {'action':'assert_text','contains':[stabilization],'region':[1018,494,75,27]},
+  ]
  commands += [
   {'action':'assert_text','contains':['IMAGE PROCESSING','Wide dynamic range','Image stabilization','HDR sensor mode','Stop preview'],
    'absent':['HDR and stabilization']},
+  *switch_labels('Off','Off'),
   {'action':'click_text','text':'Sensor default'},
   {'action':'click_text','text':'Multi-exposure'},
   {'action':'assert_camera_hardware','id':0x009a0924,'value':3},
   {'action':'click_text','text':'Wide dynamic range','offset':[108,0]},
   {'action':'assert_camera_hardware','id':0x009a0915,'value':1},
+  *switch_labels('On','Off'),
+  {'action':'capture','path':'camera-processing.png'},
   {'action':'click_text','text':'Image stabilization','offset':[108,0]},
   {'action':'assert_camera_hardware','id':0x009a0916,'value':1},
-  {'action':'capture','path':'camera-processing.png'},
+  *switch_labels('On','On'),
   discard,{'action':'assert_camera_hardware','id':0x009a0924,'value':0},
   {'action':'assert_camera_hardware','id':0x009a0915,'value':0},
   {'action':'assert_camera_hardware','id':0x009a0916,'value':0},
+  *switch_labels('Off','Off'),
   {'action':'assert_camera_writes','count':6},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
+elif args.case=='mode-uncertain':
+ commands += [
+  {'action':'camera_live_fixture','mode':'uncertain'},
+  {'action':'click_text','text':'Wide dynamic range','offset':[108,0]},
+  {'action':'assert_camera_hardware','id':0x009a0915,'value':1},
+  {'action':'assert_text','contains':['Camera change could not be confirmed','Retry camera read','Stop preview']},
+  {'action':'camera_live_fixture','mode':'normal'},
+  {'action':'click_text','text':'Retry camera read','accent':True},
+  {'action':'assert_text','contains':['Wide dynamic range','Stop preview']},
+  discard,{'action':'assert_camera_hardware','id':0x009a0915,'value':0},
+  {'action':'assert_text','contains':['Changes preview immediately','Stop preview'],
+   'absent':['A dependent camera baseline could not be verified']},
+  {'action':'capture','path':'camera-mode-discard-recovered.png'},
+  {'action':'assert_camera_writes','count':2},
+  {'action':'assert_preview','counts':{'active':1}},
+  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls','SetCameraControl'],
+   'counts':{'CameraControls':1,'SetCameraControl':2,'SaveProfile':0,'ApplyDevice':0}},*stop]
+elif args.case=='stabilization':
+ commands += [
+  {'action':'assert_text','contains':['IMAGE PROCESSING','Image stabilization','Zoom, Absolute','Stop preview']},
+  {'action':'assert_camera_hardware','id':0x009a090d,'value':350},
+  {'action':'click_text','text':'Image stabilization','offset':[108,0]},
+  {'action':'assert_camera_hardware','id':0x009a0916,'value':1},
+  {'action':'assert_camera_hardware','id':0x009a090d,'value':180},
+  {'action':'assert_preview','counts':{'active':1}},
+  {'action':'capture','path':'streamcam-stabilization.png'},
+  discard,{'action':'assert_camera_hardware','id':0x009a0916,'value':0},
+  {'action':'assert_camera_hardware','id':0x009a090d,'value':350},
+  {'action':'assert_camera_writes','count':3},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
 commands += [{'action':'quit'}]
 (args.out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))

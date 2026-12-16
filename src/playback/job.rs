@@ -1,7 +1,7 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
-    PlaybackConfig,
-    in_place::{InPlaceRoute, Startup},
+    PLAYBACK_UPDATE_BUDGET, PlaybackConfig, SurroundOutput,
+    in_place::{InPlaceRoute, Startup, StereoCleanup},
     processor::StereoEqStream,
     resources::RouteDirectory,
     route::{OwnedRoute, RouteObserver},
@@ -31,6 +31,13 @@ pub struct PlaybackOwner {
     pub device_id: String,
     pub revision: u64,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SurroundActivity {
+    Attached,
+    WaitingForStream,
+    Checking,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlaybackStatus {
     pub phase: String,
@@ -40,6 +47,8 @@ pub struct PlaybackStatus {
     pub output: String,
     #[serde(default)]
     pub in_place: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surround_activity: Option<SurroundActivity>,
     #[serde(default)]
     pub started_without_direct_policy: bool,
     pub target: Option<OutputTarget>,
@@ -54,6 +63,7 @@ struct Shared {
     cancel: AtomicBool,
     stop_time: Mutex<Option<Instant>>,
     status: Mutex<PlaybackStatus>,
+    stereo_cleanup: Mutex<Option<StereoCleanup>>,
 }
 impl Shared {
     fn request_stop(&self) {
@@ -77,6 +87,14 @@ impl Shared {
             // status publication after a stalled control request times out.
             + Duration::from_millis(900)
     }
+    fn retain_stereo_cleanup(&self, pending: Option<StereoCleanup>) {
+        if let Some(cleanup) = pending
+            && let Ok(mut stored) = self.stereo_cleanup.lock()
+        {
+            *stored = Some(cleanup);
+        }
+    }
+
     fn status(&self) -> PlaybackStatus {
         self.status
             .lock()
@@ -244,7 +262,7 @@ fn apply_update(
         }
         Route::InPlace(route) => {
             let mut failed = None;
-            command.execute_bounded(Duration::from_millis(600), |(gains, change), deadline| {
+            command.execute_bounded(PLAYBACK_UPDATE_BUDGET, |(gains, change), deadline| {
                 validate_update(&shared.status(), shared, &change)?;
                 if !route
                     .update(gains, deadline, &shared.cancel)
@@ -297,7 +315,14 @@ fn run_loop(
                 } else {
                     Duration::ZERO
                 };
-                if let Err(error) = update.and_then(|()| route.tick()) {
+                let result = update.and_then(|()| route.tick(&shared.cancel));
+                if let Ok(Some(activity)) = result
+                    && let Ok(mut status) = shared.status.lock()
+                    && !shared.cancel.load(Ordering::Acquire)
+                {
+                    status.surround_activity = Some(activity);
+                }
+                if let Err(error) = result {
                     let ended = route.stereo_helper_ended(Instant::now() + grace, &shared.cancel);
                     if shared.cancel.load(Ordering::Acquire) {
                         break;
@@ -370,17 +395,24 @@ fn worker(
         owner,
         deadline,
     } = start;
+    let mut pending_start = None;
     let route = (|| {
         let setup_end = deadline - Duration::from_millis(100);
-        let started_without_direct_policy = if let Some(target) = pinned.as_ref() {
+        let direct = pinned.as_ref().filter(|_| {
+            config.layout == PlaybackLayout::Stereo
+                || config.surround_output != SurroundOutput::LogiluxHeadphones
+        });
+        let started_without_direct_policy = if let Some(target) = direct {
             match InPlaceRoute::try_start(
                 &helper,
                 target.clone(),
                 config,
                 setup_end,
                 &shared.cancel,
+                &mut pending_start,
             )? {
                 Startup::Active(route) => {
+                    pending_start = route.stereo_cleanup();
                     server::recover(&RouteDirectory::open(&root)?, &mut Pactl, setup_end)?;
                     return Ok((Route::InPlace(route), false));
                 }
@@ -409,6 +441,11 @@ fn worker(
     let (mut route, started_without_direct_policy) = match route {
         Ok(route) => route,
         Err(error) => {
+            if let Some(cleanup) = pending_start
+                && cleanup.verify(deadline, &AtomicBool::new(false)).is_err()
+            {
+                shared.retain_stereo_cleanup(Some(cleanup));
+            }
             if let Ok(mut status) = shared.status.lock() {
                 status.phase = "Failed".into();
                 status.error = Some(error.to_string());
@@ -443,13 +480,21 @@ fn worker(
         status.output = route.output().into();
         status.target = Some(route.endpoint().clone());
         status.in_place = matches!(route, Route::InPlace(_));
+        status.surround_activity = match &route {
+            Route::InPlace(route) => route.initial_surround_activity(),
+            Route::Virtual(_) => None,
+        };
         status.started_without_direct_policy = started_without_direct_policy;
         status.gains = config.gains;
         status.layout = config.layout;
     }
     if ready.send(Ok(())).is_err() {
         shared.request_stop();
-        let _ = route.close(deadline);
+        if route.close(deadline).is_err()
+            && let Route::InPlace(route) = &mut route
+        {
+            shared.retain_stereo_cleanup(route.take_stereo_cleanup());
+        }
         if let Some(watch) = watch {
             let _ = watch.join();
         }
@@ -464,6 +509,10 @@ fn worker(
         status.error = result.as_ref().err().map(ToString::to_string);
     }
     let cleanup = route.close(shared.cleanup_deadline());
+    let cleanup_failed = cleanup.is_err();
+    if cleanup_failed && let Route::InPlace(route) = &mut route {
+        shared.retain_stereo_cleanup(route.take_stereo_cleanup());
+    }
     let watch_result = watch.map_or(Ok(()), JoinHandle::join);
     let error = match (result, cleanup, watch_result) {
         (Ok(()), Ok(()), Ok(())) => None,
@@ -474,20 +523,23 @@ fn worker(
         _ => Some("Playback output monitor ended unexpectedly".into()),
     };
     if let Ok(mut status) = shared.status.lock() {
-        status.phase = if error.is_some() { "Failed" } else { "Stopped" }.into();
+        status.phase = if cleanup_failed { "Failed" } else { "Stopped" }.into();
         status.error = error;
         status.peak = 0.;
+        status.surround_activity = None;
     }
 }
 fn await_start(
     mut job: PlaybackJob,
     receive: Receiver<Result<()>>,
     deadline: Instant,
+    pending: &mut Option<StereoCleanup>,
 ) -> Result<PlaybackJob> {
     match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(Ok(())) => Ok(job),
         Ok(Err(error)) => {
             job.stop();
+            *pending = job.take_stereo_cleanup();
             Err(error)
         }
         Err(_) => {
@@ -495,6 +547,7 @@ fn await_start(
             // about to report readiness after this caller's deadline.
             drop(receive);
             job.stop();
+            *pending = job.take_stereo_cleanup();
             Err(Error::Unavailable(
                 "Playback startup timed out; inspect status or retry to recover pending cleanup"
                     .into(),
@@ -521,27 +574,29 @@ impl PlaybackJob {
         helper: &Path,
     ) -> Result<Self> {
         Self::start_selected(
-            root,
-            selected,
-            None,
-            PlaybackConfig {
-                gains,
-                ..Default::default()
+            Start {
+                root: root.to_owned(),
+                helper: helper.to_owned(),
+                selected: selected.to_owned(),
+                pinned: None,
+                config: PlaybackConfig {
+                    gains,
+                    ..Default::default()
+                },
+                owner,
+                deadline: Instant::now() + Duration::from_secs(5),
             },
-            owner,
-            helper,
-            Instant::now() + Duration::from_secs(5),
+            &mut None,
         )
     }
-    fn start_selected(
-        root: &Path,
-        selected: &str,
-        pinned: Option<OutputTarget>,
-        config: PlaybackConfig,
-        owner: PlaybackOwner,
-        helper: &Path,
-        deadline: Instant,
-    ) -> Result<Self> {
+
+    fn start_selected(start: Start, pending: &mut Option<StereoCleanup>) -> Result<Self> {
+        let Start {
+            deadline,
+            ref owner,
+            config,
+            ..
+        } = start;
         if Instant::now() >= deadline {
             return Err(Error::Timeout);
         }
@@ -558,6 +613,7 @@ impl PlaybackJob {
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
+            stereo_cleanup: Mutex::new(None),
             status: Mutex::new(PlaybackStatus {
                 phase: "Starting".into(),
                 ..Default::default()
@@ -566,28 +622,10 @@ impl PlaybackJob {
         let (updates, commands) = mpsc::sync_channel(1);
         let (ready, receive) = mpsc::sync_channel(0);
         let baseline_gains = config.gains;
-        let state = root.to_owned();
-        let helper = helper.to_owned();
-        let selected = selected.to_owned();
         let status = shared.clone();
         let worker = std::thread::Builder::new()
             .name("logilux-playback".into())
-            .spawn(move || {
-                worker(
-                    Start {
-                        root: state,
-                        helper,
-                        selected,
-                        pinned,
-                        config,
-                        owner,
-                        deadline,
-                    },
-                    &status,
-                    commands,
-                    ready,
-                )
-            })?;
+            .spawn(move || worker(start, &status, commands, ready))?;
         let job = Self {
             shared,
             updates,
@@ -595,7 +633,7 @@ impl PlaybackJob {
             baseline_gains,
             follow: Default::default(),
         };
-        await_start(job, receive, deadline)
+        await_start(job, receive, deadline, pending)
     }
     /// Begin on an already resolved identity supplied by the device service.
     pub fn start_with_target(
@@ -615,6 +653,7 @@ impl PlaybackJob {
             owner,
             helper,
             Instant::now() + Duration::from_secs(5),
+            &mut None,
         )
     }
     pub(crate) fn start_with_target_until(
@@ -624,16 +663,19 @@ impl PlaybackJob {
         owner: PlaybackOwner,
         helper: &Path,
         deadline: Instant,
+        pending: &mut Option<StereoCleanup>,
     ) -> Result<Self> {
-        let selected = target.name.clone();
         Self::start_selected(
-            root,
-            &selected,
-            Some(target),
-            config,
-            owner,
-            helper,
-            deadline,
+            Start {
+                root: root.to_owned(),
+                helper: helper.to_owned(),
+                selected: target.name.clone(),
+                pinned: Some(target),
+                config,
+                owner,
+                deadline,
+            },
+            pending,
         )
     }
     pub fn is_finished(&self) -> bool {
@@ -688,6 +730,10 @@ impl PlaybackJob {
     pub(crate) fn follow_error(&self) -> Option<&str> {
         self.follow.error()
     }
+    pub(crate) fn take_stereo_cleanup(&mut self) -> Option<StereoCleanup> {
+        self.shared.stereo_cleanup.lock().ok()?.take()
+    }
+
     pub fn stop(&mut self) -> PlaybackStatus {
         self.shared.request_stop();
         if let Some(worker) = self.worker.take()
@@ -724,6 +770,7 @@ mod tests {
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
+            stereo_cleanup: Mutex::new(None),
             status: Mutex::new(PlaybackStatus {
                 phase: "Running".into(),
                 owner: Some(current.clone()),
@@ -784,6 +831,7 @@ mod tests {
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
             stop_time: Mutex::new(None),
+            stereo_cleanup: Mutex::new(None),
             status: Mutex::new(PlaybackStatus::default()),
         });
         let job = PlaybackJob {
@@ -793,7 +841,15 @@ mod tests {
             baseline_gains: [0.; 10],
             follow: Default::default(),
         };
-        assert!(await_start(job, receive, Instant::now() + Duration::from_millis(1)).is_err());
+        assert!(
+            await_start(
+                job,
+                receive,
+                Instant::now() + Duration::from_millis(1),
+                &mut None
+            )
+            .is_err()
+        );
         assert!(
             !stalled.load(Ordering::Acquire),
             "timed-out caller left a live rendezvous receiver while joining"

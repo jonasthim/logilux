@@ -94,9 +94,13 @@ class FailedSession(unittest.TestCase):
                     if exited:launcher.wait(timeout=3)
                     NativeSession.stop_process(launcher)
                     deadline=time.monotonic()+1
+                    stat=Path(f'/proc/{child}/stat')
                     while time.monotonic()<deadline:
-                        stat=Path(f'/proc/{child}/stat')
-                        if not stat.exists() or stat.read_text().split()[2]=='Z':break
+                        try:
+                            status=stat.read_text().rsplit(')',1)[1].split()[0]
+                        except (FileNotFoundError, ProcessLookupError):
+                            break
+                        if status=='Z':break
                         time.sleep(.02)
                     else:self.fail(f'Owned child {child} is still running after cleanup')
                     NativeSession.stop_process(launcher)  # Idempotent after the whole group retires.

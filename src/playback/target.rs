@@ -39,6 +39,13 @@ fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 1024 && !name.chars().any(char::is_control)
 }
 impl OutputTarget {
+    pub(crate) fn identity(&self) -> crate::audio::VolumeTarget {
+        crate::audio::VolumeTarget {
+            index: self.index,
+            serial: Some(self.serial),
+        }
+    }
+
     pub fn from_pactl(bytes: &[u8], selected: &str) -> Result<Self> {
         if !valid_name(selected) || selected.starts_with("logilux_headphones_") {
             return Err(invalid("Choose an output other than Logilux Headphones"));

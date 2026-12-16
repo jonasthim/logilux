@@ -176,14 +176,8 @@ impl App {
                                 {
                                     self.discard_macro();
                                 }
-                                if widgets::action(
-                                    ui,
-                                    self.macro_dirty
-                                        && self.pending == 0
-                                        && self.macro_recording.is_none(),
-                                    "Save macro",
-                                )
-                                .clicked()
+                                if widgets::action(ui, self.can_save_macro(), "Save macro")
+                                    .clicked()
                                 {
                                     self.save_macro();
                                 }

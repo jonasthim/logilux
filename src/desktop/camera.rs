@@ -1,9 +1,8 @@
 use super::*;
-use crate::camera::CameraControl;
 use crate::camera::control::unreadable_mode_dependency;
+use crate::camera::{CameraControl, IMAGE_STABILIZATION};
 
 const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
-const IMAGE_STABILIZATION: u32 = 0x009a0916;
 const HDR_SENSOR_MODE: u32 = 0x009a0924;
 const PROCESSING_GROUP: usize = 4;
 
@@ -78,7 +77,13 @@ fn control(
         ui.spacing_mut().item_spacing.y = 4.;
         ui.horizontal_wrapped(|ui| {
             let label_width = (ui.available_width() * 0.38).clamp(130., 220.);
-            ui.add_sized([label_width, 32.], egui::Label::new(&c.name).truncate());
+            let name = egui::WidgetText::from(c.name.as_str()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                label_width,
+                egui::FontSelection::Default,
+            );
+            ui.add_sized([label_width, 32.], egui::Label::new(name));
             let Some(value) = value.as_mut() else {
                 ui.label(RichText::new("Value unreadable").small().color(FAINT));
                 return;
@@ -86,7 +91,7 @@ fn control(
             ui.add_enabled_ui(c.writable() && blocked_dependency.is_none(), |ui| {
                 if c.kind == 2 {
                     let mut checked = *value != 0;
-                    if widgets::toggle(ui, &mut checked, "Enabled").changed() {
+                    if widgets::state_toggle(ui, &mut checked, &c.name).changed() {
                         *value = i32::from(checked);
                     }
                 } else if matches!(c.kind, 3 | 9) {
@@ -146,6 +151,7 @@ fn control(
 }
 impl App {
     pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
+        let compact = ui.available_width() < 850.;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Image");
             let read_action = if self.readings.cameras.contains_key(&d.id) {
@@ -159,15 +165,13 @@ impl App {
             {
                 self.read_device(d);
             }
+            if compact && let Some(controls) = self.readings.cameras.get(&d.id) {
+                ui.label(RichText::new(read_count(controls)).small().color(MUTED));
+            }
         });
-        if ui.available_width() < 850.
-            && let Some(controls) = self.readings.cameras.get(&d.id)
-        {
-            ui.label(RichText::new(read_count(controls)).small().color(MUTED));
-        }
         let eligible = self.camera_preview_device(ui.ctx()).as_deref() == Some(&d.id);
         ui.add_space(12.);
-        if ui.available_width() >= 850. {
+        if !compact {
             let controls_height = ui.available_height();
             ui.columns(2, |columns| {
                 self.preview.show(&mut columns[0], d, eligible, false);
@@ -215,9 +219,21 @@ impl App {
                     },
                     18.,
                 ));
-                ui.label(
-                    "Controls are read automatically. Use Retry camera read above to try again.",
-                );
+                if let Some(error) = self.readings.error_detail(&d.id) {
+                    ui.colored_label(DANGER, error);
+                } else {
+                    ui.label("The camera’s hardware controls are read automatically.");
+                }
+                if self.readings.last_read(&d.id).is_some() {
+                    ui.label(
+                        RichText::new(format!(
+                            "Last successful read: {}",
+                            self.readings.time_label(&d.id)
+                        ))
+                        .small()
+                        .color(MUTED),
+                    );
+                }
                 if widgets::action(ui, self.pending == 0, "Retry camera read").clicked() {
                     self.read_device(d);
                 }

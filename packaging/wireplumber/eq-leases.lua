@@ -171,7 +171,7 @@ local function register_effect(client)
       return
     end
     local values = controls:parse()
-    if values.control_version ~= 1 then
+    if values.control_version ~= 1 and values.control_version ~= 2 then
       return
     end
     for key, value in pairs(values) do
@@ -298,11 +298,14 @@ node_manager:connect("installed", function ()
       local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v1")
       logilux_eq_component[5] = stereo_microphone
       logilux_eq_component[6] = retirement_marker
+      local microphone_receipt = ImplMetadata("logilux-in-place-mic-activation-v1")
+      logilux_eq_component[7] = microphone_receipt
       retirement_marker:activate(Features.ALL)
       client_manager:activate()
       marker:activate(Features.ALL)
       microphone:activate(Features.ALL)
       stereo_microphone:activate(Features.ALL)
+      microphone_receipt:activate(Features.ALL)
       log:info("Logilux EQ lease policy loaded")
     end
   end)
@@ -320,6 +323,7 @@ do
   for serial in pairs(applied) do recovering[serial] = true end
   local removing = {}
   local programmed = {}
+  local graph_formats = {}
   local lease, receipt
   local marker = ImplMetadata("logilux-in-place-surround-v1")
   local installed = 0
@@ -332,6 +336,7 @@ do
     ["5.1"] = { "FL", "FR", "FC", "LFE", "RL", "RR" },
     ["7.1"] = { "FL", "FR", "FC", "LFE", "SL", "SR", "RL", "RR" },
   }
+  local side_channels_51 = { "FL", "FR", "FC", "LFE", "SL", "SR" }
   local streams = ObjectManager { Interest {
     type = "node",
     Constraint { "media.class", "=", "Stream/Output/Audio", type = "pw-global" },
@@ -365,32 +370,41 @@ do
     return value[1]
   end
 
-  local function supports_format(node, positions)
+  local function has_positions(seen, positions)
+    for _, channel in ipairs(positions) do
+      if not seen[channel] then return false end
+    end
+    return true
+  end
+
+  local function input_positions(node, layout)
+    local positions = layouts[layout]
     for pod in node:iterate_params("Format") do
       local parsed = pod:parse()
       local format = parsed and parsed.properties
-      if format and fixed(format.mediaSubtype) == "raw" and fixed(format.rate) == 48000
+      -- The converter negotiates the stream rate separately from the graph
+      -- rate passed to LADSPA. The renderer verifies its supported graph rates.
+      local rate = format and fixed(format.rate)
+      if type(rate) == "number" and rate > 0 and fixed(format.mediaSubtype) == "raw"
           and fixed(format.channels) == #positions and type(format.position) == "table"
           and #format.position == #positions then
         local seen = {}
         for _, channel in ipairs(format.position) do seen[channel] = true end
-        for _, channel in ipairs(positions) do
-          if not seen[channel] then return false end
-        end
-        return true
+        if has_positions(seen, positions) then return positions end
+        if layout == "5.1" and has_positions(seen, side_channels_51) then return side_channels_51 end
       end
     end
-    return false
   end
 
-  local function build_graph(layout, instance, gains)
+  local function build_graph(layout, input, instance, gains)
     local positions = layouts[layout]
-    local label = #positions == 6 and "logilux_surround_51" or "logilux_surround_71"
+    local label = layout == "5.1" and "logilux_surround_51" or "logilux_surround_71"
     local name = label .. "_" .. instance
     local left, right = name .. "_left_eq", name .. "_right_eq"
     local plugin = "liblogilux_pipewire_dsp"
     local controls, inputs = {}, {}
     for index, key in ipairs(eq_names) do controls[key] = gains[index] end
+    -- Both 5.1 masks use the same DSP ports for the surround pair.
     for index, channel in ipairs(positions) do inputs[index] = name .. ":" .. channel end
     return Json.Object {
       nodes = Json.Array {
@@ -406,7 +420,7 @@ do
       },
       inputs = Json.Array(inputs),
       outputs = Json.Array { left .. ":Out", right .. ":Out" },
-      ["inputs.audio.position"] = Json.Array(positions),
+      ["inputs.audio.position"] = Json.Array(input),
       ["outputs.audio.position"] = Json.Array { "FL", "FR" },
     }:get_data()
   end
@@ -435,7 +449,7 @@ do
   end
 
   local function curve_controls(lease)
-    local label = #lease.positions == 6 and "logilux_surround_51" or "logilux_surround_71"
+    local label = lease.layout == "5.1" and "logilux_surround_51" or "logilux_surround_71"
     local controls = {}
     for _, side in ipairs({ "left", "right" }) do
       local prefix = label .. "_" .. lease.instance .. "_" .. side .. "_eq:"
@@ -484,6 +498,23 @@ do
     }
   end
 
+  local function sink_rate(sink)
+    for pod in sink:iterate_params("Format") do
+      local parsed = pod:parse()
+      local format = parsed and parsed.properties
+      local rate = format and fixed(format.rate)
+      if type(rate) == "number" and rate > 0 and fixed(format.mediaSubtype) == "raw" then
+        return rate
+      end
+    end
+  end
+
+  local function program_graph(node, serial, positions, rate)
+    set_graph(node, lease.instance, build_graph(lease.layout, positions, lease.instance, lease.curve.gains))
+    programmed[serial] = lease.curve.revision
+    graph_formats[serial] = { positions = positions, rate = rate }
+  end
+
   local function report_attachment(state, revision)
     if receipt.state ~= state or receipt.revision ~= revision then
       marker:set(0, receipt.key, nil, state and state .. ":" .. receipt.target .. ":" .. revision or nil)
@@ -509,7 +540,8 @@ do
     end
     lease = {
       owner = owner, sink = serial, name = name, instance = instance,
-      layout = layout, positions = layouts[layout], curve = curve,
+      layout = layout, curve = curve,
+      confirmed_revision = curve.revision,
     }
     lease.controls = curve_controls(lease)
     if not save() then
@@ -531,6 +563,7 @@ do
       save()
     end
     local target_id = sink and sink["bound-id"]
+    local rate = sink and sink_rate(sink)
     local destinations = {}
     for link in links:iterate { type = "link" } do
       local source = tonumber(link.properties["link.output.node"])
@@ -543,38 +576,49 @@ do
         end
       end
     end
-    local attached, verified = false, true
+    local eligible, attached, verified = false, false, true
     for node in streams:iterate { type = "node" } do
       local serial = node.properties["object.serial"]
       local destination = destinations[node["bound-id"]]
-      local enabled = target_id and destination == target_id
-          and supports_format(node, lease.positions)
+      local positions = target_id and destination == target_id
+          and input_positions(node, lease.layout)
       local graph_matches, curve_matches = false, false
-      if enabled and applied[serial] == lease.instance then
-        graph_matches, curve_matches = graph_readback(node, lease.controls)
+      if positions then eligible = true end
+      if positions and applied[serial] == lease.instance then
+        local previous = graph_formats[serial]
+        if previous and (positions ~= previous.positions
+            or rate and previous.rate and rate ~= previous.rate) then
+          -- A renegotiated converter can keep processing while its controls
+          -- disappear from readback. Reinstall this lease for the new format.
+          program_graph(node, serial, positions, rate)
+        else
+          graph_matches, curve_matches = graph_readback(node, lease.controls)
+          if graph_matches and (not previous or rate and not previous.rate) then
+            graph_formats[serial] = { positions = positions, rate = rate }
+          end
+        end
       end
-      if recovering[serial] and enabled then
+      if recovering[serial] and positions then
         recovering[serial] = nil
         if applied[serial] == lease.instance and not graph_matches then
           applied[serial] = nil
         end
       end
       attached = attached or graph_matches
-      verified = verified and (not enabled or curve_matches)
+      verified = verified and (not positions or curve_matches)
       -- When WirePlumber restarts it may need to restore the playback links.
       -- The same owner can keep its existing graph until the route is known.
       local awaiting_route = recovering[serial] and lease and applied[serial] == lease.instance
           and not destination
-      if enabled and not applied[serial] then
+      if positions and not applied[serial] then
         applied[serial] = lease.instance
         if save() then
-          set_graph(node, lease.instance, build_graph(lease.layout, lease.instance, lease.curve.gains))
-          programmed[serial] = lease.curve.revision
+          program_graph(node, serial, positions, rate)
         else
           applied[serial] = nil
         end
       elseif applied[serial] and not removing[serial] and not awaiting_route
-          and (not enabled or applied[serial] ~= lease.instance) then
+          and (not positions or applied[serial] ~= lease.instance) then
         removing[serial] = true
         set_graph(node, applied[serial])
         Core.sync(function (err)
@@ -582,6 +626,7 @@ do
           if not err then
             applied[serial] = nil
             programmed[serial] = nil
+            graph_formats[serial] = nil
             recovering[serial] = nil
             save()
             schedule()
@@ -594,8 +639,12 @@ do
     end
     if lease then
       local gains_verified = attached and verified
+      if gains_verified then lease.confirmed_revision = lease.curve.revision end
+      -- With no eligible streams and no graph left to remove, acknowledge
+      -- the requested revision as ready. It still has no audio readback.
+      local no_graph = not eligible and not next(applied)
       report_attachment(gains_verified and "attached" or "ready",
-          gains_verified and lease.curve.revision or receipt.revision)
+          no_graph and lease.curve.revision or lease.confirmed_revision)
     elseif receipt and not next(applied) then
       report_attachment(nil)
       receipt = nil
@@ -646,10 +695,17 @@ do
     end)
   end
 
-  for _, manager in ipairs({sinks, links}) do
-    manager:connect("object-added", schedule)
-    manager:connect("object-removed", schedule)
-  end
+  links:connect("object-added", schedule)
+  links:connect("object-removed", schedule)
+  sinks:connect("object-removed", schedule)
+  sinks:connect("object-added", function (_, node)
+    node:connect("params-changed", function (_, param)
+      if param == "Format" and lease and node.properties["object.serial"] == lease.sink then
+        schedule()
+      end
+    end)
+    schedule()
+  end)
   streams:connect("object-added", function (_, node)
     node:connect("params-changed", function (_, param)
       if param == "Format" or param == "Props" and applied[node.properties["object.serial"]] then
@@ -663,6 +719,7 @@ do
     if applied[serial] then
       applied[serial] = nil
       programmed[serial] = nil
+      graph_formats[serial] = nil
       recovering[serial] = nil
       save()
       schedule()

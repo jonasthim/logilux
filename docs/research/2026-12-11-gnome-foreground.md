@@ -42,3 +42,14 @@ The 12-command Weston fixture runs the desktop installation flow twice and check
 actual installed files, private cleanup and absence of profile or hardware
 writes. The native app contains both extension files, so the setup is the
 same for AppImage, native packages and local builds.
+
+The 0.56.0 candidate repeated the foreground check on GNOME Shell 46.0 and
+50.1. The 46.0 run used the checksum-verified GitHub CI executables for the
+release pull request. Wayland and Xwayland windows selected their linked
+profiles, the simulated Steam link took priority, and a persistent profile
+overrode both. The service returned to its fallback in the overview and
+when an application exited. It ignored observations from a different
+display, resumed monitoring after the extension was enabled and recovered
+after a Shell restart. Each test used a container with no network and
+removed its private state afterward.
+[0.56.0 native CI build](https://github.com/jonasthim/logilux/actions/runs/49648284108).

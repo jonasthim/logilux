@@ -62,6 +62,9 @@ class PreviewFixture:
                             self.increment('stopped');stream.settimeout(.2);stream.sendall(packet(4,session))
                         return
                     if time.monotonic()<next_frame or (mode=='stall' and sequence):continue
+                    if mode == 'disconnected' and sequence == 3:
+                        stream.sendall(packet(5, session, payload=b'Camera disconnected. Reconnect it and start preview again.'))
+                        return
                     sequence+=1;width,height=480,270;x=(sequence*19)%(width-24)
                     # Two flat blue shades and a moving lime bar identify actual
                     # texture pixels independently of labels or frame counters.

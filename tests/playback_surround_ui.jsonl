@@ -1,24 +1,26 @@
 {"action":"route","query":"pro x 2 headphones"}
 {"action":"assert_text","contains":["Playback EQ","PLAYBACK FORMAT","Stereo"]}
-{"action":"click","x":590,"y":645}
-{"action":"click","x":590,"y":726}
+{"action":"click_text","text":"PLAYBACK FORMAT","offset":[100,0]}
+{"action":"click_text","text":"5.1 surround"}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_playback_eq","layout":"Surround51","gains":[0,0,0,0,0,0,0,0,0,0]}
+{"action":"capture","path":"headphones-surround-output.png"}
+{"action":"click_text","text":"Use Logilux Headphones"}
 {"action":"click_text","text":"Start EQ"}
-{"action":"assert_playback","phase":"Running","revision":2,"layout":"Surround51"}
+{"action":"assert_playback","phase":"Running","revision":2,"layout":"Surround51","output":"logilux_headphones_fixture","requests":[{"op":"StartPlaybackEq","count":1,"surround_outputs":["LogiluxHeadphones"]}]}
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"headphones-surround.png"}
-{"action":"click","x":590,"y":645}
-{"action":"click","x":590,"y":768}
+{"action":"click_text","text":"PLAYBACK FORMAT","offset":[100,0]}
+{"action":"click_text","text":"Stereo","offset":[0,84]}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_playback_eq","layout":"Surround71","gains":[0,0,0,0,0,0,0,0,0,0]}
 {"action":"assert_playback","phase":"Running","revision":2,"layout":"Surround51"}
-{"action":"click","x":740,"y":756}
+{"action":"click_text","text":"Update EQ"}
 {"action":"assert_ops","sequence":[],"counts":{"UpdatePlaybackEq":0}}
 {"action":"click_text","text":"Stop EQ"}
 {"action":"assert_playback","phase":"Stopped"}
 {"action":"click_text","text":"Start EQ"}
-{"action":"assert_playback","phase":"Running","revision":3,"layout":"Surround71"}
+{"action":"assert_playback","phase":"Running","revision":3,"layout":"Surround71","output":"logilux_headphones_fixture","requests":[{"op":"StartPlaybackEq","count":2,"surround_outputs":["LogiluxHeadphones","LogiluxHeadphones"]}]}
 {"action":"click_text","text":"Stop EQ"}
 {"action":"assert_playback","phase":"Stopped"}
 {"action":"assert_ops","sequence":["SaveProfile","StartPlaybackEq","SaveProfile","StopPlaybackEq","StartPlaybackEq","StopPlaybackEq"],"counts":{"StartPlaybackEq":2,"UpdatePlaybackEq":0,"StopPlaybackEq":2,"ApplyDevice":0}}

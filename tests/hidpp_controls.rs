@@ -371,6 +371,73 @@ fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
     );
 }
 #[test]
+fn cycle_uses_each_rgb_zones_advertised_variant_in_ram() {
+    let mut device = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (6, 0, vec![255, 255, 0], vec![255, 255, 2, 0, 0, 0, 0]),
+        (6, 0, vec![0, 255, 0], vec![0, 255, 0, 2, 3, 0]),
+        (6, 0, vec![0, 0, 0], vec![0, 0, 0, 0x15, 0, 0, 0, 0]),
+        (6, 0, vec![0, 1, 0], vec![0, 1, 0, 1, 0, 0, 0, 0]),
+        (6, 0, vec![0, 2, 0], vec![0, 2, 0, 3, 0, 0, 0, 0]),
+        (6, 0, vec![1, 255, 0], vec![1, 255, 0, 4, 2, 0]),
+        (6, 0, vec![1, 0, 0], vec![1, 0, 0, 1, 0, 0, 0, 0]),
+        (6, 0, vec![1, 1, 0], vec![1, 1, 0, 0x15, 0, 0, 0, 0]),
+        (
+            6,
+            1,
+            vec![0, 2, 0, 0, 0, 0, 0, 0x12, 0x34, 41, 0, 0, 1],
+            vec![],
+        ),
+        (
+            6,
+            1,
+            vec![1, 1, 0, 0xff, 0, 0, 0, 0, 0x12, 0x34, 41, 0, 1],
+            vec![],
+        ),
+    ]);
+    assert!(
+        !device
+            .set_lighting(&Lighting {
+                effect: LightingEffect::Cycle,
+                brightness: 41,
+                period_ms: 0x1234,
+                ..Lighting::default()
+            })
+            .unwrap()
+    );
+}
+
+#[test]
+fn cycle_with_saturation_on_readable_color_leds_checks_readback() {
+    let mut steps = lighting_steps();
+    steps[5].3[3] = 0x15;
+    steps.extend([
+        (
+            6,
+            3,
+            vec![0, 1, 0, 0xff, 0, 0, 0, 0, 0x12, 0x34, 41, 0, 0],
+            vec![],
+        ),
+        (
+            6,
+            14,
+            vec![0],
+            vec![0, 1, 0, 0xff, 0, 0, 0, 0, 0x12, 0x34, 41, 0],
+        ),
+    ]);
+    assert!(
+        device(steps)
+            .set_lighting(&Lighting {
+                effect: LightingEffect::Cycle,
+                brightness: 41,
+                period_ms: 0x1234,
+                ..Lighting::default()
+            })
+            .unwrap()
+    );
+}
+
+#[test]
 fn wave_uses_the_advertised_rgb_slot_and_keeps_destination_in_ram() {
     let mut device = device(vec![
         (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),

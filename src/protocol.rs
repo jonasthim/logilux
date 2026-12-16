@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 30;
+pub const VERSION: u32 = 33;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -172,6 +172,7 @@ pub enum Request {
     ShutdownIfIdle,
     Shutdown,
     Snapshot,
+    MicrophoneStatus,
     SaveProfile {
         profile: Profile,
         expected_revision: u64,
@@ -283,6 +284,10 @@ pub enum Request {
         device_id: String,
         change: crate::devices::wheel::Adjustment,
     },
+    WheelAxes {
+        device_id: String,
+        connection_epoch: u64,
+    },
     AutomaticReadDevice {
         device_id: String,
         connection_epoch: u64,
@@ -333,9 +338,12 @@ pub enum Request {
     StopMicrophone,
     StartPlaybackEq {
         sink: String,
+        expected_output: crate::audio::VolumeTarget,
         profile_id: Uuid,
         device_id: String,
         expected_revision: u64,
+        #[serde(default)]
+        surround_output: crate::playback::SurroundOutput,
     },
     UpdatePlaybackEq {
         profile_id: Uuid,
@@ -404,6 +412,7 @@ pub struct AppliedDevice {
 pub enum Response {
     ServiceInfo(ServiceInfo),
     Snapshot(Box<Snapshot>),
+    MicrophoneStatus(crate::voice::VoiceStatus),
     MicrophoneRestarted(crate::voice::VoiceStatus),
     Playback(crate::playback::PlaybackStatus),
     ProfileExport(String),
@@ -462,6 +471,10 @@ pub enum Response {
     WheelSettings {
         device_id: String,
         settings: crate::devices::wheel::Settings,
+    },
+    WheelAxes {
+        device_id: String,
+        sample: crate::devices::wheel::axes::Sample,
     },
     CameraControls {
         device_id: String,
@@ -550,6 +563,9 @@ impl WireRequest {
 pub struct RemoteError {
     pub kind: String,
     pub message: String,
+}
+impl RemoteError {
+    pub(crate) const HEADSET_OFFLINE: &'static str = "headset_offline";
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WireResponse {

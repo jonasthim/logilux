@@ -2,16 +2,62 @@ use super::*;
 use crate::audio::{CaptureChoice, unique_device_source};
 use crate::dsp::VoiceConfig;
 use crate::dsp::bluevoice::BlueVoiceStream;
+use std::time::{Duration, Instant};
+
 impl App {
+    pub(super) fn poll_microphone(&mut self, ctx: &egui::Context) {
+        if self.page != Page::Device
+            || self.tab != DeviceTab::Microphone
+            || !self.connected
+            || !self.voice_running()
+            || ctx.input(|input| input.viewport().visible() == Some(false))
+        {
+            self.microphone_poll_at = None;
+            return;
+        }
+        let interval = Duration::from_millis(250);
+        let now = Instant::now();
+        if self.pending == 0
+            && !self.microphone_poll_pending
+            && self.microphone_poll_at.is_none_or(|due| now >= due)
+        {
+            self.microphone_poll_at = Some(now + interval);
+            // Share the serial worker so a meter sample cannot overtake Stop or
+            // a snapshot. Keep the read out of busy/disabled control state.
+            self.microphone_poll_pending = self.tx.send(Request::MicrophoneStatus).is_ok();
+        }
+        ctx.request_repaint_after(
+            self.microphone_poll_at
+                .and_then(|due| due.checked_duration_since(now))
+                .unwrap_or(interval),
+        );
+    }
+
     pub(super) fn microphone_input_available(&self) -> bool {
         self.editor.selected_device.as_deref().is_some_and(|id| {
             self.microphone_input(id).is_some_and(|input| {
-                self.editor.snapshot.audio_sources.iter().any(|source| {
-                    source.name == input.name() && !source.monitor && !source.processed
-                })
+                self.editor
+                    .snapshot
+                    .audio_sources
+                    .iter()
+                    .any(|source| input.matches_source(source))
             })
         })
     }
+
+    pub(super) fn microphone_saved_revision(
+        &self,
+        profile_id: uuid::Uuid,
+        device_id: &str,
+    ) -> Option<u64> {
+        self.editor
+            .snapshot
+            .profiles
+            .iter()
+            .find(|profile| profile.id == profile_id && profile.devices.contains_key(device_id))
+            .map(|profile| profile.revision)
+    }
+
     pub(super) fn microphone_changes_pending(&self) -> bool {
         let Some(settings) = &self.editor.snapshot.voice.settings else {
             return false;
@@ -26,28 +72,81 @@ impl App {
                 .is_some_and(|p| p.id == settings.profile_id)
     }
     pub(super) fn microphone_restart_needed(&self) -> bool {
+        let voice = &self.editor.snapshot.voice;
+        let active_serial = voice
+            .settings
+            .as_ref()
+            .and_then(|settings| settings.automatic_source_serial);
+        let selected_serial = voice
+            .settings
+            .as_ref()
+            .and_then(|settings| settings.selected_source_serial);
         self.voice_running()
             && (self.microphone_changes_pending()
                 || self
                     .editor
                     .selected_device
                     .as_deref()
-                    .and_then(|device| self.microphone_input(device))
-                    .is_some_and(|input| input.name() != self.editor.snapshot.voice.input))
+                    .is_some_and(|device| {
+                        self.microphone_input(device).is_some_and(|input| {
+                            input.name() != voice.input
+                                || input.automatic_serial() != active_serial
+                                || input.selected_serial() != selected_serial
+                                || self.microphone_owned_by_another_device(device)
+                        })
+                    }))
     }
+
+    pub(super) fn microphone_owned_by_another_device(&self, device_id: &str) -> bool {
+        self.editor
+            .snapshot
+            .voice
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.device_id != device_id)
+    }
+
     pub(super) fn microphone_input(&self, device_id: &str) -> Option<CaptureChoice> {
-        if !self.microphone_selection.is_empty() {
-            return Some(self.microphone_selection.clone().into());
+        if let Some(selection) = self.microphone_selections.get(device_id) {
+            return selection
+                .clone()
+                .or_else(|| self.automatic_microphone_input(device_id));
         }
         if let Some((device, input)) = &self.microphone_retry_input
             && device == device_id
         {
-            return Some(input.clone());
+            return match input {
+                CaptureChoice::Device { .. } => self.automatic_microphone_input(device_id),
+                _ => Some(input.clone()),
+            };
         }
-        let live = &self.editor.snapshot.voice.input;
-        if self.voice_running() && !live.is_empty() {
-            return Some(live.clone().into());
+        let voice = &self.editor.snapshot.voice;
+        if self.voice_running()
+            && !voice.input.is_empty()
+            && !self.microphone_owned_by_another_device(device_id)
+            && voice
+                .settings
+                .as_ref()
+                .is_none_or(|settings| settings.automatic_source_serial.is_none())
+        {
+            return Some(
+                match voice
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.selected_source_serial)
+                {
+                    Some(serial) => CaptureChoice::Selected {
+                        selected_source: voice.input.clone(),
+                        serial,
+                    },
+                    None => voice.input.clone().into(),
+                },
+            );
         }
+        self.automatic_microphone_input(device_id)
+    }
+
+    fn automatic_microphone_input(&self, device_id: &str) -> Option<CaptureChoice> {
         let (source, serial) =
             unique_device_source(&self.editor.snapshot.audio_sources, device_id)?;
         Some(CaptureChoice::Device {
@@ -79,12 +178,51 @@ impl App {
         });
         let status = &self.editor.snapshot.voice;
         let running = self.voice_running();
-        let guidance = if !running {
+        let selected = self.microphone_input(&device.id);
+        let reconnect_help = if matches!(selected, Some(CaptureChoice::Selected { .. }))
+            && !self.microphone_input_available()
+        {
+            Some("The selected microphone changed. Choose the input again.")
+        } else {
+            status
+            .settings
+            .as_ref()
+            .filter(|settings| {
+                settings.device_id == device.id
+                    && selected.as_ref().is_none_or(|input| matches!(input, CaptureChoice::Device { .. }))
+            })
+            .and_then(|settings| settings.automatic_source_serial)
+            .and_then(|active_serial| match selected {
+                None => Some(
+                    "Automatic input is unavailable. Reconnect the device or choose another input.",
+                ),
+                Some(CaptureChoice::Device { serial, .. }) if serial != active_serial => {
+                    Some("The microphone reconnected. Choose Restart microphone to use it.")
+                }
+                _ => None,
+            })
+        };
+        let guidance = if let Some(help) = reconnect_help {
+            help
+        } else if !running {
             if config.bypass {
                 "Turn on Processing and save to use your microphone effects."
             } else {
                 "Save your settings before starting microphone processing."
             }
+        } else if self.microphone_owned_by_another_device(&device.id) {
+            "Microphone processing uses another device’s settings."
+        } else if selected.as_ref().is_some_and(|input| {
+            input.selected_serial().is_some_and(|serial| {
+                input.name() != status.input
+                    || status
+                        .settings
+                        .as_ref()
+                        .and_then(|s| s.selected_source_serial)
+                        != Some(serial)
+            })
+        }) {
+            "Microphone effects are still using the previous input."
         } else if status.in_place {
             if status.effects_bypassed {
                 "Microphone effects are bypassed on your selected input."
@@ -104,11 +242,11 @@ impl App {
         }
         if status.started_without_direct_policy {
             let help = if !running && self.portable_audio.available() {
-                "At the last start, direct audio was unavailable. Open direct audio setup, then sign out and back in. Start the microphone again to use your usual input."
+                "At the last start, direct audio was unavailable. Load the component from Settings. Start the microphone again to use your usual input."
             } else if !running {
                 "At the last start, direct audio was unavailable. Sign out and back in to load the Logilux audio component, then start the microphone again."
             } else if self.portable_audio.available() {
-                "Direct audio was unavailable at startup. After setup, sign out and back in, then start the microphone again."
+                "Direct audio was unavailable at startup. Load the component from Settings, then stop and start the microphone."
             } else {
                 "Direct audio was unavailable at startup. After installing or updating Logilux, sign out and back in, then start the microphone again."
             };
@@ -118,7 +256,14 @@ impl App {
         ui.add_space(10.);
         self.microphone_transport(ui, &device.id, profile_id, config, changed);
         let status = &self.editor.snapshot.voice;
-        let (help, show_buffering) = if status
+        let (help, show_buffering) = if running
+            && self.microphone_owned_by_another_device(&device.id)
+        {
+            (
+                "Save any changes, then restart the microphone to switch to this device.",
+                false,
+            )
+        } else if status
             .followed_profile
             .as_ref()
             .is_some_and(|profile| profile.id == profile_id)
@@ -150,6 +295,10 @@ impl App {
         ui.label(RichText::new(help).small().color(MUTED));
         ui.add_space(12.);
         if self.voice_panel == VoicePanel::Character {
+            let applied = status
+                .applied_character
+                .filter(|_| matches!(status.phase.as_str(), "Processing" | "Waiting for audio"));
+            character_voice::heading(ui, applied);
             ui.add_enabled_ui(!config.bypass, |ui| {
                 *changed |= character_voice::controls(ui, config);
             });
@@ -201,7 +350,9 @@ impl App {
             return;
         };
         let connected = self.connected && !self.topology_pending;
-        let ready = connected && self.pending == 0;
+        // A scheduled inventory read does not change receiver mixer settings.
+        // The worker still validates the connection before a queued adjustment.
+        let ready = connected && self.foreground_idle();
         let state = self
             .headset_mic
             .result(&device.id, epoch)
@@ -308,7 +459,7 @@ impl App {
                 let name = match &selected {
                     Some(input) => sources
                         .iter()
-                        .find(|s| s.name == input.name())
+                        .find(|source| input.matches_source(source))
                         .map_or("Selected input unavailable", |s| s.description.as_str()),
                     None if sources.is_empty() => "No microphone available",
                     None => "Choose a microphone input",
@@ -321,44 +472,41 @@ impl App {
                             ui.set_max_width(320.);
                             if ui
                                 .selectable_label(
-                                    self.microphone_selection.is_empty(),
+                                    selected.as_ref().is_none_or(|input| {
+                                        matches!(input, CaptureChoice::Device { .. })
+                                    }),
                                     "Automatic input",
                                 )
                                 .clicked()
                             {
-                                self.microphone_selection.clear();
+                                self.microphone_selections.insert(device_id.into(), None);
                                 self.microphone_retry_input = None;
                             }
                             for source in &sources {
+                                let Some(choice) = source.manual_choice() else {
+                                    continue;
+                                };
                                 if ui
                                     .selectable_label(
-                                        self.microphone_selection == source.name,
+                                        selected.as_ref() == Some(&choice),
                                         &source.description,
                                     )
                                     .clicked()
                                 {
-                                    self.microphone_selection = source.name.clone();
+                                    self.microphone_selections
+                                        .insert(device_id.into(), Some(choice));
                                     self.microphone_retry_input = None;
                                 }
                             }
                         });
                 });
-                if running && !status.in_place {
-                    widgets::meter(ui, status.peak);
-                }
                 let phase = match status.phase.as_str() {
                     "" => "Stopped",
                     "Processing" if status.effects_bypassed => "Bypassed",
                     phase => phase,
                 };
                 ui.label(RichText::new(phase).color(if running { ACCENT } else { MUTED }));
-                let saved_revision = self
-                    .editor
-                    .snapshot
-                    .profiles
-                    .iter()
-                    .find(|p| p.id == profile_id && p.devices.contains_key(device_id))
-                    .map(|p| p.revision);
+                let saved_revision = self.microphone_saved_revision(profile_id, device_id);
                 let can_start = !running
                     && !self.mic_start_pending
                     && !self.editor.dirty
@@ -392,11 +540,14 @@ impl App {
                     self.stop_voice();
                 }
             });
-            if running && !status.in_place {
-                ui.label(mono(
-                    format!("{} frames · peak {:.3}", status.frames, status.peak),
-                    10.5,
-                ));
+            if running && (!status.in_place || status.in_place_meter) {
+                ui.horizontal(|ui| {
+                    widgets::meter(ui, status.peak);
+                    ui.label(mono(
+                        format!("{} frames · peak {:.3}", status.frames, status.peak),
+                        10.5,
+                    ));
+                });
             }
             if let Some(profile) = status.followed_profile.as_ref().filter(|_| running) {
                 let name = self

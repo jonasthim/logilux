@@ -1,4 +1,7 @@
 //! Observe and adjust settings exported by the bound Linux wheel driver.
+
+pub mod axes;
+
 use super::{Connections, Device, observation::Hid};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -23,6 +26,8 @@ pub struct Settings {
     pub range_control: Option<RangeControl>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedal_control: Option<PedalControl>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub centering_spring: Option<CenteringSpring>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -89,9 +94,44 @@ pub struct PedalChange {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CenteringSpring {
+    pub strength: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<[u64; 6]>,
+}
+
+impl CenteringSpring {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn percent(strength: u16) -> u8 {
+        if strength == 0 {
+            return 0;
+        }
+        let max = u32::from(u16::MAX);
+        ((u32::from(strength) * 100 + max / 2) / max).max(1) as u8
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn strength_for_percent(self, percent: u8) -> u16 {
+        let percent = percent.min(100);
+        if percent == Self::percent(self.strength) {
+            return self.strength;
+        }
+        ((u32::from(percent) * u32::from(u16::MAX) + 50) / 100) as u16
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CenteringSpringChange {
+    pub connection: [u64; 6],
+    pub expected_strength: u16,
+    pub strength: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Adjustment {
     Range(RangeChange),
     Pedals(PedalChange),
+    CenteringSpring(CenteringSpringChange),
 }
 
 impl Adjustment {
@@ -102,6 +142,7 @@ impl Adjustment {
                 change.expected_mode.driver_value(),
                 change.mode.driver_value(),
             ),
+            Self::CenteringSpring(change) => (change.expected_strength, change.strength),
         }
     }
 
@@ -109,6 +150,7 @@ impl Adjustment {
         match self {
             Self::Range(change) => change.connection,
             Self::Pedals(change) => change.connection,
+            Self::CenteringSpring(change) => change.connection,
         }
     }
 
@@ -119,6 +161,10 @@ impl Adjustment {
                 settings.pedal_control?.connection,
                 settings.pedal_mode?.driver_value(),
             ),
+            Self::CenteringSpring(_) => {
+                let spring = settings.centering_spring?;
+                (spring.connection?, spring.strength)
+            }
         };
         (connection == self.connection()).then_some(value)
     }
@@ -133,12 +179,14 @@ impl Adjustment {
 }
 
 const PEDAL_ATTRIBUTE: &str = "combine_pedals";
+const CENTERING_ATTRIBUTE: &str = "autocenter";
 
 struct Driver {
     binding: &'static str,
     range_attribute: &'static str,
     bounds: std::ops::RangeInclusive<u16>,
     pedal_modes: bool,
+    centering_spring: bool,
     requires_desktop: bool,
 }
 
@@ -148,6 +196,7 @@ impl Driver {
         range_attribute: "range",
         bounds: 40..=900,
         pedal_modes: true,
+        centering_spring: true,
         requires_desktop: false,
     };
     const HIDPP: Self = Self {
@@ -155,6 +204,7 @@ impl Driver {
         range_attribute: "range",
         bounds: 180..=900,
         pedal_modes: false,
+        centering_spring: false,
         requires_desktop: false,
     };
     const DIRECT_DRIVE: Self = Self {
@@ -162,6 +212,7 @@ impl Driver {
         range_attribute: "wheel_range",
         bounds: 90..=2700,
         pedal_modes: false,
+        centering_spring: true,
         requires_desktop: true,
     };
     const TRUEFORCE_PLAYSTATION: Self = Self {
@@ -174,6 +225,7 @@ impl Driver {
     };
     const TRUEFORCE_XBOX_DD_ENGINE: Self = Self {
         bounds: 180..=900,
+        centering_spring: false,
         requires_desktop: false,
         ..Self::DIRECT_DRIVE
     };
@@ -255,6 +307,14 @@ pub(crate) fn readbacks(
                 }
                 settings.range_control = None;
                 settings.pedal_control = None;
+                settings.centering_spring = settings
+                    .centering_spring
+                    .zip(other.centering_spring)
+                    .filter(|(first, second)| first.strength == second.strength)
+                    .map(|(first, _)| CenteringSpring {
+                        connection: None,
+                        ..first
+                    });
             }
             Some((device.id.clone(), settings))
         })
@@ -266,15 +326,24 @@ fn observations<'a>(
     device: &'a Device,
     connections: &'a Connections,
 ) -> impl Iterator<Item = (BoundWheel<'a>, Settings)> {
+    bound_wheels(sysfs, device, connections).filter_map(|wheel| {
+        let settings = wheel.read()?;
+        Some((wheel, settings))
+    })
+}
+
+fn bound_wheels<'a>(
+    sysfs: &'a Path,
+    device: &'a Device,
+    connections: &'a Connections,
+) -> impl Iterator<Item = BoundWheel<'a>> {
     let drivers = Driver::for_device(device);
     connections
         .physical_interfaces(&device.id)
         .flat_map(move |(node, observed)| {
-            drivers.iter().filter_map(move |driver| {
-                let wheel = BoundWheel::new(sysfs, node, observed, driver)?;
-                let settings = wheel.read()?;
-                Some((wheel, settings))
-            })
+            drivers
+                .iter()
+                .filter_map(move |driver| BoundWheel::new(sysfs, node, observed, driver))
         })
 }
 
@@ -366,6 +435,22 @@ impl<'a> BoundWheel<'a> {
                 .is_some_and(|mode| mode == "desktop")
     }
 
+    fn centering_spring(&self, desktop_allowed: bool) -> Option<CenteringSpring> {
+        if !self.driver.centering_spring {
+            return None;
+        }
+        let path = self.observed.path().join(CENTERING_ATTRIBUTE);
+        let reader = attribute(&path, false).ok()?;
+        let strength = decimal(&reader)?;
+        let connection = desktop_allowed
+            .then(|| self.writable_connection(&path, &reader))
+            .flatten();
+        Some(CenteringSpring {
+            strength,
+            connection,
+        })
+    }
+
     fn read(&self) -> Option<Settings> {
         if !self.current() {
             return None;
@@ -375,8 +460,8 @@ impl<'a> BoundWheel<'a> {
         let range_degrees =
             decimal(&range).filter(|degrees| self.driver.bounds.contains(degrees))?;
         let pedals = self.pedals();
-        let range_control = self
-            .desktop_allowed()
+        let desktop_allowed = self.desktop_allowed();
+        let range_control = desktop_allowed
             .then(|| self.writable_connection(&path, &range))
             .flatten()
             .map(|connection| RangeControl {
@@ -384,11 +469,13 @@ impl<'a> BoundWheel<'a> {
                 min_degrees: *self.driver.bounds.start(),
                 max_degrees: *self.driver.bounds.end(),
             });
+        let centering_spring = self.centering_spring(desktop_allowed);
         self.current().then_some(Settings {
             range_degrees,
             pedal_mode: pedals.map(|(mode, _)| mode),
             range_control,
             pedal_control: pedals.and_then(|(_, control)| control),
+            centering_spring,
         })
     }
 }
@@ -469,6 +556,7 @@ fn apply_with_progress(
             }
             wheel.observed.path().join(PEDAL_ATTRIBUTE)
         }
+        Adjustment::CenteringSpring(_) => wheel.observed.path().join(CENTERING_ATTRIBUTE),
     };
     let (expected, requested) = change.values();
     if requested == expected {
@@ -607,6 +695,129 @@ pub(crate) mod tests {
         let (devices, connections) = super::super::discover_with_connections(sysfs);
         let settings = readbacks(sysfs, &devices, &connections);
         (devices, settings)
+    }
+
+    #[test]
+    fn applies_centering_spring_only_to_the_observed_attribute_and_live_baseline() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = interface(sysfs, "hidraw1", "1-1", "C266", "logitech-dd");
+        fs::write(wheel.join("range"), "540\n").unwrap();
+        let attr = wheel.join(CENTERING_ATTRIBUTE);
+        fs::write(&attr, "16384\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices[0].id;
+        let spring = settings[id].centering_spring.unwrap();
+        let change = Adjustment::CenteringSpring(CenteringSpringChange {
+            connection: spring.connection.unwrap(),
+            expected_strength: spring.strength,
+            strength: 32768,
+        });
+        let apply_now = || apply(sysfs, id, change, Instant::now() + Duration::from_secs(2));
+
+        fs::write(&attr, "20000\n").unwrap();
+        assert!(apply_now().is_err());
+        assert_eq!(fs::read_to_string(&attr).unwrap(), "20000\n");
+
+        fs::write(&attr, "16384\n").unwrap();
+        let after = apply_now().unwrap();
+        assert_eq!(after.centering_spring.unwrap().strength, 32768);
+        assert_eq!(after.range_degrees, 540);
+
+        // A replacement attribute with the same reported value cannot reuse
+        // the connection proof issued for the original file.
+        fs::rename(&attr, wheel.join("former-autocenter")).unwrap();
+        fs::write(&attr, "16384\n").unwrap();
+        assert!(apply_now().is_err());
+        assert_eq!(fs::read_to_string(&attr).unwrap(), "16384\n");
+    }
+
+    #[test]
+    fn centering_spring_follows_the_supported_driver_and_existing_wheel_mode() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let g29 = interface(sysfs, "hidraw1", "1-1", "C24F", "logitech");
+        let g920 = interface(sysfs, "hidraw2", "1-2", "C262", "logitech-hidpp-device");
+        let xbox = interface(sysfs, "hidraw3", "1-3", "C26E", "logitech-dd");
+        let pro = interface(sysfs, "hidraw4", "1-4", "C272", "logitech-dd");
+        fs::write(
+            pro.parent().unwrap().join("product"),
+            "Logitech PRO Racing Wheel",
+        )
+        .unwrap();
+        for path in [&g29, &g920, &xbox] {
+            fs::write(path.join("range"), "540\n").unwrap();
+            fs::write(path.join(CENTERING_ATTRIBUTE), "16384\n").unwrap();
+        }
+        fs::write(pro.join("wheel_range"), "540\n").unwrap();
+        fs::write(pro.join(CENTERING_ATTRIBUTE), "16384\n").unwrap();
+        fs::write(pro.join("wheel_mode"), "desktop\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let at = |port: &str| &devices.iter().find(|d| d.id.ends_with(port)).unwrap().id;
+        assert!(
+            settings[at("/1-1")]
+                .centering_spring
+                .unwrap()
+                .connection
+                .is_some()
+        );
+        assert!(settings[at("/1-2")].centering_spring.is_none());
+        assert!(settings[at("/1-3")].centering_spring.is_none());
+        let pro_id = at("/1-4");
+        let spring = settings[pro_id].centering_spring.unwrap();
+        let change = Adjustment::CenteringSpring(CenteringSpringChange {
+            connection: spring.connection.unwrap(),
+            expected_strength: spring.strength,
+            strength: 32768,
+        });
+        fs::write(pro.join("wheel_mode"), "onboard\n").unwrap();
+        assert!(
+            discover(sysfs).1[pro_id]
+                .centering_spring
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        assert!(
+            apply(
+                sysfs,
+                pro_id,
+                change,
+                Instant::now() + Duration::from_secs(2)
+            )
+            .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(pro.join(CENTERING_ATTRIBUTE)).unwrap(),
+            "16384\n"
+        );
+
+        let extra = interface(sysfs, "hidraw5", "1-1", "C24F", "logitech");
+        fs::write(extra.join("range"), "540\n").unwrap();
+        fs::write(extra.join(CENTERING_ATTRIBUTE), "16384\n").unwrap();
+        assert!(
+            discover(sysfs).1[at("/1-1")]
+                .centering_spring
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        fs::write(extra.join(CENTERING_ATTRIBUTE), "32768\n").unwrap();
+        assert!(discover(sysfs).1[at("/1-1")].centering_spring.is_none());
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn centering_spring_percent_preserves_the_observed_strength_and_always_allows_off() {
+        let spring = CenteringSpring {
+            strength: 32790,
+            connection: None,
+        };
+        assert_eq!(CenteringSpring::percent(spring.strength), 50);
+        assert_eq!(spring.strength_for_percent(50), 32790);
+        assert_eq!(spring.strength_for_percent(100), u16::MAX);
+        assert_eq!(spring.strength_for_percent(0), 0);
+        assert_eq!(CenteringSpring::percent(1), 1);
     }
 
     #[test]

@@ -35,6 +35,44 @@ the same inode to both checks. The old assertion failed and the new check
 passed while preserving the recorder and direct routing.
 [Hosted upgrade run](https://github.com/jonasthim/logilux/actions/runs/49434402484).
 
+## Replace the installed executable during an active recording
+
+The active test now replaces both executables in the same private installation
+after Robot processing starts. The old daemon’s `/proc/PID/exe` reports a deleted
+file, and the new CLI leaves that daemon and its processor running until explicit
+Stop. The test checks that the old process exits and that its successor runs the
+replacement executable at the original path.
+
+The executable pair from the published 0.52.0 AppImage and the build from the
+merged 0.53.0 source tree both passed against the combined 0.54.0 candidate. They covered protocol
+30 to 32 and 31 to 32 with unchanged schema 11. Both preserved the recorder,
+its input, the audio defaults and the saved profile. The retained recorder
+measured dry audio after Stop and Robot again after the new service started.
+The earlier 0.35.0 to 0.36.0 command also passed with installed-path replacement.
+All audio in these checks was generated.
+
 Physical audio acceptance remains separate.
 [0.46.0 baseline](https://github.com/jonasthim/logilux/releases/tag/v0.46.0)
 · [0.47.0 candidate](https://github.com/jonasthim/logilux/pull/236).
+
+The downloaded 0.53.0 AppImage also passed idle and active replacement with
+the later combined 0.54.0 build. The same private recorder measured Robot on
+both services and dry audio between them.
+[Combined build rehearsal](2026-12-15-0.54.0-private-rehearsal.md).
+
+## Concurrent clients after a CachyOS package upgrade
+
+CachyOS built the 0.54.0 and 0.55.0 packages from the public AUR recipe
+archives and verified the recipe metadata and source checksums. The
+private upgrade fixture used the package executables and bundled
+WirePlumber policy. It replaced the idle installation while the old
+daemon still ran from its deleted executable. Eight clients, launched
+together, all returned the same saved profile and observed the same
+successor process. The previous daemon exited.
+
+The same package pair passed the active upgrade with a retained
+recording. The older service processed audio until explicit Stop, and
+the replacement resumed processing on the original input. The fixture
+used generated audio and a private state directory.
+[0.54.0 release](https://github.com/jonasthim/logilux/releases/tag/v0.54.0) ·
+[0.55.0 release](https://github.com/jonasthim/logilux/releases/tag/v0.55.0).

@@ -3,15 +3,28 @@
 {"action":"assert_text","timeout_seconds":6,"contains":["Start recording with your usual microphone.","Waiting for audio"],"absent":["Logilux Microphone","Microphone effects are active"]}
 {"action":"assert_text","timeout_seconds":4,"contains":["ready","Stop"],"absent":["live"],"region":[805,3,170,41]}
 {"action":"capture","path":"microphone-waiting-for-audio.png"}
-{"action":"microphone_activity","active":true}
-{"action":"assert_text","timeout_seconds":6,"contains":["Microphone effects are active on your selected input.","Processing"],"absent":["Logilux Microphone","Direct audio was unavailable","0 frames"]}
+{"action":"microphone_activity","active":true,"peak":0.482}
+{"action":"assert_text","timeout_seconds":6,"contains":["Microphone effects are active on your selected input.","Processing","49152 frames","peak 0.482"],"absent":["Logilux Microphone","Direct audio was unavailable","0 frames"]}
 {"action":"move","x":2,"y":2}
 {"action":"capture","path":"microphone-in-place.png"}
+{"action":"microphone_poll_peak","peak":0.637}
+{"action":"assert_text","timeout_seconds":6,"contains":["peak 0.637"],"absent":["peak 0.482"]}
+{"action":"assert_microphone_polling","active":true}
+{"action":"route","query":"gear"}
+{"action":"assert_text","contains":["Your gear"]}
+{"action":"assert_microphone_polling","active":false}
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"assert_text","timeout_seconds":6,"contains":["peak 0.637"]}
+{"action":"click_text","text":"Character"}
+{"action":"assert_text","timeout_seconds":6,"contains":["Character voice is off"]}
 {"action":"microphone_activity","active":null}
-{"action":"assert_text","timeout_seconds":6,"contains":["Checking the microphone effects and recording connection.","Activity unknown"],"absent":["Microphone effects are active"]}
+{"action":"assert_text","timeout_seconds":6,"contains":["Checking the microphone effects and recording connection.","Activity unknown"],"absent":["Character voice is off","Microphone effects are active","49152 frames","peak 0.482"]}
 {"action":"assert_text","timeout_seconds":4,"contains":["unknown","Stop"],"absent":["live"],"region":[755,3,220,41]}
+{"action":"click_text","text":"Equalizer"}
 {"action":"capture","path":"microphone-activity-unknown.png"}
 {"action":"click_text","text":"Stop microphone"}
+{"action":"assert_text","contains":["Start microphone"],"absent":["peak 0.637","49152 frames"]}
+{"action":"assert_microphone_polling","active":false}
 {"action":"click_text","text":"Processing"}
 {"action":"assert_text","contains":["Turn on Processing and save to use your microphone effects."]}
 {"action":"click_text","text":"Save profile"}

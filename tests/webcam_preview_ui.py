@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -14,8 +14,8 @@ if args.case=='core':
   {'action':'wait','seconds':.8},
   {'action':'capture','path':'preview-wide-b.png'},
   {'action':'assert_preview_pixels','paths':['preview-wide-a.png','preview-wide-b.png']},
-  # Changing generated frames can change whole-window OCR segmentation.
-  {'action':'click_text','text':'Stop preview','region':[650,138,124,44]},
+  # Start keeps focus as the same control becomes Stop.
+  {'action':'key','keys':['space']},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_text','contains':['Start preview','unsaved']},
   {'action':'resize','width':940,'height':640},
@@ -70,30 +70,56 @@ elif args.case=='recovery':
   {'action':'capture','path':'preview-busy.png'},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'active':0}},
   {'action':'preview_fixture','mode':'replaced'},
-  {'action':'click_text','text':'Retry preview'},
+  {'action':'key','keys':['Return']},
   {'action':'assert_text','contains':['Retry preview','Camera connection changed','Refresh devices']},
   {'action':'capture','path':'preview-connection-changed.png'},
   {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'active':0,'frames':0}},
+  {'action':'preview_fixture','mode':'disconnected'},
+  {'action':'click_text','text':'Retry preview'},
+  {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'active':0,'frames':3}},
+  {'action':'assert_text','contains':['Retry preview','Camera disconnected','Reconnect it']},
+  {'action':'capture','path':'preview-disconnected.png'},
   {'action':'preview_fixture','mode':'normal'},
   {'action':'click_text','text':'Retry preview'},
-  {'action':'assert_preview','counts':{'opens':3},'minimum':{'frames':3}},
+  {'action':'assert_preview','counts':{'opens':4},'minimum':{'frames':6}},
   {'action':'route','query':'gear'},
-  {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'stopped':1,'active':0}},
+  {'action':'assert_preview','counts':{'opens':4,'cleanups':4,'stopped':1,'active':0}},
   {'action':'route','query':'streamcam image'},
   {'action':'preview_fixture','mode':'delay'},
   {'action':'click_text','text':'Start preview'},
-  {'action':'assert_preview','counts':{'opens':4}},
+  {'action':'assert_preview','counts':{'opens':5}},
   {'action':'capture','path':'preview-starting.png'},
   {'action':'click_last_text_target'},
-  {'action':'assert_preview','counts':{'opens':4,'cleanups':4,'stopped':2,'active':0,'delayed_frames':0}},
+  {'action':'assert_preview','counts':{'opens':5,'cleanups':5,'stopped':2,'active':0,'delayed_frames':0}},
   {'action':'assert_capture_text','path':'preview-starting.png','contains':['Starting','Stop preview']},
   {'action':'preview_fixture','mode':'normal'},
   {'action':'click_text','text':'Start preview'},
-  {'action':'assert_preview','counts':{'opens':5}},
+  {'action':'assert_preview','counts':{'opens':6}},
   {'action':'devices','ids':['qa-headset']},
-  {'action':'assert_preview','counts':{'opens':5,'cleanups':5,'stopped':3,'active':0}},
+  {'action':'assert_preview','counts':{'opens':6,'cleanups':6,'stopped':3,'active':0}},
   {'action':'assert_text','contains':['Device disconnected']},
   {'action':'assert_ops','sequence':[],'counts':{'SaveProfile':0,'ApplyDevice':0,'StartMicrophone':0,'StopMicrophone':0}},
+ ]
+elif args.case=='reconnect':
+ commands += [
+  {'action':'assert_text','contains':['Refresh controls']},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  {'action':'click_text','text':'Refresh controls','expect_read':'CameraControls'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':0,'active':1}},
+  # Change the connection returned by the controls read while keeping the Gear ID
+  # and the old synthetic capture stream alive until the desktop cancels it.
+  {'action':'camera_reconnect'},
+  {'action':'click_text','text':'Refresh controls','expect_read':'CameraControls'},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_text','contains':['Camera reconnected','Retry preview'],'absent':['Stop preview']},
+  {'action':'capture','path':'preview-reconnected.png'},
+  {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls','CameraControls'],'quiet_ops':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'CameraControls':2}},
+  {'action':'click_text','text':'Retry preview'},
+  {'action':'assert_preview','counts':{'opens':2,'active':1},'minimum':{'frames':8}},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls','CameraControls','StartCameraPreview'],'counts':{'CameraControls':2,'StartCameraPreview':2,'SaveProfile':0,'ApplyDevice':0}},
  ]
 elif args.case=='late':
  commands += [
@@ -131,7 +157,8 @@ elif args.case=='no-profile':
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1},'minimum':{'frames':3}},
   {'action':'capture','path':'preview-no-profile.png'},
-  {'action':'click_text','text':'Stop preview'},
+  # Read the label between the focus outline and the preview edge.
+  {'action':'click_text','text':'Stop preview','region':[516,149,94,20]},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
  ]
@@ -158,13 +185,19 @@ elif args.case=='unread':
   {'action':'resize','width':940,'height':640},
   {'action':'click_text','text':'Start preview'},
   {'action':'assert_preview','counts':{'opens':1}},
-  {'action':'capture','path':'preview-unread.png'},
   # Exhaust the real bounded automatic retries before asserting a manual read.
   # Keep automatic reads failing, so clearing the manual fault cannot race one.
   {'action':'assert_auto_reads','counts':{'qa-camera':3,'qa-headset':3},'timeout':12},
+  {'action':'assert_text','contains':['Camera controls unavailable','Stop preview']},
+  {'action':'assert_text','region':[342,417,552,32],
+   'contains':['permission denied reading this device']},
+  {'action':'capture','path':'preview-unread.png'},
   {'action':'fail','ops':['AutomaticReadDevice']},
-  {'action':'click_text','text':'Retry camera read','region':[405,126,185,44]},
+  {'action':'click_text','text':'Retry camera read','region':[405,65,185,52]},
   {'action':'assert_ops','sequence':['StartCameraPreview','CameraControls'],'counts':{'CameraControls':1,'SaveProfile':0,'ApplyDevice':0}},
+  {'action':'assert_text','contains':['17 controls read','Stop preview'],
+   'absent':['Camera controls unavailable','permission denied reading this device']},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':0,'active':1}},
   {'action':'click_text','text':'Stop preview'},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'camera_fixture','empty':True},

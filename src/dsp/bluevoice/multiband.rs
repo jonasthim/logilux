@@ -38,8 +38,8 @@ impl Bandpass {
 }
 
 struct Band {
-    detector: Bandpass,
-    filter: Bandpass,
+    detectors: [Bandpass; 2],
+    filters: [Bandpass; 2],
     threshold: f32,
     floor: f32,
     level: Level,
@@ -53,8 +53,12 @@ impl Band {
         let attack = settings.attack;
         let release = settings.release;
         Self {
-            detector: Bandpass::new(settings.frequency, settings.width * 2.0),
-            filter: Bandpass::new(settings.frequency, settings.width * 0.5),
+            detectors: std::array::from_fn(|_| {
+                Bandpass::new(settings.frequency, settings.width * 2.0)
+            }),
+            filters: std::array::from_fn(|_| {
+                Bandpass::new(settings.frequency, settings.width * 0.5)
+            }),
             threshold: settings.threshold,
             floor: settings.max_attenuation,
             level: Level::new(),
@@ -64,9 +68,17 @@ impl Band {
         }
     }
 
-    fn gain(&mut self, input: &[f32; BLOCK]) -> f32 {
-        let filtered: [f32; BLOCK] = std::array::from_fn(|i| self.detector.sample(input[i]));
-        let level = decibels(self.level.observe(peak(&filtered)));
+    fn gain(&mut self, input: &[[f32; BLOCK]]) -> f32 {
+        let strongest_peak = self
+            .detectors
+            .iter_mut()
+            .zip(input)
+            .map(|(detector, samples)| {
+                let filtered: [f32; BLOCK] = std::array::from_fn(|i| detector.sample(samples[i]));
+                peak(&filtered)
+            })
+            .fold(0.0, f32::max);
+        let level = decibels(self.level.observe(strongest_peak));
         let attenuation = ((self.threshold - level).min(0.0) * COMPRESSION_SLOPE).max(self.floor);
         let fast = self
             .fast
@@ -74,13 +86,15 @@ impl Band {
         fast.min(self.slow.apply_with_hysteresis(fast, RELEASE_THRESHOLD))
     }
 
-    fn apply(&mut self, output: &mut [f32; BLOCK], target: f32) {
+    fn apply(&mut self, output: &mut [[f32; BLOCK]], target: f32) {
         let increment = (target - self.previous_gain) / BLOCK as f32;
-        let mut gain = self.previous_gain;
-        for sample in output {
-            let band = self.filter.sample(*sample);
-            *sample += (gain - 1.0) * band;
-            gain += increment;
+        for (samples, filter) in output.iter_mut().zip(&mut self.filters) {
+            let mut gain = self.previous_gain;
+            for sample in samples {
+                let band = filter.sample(*sample);
+                *sample += (gain - 1.0) * band;
+                gain += increment;
+            }
         }
         self.previous_gain = target;
     }
@@ -88,9 +102,9 @@ impl Band {
 
 pub(super) struct Multiband {
     bands: [Option<Band>; 2],
-    delay: [[f32; BLOCK]; LOOKAHEAD_BLOCKS],
-    input: [f32; BLOCK],
-    output: [f32; BLOCK],
+    delay: [[[f32; BLOCK]; 2]; LOOKAHEAD_BLOCKS],
+    input: [[f32; BLOCK]; 2],
+    output: [[f32; BLOCK]; 2],
     slot: usize,
     frame: usize,
 }
@@ -99,27 +113,29 @@ impl Multiband {
     pub fn new(low: &BandCompressorSettings, high: &BandCompressorSettings) -> Option<Self> {
         (low.enabled || high.enabled).then(|| Self {
             bands: [low, high].map(|settings| settings.enabled.then(|| Band::new(settings))),
-            delay: [[0.0; BLOCK]; LOOKAHEAD_BLOCKS],
-            input: [0.0; BLOCK],
-            output: [0.0; BLOCK],
+            delay: [[[0.0; BLOCK]; 2]; LOOKAHEAD_BLOCKS],
+            input: [[0.0; BLOCK]; 2],
+            output: [[0.0; BLOCK]; 2],
             slot: 0,
             frame: 0,
         })
     }
 
-    pub fn sample(&mut self, input: f32) -> f32 {
-        let sample = self.output[self.frame];
-        self.input[self.frame] = input;
+    pub fn process_frame(&mut self, samples: &mut [f32]) {
+        let channels = samples.len();
+        for (channel, sample) in samples.iter_mut().enumerate() {
+            self.input[channel][self.frame] = *sample;
+            *sample = self.output[channel][self.frame];
+        }
         self.frame += 1;
         if self.frame == BLOCK {
             self.output = std::mem::replace(&mut self.delay[self.slot], self.input);
             for band in self.bands.iter_mut().flatten() {
-                let gain = band.gain(&self.input);
-                band.apply(&mut self.output, gain);
+                let gain = band.gain(&self.input[..channels]);
+                band.apply(&mut self.output[..channels], gain);
             }
             self.slot = (self.slot + 1) % LOOKAHEAD_BLOCKS;
             self.frame = 0;
         }
-        sample
     }
 }

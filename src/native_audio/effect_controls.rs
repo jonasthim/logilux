@@ -5,6 +5,7 @@ use logilux::{
     capture::{SourceLayout, SourceTarget},
     dsp::{
         VoiceConfig, VoiceStream,
+        direct_meter::{Activation, Meter, graph_is_active},
         pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
     },
     error::{Error, Result},
@@ -52,6 +53,8 @@ pub(super) struct MicrophoneSpec {
     report_cookie: bool,
     #[serde(default)]
     server_cookie: Option<u32>,
+    #[serde(default)]
+    receipt_required: bool,
 }
 
 #[derive(Deserialize)]
@@ -78,14 +81,16 @@ struct SurroundInput {
     reader: File,
     bytes: [u8; 40],
     buffered: usize,
+    confirmed: [f32; 10],
 }
 
 impl SurroundInput {
-    fn new() -> Result<Self> {
+    fn new(confirmed: [f32; 10]) -> Result<Self> {
         Ok(Self {
             reader: File::from(io::stdin().as_fd().try_clone_to_owned()?),
             bytes: [0; 40],
             buffered: 0,
+            confirmed,
         })
     }
 
@@ -105,11 +110,13 @@ impl SurroundInput {
             self.buffered = 0;
             let (words, _) = self.bytes.as_chunks();
             let gains = std::array::from_fn(|band| f32::from_le_bytes(words[band]));
-            let status = if gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
-                session.update_surround_curve(&gains)?;
+            let status = if !gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
+                "Curve rejected\n"
+            } else if session.update_surround_curve(&gains, &self.confirmed)? {
+                self.confirmed = gains;
                 logilux::playback::SURROUND_CURVE_VERIFIED
             } else {
-                "Curve rejected\n"
+                logilux::playback::SURROUND_CURVE_DEFERRED
             };
             io::stdout().write_all(status.as_bytes())?;
             io::stdout().flush()?;
@@ -170,6 +177,8 @@ struct Effect {
     graph: Uuid,
     kind: Kind,
     expected: Vec<f32>,
+    meter: bool,
+    receipt_required: bool,
 }
 
 #[derive(Default)]
@@ -204,11 +213,17 @@ impl MicrophoneClock {
 struct Watch {
     effect: Effect,
     core_cookie: Option<u32>,
+    microphone_readback_supported: bool,
+    microphone_receipt_compatible: bool,
+    microphone_receipt: Option<Meter>,
     controls: Vec<CString>,
     target: Option<(u32, u32)>,
+    target_removed: bool,
     policy: Option<(u32, u32, u64)>,
     retirement_policy: Option<(u32, u32, u64)>,
+    microphone_receipt_policy: Option<(u32, u32, u64)>,
     policy_conflict: bool,
+    microphone_policy_lost: bool,
     retirement_key: Option<CString>,
     retirement_confirmed: bool,
     settings: Option<(u32, u32, u64)>,
@@ -247,6 +262,8 @@ impl Effect {
             graph: spec.graph,
             kind: Kind::Playback,
             expected: spec.gains.into(),
+            meter: false,
+            receipt_required: false,
         })
     }
 
@@ -257,12 +274,19 @@ impl Effect {
             ));
         }
         VoiceStream::new(&spec.config)?;
+        let mut expected = pipewire::voice_controls(&spec.config);
+        if spec.receipt_required {
+            expected[0] = pipewire::RECEIPT_CONTROL_VERSION;
+        }
         Ok(Self {
             name: spec.source.node,
             serial: spec.source.serial,
             graph: spec.graph,
             kind: Kind::Microphone(spec.source.layout),
-            expected: pipewire::voice_controls(&spec.config).into(),
+            expected: expected.into(),
+            meter: spec.receipt_required
+                || std::env::var_os(logilux::dsp::direct_meter::HELPER_ENV).is_some(),
+            receipt_required: spec.receipt_required,
         })
     }
 
@@ -292,6 +316,21 @@ impl Effect {
         Ok(effect)
     }
 
+    fn microphone_controls(&self, values: &[f32]) -> serde_json::Map<String, serde_json::Value> {
+        use logilux::dsp::direct_meter;
+
+        let mut controls = pipewire::microphone_control_object(values);
+        if self.meter {
+            controls.extend(
+                direct_meter::PORTS
+                    .into_iter()
+                    .zip(direct_meter::controls(self.graph))
+                    .map(|(name, value)| (name.into(), value.into())),
+            );
+        }
+        controls
+    }
+
     fn microphone_parameters(&self, values: &[f32]) -> String {
         let name = pipewire::microphone_instance_name(self.graph);
         let stereo = matches!(
@@ -308,7 +347,7 @@ impl Effect {
             "name": name,
             "label": label,
             "plugin": "liblogilux_pipewire_dsp",
-            "control": pipewire::microphone_control_object(values)
+            "control": self.microphone_controls(values)
         }] });
         if stereo {
             graph["inputs"] =
@@ -414,15 +453,27 @@ fn connect_effect(
         }
         _ => None,
     };
+    let microphone_receipt =
+        if matches!(effect.kind, Kind::Microphone(_)) && (effect.meter || retirement.is_some()) {
+            Meter::connect_receipt(effect.graph)
+        } else {
+            None
+        };
     Session::connect(
         Watch {
             effect,
+            microphone_receipt,
             controls,
             target: None,
+            target_removed: false,
             core_cookie: None,
+            microphone_readback_supported: false,
+            microphone_receipt_compatible: false,
             policy: None,
             retirement_policy: None,
+            microphone_receipt_policy: None,
             policy_conflict: false,
+            microphone_policy_lost: false,
             retirement_key: retirement.map(|token| {
                 CString::new(format!("logilux.mic.retired.{}", token.simple())).unwrap()
             }),
@@ -461,20 +512,27 @@ pub(super) fn probe_microphone(spec: MicrophoneSpec) -> Result<()> {
 fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
     let mut session = connect(effect, false)?;
     session.sync()?;
-    let available = if session.policy_available() {
+    let microphone = matches!(session.state.effect.kind, Kind::Microphone(_));
+    let needs_receipt = microphone && !session.state.microphone_readback_supported;
+    let available = if needs_receipt && !session.state.microphone_receipt_compatible {
+        "no"
+    } else if !session.policy_available()
+        || (needs_receipt && session.state.microphone_receipt_policy.is_none())
+    {
+        "no-policy"
+    } else {
         session.bind_target()?;
         if session.state.audio_convert
-            && (!matches!(session.state.effect.kind, Kind::Microphone(_))
+            && (!microphone
                 || (session.profiler_loaded
                     && session.state.profiler.is_some()
-                    && session.verify_microphone_clock()?))
+                    && session.verify_microphone_clock()?
+                    && session.check_running_microphone_clock()?))
         {
-            "yes"
+            if needs_receipt { "receipt" } else { "yes" }
         } else {
             "no"
         }
-    } else {
-        "no-policy"
     };
     println!("{protocol} {available}");
     Ok(())
@@ -501,6 +559,12 @@ pub(super) fn start(spec: Spec) -> Result<()> {
     start_effect(Effect::playback(spec)?, false, None)
 }
 
+pub(super) fn verify_stereo_detached(spec: Spec) -> Result<()> {
+    verify_detached(Effect::playback(spec)?, None, None)?;
+    println!("Detached");
+    Ok(())
+}
+
 pub(super) fn start_microphone(spec: MicrophoneSpec, handoff: bool) -> Result<()> {
     start_effect(Effect::microphone(spec.clone())?, handoff, Some(&spec))
 }
@@ -514,6 +578,7 @@ pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
 }
 
 pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
+    let confirmed = spec.gains;
     let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;
     session.bind_target()?;
@@ -525,13 +590,22 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     session.wait_for_receipt(true)?;
     write!(std::io::stdout(), "{}", logilux::playback::HELPER_READY)?;
     std::io::stdout().flush()?;
-    let mut input = SurroundInput::new()?;
-    session.hold_lease(|session| input.request(session))?;
+    let mut input = SurroundInput::new(confirmed)?;
+    let disconnected = match session.hold_lease(|session| input.request(session)) {
+        Ok(()) => false,
+        Err(error) if session.state.target_removed => {
+            eprintln!("{error}");
+            true
+        }
+        Err(error) => return Err(error),
+    };
 
-    // Listen before ending ownership so Stop can verify that the policy clears
-    // an acknowledged lease, even if the metadata subscription is asynchronous.
     let mut detached = connect(effect, false)?;
-    detached.wait_for_receipt(true)?;
+    // A normal Stop listens before releasing the lease. A disappearing output
+    // can already have cleared its receipt. Verify absence in both cases.
+    if !disconnected {
+        detached.wait_for_receipt(true)?;
+    }
     drop(session);
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.wait_for_receipt(false)
@@ -581,6 +655,7 @@ fn control_ready() -> Result<bool> {
 pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     let mut session = connect(Effect::microphone(spec)?, false)?;
     session.bind_target()?;
+    session.require_microphone_readback()?;
     if !session.policy_available() {
         return Err(unavailable(
             "WirePlumber in-place microphone policy is unavailable",
@@ -598,6 +673,9 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
         .map(|value| value.unwrap())
         .collect();
     let expected = session.state.effect.expected.clone();
+    // Confirm the rollback baseline and also verify a request that leaves
+    // the existing values in place.
+    session.verify_values(&previous)?;
     if previous != expected {
         let updated = session
             .write_microphone(&expected)
@@ -623,6 +701,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         .map(std::path::PathBuf::from);
     let server_cookie = if let Some(spec) = microphone {
         session.sync()?;
+        session.require_microphone_readback()?;
         let cookie = session
             .state
             .core_cookie
@@ -643,7 +722,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         ));
     }
     if let Kind::Microphone(layout) = effect.kind {
-        if !session.verify_microphone_clock()? {
+        if !session.verify_microphone_clock()? || !session.check_running_microphone_clock()? {
             return Err(unavailable(UNSUPPORTED_MICROPHONE_CLOCK));
         }
         if let (Some(state), Some(spec), Some(cookie)) = (&journal, microphone, server_cookie) {
@@ -658,6 +737,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
                     .clone(),
                 peer: session.peer.clone(),
                 config: spec.config.clone(),
+                receipt_required: effect.receipt_required,
             }
             .write(state)?;
         }
@@ -668,8 +748,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
             ("logilux.mic.instance", effect.graph.simple().to_string()),
             (
                 "logilux.mic.controls",
-                serde_json::Value::Object(pipewire::microphone_control_object(&effect.expected))
-                    .to_string(),
+                serde_json::Value::Object(effect.microphone_controls(&effect.expected)).to_string(),
             ),
         ])?;
         // Publish on the same core only after reporting its cookie.
@@ -678,10 +757,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
     let clock_generation = session.state.microphone_clock.generation;
     let missing = match effect.kind {
         Kind::Playback => "WirePlumber did not attach the Logilux EQ graph",
-        Kind::Microphone(_) => {
-            session.bind_graph_clock()?;
-            "WirePlumber did not attach the Logilux microphone graph"
-        }
+        Kind::Microphone(_) => "WirePlumber did not attach the Logilux microphone graph",
         Kind::Surround { .. } => return Err(unavailable("Surround uses a stream lease")),
     };
     let mut warmup = session.wait_for_graph(missing)?;
@@ -700,6 +776,11 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         Kind::Microphone(_) => {
             let generation = session.wait_for_graph_clock()?;
             session.verify_values(&effect.expected)?;
+            if session.state.microphone_policy_lost {
+                return Err(unavailable(
+                    "WirePlumber changed while starting microphone effects",
+                ));
+            }
             if session.state.microphone_clock.generation != clock_generation
                 || session.running_graph_generation() != Some(generation)
             {
@@ -765,6 +846,7 @@ fn verify_detached(
     socket: Option<&Path>,
 ) -> Result<()> {
     let microphone = matches!(effect.kind, Kind::Microphone(_));
+    let graph = effect.graph;
     let mut detached = connect_effect(effect, false, microphone.then(Uuid::new_v4), socket)?;
     detached.deadline = Instant::now() + Duration::from_millis(650);
     detached.sync()?;
@@ -774,7 +856,7 @@ fn verify_detached(
             .core_cookie
             .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
         if expected != actual {
-            return if socket.is_some() {
+            return if socket.is_some() && (!microphone || !graph_is_active(graph)?) {
                 // The original endpoint now identifies a different core.
                 Ok(())
             } else {
@@ -787,17 +869,42 @@ fn verify_detached(
     if microphone {
         detached.verify_microphone_retirement()?;
     }
+    if detached.state.effect.receipt_required {
+        // The retirement marker confirms the policy removed the lease. The
+        // graph address stays reserved for as long as any DSP instance runs.
+        loop {
+            if !graph_is_active(graph)? {
+                return Ok(());
+            }
+            if Instant::now() >= detached.deadline {
+                return Err(unavailable(
+                    "The original microphone DSP activation is still present",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            detached.sync()?;
+        }
+    }
     if detached.state.target.is_some() {
         detached.bind_target()?;
-        // A suspended microphone can hide its controls even while it has a
-        // configured effect. Use the actual running adapter for the readback.
+        // Suspension can hide controls while the adapter still has the
+        // graph configured. Read them while the adapter stays running.
         let mut warmup = None;
         loop {
-            if !microphone || detached.state.playing {
+            if detached.state.playing {
                 let generation = detached.state.playing_generation;
                 detached.read_curve()?;
-                if (!microphone || detached.state.playing_generation == generation)
+                if detached.state.playing_generation == generation
                     && detached.state.values.iter().all(Option::is_none)
+                    && !matches!(
+                        detached
+                            .state
+                            .microphone_receipt
+                            .as_ref()
+                            .map(|meter| meter.activation(&[])),
+                        Some(Activation::Active { .. } | Activation::Changing),
+                    )
+                    && (!microphone || !graph_is_active(graph)?)
                 {
                     break;
                 }
@@ -818,13 +925,17 @@ fn verify_detached(
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    } else if microphone && graph_is_active(graph)? {
+        return Err(unavailable(
+            "The original microphone DSP activation is still present",
+        ));
     }
     Ok(())
 }
 
-const UNSUPPORTED_MICROPHONE_CLOCK: &str =
-    "Direct microphone effects require a 32, 44.1, 48, or 96 kHz PipeWire graph";
+const UNSUPPORTED_MICROPHONE_CLOCK: &str = "Direct microphone effects require a supported PipeWire graph rate (16, 22.05, 24, 32, 44.1, 48, 88.2, 96, 176.4, or 192 kHz)";
 const MICROPHONE_RETIREMENT_MARKER: &str = "logilux-in-place-mic-retirement-v1";
+const MICROPHONE_RECEIPT_MARKER: &str = "logilux-in-place-mic-activation-v1";
 const MICROPHONE_SETUP_NODE: &str = "logilux_microphone_setup";
 const MICROPHONE_SETUP_MEDIA: &CStr = c"Logilux microphone setup";
 
@@ -1074,6 +1185,24 @@ impl Session {
         self.state.policy.is_some()
             && (!matches!(self.state.effect.kind, Kind::Microphone(_))
                 || self.state.retirement_policy.is_some())
+            && (!self.state.effect.receipt_required
+                || self.state.microphone_receipt_policy.is_some())
+    }
+
+    fn require_microphone_readback(&self) -> Result<()> {
+        if self.state.effect.receipt_required {
+            if (self.state.microphone_receipt_compatible
+                || self.state.microphone_readback_supported)
+                && self.state.microphone_receipt.is_some()
+            {
+                return Ok(());
+            }
+            return Err(unavailable("The microphone DSP readback is unavailable"));
+        }
+        if !self.state.microphone_readback_supported {
+            return Err(unavailable(UNSUPPORTED_MICROPHONE_READBACK));
+        }
+        Ok(())
     }
 
     fn verify_microphone_retirement(&mut self) -> Result<()> {
@@ -1267,6 +1396,21 @@ impl Session {
 
     fn read_curve(&mut self) -> Result<bool> {
         self.state.values.fill(None);
+        if self.state.effect.receipt_required {
+            self.sync()?;
+            if let Some(controls) = self
+                .state
+                .microphone_receipt
+                .as_ref()
+                .and_then(Meter::active_controls)
+            {
+                for (value, control) in self.state.values.iter_mut().zip(controls) {
+                    *value = Some(control);
+                }
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         // The native transport assigns the sequence returned by enum_params.
         // A reply from a timed-out request can still arrive during this read.
         let sequence = unsafe { ffi::enum_node_props(self.node)? };
@@ -1308,6 +1452,21 @@ impl Session {
         })
     }
 
+    fn check_running_microphone_clock(&mut self) -> Result<bool> {
+        self.bind_graph_clock()?;
+        let deadline = self
+            .deadline
+            .min(Instant::now() + Duration::from_millis(250));
+        while self.state.playing && Instant::now() < deadline {
+            if let Some((rate, _)) = self.running_graph_clock() {
+                return Ok(pipewire::supports_direct_microphone_rate(rate));
+            }
+            self.iterate()?;
+        }
+        // Idle sources will report their clock after the existing warm-up.
+        Ok(true)
+    }
+
     fn wait_for_graph_clock(&mut self) -> Result<u64> {
         loop {
             if let Some((rate, generation)) = self.running_graph_clock() {
@@ -1331,6 +1490,9 @@ impl Session {
         clock_generation: u64,
         running_generation: u64,
     ) -> Result<u8> {
+        if self.state.microphone_policy_lost {
+            return Ok(b'2');
+        }
         self.deadline = Instant::now() + Duration::from_millis(250);
         self.watch_metadata(self.state.settings)?;
         let attached = match self.read_curve() {
@@ -1340,7 +1502,8 @@ impl Session {
         };
         // A suspended source can omit its controls and stop delivering clock
         // samples. Check the actual driver whenever the source is running.
-        if !self.microphone_clock_supported()
+        if self.state.microphone_policy_lost
+            || !self.microphone_clock_supported()
             || self.state.microphone_clock.generation != clock_generation
             || (self.state.playing
                 && (!attached || self.running_graph_generation() != Some(running_generation)))
@@ -1359,7 +1522,7 @@ impl Session {
         running_generation: u64,
     ) -> Result<u8> {
         self.deadline = Instant::now() + Duration::from_millis(650);
-        if !self.verify_microphone_clock()? {
+        if self.state.microphone_policy_lost || !self.verify_microphone_clock()? {
             return Ok(b'2');
         }
         let _warmup = self.wait_for_graph("The replacement microphone graph is unavailable")?;
@@ -1378,7 +1541,8 @@ impl Session {
             let links = selected_links(&self.state);
             self.watch_capture_links();
             self.verify_values(&self.state.effect.expected.clone())?;
-            if !self.state.playing
+            if self.state.microphone_policy_lost
+                || !self.state.playing
                 || self.state.playing_generation != playing_generation
                 || self.state.microphone_clock.generation != clock_generation
                 || self.running_graph_generation() != Some(running_generation)
@@ -1452,6 +1616,18 @@ impl Session {
                     .iter()
                     .copied()
                     .eq(expected.iter().copied().map(Some))
+                && !matches!(
+                    self.state
+                        .microphone_receipt
+                        .as_ref()
+                        .map(|meter| meter.activation(expected)),
+                    Some(
+                        Activation::Active {
+                            matches_expected: false
+                        } | Activation::Retired
+                            | Activation::Changing
+                    ),
+                )
             {
                 return Ok(());
             }
@@ -1574,23 +1750,39 @@ impl Session {
         }
     }
 
-    fn update_surround_curve(&mut self, gains: &[f32; 10]) -> Result<()> {
+    fn update_surround_curve(&mut self, gains: &[f32; 10], previous: &[f32; 10]) -> Result<bool> {
+        // The helper owns both requests. Keep time for restoring the curve
+        // and for returning the reply before the service's update expires.
+        let deadline =
+            Instant::now() + logilux::playback::PLAYBACK_UPDATE_BUDGET - Duration::from_millis(50);
+        let draft_deadline = deadline - Duration::from_millis(150);
+        if self.request_surround_curve(gains, draft_deadline)? {
+            return Ok(true);
+        }
+        // The stream moved during the update. Restore the last verified
+        // curve before returning so a later stream cannot inherit the draft.
+        self.request_surround_curve(previous, deadline)
+            .map_err(|error| {
+                unavailable(&format!(
+                    "Could not restore the last verified surround EQ curve ({error})"
+                ))
+            })?;
+        Ok(false)
+    }
+
+    fn request_surround_curve(&mut self, gains: &[f32; 10], deadline: Instant) -> Result<bool> {
         let revision = Uuid::new_v4();
         let properties =
             Properties::new(&[("logilux.surround.curve", curve_property(revision, gains))])?;
         unsafe { properties.update_core(self.core)? };
-        let deadline = Instant::now() + Duration::from_millis(450);
         while Instant::now() < deadline {
             self.watch_receipt()?;
             self.iterate()?;
             if self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
-                && self
-                    .state
-                    .receipt
-                    .as_ref()
-                    .is_some_and(|receipt| receipt.attached && receipt.curve == revision)
+                && let Some(receipt) = &self.state.receipt
+                && receipt.curve == revision
             {
-                return Ok(());
+                return Ok(receipt.attached);
             }
         }
         Err(unavailable(
@@ -1685,8 +1877,8 @@ impl Drop for Session {
 /// A short negotiation stream supplies silence or recycles incoming buffers
 /// until PipeWire exposes the controls on the selected adapter.
 struct WarmupStream {
-    stream: Box<*mut pw::pw_stream>,
-    hook: Box<spa::spa_hook>,
+    stream: *mut pw::pw_stream,
+    _hook: Box<spa::spa_hook>,
     _events: Box<pw::pw_stream_events>,
 }
 
@@ -1721,20 +1913,26 @@ impl WarmupStream {
             ("node.dont-move", "true".into()),
             ("node.follow-default-target", "false".into()),
         ];
+        let mut flags = pw::pw_stream_flags_PW_STREAM_FLAG_AUTOCONNECT
+            | pw::pw_stream_flags_PW_STREAM_FLAG_MAP_BUFFERS
+            | pw::pw_stream_flags_PW_STREAM_FLAG_DONT_RECONNECT;
         if matches!(kind, Kind::Microphone(_)) {
             properties.push(("node.name", MICROPHONE_SETUP_NODE.into()));
+            // Discard only recycles PipeWire buffers. Let the data loop do
+            // that work even while the control loop is checking the graph.
+            flags |= pw::pw_stream_flags_PW_STREAM_FLAG_RT_PROCESS;
         }
         let mut properties = Properties::new(&properties)?;
         let stream = unsafe { pw::pw_stream_new(core, name.as_ptr(), properties.take()) };
         if stream.is_null() {
             return Err(unavailable("Cannot prepare the selected PipeWire device"));
         }
-        let mut playback = Self {
-            stream: Box::new(stream),
-            hook: Box::new(unsafe { zeroed() }),
+        let mut warmup = Self {
+            stream,
+            _hook: Box::new(unsafe { zeroed() }),
             _events: Box::new(unsafe { zeroed() }),
         };
-        playback._events.process = Some(process);
+        warmup._events.process = Some(process);
         let mut format: spa::spa_audio_info_raw = unsafe { zeroed() };
         format.format = spa::SPA_AUDIO_FORMAT_F32_LE;
         format.rate = 48000;
@@ -1744,12 +1942,7 @@ impl WarmupStream {
         let mut storage = [0u64; 64];
         let mut builder = unsafe { zeroed() };
         unsafe {
-            pw::pw_stream_add_listener(
-                stream,
-                &mut *playback.hook,
-                &*playback._events,
-                (&mut *playback.stream as *mut *mut pw::pw_stream).cast(),
-            );
+            pw::pw_stream_add_listener(stream, &mut *warmup._hook, &*warmup._events, stream.cast());
             spa::spa_pod_builder_init(&mut builder, storage.as_mut_ptr().cast(), 512);
             let format = spa::spa_format_audio_raw_build(
                 &mut builder,
@@ -1764,28 +1957,27 @@ impl WarmupStream {
                 stream,
                 direction,
                 u32::MAX,
-                pw::pw_stream_flags_PW_STREAM_FLAG_AUTOCONNECT
-                    | pw::pw_stream_flags_PW_STREAM_FLAG_MAP_BUFFERS
-                    | pw::pw_stream_flags_PW_STREAM_FLAG_DONT_RECONNECT,
+                flags,
                 [format.cast_const()].as_mut_ptr(),
                 1,
             ))?;
         }
-        Ok(playback)
+        Ok(warmup)
     }
 }
 
 impl Drop for WarmupStream {
     fn drop(&mut self) {
         unsafe {
-            ffi::remove_hook(&mut self.hook);
-            pw::pw_stream_destroy(*self.stream);
+            // PipeWire disconnects the stream and removes the listener while
+            // its hook and callbacks are still alive.
+            pw::pw_stream_destroy(self.stream);
         }
     }
 }
 
 unsafe extern "C" fn silence(data: *mut c_void) {
-    let stream = unsafe { *data.cast::<*mut pw::pw_stream>() };
+    let stream = data.cast::<pw::pw_stream>();
     let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
     if buffer.is_null() {
         return;
@@ -1811,7 +2003,7 @@ unsafe extern "C" fn silence(data: *mut c_void) {
 }
 
 unsafe extern "C" fn discard(data: *mut c_void) {
-    let stream = unsafe { *data.cast::<*mut pw::pw_stream>() };
+    let stream = data.cast::<pw::pw_stream>();
     let buffer = unsafe { pw::pw_stream_dequeue_buffer(stream) };
     if !buffer.is_null() {
         unsafe { pw::pw_stream_queue_buffer(stream, buffer) };
@@ -1819,9 +2011,36 @@ unsafe extern "C" fn discard(data: *mut c_void) {
 }
 
 unsafe extern "C" fn core_info(data: *mut c_void, info: *const pw::pw_core_info) {
-    if !info.is_null() {
+    if let Some(info) = unsafe { info.as_ref() } {
         let state = unsafe { &mut *data.cast::<Watch>() };
-        state.core_cookie = Some(unsafe { (*info).cookie });
+        state.core_cookie = Some(info.cookie);
+        if let Some(version) = (!info.version.is_null())
+            .then(|| unsafe { CStr::from_ptr(info.version) })
+            .and_then(|version| version.to_str().ok())
+        {
+            state.microphone_readback_supported = supports_microphone_readback(version);
+            state.microphone_receipt_compatible =
+                microphone_version(version).is_some_and(|(minor, patch)| minor == 6 && patch < 9);
+        }
+    }
+}
+
+const UNSUPPORTED_MICROPHONE_READBACK: &str =
+    "Direct microphone effects need PipeWire 1.6.9 or newer for control readback";
+
+fn supports_microphone_readback(version: &str) -> bool {
+    // PipeWire 1.6.9 removed the fixed Props buffer limit. Earlier 1.6
+    // releases can apply the full graph and still omit its controls.
+    microphone_version(version).is_some_and(|version| version >= (6, 9))
+}
+
+fn microphone_version(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.split('-').next()?.split('.');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("1"), Some(minor), Some(patch), None) => {
+            Some((minor.parse().ok()?, patch.parse().ok()?))
+        }
+        _ => None,
     }
 }
 
@@ -1872,6 +2091,9 @@ unsafe extern "C" fn global(
             let marker = match name {
                 Some(name) if name == state.effect.kind.marker() => &mut state.policy,
                 Some(MICROPHONE_RETIREMENT_MARKER) if microphone => &mut state.retirement_policy,
+                Some(MICROPHONE_RECEIPT_MARKER) if microphone => {
+                    &mut state.microphone_receipt_policy
+                }
                 Some("settings") if microphone => {
                     state.settings = Some(identity);
                     return;
@@ -1943,13 +2165,22 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     state.capture_links.remove(&id);
     state.setup_capture_nodes.remove(&id);
     if state.target.is_some_and(|(target, _)| target == id) {
+        state.target_removed = true;
         state.error = Some(state.effect.kind.disconnected());
     }
     if state.policy.is_some_and(|(policy, _, _)| policy == id) {
         state.policy = None;
         state.receipt = None;
-        if state.lease && state.receipt_key.is_none() {
-            state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
+        if state.lease {
+            match state.effect.kind {
+                // Report this interruption through the activity query. The
+                // worker retires the old graph before reopening the same input.
+                Kind::Microphone(_) => state.microphone_policy_lost = true,
+                Kind::Playback => {
+                    state.error = Some(unavailable("WirePlumber in-place EQ policy disappeared"));
+                }
+                Kind::Surround { .. } => {}
+            }
         }
     }
     if state
@@ -1958,6 +2189,14 @@ unsafe extern "C" fn removed(data: *mut c_void, id: u32) {
     {
         state.retirement_policy = None;
         state.retirement_confirmed = false;
+        state.microphone_policy_lost |= state.lease;
+    }
+    if state
+        .microphone_receipt_policy
+        .is_some_and(|(policy, _, _)| policy == id)
+    {
+        state.microphone_receipt_policy = None;
+        state.microphone_policy_lost |= state.lease && state.effect.receipt_required;
     }
     if state
         .settings
@@ -2146,6 +2385,16 @@ fn serial(props: &serde_json::Map<String, serde_json::Value>) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_microphone_readback_requires_the_pipewire_props_buffer_fix() {
+        for version in ["0.3.48", "1.6.2", "1.6.8", "1.6", "", "1.6.invalid"] {
+            assert!(!supports_microphone_readback(version), "{version}");
+        }
+        for version in ["1.6.9", "1.6.12", "1.6.12-custom", "1.8.0"] {
+            assert!(supports_microphone_readback(version), "{version}");
+        }
+    }
 
     #[test]
     fn microphone_clock_records_rate_changes_even_when_the_clock_returns() {

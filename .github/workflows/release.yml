@@ -19,6 +19,9 @@ name: Release packages
       - 'tests/microphone_endpoint_recovery.py'
       - 'tests/microphone_graph_recovery.py'
       - 'tests/voice_route.rs'
+      - 'src/bin/logilux-audio.rs'
+      - 'src/native_audio.rs'
+      - 'src/native_audio/**'
       - 'src/voice.rs'
       - 'src/voice/**'
       - 'tests/wireplumber_eq_recovery.py'
@@ -91,7 +94,7 @@ jobs:
     needs: published-tag
     if: needs.published-tag.outputs.build_needed == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
       source_sha: ${{ steps.version.outputs.source_sha }}
@@ -223,11 +226,13 @@ jobs:
                   LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/in-place --wireplumber-eq-leases -- python3 tests/compiled_audio.py --in-place --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/in-place/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
                   audio_status=$?
                   cat /results/in-place/tests.log
-                  if [[ "$audio_status" == 0 ]]; then
-                    LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/stereo-recovery --wireplumber-eq-leases --expect-wireplumber-restart -- python3 tests/compiled_audio.py --in-place --stereo-recovery --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/stereo-recovery/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
+                  for layout in stereo surround-51 surround-71; do
+                    if [[ "$audio_status" != 0 ]]; then break; fi
+                    result_dir="/results/$layout-recovery"
+                    LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out "$result_dir" --wireplumber-eq-leases --expect-wireplumber-restart -- python3 tests/compiled_audio.py --in-place --playback-recovery "$layout" --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt "$result_dir/compiled-inputs.json" --compare-receipt /qa/results/compiled-inputs.json
                     audio_status=$?
-                    cat /results/stereo-recovery/tests.log
-                  fi
+                    cat "$result_dir/tests.log"
+                  done
                   if [[ "$audio_status" == 0 ]]; then
                     LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/microphone-endpoint --timeout 85 --wireplumber-eq-leases -- python3 tests/microphone_endpoint_recovery.py /qa/build/debug/logilux /qa/build/debug/logilux-audio
                     audio_status=$?
@@ -290,13 +295,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 scripts/stage-release-baseline.py "$GITHUB_REPOSITORY" "$VERSION" target/release-upgrade-baseline
-      - name: Install and remove packages on clean distributions
-        run: scripts/validate-packages.sh dist/release target/release-upgrade-baseline
-      - name: Assemble verified release assets
+      - name: Assemble release files and checksums
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          rm -rf dist/release/Logilux.AppDir
           tar -czf "dist/release/logilux-bin-$VERSION-aur.tar.gz" -C dist/release/aur PKGBUILD .SRCINFO logilux.install
           cp "docs/releases/v$VERSION.md" dist/release/RELEASE_NOTES.md
           {
@@ -314,13 +316,24 @@ jobs:
             sha256sum -- "${release_assets[@]}" > SHA256SUMS
             sha256sum --check SHA256SUMS
           )
+      - name: Bundle the exact packages and validation inputs
+        run: |
+          mkdir -p target/package-validation
+          tar -cf target/package-validation/inputs.tar \
+            dist/release \
+            target/release-upgrade-baseline \
+            target/appimage-runtime-fixtures \
+            target/namespace-adminexec \
+            target/release/examples/verification_graphs \
+            target/release/examples/pipewire_policy_client
+          cd target/package-validation
+          sha256sum inputs.tar > inputs.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logilux-release
-          path: dist/release/
-          include-hidden-files: true
+          name: logilux-package-validation
+          path: target/package-validation/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
       - name: Retain failed packaging inputs for diagnosis
         if: failure()
@@ -336,8 +349,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  publish:
+  package-tests:
+    name: Package check (${{ matrix.target }})
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'fedora:latest', 'archlinux:base', appimage-admin]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: logilux-package-validation
+          path: target/package-validation
+      - name: Verify and unpack the built inputs
+        run: |
+          (cd target/package-validation && sha256sum --check inputs.sha256)
+          tar -xf target/package-validation/inputs.tar
+          (cd dist/release && sha256sum --check SHA256SUMS)
+      - name: Install, check and remove packages
+        env:
+          LOGILUX_PACKAGE_QA_TARGET: ${{ matrix.target }}
+        run: scripts/validate-packages.sh dist/release target/release-upgrade-baseline
+
+  release-assets:
+    name: Stage tested release assets
+    needs: [build, package-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: logilux-package-validation
+          path: target/package-validation
+      - name: Stage the checked assets
+        run: |
+          (cd target/package-validation && sha256sum --check inputs.sha256)
+          tar -xf target/package-validation/inputs.tar dist/release
+          (cd dist/release && sha256sum --check SHA256SUMS)
+          rm -rf dist/release/Logilux.AppDir
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logilux-release
+          path: dist/release/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [build, release-assets]
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
     permissions:
@@ -363,8 +428,29 @@ jobs:
           SKIP_PUBLISHED: ${{ github.event_name == 'push' }}
         run: bash scripts/publish-release.sh release
 
-  aur:
+  verify-public-downloads:
+    name: Verify public release downloads
     needs: [build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+      SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: logilux-release
+          path: release
+      - name: Compare unauthenticated downloads with the tested build
+        run: bash scripts/publish-release.sh --verify-public release
+
+  aur:
+    needs: [build, verify-public-downloads]
     if: vars.AUR_USERNAME != '' && github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.prerelease
     runs-on: ubuntu-24.04
     timeout-minutes: 5

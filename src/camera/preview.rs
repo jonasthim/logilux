@@ -5,7 +5,7 @@ use super::{
     transport::{DeadlineIo, nonblocking},
 };
 use crate::{
-    devices::Device,
+    devices::{Device, video},
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,7 @@ const LIVE: Duration = Duration::from_secs(3);
 const WRITE: Duration = Duration::from_millis(200);
 const CLEANUP: Duration = Duration::from_secs(1);
 const GRACE: Duration = Duration::from_millis(400);
+const USB_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionDescriptor {
@@ -91,6 +92,11 @@ struct Session {
     cancel: Arc<AtomicBool>,
     worker: JoinHandle<()>,
 }
+struct UsbBinding {
+    path: PathBuf,
+    instance: video::UsbInstance,
+}
+
 pub struct PreviewSessions {
     factory: Arc<dyn PreviewSourceFactory>,
     native_sysfs: Option<PathBuf>,
@@ -187,10 +193,15 @@ impl PreviewSessions {
         let flag = cancel.clone();
         let factory = self.factory.clone();
         // Reserve the USB instance before a subscriber can open the camera.
-        let connection = self.native_sysfs.as_deref().and_then(|sysfs| {
-            crate::devices::video::instances(sysfs)
-                .get(&device.id)
-                .map(ToString::to_string)
+        let binding = self.native_sysfs.as_deref().and_then(|sysfs| {
+            let camera = video::enumerate(sysfs)
+                .into_iter()
+                .find(|camera| camera.path_id(sysfs) == device.id)?;
+            let instance = video::UsbInstance::read(&camera.path).ok()?;
+            Some(UsbBinding {
+                path: camera.path,
+                instance,
+            })
         });
         let expiry = Instant::now() + LEASE;
         let worker = thread::Builder::new()
@@ -201,7 +212,7 @@ impl PreviewSessions {
                         let _ = terminal(&mut consumer, PreviewPacket::Stopped(session));
                         return;
                     }
-                    serve(&mut consumer, device, session, factory, connection, flag);
+                    serve(&mut consumer, device, session, factory, binding, flag);
                 }
             })?;
         self.sessions.insert(
@@ -383,7 +394,7 @@ fn serve(
     device: Device,
     session: Uuid,
     factory: Arc<dyn PreviewSourceFactory>,
-    connection: Option<String>,
+    binding: Option<UsbBinding>,
     cancel: Arc<AtomicBool>,
 ) {
     let startup = Instant::now() + STARTUP;
@@ -403,6 +414,7 @@ fn serve(
         let _ = terminal(consumer, PreviewPacket::Stopped(session));
         return;
     }
+    let connection = binding.as_ref().map(|binding| binding.instance.to_string());
     let child = match factory.spawn(&device, session, connection.as_deref()) {
         Ok(child) => child,
         Err(error) => {
@@ -438,6 +450,7 @@ fn serve(
             };
         }
         let mut deadline = startup;
+        let mut next_usb_check = Instant::now();
         let mut sequence = 0;
         loop {
             if cancel.load(Ordering::Acquire) {
@@ -459,11 +472,25 @@ fn serve(
             if cancel.load(Ordering::Acquire) {
                 return Ok(());
             }
-            if Instant::now() >= deadline {
+            let now = Instant::now();
+            if now >= deadline {
                 return Err(Error::Timeout);
             }
             match packet {
                 PreviewPacket::Frame(_) => {
+                    if let Some(binding) = &binding
+                        && now >= next_usb_check
+                    {
+                        next_usb_check = now + USB_CHECK_INTERVAL;
+                        // A missing sysfs reading cannot identify a replacement.
+                        if video::UsbInstance::read(&binding.path)
+                            .is_ok_and(|instance| instance != binding.instance)
+                        {
+                            return Err(Error::Unavailable(
+                                "Camera reconnected. Start preview again.".into(),
+                            ));
+                        }
+                    }
                     // Finish an in-progress complete packet despite Stop, within
                     // 200ms; a terminal reply must never be embedded in RGB.
                     let never_cancel = AtomicBool::new(false);
@@ -509,11 +536,113 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::node_identity_tests::usb_video;
+    use std::fs;
+
+    fn compile_fixture(root: &Path, name: &str) -> PathBuf {
+        let helper = root.join(name);
+        assert!(
+            Command::new("cc")
+                .args(["-O2", "-Wall", "-Werror"])
+                .arg(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/fixtures")
+                        .join(format!("{name}.c"))
+                )
+                .arg("-o")
+                .arg(&helper)
+                .status()
+                .unwrap()
+                .success()
+        );
+        helper
+    }
+
+    fn subscribe(lease: &SessionDescriptor) -> UnixStream {
+        let address = SocketAddr::from_abstract_name(lease.socket_name.as_bytes()).unwrap();
+        let mut consumer = UnixStream::connect_addr(&address).unwrap();
+        consumer
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        frame::write_packet(&mut consumer, &PreviewPacket::Hello(lease.session_id)).unwrap();
+        consumer
+    }
+
+    #[test]
+    fn a_live_preview_stops_after_usb_replacement_with_no_controls_read() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path().join("sys");
+        usb_video(&sysfs, "5-2", "SAME-SERIAL", &["video4"]);
+        let usb = sysfs.join("devices/usb5/5-2");
+        fs::write(usb.join("busnum"), "5").unwrap();
+        fs::write(usb.join("devnum"), "10").unwrap();
+        let camera = crate::devices::discover(&sysfs).remove(0);
+        let helper = compile_fixture(root.path(), "camera-preview-live-connection");
+        let mut previews = PreviewSessions::new_with_sysfs(helper, &sysfs).unwrap();
+        let lease = previews.start(camera.clone(), Uuid::new_v4()).unwrap();
+        let mut consumer = subscribe(&lease);
+        let mut sequence = 0;
+        let next = |consumer: &mut UnixStream, sequence: &mut u64| {
+            frame::read_packet(consumer, lease.session_id, Direction::ToConsumer, sequence).unwrap()
+        };
+        assert!(matches!(
+            next(&mut consumer, &mut sequence),
+            PreviewPacket::Frame(_)
+        ));
+
+        // An inconclusive inventory result must leave the owned stream alone.
+        let bus_number = usb.join("busnum");
+        let hidden = root.path().join("hidden-bus-number");
+        fs::rename(&bus_number, &hidden).unwrap();
+        let until = Instant::now() + Duration::from_millis(1300);
+        while Instant::now() < until {
+            assert!(matches!(
+                next(&mut consumer, &mut sequence),
+                PreviewPacket::Frame(_)
+            ));
+        }
+        fs::write(usb.join("devnum"), "11").unwrap();
+        fs::rename(hidden, bus_number).unwrap();
+        assert_eq!(crate::devices::discover(&sysfs).remove(0).id, camera.id);
+
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            match next(&mut consumer, &mut sequence) {
+                PreviewPacket::Frame(_) => {
+                    assert!(Instant::now() < until, "Previous camera kept streaming");
+                }
+                PreviewPacket::Error { message, .. } => {
+                    assert!(message.contains("Camera reconnected"), "{message}");
+                    break;
+                }
+                other => panic!("Expected a replacement error, got {other:?}"),
+            }
+        }
+        let until = Instant::now() + Duration::from_secs(2);
+        while previews.active_count() != 0 {
+            assert!(
+                Instant::now() < until,
+                "Previous camera cleanup did not finish"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        let retry = previews.start(camera, Uuid::new_v4()).unwrap();
+        let mut consumer = subscribe(&retry);
+        assert!(matches!(
+            frame::read_packet(
+                &mut consumer,
+                retry.session_id,
+                Direction::ToConsumer,
+                &mut 0
+            )
+            .unwrap(),
+            PreviewPacket::Frame(_)
+        ));
+        previews.stop_all(Duration::from_secs(2)).unwrap();
+    }
+
     #[test]
     fn native_helper_receives_the_usb_instance_from_each_preview_reservation() {
-        use crate::camera::node_identity_tests::usb_video;
-        use std::fs;
-
         let root = tempfile::tempdir().unwrap();
         let sysfs = root.path().join("sys");
         let usb = sysfs.join("devices/usb5/5-2");
@@ -525,20 +654,7 @@ mod tests {
         attach("10");
         let camera = crate::devices::discover(&sysfs).remove(0);
         let instance = || crate::devices::video::instances(&sysfs)[&camera.id].to_string();
-        let helper = root.path().join("preview-args");
-        assert!(
-            Command::new("cc")
-                .args(["-O2", "-Wall", "-Werror"])
-                .arg(
-                    Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("tests/fixtures/camera-preview-reserved-connection.c")
-                )
-                .arg("-o")
-                .arg(&helper)
-                .status()
-                .unwrap()
-                .success()
-        );
+        let helper = compile_fixture(root.path(), "camera-preview-reserved-connection");
         let mut previews = PreviewSessions::new_with_sysfs(helper, &sysfs).unwrap();
         let original = instance();
         let stale = previews.start(camera.clone(), Uuid::new_v4()).unwrap();
@@ -551,12 +667,7 @@ mod tests {
         assert_ne!(original, current);
 
         let helper_connection = |lease: SessionDescriptor| {
-            let address = SocketAddr::from_abstract_name(lease.socket_name.as_bytes()).unwrap();
-            let mut client = UnixStream::connect_addr(&address).unwrap();
-            client
-                .set_read_timeout(Some(Duration::from_secs(8)))
-                .unwrap();
-            frame::write_packet(&mut client, &PreviewPacket::Hello(lease.session_id)).unwrap();
+            let mut client = subscribe(&lease);
             match frame::read_packet(&mut client, lease.session_id, Direction::ToConsumer, &mut 0)
                 .unwrap()
             {

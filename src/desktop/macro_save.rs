@@ -1,13 +1,16 @@
 use super::*;
 
 impl App {
+    pub(super) fn can_save_macro(&self) -> bool {
+        self.macro_dirty
+            && self.foreground_idle()
+            && !self.modal_open()
+            && !self.palette_open
+            && self.macro_recording.is_none()
+    }
+
     pub(super) fn save_macro(&mut self) {
-        if !self.macro_dirty
-            || self.pending > 0
-            || self.modal_open()
-            || self.palette_open
-            || self.macro_recording.is_some()
-        {
+        if !self.can_save_macro() {
             return;
         }
         let Some(definition) = self.macro_draft.clone() else {

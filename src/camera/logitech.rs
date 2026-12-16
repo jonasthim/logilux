@@ -1,0 +1,381 @@
+//! One-byte controls on the Logitech UVC Video Pipe extension unit.
+use super::{CameraControl, IMAGE_STABILIZATION, ioctl};
+use crate::devices::Device;
+use std::{
+    fs::{self, File},
+    io::{self, Read},
+    path::Path,
+};
+
+// Logilux profile ID outside the V4L2 control ID mask.
+pub(crate) const FIELD_OF_VIEW: u32 = 0x1000_0001;
+const GUID: [u8; 16] = [
+    0x15, 0x02, 0xe4, 0x49, 0x34, 0xf4, 0xfe, 0x47, 0xb1, 0x58, 0x0e, 0x88, 0x50, 0x23, 0xe5, 0x1b,
+];
+const GET_CUR: u8 = 0x81;
+const GET_MIN: u8 = 0x82;
+const GET_MAX: u8 = 0x83;
+const GET_RES: u8 = 0x84;
+const GET_LEN: u8 = 0x85;
+const GET_INFO: u8 = 0x86;
+const GET_DEF: u8 = 0x87;
+const SET_CUR: u8 = 0x01;
+const MAX_DESCRIPTOR_BYTES: u64 = 65_536;
+
+#[repr(C)]
+struct Query {
+    unit: u8,
+    selector: u8,
+    request: u8,
+    size: u16,
+    data: *mut u8,
+}
+
+const QUERY_CONTROL: libc::c_ulong = (3 << 30)
+    | ((std::mem::size_of::<Query>() as libc::c_ulong) << 16)
+    | (b'u' as libc::c_ulong) << 8
+    | 0x21;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum VideoPipeControl {
+    FieldOfView,
+    Stabilization,
+}
+
+impl VideoPipeControl {
+    pub(super) fn for_device(device: &Device) -> Option<Self> {
+        match device.usb_id.as_str() {
+            "046d:085e" | "046d:086b" | "046d:0943" | "046d:0946" | "046d:0919" | "046d:0944" => {
+                Some(Self::FieldOfView)
+            }
+            "046d:0893" => Some(Self::Stabilization),
+            _ => None,
+        }
+    }
+
+    pub(super) fn id(self) -> u32 {
+        match self {
+            Self::FieldOfView => FIELD_OF_VIEW,
+            Self::Stabilization => IMAGE_STABILIZATION,
+        }
+    }
+
+    fn selector(self) -> u8 {
+        match self {
+            Self::FieldOfView => 5,
+            Self::Stabilization => 7,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::FieldOfView => "Field of view",
+            Self::Stabilization => "Image stabilization",
+        }
+    }
+
+    fn values(self) -> &'static [i32] {
+        match self {
+            Self::FieldOfView => &[90, 78, 65],
+            Self::Stabilization => &[0, 1],
+        }
+    }
+
+    pub(super) fn find(self, file: &File, path: &Path) -> Option<LogitechControl> {
+        let interface = Path::new("/sys/class/video4linux")
+            .join(path.file_name()?)
+            .join("device");
+        let usb = crate::devices::video::usb_parent(&interface)?;
+        let config = fs::read_to_string(usb.join("bConfigurationValue")).ok()?;
+        let config = config.trim().parse().ok()?;
+        let number = fs::read_to_string(interface.join("bInterfaceNumber")).ok()?;
+        let number = u8::from_str_radix(number.trim(), 16).ok()?;
+        let mut descriptors = Vec::new();
+        File::open(usb.join("descriptors"))
+            .ok()?
+            .take(MAX_DESCRIPTOR_BYTES + 1)
+            .read_to_end(&mut descriptors)
+            .ok()?;
+        if descriptors.len() as u64 > MAX_DESCRIPTOR_BYTES {
+            return None;
+        }
+        let control = LogitechControl {
+            unit: extension_unit(&descriptors, config, number, self.selector())?,
+            kind: self,
+        };
+        let mut bytes = [0; 2];
+        control.query(file, GET_LEN, &mut bytes).ok()?;
+        if u16::from_le_bytes(bytes) != 1 {
+            return None;
+        }
+        if self == Self::Stabilization
+            && (control.read(file, GET_MIN).ok()? != 0
+                || control.read(file, GET_MAX).ok()? != 1
+                || control.read(file, GET_RES).ok()? != 1)
+        {
+            return None;
+        }
+        Some(control)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct LogitechControl {
+    unit: u8,
+    pub(super) kind: VideoPipeControl,
+}
+
+impl LogitechControl {
+    fn query(self, file: &File, request: u8, data: &mut [u8]) -> io::Result<()> {
+        let mut query = Query {
+            unit: self.unit,
+            selector: self.kind.selector(),
+            request,
+            size: data.len() as u16,
+            data: data.as_mut_ptr(),
+        };
+        ioctl(file, QUERY_CONTROL, &mut query)
+    }
+
+    fn read(self, file: &File, request: u8) -> io::Result<u8> {
+        let mut result = [0];
+        self.query(file, request, &mut result)?;
+        Ok(result[0])
+    }
+
+    pub(super) fn control(self, file: &File) -> io::Result<CameraControl> {
+        control_metadata(self.kind, |request| self.read(file, request))
+    }
+
+    pub(super) fn current(self, file: &File) -> io::Result<i32> {
+        decode(self.kind, self.read(file, GET_CUR)?)
+    }
+
+    pub(super) fn set(self, file: &File, value: i32) -> io::Result<()> {
+        let mut encoded = [encode(self.kind, value, self.read(file, GET_INFO)?)?];
+        self.query(file, SET_CUR, &mut encoded)
+    }
+}
+
+fn decode(kind: VideoPipeControl, value: u8) -> io::Result<i32> {
+    kind.values().get(value as usize).copied().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Unknown {} value", kind.name()),
+        )
+    })
+}
+
+fn encode(kind: VideoPipeControl, value: i32, info: u8) -> io::Result<u8> {
+    if info & 0x07 != 0x03 {
+        return Err(io::Error::other(format!(
+            "{} cannot be changed",
+            kind.name()
+        )));
+    }
+    kind.values()
+        .iter()
+        .position(|&choice| choice == value)
+        .map(|code| code as u8)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Unsupported {} value", kind.name()),
+            )
+        })
+}
+
+fn control_metadata(
+    kind: VideoPipeControl,
+    mut get: impl FnMut(u8) -> io::Result<u8>,
+) -> io::Result<CameraControl> {
+    let info = get(GET_INFO)?;
+    if info & 1 == 0 {
+        return Err(io::Error::other(format!("{} cannot be read", kind.name())));
+    }
+    let current = decode(kind, get(GET_CUR)?)?;
+    // Omit controls with an unavailable default from Use defaults.
+    let default = get(GET_DEF)
+        .and_then(|value| decode(kind, value))
+        .unwrap_or(-1);
+    let flags = (if info & 2 == 0 { 0x04 } else { 0 })
+        | (if info & 4 != 0 { 0x10 } else { 0 })
+        | (if info & 8 != 0 {
+            super::control::VOLATILE
+        } else {
+            0
+        });
+    let (control_type, minimum, maximum, menu) = match kind {
+        VideoPipeControl::FieldOfView => (
+            3,
+            65,
+            90,
+            kind.values()
+                .iter()
+                .map(|&angle| (angle, format!("{angle}°")))
+                .collect(),
+        ),
+        VideoPipeControl::Stabilization => (2, 0, 1, Default::default()),
+    };
+    Ok(CameraControl {
+        id: kind.id(),
+        name: kind.name().into(),
+        kind: control_type,
+        minimum,
+        maximum,
+        step: 1,
+        default,
+        current: Some(current),
+        flags,
+        menu,
+    })
+}
+
+fn extension_unit(mut bytes: &[u8], config: u8, interface: u8, selector: u8) -> Option<u8> {
+    let mut active_config = false;
+    let mut video_control = false;
+    let mut result = None;
+    while let Some(&size) = bytes.first() {
+        let size = usize::from(size);
+        if size < 2 {
+            return None;
+        }
+        let (descriptor, remaining) = bytes.split_at_checked(size)?;
+        bytes = remaining;
+        match descriptor {
+            [_, 2, _, _, _, configuration, ..] => {
+                active_config = *configuration == config;
+                video_control = false;
+            }
+            [_, 2 | 7, ..] => {
+                active_config = false;
+                video_control = false;
+            }
+            [_, 4, number, alternate, _, 0x0e, 1, ..] => {
+                video_control = active_config && *number == interface && *alternate == 0;
+            }
+            [_, 4, ..] => video_control = false,
+            [_, 0x24, 6, unit, rest @ ..] if video_control && rest.starts_with(&GUID) => {
+                let pins = usize::from(*rest.get(17)?);
+                let selector_map = rest.get(18 + pins..)?;
+                let size = usize::from(*selector_map.first()?);
+                let bitmap = selector_map.get(1..=size)?;
+                if *unit == 0
+                    || !bitmap
+                        .first()
+                        .is_some_and(|byte| byte & (1 << (selector - 1)) != 0)
+                {
+                    return None;
+                }
+                if result.replace(*unit).is_some() {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extension(unit: u8, selectors: u8) -> Vec<u8> {
+        let mut bytes = vec![26, 0x24, 6, unit];
+        bytes.extend(GUID);
+        bytes.extend([1, 1, 3, 1, selectors, 0]);
+        bytes
+    }
+
+    #[test]
+    fn selector_requires_the_active_video_control_interface_and_exact_guid() {
+        let selector = VideoPipeControl::FieldOfView.selector();
+        let collection = [
+            9, 2, 0, 0, 1, 1, 0, 0, 0, // Configuration 1.
+            9, 4, 2, 0, 0, 0x0e, 1, 0, 0, // Interface 2.
+        ];
+        let with_extension =
+            |selectors| [collection.as_slice(), &extension(19, selectors)].concat();
+        let bytes = with_extension(1 << (selector - 1));
+        assert_eq!(extension_unit(&bytes, 1, 2, selector), Some(19));
+        assert_eq!(extension_unit(&bytes, 2, 2, selector), None);
+        assert_eq!(extension_unit(&bytes, 1, 0, selector), None);
+        assert_eq!(extension_unit(&with_extension(0), 1, 2, selector), None);
+        assert_eq!(
+            extension_unit(&bytes[..bytes.len() - 1], 1, 2, selector),
+            None
+        );
+
+        let mut other_guid = bytes.clone();
+        other_guid[collection.len() + 4] ^= 0x01;
+        assert_eq!(extension_unit(&other_guid, 1, 2, selector), None);
+
+        let repeated = [bytes.as_slice(), &extension(20, 1 << (selector - 1))].concat();
+        assert_eq!(extension_unit(&repeated, 1, 2, selector), None);
+    }
+
+    #[test]
+    fn fresh_capabilities_control_the_menu_and_write_values() {
+        let kind = VideoPipeControl::FieldOfView;
+        let fixture = |info| {
+            control_metadata(kind, |request| match request {
+                GET_INFO => Ok(info),
+                GET_CUR => Ok(1),
+                GET_DEF => Err(io::Error::other("No factory default")),
+                _ => panic!("Unexpected control request"),
+            })
+        };
+        let control = fixture(3).unwrap();
+        assert_eq!(control.current, Some(78));
+        assert_eq!(
+            control.menu.keys().copied().collect::<Vec<_>>(),
+            [65, 78, 90]
+        );
+        assert!(control.validate_value(control.default).is_err());
+        assert!(control.validate_value(79).is_err());
+        assert_eq!(encode(kind, 65, 3).unwrap(), 2);
+        assert_eq!(encode(kind, 78, 3).unwrap(), 1);
+        assert_eq!(encode(kind, 90, 3).unwrap(), 0);
+        assert!(encode(kind, 79, 3).is_err());
+        assert!(encode(kind, 78, 1).is_err());
+        assert!(encode(kind, 78, 7).is_err());
+        assert!(!fixture(1).unwrap().writable());
+        assert!(!fixture(7).unwrap().writable());
+        assert!(fixture(2).is_err());
+        assert!(decode(kind, 3).is_err());
+    }
+
+    #[test]
+    fn streamcam_selector_is_a_boolean_and_cannot_use_field_of_view() {
+        let kind = VideoPipeControl::Stabilization;
+        let config = [9, 2, 0, 0, 1, 1, 0, 0, 0, 9, 4, 0, 0, 0, 0x0e, 1, 0, 0];
+        let without_stabilization = [config.as_slice(), &extension(10, 0x10)].concat();
+        let with_stabilization = [config.as_slice(), &extension(10, 0x50)].concat();
+        assert_eq!(
+            extension_unit(&without_stabilization, 1, 0, kind.selector()),
+            None
+        );
+        assert_eq!(
+            extension_unit(&with_stabilization, 1, 0, kind.selector()),
+            Some(10)
+        );
+
+        let control = control_metadata(kind, |request| match request {
+            GET_INFO => Ok(3),
+            GET_CUR => Ok(0),
+            GET_DEF => Ok(0),
+            _ => panic!("Unexpected control request"),
+        })
+        .unwrap();
+        assert_eq!(control.id, IMAGE_STABILIZATION);
+        assert_eq!(control.kind, 2);
+        assert_eq!(control.current, Some(0));
+        assert!(control.menu.is_empty());
+        assert!(control.validate_value(1).is_ok());
+        assert!(control.validate_value(2).is_err());
+        assert_eq!(encode(kind, 1, 3).unwrap(), 1);
+        assert!(encode(kind, 1, 7).is_err());
+        assert!(decode(kind, 2).is_err());
+    }
+}

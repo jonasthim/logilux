@@ -6,7 +6,6 @@ fn choice(
     ui: &mut egui::Ui,
     current: &mut CharacterVoice,
     value: CharacterVoice,
-    name: &str,
     description: &str,
 ) {
     let selected = *current == value;
@@ -16,14 +15,36 @@ fn choice(
         .corner_radius(12)
         .inner_margin(4)
         .show(ui, |ui| {
-            if widgets::row(ui, format!("{name}\n{description}"), selected, 46.).clicked() {
+            if widgets::row(ui, format!("{}\n{description}", name(value)), selected, 46.).clicked()
+            {
                 *current = value;
             }
         });
 }
+fn name(voice: CharacterVoice) -> &'static str {
+    match voice {
+        CharacterVoice::Off => "Off",
+        CharacterVoice::Giant => "Giant",
+        CharacterVoice::Chipmunk => "Chipmunk",
+        CharacterVoice::Robot => "Robot",
+        CharacterVoice::Radio => "Radio",
+    }
+}
+
+pub(super) fn heading(ui: &mut egui::Ui, applied: Option<CharacterVoice>) {
+    ui.label(title("Character voice", 18.));
+    if let Some(voice) = applied {
+        let label = if voice.is_off() {
+            "Character voice is off".to_owned()
+        } else {
+            format!("{} is applied", name(voice))
+        };
+        ui.label(RichText::new(label).color(MUTED));
+    }
+}
+
 pub(super) fn controls(ui: &mut egui::Ui, config: &mut VoiceConfig) -> bool {
     let before = config.character;
-    ui.label(title("Character voice", 18.));
     ui.label(
         RichText::new("Choose how you sound. Your microphone cleanup stays in place.").color(MUTED),
     );
@@ -37,7 +58,6 @@ pub(super) fn controls(ui: &mut egui::Ui, config: &mut VoiceConfig) -> bool {
         ui,
         &mut config.character,
         CharacterVoice::Off,
-        "Off",
         "Natural voice, with your existing microphone cleanup",
     );
     ui.add_space(8.);
@@ -46,14 +66,12 @@ pub(super) fn controls(ui: &mut egui::Ui, config: &mut VoiceConfig) -> bool {
             &mut columns[0],
             &mut config.character,
             CharacterVoice::Giant,
-            "Giant",
             "Deep voice, seven semitones lower",
         );
         choice(
             &mut columns[1],
             &mut config.character,
             CharacterVoice::Chipmunk,
-            "Chipmunk",
             "Bright voice, seven semitones higher",
         );
     });
@@ -63,14 +81,12 @@ pub(super) fn controls(ui: &mut egui::Ui, config: &mut VoiceConfig) -> bool {
             &mut columns[0],
             &mut config.character,
             CharacterVoice::Robot,
-            "Robot",
             "Metallic voice with a steady robotic tone",
         );
         choice(
             &mut columns[1],
             &mut config.character,
             CharacterVoice::Radio,
-            "Radio",
             "Narrow voice band with a gritty edge",
         );
     });
@@ -127,6 +143,8 @@ mod tests {
             device_id: "headset".into(),
             revision: profile.revision,
             update_pending: true,
+            automatic_source_serial: None,
+            selected_source_serial: None,
         });
         events
             .send(worker::Event::Reply {

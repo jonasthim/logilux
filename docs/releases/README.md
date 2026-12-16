@@ -12,17 +12,40 @@ units allow 30 seconds for shutdown so a lighting request can finish its
 bounded recovery before the service exits.
 The installed package checks run `logilux --version`. The AppImage check
 compares the executable version with the release version.
+The build job has a 60-minute limit. Ubuntu 22.04, Ubuntu 24.04, Ubuntu
+26.04, Fedora, Arch and the AppImage administrator test run as independent
+30-minute jobs. Each checks the same package and fixture archive and uses the
+exact build source revision. A failing target leaves the others running so CI
+reports each result. The workflow stages the final release artifact after all
+six checks pass. The first 0.51.0 publication attempt reached the old combined
+job limit during Ubuntu dependency downloads, after compiled audio checks
+had passed. [0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
 The Arch audio rehearsal checks that recovery keeps an unresolved microphone
 record while its PipeWire server is alive and clears it after that server exits.
 A separate Arch fixture exercises late policy loading with an active generated
 recording and verifies duplicate policy detection in the installed helper.
+Three private playback recovery sessions restart WirePlumber while running
+stereo, 5.1 or 7.1 processing. Each uses the package helper, the same
+compiled input digests and a fresh PipeWire server. The installed microphone
+graph test restarts WirePlumber during a recording and checks that the
+previously applied effects return on the same input.
+The Ubuntu 26.04 package check runs the same graph test with the installed
+WirePlumber component and DSP. It checks the active lease's recorded
+readback mode to prove the test exercised DSP activation. For a local
+rehearsal, set `LOGILUX_PACKAGE_QA_TARGET=ubuntu:26.04` when running
+`scripts/validate-packages.sh dist/release`. To test fallback with an older
+DSP that cannot report activation, run the graph test with
+`--expect-virtual` and check that the original recording stays dry.
+[Stock PipeWire verification](../research/2026-12-16-pipewire-microphone-readback.md#selecting-the-regular-input-on-older-servers).
 
 The workflow also verifies the portable archive from the preceding public
 stable release against GitHub's published digest. Arch QA uses that binary
-pair to test idle replacement and a recording that stays open during an
-upgrade to the newly installed package. The test preserves the saved profile,
-recorder, original input and audio defaults. It checks the operating system's
-identity for each daemon. A first release has no earlier stable baseline. [Upgrade verification](../research/2026-12-15-release-upgrade-ci.md).
+pair to test idle and active upgrades. In both tests, the app and audio helper
+are replaced at the same path while the older daemon still runs. For an active
+upgrade, the test verifies that the old daemon keeps the recording processed
+until explicit Stop, then verifies takeover by the new executable. The recorder,
+saved profile, original input and audio defaults are checked throughout.
+A first release has no earlier stable baseline. [Upgrade verification](../research/2026-12-15-release-upgrade-ci.md).
 
 [AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
@@ -44,11 +67,18 @@ Preflight lets manual runs and pull-request previews proceed without looking
 up a release. Publication requires a successful build, and the AUR job also
 requires successful GitHub publication.
 The release workflow pins Node.js 24 versions of the cache and artifact
-actions. The package build uploads its files as an archived workflow
-artifact. The publication jobs download that artifact before publishing
-to GitHub or AUR. [GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
-Pull requests affecting packaging or direct microphone routing build and
-install packages and exercise the GUI with synthetic devices and private IPC.
+actions. The build uploads `logilux-package-validation` with the packages,
+compiled fixtures and upgrade baseline. The AppImage runtime fixtures travel
+as a directory with their manifest and all companion images. Each package job
+verifies the archive digest and release file checksums before running. Arch
+also checks simultaneous client startup during idle service replacement and
+a retained recording during explicit replacement of an active service.
+After validation, the staging job uploads `logilux-release`. GitHub publication reads that
+artifact, and the AUR job reads the published recipe.
+[GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
+Pull requests affecting packaging, direct microphone routing or the native
+audio helper build and install packages and exercise the GUI with synthetic
+devices and private IPC.
 The preview also checks microphone routing and recovery with generated audio.
 Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
@@ -60,6 +90,10 @@ tag, build receipt and existing GitHub releases again before creating a draft.
 It compares the names, upload states and SHA-256 digests of all nine uploaded
 files with the build artifact. The publisher then publishes the draft by its
 numeric release ID and verifies that release ID and the resulting tag.
+The separate **Verify public release downloads** job downloads all nine files
+through the public GitHub URLs and compares their bytes with the tested
+artifact. It checks the source tag before and after the downloads. Retry
+that job on its own if the public files are temporarily unavailable.
 An explicit publish request for an existing release or draft stops before
 uploading. Inspect any abandoned draft before deciding whether to recover it
 or remove it. Preserve published tags and assets.
@@ -122,8 +156,10 @@ release write access can publish that run's verified artifact.
    If GitHub already has a draft, inspect its numeric release ID, source,
    notes and all nine file digests. Check that the tag has no public release
    before deciding whether to resume the draft by its numeric ID.
-3. Verify the public tag and downloads against the original build. The
-   tag workflow skips packaging when it sees the published release.
+3. Use the same version, source SHA and artifact directory with
+   `scripts/publish-release.sh --verify-public release` to check the public
+   tag and downloads. The tag workflow skips packaging when it sees the
+   published release.
 
 [Logilux 0.24.0 recovery and verification](../research/2026-12-12-0.24.0-release-acceptance.md).
 
@@ -137,7 +173,7 @@ Create an AUR account and register a dedicated SSH public key there. Add:
   obtained from the official AUR SSH fingerprints through a trusted channel.
 
 Stable manual publications then push PKGBUILD, .SRCINFO and the install hook
-to `logilux-bin` after the GitHub release succeeds. SSH requires the configured
+to `logilux-bin` after the public GitHub downloads pass verification. SSH requires the configured
 host key and pushes without force. The publisher preserves a newer AUR
 version or epoch and rejects a different recipe at the same upstream
 version. This protects changes an AUR maintainer made after the GitHub release.
@@ -188,6 +224,10 @@ python3 tests/build_appimage_runtime_fixture.py --tool target/appimage-tools/app
 cc -O2 -Wall -Werror tests/fixtures/namespace_adminexec.c -o target/namespace-adminexec
 scripts/validate-packages.sh dist/local-check
 ```
+
+Run one target locally with `LOGILUX_PACKAGE_QA_TARGET=ubuntu:24.04` before
+the last command. The target names match the workflow matrix. The default
+runs all five checks in sequence.
 
 The AppImage fixtures limit the size of one extracted file without filling the
 filesystem. A short write must report the affected file, return an error
@@ -303,7 +343,9 @@ component and default LADSPA search path. It checks generated capture and
 playback, then restarts the private WirePlumber process during stereo EQ and
 microphone processing. It checks graph cleanup, retention of an independent
 effect and capture through the original microphone.
-The microphone check also exercises a separate 48 kHz AUX0 fixture.
+The microphone check also exercises a separate 48 kHz AUX0 fixture. The
+graph recovery check exercises 16 and 24 kHz on the original input and
+checks recovery from an unsupported 12 kHz graph.
 The component is loaded by the session manager on its next startup.
 
 The packager rejects nonempty output directories. It never installs on the
@@ -397,7 +439,12 @@ and packaged executables. Each stack must pass all 39 fallback cases. Each
 private session must report zero hardware devices and retain its audio defaults. The linked
 microphone and playback tests measure the processing change and restoration
 while retaining the audio endpoints. The guarded daemon child runs as part
-of its parent case.
+of its parent case. The in-place audio suite also replaces a synthetic
+playback output with another object of the same name. The old EQ stops and
+an explicit Start verifies the replacement. A separate direct stereo test
+pauses the private WirePlumber process and ends the EQ helper. Start
+and service replacement wait for detachment, even if a replacement helper
+attached its graph before reporting readiness.
 
 The Ubuntu 26.04 and Arch runs each pass the baseline `compiled-inputs.json`
 to `--compare-receipt`. A changed app, helper or test hash fails the check.

@@ -94,7 +94,7 @@ pub(crate) fn read(
     let deadline = Instant::now() + Duration::from_secs(3);
     if device.usb_id == "046d:0af7" {
         Centurion::with_current(sysfs, connections, device, deadline, |client| {
-            Ok(vec![client.receiver_versions(), client.headset_versions()])
+            Ok(client.reported_versions().into())
         })
     } else {
         let address = device

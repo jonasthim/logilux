@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Verify microphone processing and status while a private PipeWire graph changes rate."""
+import argparse
+import array
 import itertools
 import json
 import os
@@ -18,6 +20,8 @@ from microphone_release_handoff import spectrum, wait_for
 PROTOCOL = int(re.search(r"^pub const VERSION: u32 = ([0-9]+);", (
     Path(__file__).resolve().parents[1] / "src/protocol.rs"
 ).read_text(), re.M)[1])
+RECOVERY_GRAPH_RATES = (88200, 176400, 192000, 32000, 24000, 22050, 16000)
+UNSUPPORTED_RATE = 12000
 
 
 def graph_rate(rate):
@@ -48,7 +52,9 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         return endpoints(), [command("pactl", f"get-default-{kind}") for kind in ("sink", "source")]
 
     wait_for(lambda: routes() == original_routes, "The forced-rate fixture did not restore its private routes")
-    command("pw-metadata", "-n", "settings", "0", "clock.allowed-rates", "[ 48000 96000 32000 24000 ]")
+    rates = [48000, 96000, *RECOVERY_GRAPH_RATES, UNSUPPORTED_RATE]
+    allowed = " ".join(map(str, rates))
+    command("pw-metadata", "-n", "settings", "0", "clock.allowed-rates", f"[ {allowed} ]")
     command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
     module = command("pactl", "load-module", "module-remap-source", "master=logilux_qa_baseline.monitor",
                      f"source_name={source}", "use_master_format=false", "channels=1", "channel_map=aux0",
@@ -92,35 +98,42 @@ def verify_unforced(cli, request, target, stop_service, original_routes):
         wait_for(lambda: phase() == "Waiting for audio", "Closing the recorder did not leave the effects waiting")
         with capture(96000):
             actual_rate(96000)
-            high_rate_lease = processed(initial)
+            previous_lease = processed(initial)
         wait_for(lambda: phase() == "Waiting for audio", "Closing the second recorder did not leave the effects waiting")
-        with capture(32000):
-            actual_rate(32000)
-            low_rate_lease = processed(high_rate_lease)
-            assert low_rate_lease != initial
-        wait_for(lambda: phase() == "Waiting for audio", "Closing the third recorder did not leave the effects waiting")
-        with capture(24000):
-            actual_rate(24000)
+        for rate in RECOVERY_GRAPH_RATES:
+            with capture(rate):
+                actual_rate(rate)
+                previous_lease = processed(previous_lease)
+                assert previous_lease != initial
+            wait_for(lambda: phase() == "Waiting for audio", f"Closing the {rate} Hz recorder did not leave the effects waiting")
+        with capture(UNSUPPORTED_RATE):
+            actual_rate(UNSUPPORTED_RATE)
             wait_for(lambda: lease_instance(source) is None,
                      "The unsupported automatic rate did not release its effects lease")
+            # Keep the unsupported recording alive through several recovery probes.
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                instance = lease_instance(source)
+                assert instance is None, ("A microphone lease was opened at 12 kHz", instance)
+                time.sleep(0.025)
         with capture(48000):
             actual_rate(48000)
-            processed(low_rate_lease)
+            processed(previous_lease)
         wait_for(lambda: phase() == "Waiting for audio", "Closing the recovered recorder did not leave the effects waiting")
-        with capture(24000):
-            actual_rate(24000)
+        with capture(UNSUPPORTED_RATE):
+            actual_rate(UNSUPPORTED_RATE)
             wait_for(lambda: phase() == "Failed", "The unsupported running rate was not reported")
             assert routes() == unforced_routes
-        print(json.dumps({"unforced_graph_rates": [48000, 96000, 32000, 24000],
+        print(json.dumps({"unforced_graph_rates": rates,
                           "stale_lease_replaced": True, "transient_recovery": True,
-                          "unsupported_rate_reported": 24000}))
+                          "unsupported_rate_reported": UNSUPPORTED_RATE}))
     finally:
         stop_service()
         command("pactl", "unload-module", module)
         wait_for(lambda: routes() == original_routes, "The unforced fixture did not restore its private routes")
 
 
-def verify(binary):
+def verify(binary, expect_virtual=False, expect_dsp_readback=False):
     runtime = Path(os.environ["PIPEWIRE_RUNTIME_DIR"])
     assert runtime.parent.name.startswith("logilux-audio-qa-")
     assert os.environ["LOGILUX_PRIVATE_AUDIO"] == os.environ["LOGILUX_PRIVATE_EQ_LEASES"] == "1"
@@ -150,6 +163,8 @@ def verify(binary):
         assert "Ok" in result, result
         if op == "RestartMicrophone":
             return {"voice": result["Ok"]["MicrophoneRestarted"]}
+        if op == "MicrophoneStatus":
+            return {"voice": result["Ok"]["MicrophoneStatus"]}
         return result["Ok"]["Snapshot"]
 
     def defaults():
@@ -180,8 +195,10 @@ def verify(binary):
             target = dict(source=source, profile_id=profile["id"], device_id=device)
             capture = [*capture_command(source), "--channel-map=aux0", f"--property=node.name={recorder}"]
 
-            def save(character):
+            def save(character, boost=0., bypass=False):
                 voice["character"] = character
+                voice["bypass"] = bypass
+                voice["blue_voice"]["hard_limiter"]["boost"] = boost
                 saved = request("SaveProfile", dict(profile=profile, expected_revision=profile["revision"]))
                 profile["revision"] = saved["profiles"][0]["revision"]
                 target["expected_revision"] = profile["revision"]
@@ -189,11 +206,19 @@ def verify(binary):
             def start(op):
                 status = request(op, target)["voice"]
                 assert status["in_place"] and status["output"] == source, status
+                if expect_dsp_readback:
+                    graph = lease_instance(source)
+                    assert graph is not None, "A direct lease must be present after successful startup"
+                    record = json.loads((state / f"direct-mic-{graph}.json").read_text())
+                    assert record.get("receipt_required"), "The test did not use DSP activation readback"
 
             def wait_for_failed_graph():
                 def failed():
                     status = request("Snapshot")["voice"]
-                    return status["error"] if status["phase"] == "Failed" else None
+                    if status["phase"] == "Failed":
+                        assert not status.get("in_place_meter") and status["peak"] == 0, status
+                        return status["error"]
+                    return None
                 error = wait_for(failed, "The service did not report the lost effects graph")
                 assert "Could not restore the PipeWire microphone effects" in error, error
 
@@ -210,12 +235,57 @@ def verify(binary):
                     levels = measure()
                     assert levels["375.00"] > 3200 and max(levels["305.00"], levels["445.00"]) < 100, levels
 
+                if expect_virtual:
+                    dry()
+                    save("robot")
+                    status = request("StartMicrophone", target)["voice"]
+                    assert not status["in_place"] and status["output"].startswith("logilux_microphone"), status
+                    assert lease_instance(source) is None
+                    assert not list(state.glob("direct-mic-*.json")), list(state.iterdir())
+                    try:
+                        with tempfile.TemporaryFile(dir=runtime) as processed_recording, running_client(
+                            capture_command(status["output"]), stdout=processed_recording,
+                        ):
+                            levels = spectrum(processed_recording, (375, 305, 445))
+                            assert min(levels["305.00"], levels["445.00"]) > 600, levels
+                            original = spectrum(recording, (375, 305, 445))
+                            assert original["375.00"] > 3200 and max(
+                                original["305.00"], original["445.00"],
+                            ) < 100, original
+                    finally:
+                        request("StopMicrophone")
+                    wait_for(lambda: endpoints() == initial_endpoints, "The virtual endpoint did not retire")
+                    dry()
+                    print(json.dumps({"fallback_to_virtual": True, "original_recorder_dry": True,
+                                      "defaults_unchanged": True, "robot": levels}))
+                    return
+
+                def verify_peak():
+                    # Wait out any PCM queued before the latest effects update.
+                    measure()
+                    end = os.fstat(recording.fileno()).st_size & ~1
+                    samples = array.array("h", os.pread(recording.fileno(), 19200, end - 19200))
+                    if sys.byteorder != "little":
+                        samples.byteswap()
+                    recorded = max(map(abs, samples)) / 32768
+
+                    def active_peak():
+                        status = request("MicrophoneStatus")["voice"]
+                        if status["phase"] == "Processing" and status.get("in_place_meter"):
+                            assert status["frames"] > 0, status
+                            assert status["settings"]["device_id"] == device, status
+                            return status["peak"]
+                    reported = wait_for(active_peak, "The direct microphone meter did not read the processed graph")
+                    assert recorded > 0.02 and abs(recorded - reported) < 0.02, (recorded, reported)
+                    return dict(recorded=recorded, reported=reported)
+
                 def processed(previous_lease=None):
                     def observe():
                         status = request("Snapshot")["voice"]
                         assert status["phase"] != "Failed", status
                         levels = measure()
-                        if status["phase"] == "Processing" and min(levels["305.00"], levels["445.00"]) > 600:
+                        if (status["phase"] == "Processing" and status.get("in_place_meter")
+                                and status["peak"] > 0 and min(levels["305.00"], levels["445.00"]) > 600):
                             instance = lease_instance(source)
                             if instance != previous_lease:
                                 return instance
@@ -229,29 +299,55 @@ def verify(binary):
                 request("StopMicrophone")
 
                 graph_rate(48000)
-                save("off")
+                save("off", bypass=True)
                 start("StartMicrophone")
                 dry()
+                dry_peak = verify_peak()
+                assert request("Snapshot")["voice"]["effects_bypassed"]
                 save("robot")
                 start("RestartMicrophone")
                 initial_lease = processed()
+                character_peak = verify_peak()
+                save("robot", boost=6.)
+                start("RestartMicrophone")
+                boosted_peak = verify_peak()
+                assert 1.85 < boosted_peak["reported"] / character_peak["reported"] < 2.10, (
+                    character_peak, boosted_peak,
+                )
+                assert lease_instance(source) == initial_lease
+                save("robot")
+                restart_peak = None
+                if restart_file := os.environ.get("LOGILUX_PRIVATE_WP_RESTART"):
+                    restart = Path(restart_file)
+                    assert restart == runtime.parent / "restart-wireplumber", restart
+                    restart.touch()
+                    initial_lease = processed(initial_lease)
+                    restart_peak = verify_peak()
+                    status = request("MicrophoneStatus")["voice"]
+                    assert status["settings"]["update_pending"], status
+                    assert abs(restart_peak["reported"] - boosted_peak["reported"]) < 0.02, (
+                        restart_peak, boosted_peak,
+                    )
+                start("RestartMicrophone")
                 graph_rate(96000)
                 high_rate_lease = processed(initial_lease)
                 graph_rate(48000)
                 normal_rate_lease = processed(high_rate_lease)
                 assert normal_rate_lease != initial_lease
 
-                graph_rate(32000)
-                low_rate_lease = processed(normal_rate_lease)
-                assert low_rate_lease != initial_lease
+                previous_lease = normal_rate_lease
+                for rate in RECOVERY_GRAPH_RATES:
+                    graph_rate(rate)
+                    previous_lease = processed(previous_lease)
+                    assert previous_lease != initial_lease
 
-                graph_rate(24000)
+                graph_rate(UNSUPPORTED_RATE)
                 wait_for(lambda: lease_instance(source) is None,
                          "The unsupported rate did not release the old microphone graph")
                 graph_rate(48000)
-                transient_recovery = processed(low_rate_lease)
+                transient_recovery = processed(previous_lease)
 
-                graph_rate(24000)
+                graph_rate(UNSUPPORTED_RATE)
                 wait_for_failed_graph()
                 dry()
 
@@ -266,26 +362,35 @@ def verify(binary):
                 command("pw-metadata", "-n", "settings", "0", "clock.rate", "48000")
                 start("StartMicrophone")
                 processed(recovered_lease)
-                graph_rate(24000)
+                graph_rate(UNSUPPORTED_RATE)
                 wait_for(lambda: lease_instance(source) is None,
                          "The interrupted test did not release its microphone graph")
                 started_stop = time.monotonic()
                 stopped = request("StopMicrophone")["voice"]
                 assert stopped["phase"] == "Stopped" and time.monotonic() - started_stop < 2, stopped
+                assert not stopped.get("in_place_meter") and stopped["peak"] == 0, stopped
                 graph_rate(48000)
                 dry()
                 assert lease_instance(source) is None
 
             start("StartMicrophone")
-            wait_for(lambda: request("Snapshot")["voice"]["phase"] == "Waiting for audio",
-                     "The microphone did not settle with the recorder closed")
-            command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "24000")
+            def idle():
+                status = request("MicrophoneStatus")["voice"]
+                if status["phase"] == "Waiting for audio":
+                    return status
+
+            waiting = wait_for(idle, "The microphone did not settle with the recorder closed")
+            assert not waiting.get("in_place_meter") and waiting["peak"] == 0, waiting
+            command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(UNSUPPORTED_RATE))
             wait_for_failed_graph()
             assert serial(source) == source_identity
             assert endpoints() == initial_endpoints and defaults() == initial_defaults
-            print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": 24000,
-                              "supported_rates": [32000, 48000, 96000], "dry_after_stop": True,
+            print(json.dumps({"retained_capture": capture_identity, "unsupported_rate": UNSUPPORTED_RATE,
+                              "supported_rates": [*RECOVERY_GRAPH_RATES, 48000, 96000], "dry_after_stop": True,
                               "lost_idle_graph_reported": True, "missing_clock_reported": True,
+                              "direct_meter_dry": dry_peak, "direct_meter_robot": character_peak,
+                              "direct_meter_boosted_robot": boosted_peak,
+                              "applied_effects_after_policy_restart": restart_peak,
                               "transient_recovery": True, "recovery_cancelled_by_stop": True}))
         finally:
             stop_service()
@@ -294,4 +399,10 @@ def verify(binary):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser(description="Check recovery on a private PipeWire server.")
+    parser.add_argument("binary", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--expect-virtual", action="store_true")
+    mode.add_argument("--expect-dsp-readback", action="store_true")
+    args = parser.parse_args()
+    verify(args.binary.resolve(), args.expect_virtual, args.expect_dsp_readback)

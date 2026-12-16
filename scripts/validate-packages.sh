@@ -2,6 +2,11 @@
 # Install only in disposable containers, never on the runner/host.
 set -euo pipefail
 engine=${CONTAINER_ENGINE:-docker}
+check=${LOGILUX_PACKAGE_QA_TARGET:-all}
+case "$check" in
+  all|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04|fedora:latest|archlinux:base|appimage-admin) ;;
+  *) printf 'Unknown package QA target: %s\n' "$check" >&2; exit 2 ;;
+esac
 source_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 assets=$(realpath "${1:?release directory required}")
 baseline_mount=()
@@ -33,6 +38,7 @@ run_check() {
 }
 
 for image in ubuntu:22.04 ubuntu:24.04; do
+  [[ "$check" == all || "$check" == "$image" ]] || continue
   run_check "$image" <<'LOGILUX_UBUNTU_QA'
     export DEBIAN_FRONTEND=noninteractive
     # Ubuntu container images exclude docs globally; retain our license notices.
@@ -67,6 +73,10 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup remove | python3 -c 'import json, sys; data = json.load(sys.stdin); assert not data["installed"] and data["setup"] == "not_installed"'
     test ! -L "$audio_home/config/environment.d/70-logilux-portable-audio.conf"
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 QA_MODE=appimage_audio LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-ui-appimage-audio python3 /source/tests/native_ui.py < /source/tests/appimage_audio_ui.jsonl
+    if { test -x /usr/bin/systemctl || test -x /bin/systemctl; } &&
+       { test -x /usr/bin/busctl || test -x /bin/busctl; }; then
+      runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 QA_MODE=appimage_audio LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-ui-appimage-audio-reload python3 /source/tests/native_ui.py < /source/tests/appimage_audio_reload_ui.jsonl
+    fi
     # Existing policy must offer activation repair; reject auth with inert helper.
     printf "#!/bin/sh\n# LOGILUX_INERT_AUTH_CANCELLATION\nexit 126\n" > /usr/bin/pkexec
     chmod 755 /usr/bin/pkexec
@@ -97,7 +107,30 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     python3 /source/tests/device_access_portable.py /packages/Logilux.AppDir/usr/bin/logilux
 LOGILUX_UBUNTU_QA
 done
-run_check fedora:latest <<'LOGILUX_FEDORA_QA'
+if [[ "$check" == all || "$check" == ubuntu:26.04 ]]; then
+  run_check ubuntu:26.04 <<'LOGILUX_UBUNTU_MICROPHONE_QA'
+    export DEBIAN_FRONTEND=noninteractive
+    source /source/scripts/ubuntu-qa-packages.sh
+    refresh_ubuntu_package_index
+    install_ubuntu_packages /packages/*.deb dbus pipewire pipewire-bin pipewire-pulse wireplumber pulseaudio-utils python3
+    pipewire --version
+    wireplumber --version
+    useradd -m qa
+    audio_qa=$(runuser -u qa -- mktemp -d)
+    graph_status=0
+    runuser -u qa -- python3 /source/tests/private_audio.py --out "$audio_qa" \
+      --installed-wireplumber-eq-leases --expect-wireplumber-restart -- \
+      python3 /source/tests/microphone_graph_recovery.py /usr/bin/logilux --expect-dsp-readback || graph_status=$?
+    find "$audio_qa" -maxdepth 1 -name tests.log -exec cat {} \;
+    test "$graph_status" -eq 0
+    dpkg --remove logilux
+    test ! -e /usr/bin/logilux-audio
+    test ! -e /usr/lib/ladspa/liblogilux_pipewire_dsp.so
+    test ! -e /usr/share/wireplumber/scripts/logilux/eq-leases.lua
+LOGILUX_UBUNTU_MICROPHONE_QA
+fi
+if [[ "$check" == all || "$check" == fedora:latest ]]; then
+  run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   # The minimal Fedora image excludes %doc by default; exercise our full payload.
   dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
@@ -128,7 +161,9 @@ run_check fedora:latest <<'LOGILUX_FEDORA_QA'
   test ! -e /usr/lib64/ladspa/liblogilux_pipewire_dsp.so
   test ! -e /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml
 LOGILUX_FEDORA_QA
-run_check archlinux:base <<'LOGILUX_ARCH_QA'
+fi
+if [[ "$check" == all || "$check" == archlinux:base ]]; then
+  run_check archlinux:base <<'LOGILUX_ARCH_QA'
   pacman -Syu --noconfirm --needed base-devel
   useradd -m builder
   mkdir /work
@@ -191,7 +226,7 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
     -- python3 /source/tests/microphone_policy_late_activation.py /usr/bin/logilux-audio || microphone_status=$?
   find "$audio_qa/policy-activation" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0
-  for graph_rate in 48000 32000 44100 96000; do
+  for graph_rate in 48000 32000 44100 88200 96000 176400 192000; do
     runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-alsa-$graph_rate" \
       --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_leases.py /usr/bin/logilux-audio \
       --aux --alsa --graph-rate "$graph_rate" || microphone_status=$?
@@ -199,7 +234,7 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
     test "$microphone_status" -eq 0
   done
   runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-graph" \
-    --installed-wireplumber-eq-leases -- python3 /source/tests/microphone_graph_recovery.py \
+    --installed-wireplumber-eq-leases --expect-wireplumber-restart -- python3 /source/tests/microphone_graph_recovery.py \
     /usr/bin/logilux || microphone_status=$?
   find "$audio_qa/microphone-graph" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0
@@ -230,9 +265,11 @@ run_check archlinux:base <<'LOGILUX_ARCH_QA'
   test ! -e /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf
   test ! -e /usr/share/wireplumber/scripts/logilux/eq-leases.lua
 LOGILUX_ARCH_QA
+fi
 # Successful administrator path uses an inert authenticator only in this fresh
 # container; no setuid fixture is installed on the runner or in release packages.
-run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
+if [[ "$check" == all || "$check" == appimage-admin ]]; then
+  run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
   export DEBIAN_FRONTEND=noninteractive
   source /source/scripts/ubuntu-qa-packages.sh
   refresh_ubuntu_package_index
@@ -240,3 +277,4 @@ run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
   useradd -m qa
   python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec
 LOGILUX_ADMIN_QA
+fi

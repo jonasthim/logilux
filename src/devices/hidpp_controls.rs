@@ -71,6 +71,7 @@ pub struct LightingState {
     pub zones: Vec<LightingZone>,
 }
 
+const SATURATED_CYCLE_EFFECT: u16 = 0x15;
 const WAVE_EFFECT: u16 = 0x16;
 const SOFTWARE_CLUSTERS: u8 = 1;
 
@@ -127,36 +128,34 @@ enum ModeChange {
 }
 
 impl LightingEffect {
-    pub(crate) fn hidpp_id(self) -> Option<u16> {
+    pub(crate) fn hidpp_ids(self) -> &'static [u16] {
         match self {
-            Self::Off => Some(0),
-            Self::Static => Some(1),
-            Self::Cycle => Some(3),
-            Self::Breathing => Some(10),
-            Self::Wave => Some(WAVE_EFFECT),
-            _ => None,
+            Self::Off => &[0],
+            Self::Static => &[1],
+            Self::Cycle => &[3, SATURATED_CYCLE_EFFECT],
+            Self::Breathing => &[10],
+            Self::Wave => &[WAVE_EFFECT],
+            _ => &[],
         }
     }
 }
 
 impl LightingZone {
-    fn effect_index(&self, id: u16) -> Option<u8> {
-        self.effects
+    fn resolve_effect(&self, effect: LightingEffect) -> Option<&ZoneEffect> {
+        effect
+            .hidpp_ids()
             .iter()
-            .find(|effect| effect.id == id)
-            .map(|effect| effect.index)
+            .find_map(|id| self.effects.iter().find(|candidate| candidate.id == *id))
     }
 }
 
 impl LightingState {
     pub fn supports_effect(&self, effect: LightingEffect) -> bool {
-        effect.hidpp_id().is_some_and(|id| {
-            !self.zones.is_empty()
-                && self
-                    .zones
-                    .iter()
-                    .all(|zone| zone.effect_index(id).is_some())
-        })
+        !self.zones.is_empty()
+            && self
+                .zones
+                .iter()
+                .all(|zone| zone.resolve_effect(effect).is_some())
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -648,9 +647,11 @@ impl<T: Transport> Hidpp<T> {
         } else {
             lighting.effect
         };
-        let id = effect.hidpp_id().ok_or_else(|| {
-            unavailable("This lighting effect has no implemented hardware encoder")
-        })?;
+        if effect.hidpp_ids().is_empty() {
+            return Err(unavailable(
+                "This lighting effect has no implemented hardware encoder",
+            ));
+        }
         if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
             return Err(malformed("Invalid lighting parameters"));
         }
@@ -660,14 +661,14 @@ impl<T: Transport> Hidpp<T> {
         // Preflight every zone before the first write; an absent effect must not partially apply.
         let mut commands = Vec::new();
         for zone in &info.zones {
-            let effect_index = zone.effect_index(id).ok_or_else(|| {
+            let selected = zone.resolve_effect(effect).ok_or_else(|| {
                 unavailable("Selected effect is not available on every lighting zone")
             })?;
             let mut params = vec![0; 13];
             params[0] = zone.index;
-            params[1] = effect_index;
+            params[1] = selected.index;
             let period = (lighting.period_ms as u16).to_be_bytes();
-            match id {
+            match selected.id {
                 1 => params[2..5].copy_from_slice(&lighting.dimmed_color()),
                 3 => {
                     params[7..9].copy_from_slice(&period);
@@ -678,11 +679,10 @@ impl<T: Transport> Hidpp<T> {
                     params[5..7].copy_from_slice(&period);
                     params[8] = lighting.brightness;
                 }
-                WAVE_EFFECT => {
+                SATURATED_CYCLE_EFFECT | WAVE_EFFECT => {
                     params[3] = 0xff; // Full saturation.
                     params[8..10].copy_from_slice(&period);
                     params[10] = lighting.brightness;
-                    params[11] = 0; // Cycle direction.
                 }
                 _ => {}
             }

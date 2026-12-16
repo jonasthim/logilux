@@ -2,6 +2,8 @@
 
 An open-source Logitech device manager for Linux, written in Rust.
 
+[Product website](https://logilux.thim.dev/)
+
 Logilux is an independent project. G HUB is its compatibility target; this is not an official Logitech application. **Full device and feature compatibility is still in development.** The [support matrix](docs/parity.md) distinguishes working features, physical verification and unfinished work.
 
 ![Logilux Headphones](docs/images/v0.14.0/headphones-wide.png)
@@ -10,7 +12,8 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 
 ## Available now
 
-- Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation. Catalogue results use the available window height and scroll independently of model details.
+- Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation. Catalogue results use the available window height and scroll independently of model details. Tab and Shift+Tab bring the focused model into view, and Enter opens its details.
+- Search Catalogue by USB ID, displayed type such as **Racing wheel**, or a recorded product name such as **Logitech BRIO 4K Stream Edition**.
 - When a USB ID belongs to several catalogue models, the **Device** page shows **Model unconfirmed** until Logilux can identify the model. The PRO Racing Wheel and RS50 base can be distinguished using their documented USB product names, including the Xbox RS50 in PC mode. **Open catalogue** on the device overview searches for the shared USB ID.
 - Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
@@ -22,10 +25,10 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. Extended DPI reads include all verified range pages and a DPI change preserves the current lift-off distance. An unavailable saved stage stays in the profile and offers the closest supported replacement.
 - If a paired mouse or keyboard is replaced during **Apply**, Logilux stops writing and reports the settings it already confirmed. Refresh the device before applying to the replacement.
-- The Lighting effect menu follows the options shared by all zones after a device read. Wave is available when every zone advertises the supported Wave variant. A saved effect that the current zones cannot apply stays visible until you choose a replacement.
+- The Lighting effect menu follows the options shared by all zones after a device read. Each zone can use either advertised Cycle variant. Wave requires a supported Wave variant on every zone. A saved effect that the current zones cannot apply stays visible until you choose a replacement. The draft preview shows Static, Breathing, Cycle and Wave on the device illustration. Save the profile, then choose **Apply to device** to change the hardware.
 - A failed HID++ software control change tries to restore the previous onboard mode and lighting ownership on the same connection. If Logilux asks for a reconnect, reconnect the USB receiver for paired gear or reconnect the directly connected device. If automatic reads pause, the device page keeps the last successful read. Use **Read live settings** to read the device manually. After switching Linux accounts, reconnect the receiver or directly connected device before changing software lighting control.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
-- Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its version while the headset is off. Some PRO X 2 components report only the bootloader version.
+- Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its bootloader version and hardware revision code while the headset is off. Some PRO X 2 components report only the bootloader firmware version.
 - On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
 - Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. A draft build can offer **Apply G-SHIFT draft** for a disabled, unselected onboard profile on a supported wired PRO X Superlight 2. Confirm the named mouse and profile to write, then reread the profiles to see the verified values. An unconfirmed write requires reconnecting the mouse before another attempt. The service and desktop flow have been exercised with generated devices. Physical write acceptance is still pending. [G-SHIFT write scope](docs/research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service)
@@ -34,7 +37,9 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. Stereo playback EQ keeps the bands the running sample rate can represent. Higher bands keep their saved values and take effect when the rate supports them. In the development build, playback EQ shows the reason for a route failure while it stops and releases the route.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
-- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
+- Racing wheel controls under **Gear → wheel → Device**. When the bound Linux driver grants write access, choose **Apply range** or **Apply pedal mode** to update that setting and verify the result. Each Apply keeps the other setting's draft while its driver reading stays the same. G PRO and RS50 range editing is available in the wheel's existing desktop mode. G29 and PlayStation G923 offer the pedal modes supported by their bound drivers. Use **Refresh wheel** to reread both settings. [Supported wheel drivers](docs/research/2026-12-11-wheel-driver-coverage.md) · [Pedal mode changes](docs/research/2026-12-11-wheel-pedal-modes.md)
+- Expand **Wheel inputs** on the Device page to watch steering travel and separate pedal levels. Hold a wheel button or D-pad direction to check it in the same panel. The Linux driver must expose the wheel as a readable game controller. Logilux listens while the panel samples input, so it can check the wheel with the game closed. On a wheel with combined pedals enabled, select separate axes when testing each pedal. [Wheel input checks](docs/research/2026-12-15-live-wheel-inputs.md)
+- When the wheel driver exposes centering, change **Centering spring** on the Device page and choose **Apply spring strength**. The driver confirmation names the wheel that changed. A setting of 0% disables the spring. Games can adjust it through the Linux force feedback interface. [Centering spring support](docs/research/2026-12-15-wheel-centering-spring.md)
 - Save steering range per game. Enter the range on the wheel's Device page, choose **Use range in profile**, then save the profile. Save a range for the same wheel in your desktop fallback, and enable **Apply saved steering range when active** in the game's linked profile. [Wheel profiles](docs/research/2026-12-11-wheel-range-profiles.md)
 - Record timed shortcuts in the Macro editor, edit their steps and play saved macros with cancellable Linux key-code playback. Audio output volume controls are also available.
 
@@ -42,7 +47,9 @@ Noise reduction shares its transform tables across microphone channels and
 sessions. The 48 kHz benchmark measured lower processing time with identical
 PCM output. [Processing measurements](docs/research/2026-12-13-noise-fft-performance.md).
 
-The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Complete Blue VO!CE equivalence remains open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
+The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Regression tests compare the full cleanup chain for all 12 factory presets against generated 48 kHz mono reference recordings. Physical speech and complete Blue VO!CE equivalence remain open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) · [Factory preset tests](tests/fixtures/native-cleanup-presets/README.md).
+
+Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 device identities. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -85,11 +92,16 @@ disconnect release the camera and restore its original video format at 30 fps.
 [StreamCam preview verification](docs/research/2026-12-11-streamcam-preview-hardware.md).
 
 Webcam preview skips short runs of damaged or empty buffers. The development
-build also recovers from truncated MJPEG and YUYV frames when a valid frame
-arrives within the same preview session and deadline. If the camera reconnects
-while preview is starting, refresh devices and choose **Retry preview** to open
-a new session on the current connection.
+build also skips truncated frames and MJPEG frames at an old resolution while
+waiting for a valid frame within the same session and deadline. If the camera
+reconnects while preview is starting, wait for Gear to detect it and choose
+**Retry preview** to open a new session on the current connection.
 [Preview recovery tests](docs/research/2026-12-13-camera-payload-recovery.md).
+
+If the camera disconnects during preview, reconnect it and start preview
+again. The development build releases its preview buffers when the old
+capture device disappears.
+[Disconnect recovery tests](docs/research/2026-12-15-camera-preview-disconnect.md).
 
 Headphones combines independent playback EQ and supported onboard hardware EQ.
 Its [native controls](docs/research/2026-12-09-headphones-ui-acceptance.md),
@@ -120,7 +132,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.47.0 download verification](docs/research/2026-12-15-0.47.0-release-acceptance.md#stable-publication-and-downloads)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.59.0 download verification](docs/research/2026-12-16-0.59.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -195,9 +207,16 @@ installer keeps existing LADSPA search paths and gives a native
 Logilux package precedence. In the AppImage, open **Settings → Direct
 audio setup → Set up direct audio** to install the same component for
 your account. Settings identifies staged audio files that need an update
-to match this AppImage. **Update direct audio setup** replaces those files
-and **Remove setup** removes them. Sign out and back in to load the
-change. If Settings reports a different system-installed audio policy,
+to match this AppImage. **Update direct audio setup** replaces those files.
+When they match, choose **Restart audio session…** to reload the user
+configuration and restart PipeWire and WirePlumber, including PipeWire’s
+PulseAudio service if it is running. Close calls and recordings before
+confirming. Logilux waits for the previous audio devices and checks the
+default input and output. If a device is missing or the default selection
+changed, Logilux directs you to sound settings. The next effect start checks
+whether it can use your regular device. Sign out and back in if your desktop cannot
+reload the component this way. **Remove setup** removes the files and takes
+effect after signing out and back in. If Settings reports a different system-installed audio policy,
 install a native Logilux package that matches the AppImage before signing
 out. The native policy takes precedence in the standard setup, even after
 the AppImage audio files have been updated.
@@ -211,6 +230,9 @@ validation errors, revision conflicts and service failures keep the draft open.
 A save is confirmed only when its returned content and next revision match the
 submitted profile. Missing or altered confirmations keep the edits open.
 If newer edits arrive during the save, those edits also remain open.
+**Save profile**, Ctrl+S and **Save and switch** accept one save while
+automatic device settings are being read. The save runs as soon as the
+read finishes.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity
@@ -239,6 +261,8 @@ fallback for unlinked apps. **Persistent profile** takes priority over
 application links. Keep each link unique. Ambiguous links and unavailable
 detection use the fallback. The path under `/proc/<pid>/exe` identifies the
 executable after any launcher or symlink.
+On KDE Wayland, if the focused process exits before the next focus event,
+Logilux uses the fallback until KWin reports the new window.
 Use **Apply to device** to send saved hardware settings. For HID++ devices the
 service checks the current connection before writing, and the result lists which
 settings passed readback. If a hardware request times out, Logilux can try the
@@ -335,6 +359,8 @@ On the PRO X 2 **Microphone** page, **Receiver microphone** shows the USB
 receiver's input gain and mute status. Set **Input gain** and choose
 **Apply input gain**, or use **Mute input** and **Unmute input**. These changes
 take effect across apps using that receiver and work without a profile.
+If a background device read is running, the adjustment waits for that read
+before Logilux checks the receiver and applies the change.
 If another app changes the level or the receiver reconnects, use
 **Refresh microphone levels** before applying a change.
 [Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
@@ -343,36 +369,59 @@ On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux
 WirePlumber component loaded, compatible PipeWire inputs run EQ, signal cleanup
 and character voices on the microphone already selected in your apps.
-Logilux supports 32, 44.1, 48, and 96 kHz graphs. The development build
+The development build can also keep your regular microphone on PipeWire
+1.6.0–1.6.8 when the loaded Logilux component confirms the active effects.
+If the page asks you to load the audio component after an update, follow
+that prompt before starting the microphone again.
+If the page reports **Logilux Microphone** as the output, select that input
+in the app where you record or call.
+The development build supports 16, 22.05, 24, 32, 44.1, 48, 88.2, 96,
+176.4, and 192 kHz graphs. It
 uses the live PipeWire graph rate to check whether effects can run on your
-usual microphone, even when the device advertises a different rate. Stereo cleanup
-links the gate, compressor and limiter across both channels. If the current audio session still has an older WirePlumber
-component, stereo effects use the virtual input until the session loads the
-updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
+usual microphone, even when the device advertises a different rate. Stereo
+cleanup links the gate, compressor and limiter across both channels. The
+development build also links the de-popper and de-esser across channels.
+[Stereo band cleanup measurements](docs/research/2026-12-15-linked-stereo-band-cleanup.md).
+If the current audio session still has an older WirePlumber component,
+effects on a stereo source use the mono virtual input until the session
+loads the updated component. [Stereo microphone measurements](docs/research/2026-12-13-linked-stereo-microphone.md).
+The development build reduces CPU work when resampling stereo microphone
+effects. [Stereo conversion measurements](docs/research/2026-12-15-microphone-source-rates.md#stereo-conversion-callback-cost).
+On 88.2 to 192 kHz graphs, the development converter keeps more of the
+microphone signal near the top of the audible band.
+[High-rate conversion measurements](docs/research/2026-12-15-microphone-source-rates.md#upper-passband-on-fast-graphs).
 **Waiting for audio** means the effects are ready. Start recording on your
 usual microphone. When the page says **Microphone effects are active on your
 selected input**, PipeWire has an active recording link and Logilux has
-verified the effects graph. **Activity unknown** appears while Logilux checks
-the running graph and recording connection. If PipeWire rebuilds the graph,
-Logilux tries to restore the applied effects on the same input, even while
-you are between calls or recordings. The development build retries during
-brief graph changes. Stop cancels recovery. If the graph remains unavailable,
+verified the effects graph. With the current audio component, the level meter
+shows the peak of the signal sent to apps during recording, including when
+effects are bypassed. The meter refreshes about four times a second while the
+Microphone page is visible and processing is running. It uses the existing
+recording path. **Activity unknown** appears while Logilux checks
+the running graph and recording connection. If PipeWire rebuilds the graph
+or WirePlumber restarts while the PipeWire session stays open, Logilux tries
+to restore the applied effects on the same input. It can recover between calls
+and while recording. The development build checks the running rate before
+reattaching effects. Stop cancels recovery. If the graph remains unavailable,
 Logilux reports the error and offers Start again. After reconnecting a disconnected microphone, choose **Start
 microphone** to apply effects to the new connection. Use **System default**
 if your headset is already the default input. **Bypassed** means apps receive
 the dry signal. In the development build, turning off every Blue VO!CE stage
 and setting Character to **Off** also passes the original samples through on
 the direct microphone at any supported graph rate. After picking a different character voice, use
-**Save profile**, then **Restart microphone**. The calling app’s output can
-stay on its existing playback device.
+**Save profile**, then **Restart microphone**. While processing is running,
+the Character tab shows the effect applied to the microphone. This line
+keeps showing the current effect as you edit and save the next choice.
+The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
 the PipeWire filters.
 
 In the development AppImage, if processing starts on **Logilux Microphone**
 because direct audio is unavailable, choose **Open direct audio setup** on the
-Microphone page. Run setup in Settings, sign out and back in, then start
-microphone processing again. The virtual input remains available during setup.
+Microphone page. Run setup in Settings and reload the audio session before
+starting microphone processing again. The virtual input remains available
+during setup.
 
 [Direct character voice verification](docs/research/2026-12-12-direct-character-voices.md) ·
 [Dilla mic test with the regular input and output](docs/research/2026-12-13-0.35.0-release-acceptance.md#dilla-with-its-regular-input-and-output)
@@ -380,8 +429,9 @@ microphone processing again. The virtual input remains available during setup.
 On a native installation, choose **Restart audio session…** when Logilux
 reports that direct audio was unavailable. Close calls and recordings first.
 Confirming reloads WirePlumber's installed policy and may briefly interrupt
-playback. On desktops without a systemd user WirePlumber service, sign out and
-back in to load it. If Logilux was using its virtual route, choose **Stop
+playback. Logilux checks whether the previous devices returned and whether
+the default input or output changed. On desktops without a systemd user WirePlumber
+service, sign out and back in to load it. If Logilux was using its virtual route, choose **Stop
 microphone**, then **Start microphone** to check for direct audio again. Select your usual microphone in the calling
 or recording app. When the title bar shows **Virtual mic**, select **Logilux
 Microphone** in that app to hear the processed signal. If more than one Logilux policy advertises the same direct audio effect, the
@@ -417,9 +467,16 @@ An audio session can keep an older WirePlumber policy after Logilux updates.
 
 **Automatic input** selects a single compatible PipeWire input associated with
 the current USB headset or microphone. When none or several match, choose an
-input in the list. You can choose a different microphone explicitly, and
-return to **Automatic input** at any time. While processing runs, automatic
-selection keeps the active input. [Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
+input in the list. A manual choice applies to that device page and remains
+available when you return to it while the input is connected. If PipeWire
+replaces that input, choose it again before starting or restarting processing.
+Choose **Automatic input** to use the current USB device association.
+While processing runs, automatic selection stays with its USB device. If its
+input reconnects, **Restart microphone** uses the freshly verified input.
+If the service has already stopped processing, choose **Start microphone**.
+Opening another device shows that device’s input. Choose **Restart microphone**
+to switch processing to it.
+[Microphone input verification](docs/research/2026-12-11-associated-microphone-input.md)
 
 If Logilux reports an old microphone still active on PipeWire 1.6.2, sign out
 of the desktop session and sign back in. Logilux can then clear the stale FIFO.
@@ -445,31 +502,50 @@ to process. If the page says the direct audio component is not loaded, sign
 out and back in after installing, updating or setting it up, then start EQ
 again to use the regular output.
 In the development AppImage, **Open direct audio setup** takes you to the
-setup card in Settings while the current EQ session continues.
+setup card in Settings while the current EQ session continues. Use **Restart
+audio session…** once the files match, then start EQ again.
 If WirePlumber restarts during direct stereo playback, Logilux tries to
 restore the last applied curve on the same output. **Stop EQ** cancels the
-attempt. A disconnected output requires starting EQ on the new connection.
+attempt. If your headset reconnects and the output changes, stop the old EQ
+session and choose **Start EQ** on the current output. A queued Start checks
+that the selected output is still the one shown when you clicked.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
-reports the timeout.
+reports the timeout. After the route closes, use **Start EQ** to try again.
+If cleanup still needs attention, use **Stop EQ** to retry it. When a direct
+output is suspended, Logilux temporarily wakes it with silence so it can
+verify that the previous EQ graph has been removed.
 For multichannel media, choose **5.1 surround** or **7.1 surround** beside
 the curve, save the profile, then Stop and Start EQ if playback is already
 running. Select the corresponding channel layout in your media or game
-settings. Starting in 0.23.0, Logilux can process a matching 48 kHz surround
-stream already playing through the selected headset when you start EQ.
-On compatible PipeWire and WirePlumber, that stream keeps its current output.
-When the app or game needs to discover a multichannel device, start EQ before
-playing and select **Logilux Headphones**. Logilux sends the binaural mix to
-the headset's stereo output. Logilux waits for PipeWire to confirm direct surround on the selected
-output. If the check times out, Logilux can offer the virtual output after
-confirming that the direct route closed.
+settings. On compatible PipeWire and WirePlumber versions, the development
+build starts EQ on the selected headset and waits if the app has yet to open
+a matching surround stream. Start playback through your regular headset.
+The development build supports direct
+surround on 44.1, 48, 88.2, 96, 176.4 and 192 kHz PipeWire graphs. If the
+graph switches between these rates while a matching stream stays on the
+headset, Logilux rechecks it and restores the last applied curve.
+The development build accepts 5.1 streams with either side or rear surround
+channels, including explicit 5.1 side-channel playback through Wine.
+When the app or game needs to discover a multichannel device, enable
+**Use Logilux Headphones** before starting EQ. Then select **Logilux Headphones**
+in that app. Logilux sends the binaural mix to the headset's stereo output.
+If direct setup is unavailable, Logilux can also start the virtual output
+after confirming that any attempted direct route closed.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. While using the regular headset output for surround, keep
 compatible audio playing through it when you choose **Update EQ**. If the stream
-ends or changes outputs, the last confirmed curve stays active for the next
-matching stream. The running profile/revision stays visible, and **Stop EQ**
-remains in the header across navigation and pending startup. Stop before choosing
+ends or changes outputs, Headphones shows **Waiting for a matching surround
+stream**. Stereo streams keep their normal routing while Logilux waits.
+The last confirmed curve resumes when a matching stream returns. If the
+headset output disconnects, Logilux closes its surround route once release is
+verified. Reconnect the headset and choose **Start EQ**.
+If WirePlumber restarts during direct 5.1 or 7.1 playback, Logilux reconnects
+to the same output when the policy and matching stream return during recovery.
+If the stream moves during **Update EQ**, the saved edit stays available to
+apply again after the stream returns. Save remains available while waiting. **Stop EQ** remains in the header across
+navigation and pending startup. Stop before choosing
 a different running owner or output. System defaults are not changed. Outputs
 are associated through ALSA card metadata and the physical USB path, not their
 names. An unavailable or unsupported profile stays explicit; use a stereo output
@@ -526,7 +602,10 @@ additional. See the [preset notes](assets/bluevoice/README.md).
 
 Failed device reads and observed reconnects retire cached hardware values and verified badges. Saved preferences and unsaved edits stay intact. Read the device again to restore its observation; ordinary snapshot polling does not renew the read time. An empty camera reply shows **Camera returned no controls** with a retry.
 
-![Camera read recovery](docs/images/v0.8.4/camera-read-failed-940.png)
+Image shows a failed control read beside **Retry camera read**. You can keep a
+running preview open while retrying the controls.
+
+![A synthetic camera with live preview and a control read error](docs/images/camera-read-error.png)
 
 Logitech USB webcams are discovered through Linux video interfaces as well as HID.
 This includes the catalogue's BRIO 4K Stream Edition (`046d:086b`), even when it
@@ -545,6 +624,12 @@ defaults** adjusts controls with a readable baseline so Discard can restore them
 If a mode would change a manual setting whose current value is unreadable,
 Image asks you to refresh that setting before changing the mode.
 
+After an unconfirmed camera mode change, choose **Retry camera read** before
+using **Discard**. If the camera returns all previously stable writable values
+after the mode is restored, Discard completes. If a value still differs or the
+original values could not be verified, Logilux keeps the draft and reports the
+incomplete restoration.
+
 Supported BRIO webcams that report the expected Logitech extension show
 **Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
 The setting follows the same live edit and Discard workflow as other camera
@@ -553,7 +638,11 @@ controls. Physical verification of this control is pending.
 **Image → Image processing** shows wide dynamic range, image stabilization and
 sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
-workflow. Availability depends on the camera and its Linux driver.
+workflow. Switches show **On** or **Off**, and long control names wrap at
+narrow widths. Availability depends on the camera and its Linux driver.
+Starting in 0.58.0, **Image stabilization** is available for a StreamCam
+with the matching Logitech extension. Discard restores the switch and any
+zoom change the camera reported during the edit.
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
@@ -566,10 +655,16 @@ Frames stay in memory; preview does not record or save images. Navigation and
 preview subscription are synchronized, so a delayed start cannot authorize
 capture during a page change. Leaving Image,
 disconnecting the selected device, minimizing with the title-bar button or closing
-the window stops preview. A reported hidden/minimized viewport also stops it;
+the window stops preview. A confirmed camera reconnect clears the old preview
+and offers **Retry preview**, including when Gear still shows the same camera.
+The development service can detect that the USB connection changed while
+frames arrive, even when the camera controls are unavailable.
+A reported hidden/minimized viewport also stops it;
 compositor visibility reporting varies. An error clears the old image and offers
-**Retry preview**. If the camera is busy, close the other app using it and
-retry. Automatic camera modes
+**Retry preview**. If Logilux reports that the camera is busy when opening it
+or starting capture, close the other app using it and choose **Retry preview**.
+Press Enter or Space when the preview control has focus to retry or stop capture.
+Automatic camera modes
 can make manual controls inactive. Turn the automatic mode off and its confirmed
 readback unlocks manual controls; Save/Apply is not needed for this preview.
 
@@ -597,10 +692,11 @@ and [service acceptance](docs/research/2026-12-09-camera-preview-service-accepta
 A physical StreamCam restored its 15 fps baseline after Stop or a client
 close. [Physical interval check](docs/research/2026-12-13-0.40.0-release-acceptance.md#physical-streamcam-preview-interval).
 
-Macro Save and Ctrl+S wait for pending operations. Clean drafts do not issue a
-write. Discard waits while operations are pending, so it cannot restore an old
-base underneath a save. A macro is marked saved only after its content and next revision are
-confirmed; failures and newer edits remain open.
+**Save macro** and Ctrl+S can queue one save behind an automatic device
+settings read.
+Discard waits for pending operations so it uses the latest saved version.
+A macro is marked saved after the service confirms its content and next
+revision. Failures and newer edits leave the draft open.
 
 Logilux ships its own active-desktop-session access policy for Logitech HID and
 camera controls and uinput macro playback. Solaar is not required. AppImage users
@@ -660,8 +756,9 @@ the macro editor and save it.
 Open **Assignments → Button macro** on a supported device. Select a button that supports temporary software reporting and a saved
 macro supported by your desktop session. Choose
 **Read trigger button**, then **Arm button macro**. Use **Stop macro** in the
-title bar or **Restore button** in Assignments to stop and restore it. If
-restoration fails, choose **Retry restore** after resolving the device issue.
+title bar or **Restore button** in Assignments to stop and restore it. During
+an automatic device read, Logilux queues the restore. If restoration fails,
+choose **Retry restore** after resolving the device issue.
 
 The same session can be started and stopped from the CLI.
 
@@ -704,14 +801,24 @@ after another profile takes over.
 Imported and duplicated profiles keep their saved button choices with
 automatic arming off. [Profile button macro verification](docs/research/2026-12-12-profile-button-macros.md).
 
-Device changes wake discovery through processed udev USB, HID and video events.
+Gear updates automatically when you connect or disconnect a device. Use
+**Refresh** if you want to check again. Device changes wake discovery through
+processed udev USB, HID and video events.
 Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
-unavailable or an event is missed. Supported camera, PRO X2 and HID++ controls
+unavailable or an event is missed. If the event socket fails, Logilux reconnects
+in the background and refreshes the device list before accepting adjustments.
+[Device-event recovery checks](docs/research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+Supported camera, PRO X2 and HID++ controls
 read automatically on connection/reconnection and refresh every30seconds while
 the app is open. The selected device goes first; reads run one at a time after
-pending user actions. Failures retry after2s and5s, then wait for a manual
-**Refresh**. Read failures remain visible on the device page. Saved preferences
+pending user actions. When the PRO X 2 USB receiver confirms the headset is
+offline, the device page shows its status and checks again every 30 seconds.
+Power the headset on to resume automatic readings. Ordinary read failures
+retry after two and five seconds before waiting for a manual **Refresh**.
+If **Refresh headset** confirms the headset is offline, it resumes checking
+in the background.
+Read failures remain visible on the device page. Saved preferences
 and unsaved drafts are retained. Automatic reads start no microphone or camera
 stream and apply no settings. Catalogue-only devices without a read adapter are
 not repeatedly probed.
@@ -725,11 +832,15 @@ service automatically. Reserved microphone, playback, macro, camera and
 receiver mixer operations can hold an upgrade. Unknown legacy activity also
 shows **Restart service · stops active work**. The notice identifies the
 older version and lists the specific work it still holds. Restart when you
-are ready to end those sessions. The development app handles earlier queued
-commands before issuing the restart to the service you reviewed. Gear shows
+are ready to end those sessions. If work starts during an automatic upgrade
+and the old service refuses to stop, the development app checks its status
+again to show the current work and restart action. The development app handles
+earlier queued commands before issuing the restart to the service you reviewed. Gear shows
 any required device access setup after the upgrade. A newer service asks you
 to reopen the newer app.
 The app checks both package and protocol versions before using the service.
+The development service makes its socket visible after its private permissions
+are set, so a connection arriving during startup can wait for it to be ready.
 Interrupted upgrade transactions restore the old listener on the next launch.
 AppImages launch their daemon through the original AppImage, giving it a separate
 extraction lifetime. If startup times out after the replacement has opened its
@@ -750,7 +861,7 @@ session running.
 
 State defaults to `$XDG_STATE_HOME/logilux` or `~/.local/state/logilux`. It must be owned by you and mode0700. Use `--state-dir /absolute/private/directory` to isolate development state. SQLite revisions protect against stale saves. The saved-data limit is 8 MiB total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected saves preserve previous data.
 
-The current source uses database and profile schema 11 and service protocol 30. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current source uses database and profile schema 11 and service protocol 33. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -829,7 +940,9 @@ including Stop for running macros. The CLI equivalent is
 In the development build, **Device → Check for updates** offers an install
 button when fwupd supplies a supported upgrade for a direct Logitech USB
 device. Review the installed and target versions and choose **Confirm firmware
-update**. Automatic device reads pause while the confirmation is visible.
+update**. You can open the review during an automatic device read. That read
+finishes before confirmation becomes available, and new automatic reads wait
+while the confirmation is visible.
 Keep the device connected and follow any system prompts. Logilux
 shows the operation in the title bar and verifies the installed version after
 updating. If fwupd stages the upgrade or the device reconnects, run **Check for
@@ -850,7 +963,15 @@ Physical firmware installation and recovery still require hardware acceptance.
 
 Discovery and live reads do not apply settings. Reading a headset still needs hidraw write access to transmit getter requests.
 
-To uninstall, close the GUI, run `logilux stop`, disable `logilux.service` if you enabled it, then run `sh scripts/install-user.sh --uninstall`. This removes the installer’s audio component and environment link. User data and shared portable device-access policy are preserved. Native package removal removes its own policy files; it does not unload the shared uinput module.
+To uninstall a portable user installation, close the GUI, run `logilux stop`,
+disable `logilux.service` if you enabled it, then run
+`sh scripts/install-user.sh --uninstall`. This removes the installer’s audio
+component and environment link and preserves user data and shared portable
+device-access policy.
+
+Native package removal removes its device-access files and stops its ownership
+socket. The shared uinput module stays loaded. A USB device can keep its current
+access permissions until it is reconnected. [Native device-access verification](docs/research/2026-12-16-device-access-live-seat.md).
 
 ## Contributing
 
@@ -865,5 +986,7 @@ cargo test --release --locked --test highpass --test native_limiter --test nativ
 
 Three additional PipeWire tests are opt-in and use synthetic sources only. No vendor executable, installer, UI bundle, encrypted depot, private research workspace or vendor artwork is distributed. Numerical preset/measurement data includes provenance. GPL-3.0-or-later; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Settings also offers **Repair device access** to reapply an installed policy
-after deferred activation, with explicit administrator authentication.
+Gear checks the installed policy on **Refresh**. Gear and Settings also
+recheck when you return to them or refocus Logilux. Settings offers
+**Repair device access** to reapply an installed policy after deferred
+activation, with explicit administrator authentication.

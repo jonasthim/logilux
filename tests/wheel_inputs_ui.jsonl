@@ -1,0 +1,24 @@
+{"action":"route","query":"g29 device"}
+{"action":"assert_text","contains":["Wheel inputs"],"absent":["Accelerator","Clutch"]}
+{"action":"assert_ops","sequence":[],"counts":{"WheelAxes":0}}
+{"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
+{"action":"assert_text","contains":["Steering","50%","Accelerator","Brake","56%","Clutch"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-inputs-live.png"}
+{"action":"fixture","settle_seconds":0.5,"values":{"wheel_input_fixture":{"qa-steering_wheel":{"pedals":"Separate","axes":[{"axis":"Steering","percent":75},{"axis":"Accelerator","percent":0},{"axis":"Brake","percent":86},{"axis":"Clutch","percent":0}],"buttons":[{"Number":2},"Left"]},"qa-g920":{"pedals":"Separate","axes":[{"axis":"Steering","percent":47}]}}}}
+{"action":"assert_text","contains":["Steering","75%","Brake","86%"],"timeout_seconds":5}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
+{"action":"assert_text","contains":["Wheel buttons","Button 2","D-pad left"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-buttons-held.png"}
+{"action":"fixture","settle_seconds":0.5,"values":{"wheel_input_fixture":{"qa-steering_wheel":{"pedals":"Combined","axes":[{"axis":"Steering","percent":75}],"buttons":[]},"qa-g920":{"pedals":"Separate","axes":[{"axis":"Steering","percent":47}]}},"wheels":{"qa-steering_wheel":{"range_degrees":540,"pedal_mode":"accelerator_brake"},"qa-g920":{"range_degrees":900,"pedal_mode":null}}}}
+{"action":"assert_text","contains":["Switch to separate pedals","75%","Hold a button or D-pad direction"],"absent":["86%","Clutch","Button 2","D-pad left"],"timeout_seconds":5}
+{"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
+{"action":"assert_ops","sequence":["WheelAxes","WheelAxes"],"counts":{"AdjustWheel":0,"ApplyDevice":0,"SaveProfile":0},"quiet_ops":["WheelAxes"],"quiet_for":0.8}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["Wheel inputs"],"absent":["75%","86%"]}
+{"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
+{"action":"assert_text","contains":["Steering","47%"],"absent":["75%","86%"],"timeout_seconds":5}
+{"action":"click_text","text":"All gear","hold_before_release":0.08}
+{"action":"assert_text","contains":["Your gear"],"absent":["Wheel inputs"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["WheelAxes"],"counts":{"AdjustWheel":0,"ApplyDevice":0,"SaveProfile":0},"quiet_ops":["WheelAxes"],"quiet_for":0.8}
+{"action":"quit"}

@@ -90,6 +90,11 @@ Verification checks the commit and both executable checksums before running
 the fixtures. A second download failure or a verification failure fails the
 job.
 
+The private Wayland clipboard check waits for the enabled **Import profile**
+button after an automatic device read. It identifies the button by its
+visible label and accent, then verifies that the import reaches the service
+exactly once.
+
 Camera packet and generated-image decoder checks run without opening hardware:
 
 ```sh
@@ -202,14 +207,30 @@ python3 tests/private_audio.py --out target/private-native-helper -- cargo test 
 python3 tests/private_audio.py --out target/private-voice -- cargo test --locked --test voice_route -- --ignored --test-threads=1 --skip service_applies_saved_microphone_profiles_on_the_original_input
 python3 tests/private_audio.py --out target/private-playback-server -- cargo test --locked --no-default-features --lib playback::server::tests::private_pipe_sink -- --ignored --test-threads=1
 python3 tests/private_audio.py --out target/private-playback-factory -- cargo test --locked --no-default-features --lib playback::route::tests::private_factory -- --ignored --test-threads=1
-python3 tests/private_audio.py --out target/private-playback -- cargo test --locked --no-default-features --test playback_route -- --ignored --test-threads=1 --nocapture
-python3 tests/private_audio.py --out target/private-playback-service -- cargo test --locked --no-default-features --test playback_service -- --ignored --test-threads=1
+python3 tests/private_audio.py --out target/private-playback -- \
+  cargo test --locked --no-default-features --test playback_route -- \
+  --ignored --test-threads=1 --nocapture \
+  --skip direct_eq_stops_on_output_replacement_and_allows_explicit_retry
+python3 tests/private_audio.py --out target/private-playback-service -- \
+  cargo test --release --locked --no-default-features --test playback_service -- \
+  --ignored --test-threads=1 --skip direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper \
+  --skip direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart \
+  --skip service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output \
+  --skip saved_surround_formats_use_existing_multichannel_streams_and_update_live \
+  --skip embedded_audio_service_entry
 ```
+
+The playback service suite measures continuous surround audio at a forced
+server quantum. The optimized Rust build keeps up with the PCM stream.
 
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
+The service test includes generated mono and stereo inputs at 16, 22.05,
+24, 88.2, 176.4 and 192 kHz. The Arch package workflow runs the character
+voices on the original ALSA PipeWire input with 88.2, 176.4 and 192 kHz
+graphs in addition to the earlier rates.
 The separate fixtures check which fallback reason survives Stop when the
-policy is missing or the graph rate is unsupported.
+policy is missing or the graph runs at an unsupported rate such as 12 kHz.
 Use your build output directory for `audio_build` if it differs from `target/debug`.
 
 ```sh
@@ -222,6 +243,45 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
 ```
 
 [Direct microphone source and graph rate checks](docs/research/2026-12-15-microphone-source-rates.md).
+
+The Arch package checks also restart an owned WirePlumber process during
+an active recording and verify that the last applied effects return. To run
+the same scenario with a built application and helper, enable
+`--expect-wireplumber-restart` on the private audio runner.
+
+```sh
+cargo build --locked --bins
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-microphone-graph --wireplumber-eq-leases \
+  --expect-wireplumber-restart -- python3 tests/microphone_graph_recovery.py "$audio_build/logilux"
+```
+
+The direct microphone desktop fixture checks that the meter follows live
+status and that the faster requests stop outside the page and after Stop. A
+meter request advances the fixture's generated sample, and subsequent full
+refreshes see the same value. A desktop unit test checks that the meter reply
+updates the live display data without completing an unrelated request.
+
+```sh
+QA_MODE=in_place_microphone LOGILUX_UI_OUT="$PWD/target/in-place-microphone-x11" \
+  python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
+QA_MODE=in_place_microphone LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/in-place-microphone-wayland" \
+  python3 tests/native_ui.py < tests/in_place_microphone_ui.jsonl
+```
+
+Use the same module and policy for direct Playback EQ. These two fixtures
+check output replacement and cleanup after interruption of the EQ helper.
+
+```sh
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-playback-direct --wireplumber-eq-leases -- \
+  cargo test --locked --test playback_route \
+  direct_eq_stops_on_output_replacement_and_allows_explicit_retry -- --ignored --exact
+LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
+  --out target/private-playback-detach --wireplumber-eq-leases -- \
+  cargo test --locked --test playback_service \
+  direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper -- --ignored --exact
+```
 
 The native-source suite also changes only its owned server's quantum to1024,
 2048 and4096 frames and verifies recorded amplitude. Package CI runs all six
@@ -290,10 +350,15 @@ LADSPA_PATH="$audio_build" python3 tests/private_audio.py \
   "$audio_build/logilux" --check-idle-upgrade
 ```
 
-The fixture checks the default profile values against the earlier build. Use
+The fixture checks the default profile values against the earlier build.
+During idle replacement it launches eight clients together and checks that
+they read the same saved profile from the same successor process. Use
 `--expected-profile-schema NEW` to allow a specific schema number change.
-The fixture keeps every other saved value and verifies the unchanged recorder
-and routes. See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
+The fixture replaces the older app and audio helper at the same private
+installation path while the recorder runs. It verifies the old daemon's
+deleted executable, continued processing until explicit Stop, and takeover by
+the new executable while keeping the recorder, routes and other saved values.
+See the [package upgrade verification](docs/research/2026-12-15-release-upgrade-ci.md).
 
 ## Keep documentation current
 
@@ -304,16 +369,29 @@ limits. Document new releases in a new versioned note; published notes remain a
 record of that release. A docs-only follow-up is not the normal completion path.
 
 Release packaging and publishing are described in [the release guide](docs/releases/README.md).
+The release workflow reports each distro and the AppImage administrator test
+as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
 job installs the compiler, CMake, NASM and development headers. The desktop,
-device, audio and camera workflow jobs install the runtime libraries and
+device, audio, settings and camera jobs install the runtime libraries and
 fixture tools, then verify the source revision and both executable checksums
-after downloading the build artifact.
+after downloading the build artifact. Audio and profile editing run in
+parallel with device settings and application profiles. The `linux` check
+requires both jobs to pass.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
+If a device disappears while an automatic read is queued, the fixture returns
+the same disconnection error as the service. Preview recovery still checks that
+unplugging closes the stream and shows the disconnected state.
 For a manual camera or assignment read, set `expect_read` on the fixture click.
 The harness waits for the matching request and can retry a missed click. Keep
 the scenario's exact request counts so duplicate reads still fail the test.
+
+When an IPC reply is deliberately held, locate buttons before the hold with
+`locate_text` and use `click_last_text_target` while the reply is pending.
+To verify pending text, use `capture` before `release` and
+`assert_capture_text` afterward. Keep the request and write assertions so
+a slow text recognition run cannot consume the app's reply deadline.
 
 For Headphones, build the desktop binary and run the checked-in
 scenario after installing those QA tools:
@@ -356,6 +434,8 @@ different graph and a replaced sink. The lease fixture installs the same
 separate WirePlumber component as the native packages, using private data
 and configuration directories. It checks Start, Stop, duplicate Start,
 forced helper termination and removal of the selected sink.
+The fixture feeds each playback sink continuously until shutdown so the
+selected stream stays available through clock changes on slower runners.
 
 ```sh
 cargo build --release --locked --no-default-features --example pipewire_policy_client
@@ -389,6 +469,23 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
 ```
 
+The direct surround release checks replace WirePlumber separately for each
+saved layout. They verify the original stream and its applied gain when the
+policy returns. Use a fresh private session for each layout.
+
+```sh
+(
+  set -e
+  cargo build --locked --release -p logilux-pipewire-dsp
+  for layout in 51 71; do
+    LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+      --out "target/in-place-surround-$layout" --wireplumber-eq-leases --expect-wireplumber-restart -- \
+      cargo test --locked --no-default-features --test playback_service -- --ignored --exact \
+      "direct_surround_${layout}_recovers_the_last_applied_curve_after_policy_restart"
+  done
+)
+```
+
 For microphone effects, the private fixture keeps one recording stream
 connected during Start, a Blue VO!CE gain change, a switch to the Robot
 character voice, helper failure and WirePlumber restart. It measures the
@@ -401,7 +498,10 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
 ```
 
 Pass `--aux` after the helper path to exercise the one-channel AUX0 profile
-reported by the PRO X 2 receiver.
+reported by the PRO X 2 receiver. To use the PipeWire ALSA PCM with tones
+generated at the graph clock, omit `--expect-wireplumber-restart` and pass
+`--alsa --aux --graph-rate 192000` after the helper path.
+[ALSA measurement evidence](docs/research/2026-12-15-microphone-source-rates.md#alsa-measurement-stimulus).
 
 #### Microphone endpoint recovery
 
@@ -426,6 +526,23 @@ LOGILUX_UI_OUT="$PWD/target/profile-switch-ui" python3 tests/native_ui.py < targ
 ```
 
 This checks private synthetic profiles and writes screenshots under `target/`.
+
+The profile save fixture holds an automatic camera read while saving an EQ
+draft. It uses the dock button, Ctrl+S and the disconnected-device card, and
+checks the requested curve and revision after each write. Install Weston for
+the Wayland run.
+
+```sh
+LOGILUX_UI_BINARY="$PWD/target/release/logilux" LOGILUX_UI_OUT="$PWD/target/profile-save-background-x11" \
+  python3 tests/native_ui.py < tests/profile_save_background_ui.jsonl
+LOGILUX_UI_BACKEND=wayland LOGILUX_UI_BINARY="$PWD/target/release/logilux" \
+  LOGILUX_UI_OUT="$PWD/target/profile-save-background-wayland" \
+  python3 tests/native_ui.py < tests/profile_save_background_ui.jsonl
+```
+
+For the macro editor, use `tests/macro_save_background_ui.jsonl` with the same
+commands and dedicated output directories. It checks the stored repeat mode
+and replays the save inputs while the read is held to check deduplication.
 
 The macro recording fixture sends synthetic keyboard events to a private
 window. It checks cancel, a modifier chord, timed steps and the exact saved
@@ -669,8 +786,9 @@ QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python
 ```
 
 The Lighting fixtures use two synthetic zones. Run with `QA_LIGHTING_WAVE=1`
-to test saving an advertised Wave, or use the mixed-zone fixture to check
-that an unavailable saved Wave stays visible. Repeat both commands with
+to verify that the same Cycle control saves across two different advertised
+Cycle variants, then save Wave. The second fixture checks that an unavailable
+saved Wave stays visible. Repeat both desktop commands with
 `LOGILUX_UI_BACKEND=wayland` for Wayland.
 
 ```bash
@@ -697,7 +815,9 @@ Run the draft fixture on X11 and Wayland. The Wayland command uses format 7
 to check both button tables at their newer sector offsets. The fixture moves
 the trigger to another normal slot, switches layers using Tab and Enter,
 changes an alternate action, and compares
-the complete exported backup with an independently recalculated checksum.
+the complete exported backup with an independently recalculated checksum. It
+confirms both manual reads reached the private service and checks that Discard
+and re-reading each clear the draft.
 
 ```bash
 QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 python3 tests/native_ui.py < tests/onboard_shift_draft_ui.jsonl
@@ -722,6 +842,8 @@ input list to reflect each synthetic inventory change before selecting a source.
 cargo test --locked --lib capture_association_tests
 LOGILUX_UI_OUT="$PWD/target/associated-microphone-x11" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/associated-microphone-wayland" python3 tests/native_ui.py < tests/associated_microphone_ui.jsonl
+QA_MODE=microphone_device_scope LOGILUX_UI_OUT="$PWD/target/microphone-device-scope-x11" python3 tests/native_ui.py < tests/microphone_device_scope_ui.jsonl
+QA_MODE=microphone_device_scope LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/microphone-device-scope-wayland" python3 tests/native_ui.py < tests/microphone_device_scope_ui.jsonl
 ```
 
 ### Microphone release handoff
@@ -790,6 +912,12 @@ For the microphone route, substitute
 `service::tests::linked_microphone_changes_processing_without_replacing_capture_or_source`
 as the exact test name. This measures a generated voice-band tone and
 verifies that both native helpers and the virtual source stay connected.
+If the level fails to converge, the test log shows the expected RMS and
+the most recent full 125 ms capture windows after the profile selection.
+Each window records RMS, peak and the longest quiet run. Compare those
+with the service's reported peak to distinguish silent spans from a
+continuous signal at the wrong gain.
+[Release fixture evidence](docs/research/2026-12-15-linked-microphone-release-diagnostics.md).
 
 To check the desktop picker with installed-app fixtures, run:
 
@@ -1086,8 +1214,12 @@ versions must unload the exact owned modules and preserve unrelated exports.
 For fwupd update discovery, run `cargo test --locked --lib devices::firmware::updates`.
 The native fixture in `tests/firmware_updates_ui.jsonl` checks the update list,
 permission errors, ambiguous matches and device-bound installation confirmation.
-It simulates a staged flash, a verified result and a lost installation reply. Use `QA_MODE=firmware_updates` with
-`tests/native_ui.py` and an isolated display, as in the firmware commands below.
+It locates the review and confirmation buttons before holding a background
+device read, then verifies that reviewing the update does not let confirmation
+send an install request while the read is pending. It also simulates a staged
+flash, a verified result and a lost installation reply. Use
+`QA_MODE=firmware_updates` with `tests/native_ui.py` and an isolated display,
+as in the firmware commands below.
 Run `python3 tests/firmware_updates_concurrency.py target/debug/logilux` after
 building to test rechecks on a private D-Bus service and generated USB records.
 This fixture needs Bubblewrap, a D-Bus session runner and Python D-Bus and

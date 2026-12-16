@@ -99,7 +99,7 @@ impl App {
         } else {
             stage.shrink2(egui::vec2(chip_width + 16., 12.))
         };
-        artwork::paint(ui, &d.kind, image_rect, None);
+        artwork::paint(ui, &d.kind, image_rect);
         let config = self
             .editor
             .draft

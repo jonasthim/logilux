@@ -1,0 +1,16 @@
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"click_text","text":"LIGHTSPEED input"}
+{"action":"click_text","text":"Camera microphone"}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1},"voice_start_source":{"selected_source":"qa_camera","serial":51},"voice_input":"qa_camera"}
+{"action":"route","query":"yeti microphone"}
+{"action":"assert_text","contains":["Yeti USB input"],"absent":["Camera microphone"]}
+{"action":"assert_text","contains":["another device","Switch microphone settings","Restart microphone"]}
+{"action":"capture","path":"microphone-device-scope.png"}
+{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1,"RestartMicrophone":0,"StopMicrophone":0},"voice_input":"qa_camera"}
+{"action":"click_text","text":"Restart microphone"}
+{"action":"assert_ops","sequence":["StartMicrophone","RestartMicrophone"],"counts":{"StartMicrophone":1,"RestartMicrophone":1,"StopMicrophone":0,"SaveProfile":0,"ApplyDevice":0},"voice_restart_source":{"device_source":"qa_yeti","serial":52},"voice_input":"qa_yeti"}
+{"action":"route","query":"pro x 2 microphone"}
+{"action":"assert_text","contains":["Camera microphone","another device"],"absent":["Yeti USB input"]}
+{"action":"assert_ops","sequence":["StartMicrophone","RestartMicrophone"],"counts":{"StartMicrophone":1,"RestartMicrophone":1,"StopMicrophone":0},"voice_input":"qa_yeti"}
+{"action":"quit"}

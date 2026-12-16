@@ -2,7 +2,7 @@
 //! The parent must keep its spawning thread alive and own termination/reaping;
 //! a driver ioctl can block despite the cooperative deadlines implemented here.
 use super::{
-    capture::{CaptureEngine, StreamIo},
+    capture::{CaptureEngine, StreamIo, preview_start_error},
     frame::{self, Direction, PreviewPacket},
     native::NativeStreamIo,
     transport::{DeadlineIo, clean_eof, nonblocking},
@@ -202,6 +202,7 @@ where
     }
     let mut control = Control::start(input, session, cancel.clone())?;
     let mut engine = match factory()
+        .map_err(preview_start_error)
         .and_then(|io| CaptureEngine::start(io, session, cancel.clone()))
     {
         Ok(engine) => engine,

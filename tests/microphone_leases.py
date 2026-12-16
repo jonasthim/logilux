@@ -19,6 +19,8 @@ from in_place_audio import (
     capture_command, command, effect_lease, endpoints, node_record, rms_amplitude, running_client,
 )
 
+FIXTURE_TONES = [(50, 1200), (375, 7200), (12000, 1200)]
+
 
 def voice_config(boost):
     presets = Path(__file__).resolve().parents[1] / "assets/bluevoice/pro-x2-presets.json"
@@ -43,12 +45,11 @@ def tone_amplitude(pcm, frequency):
 
 @contextmanager
 def input_fixture(runtime, source, channel_map):
-    # PipeWire pulls PCM from the fixture player at the graph clock. An
-    # independently timed FIFO producer can slip when CI is under load.
-    tones = [(50, 1200), (375, 7200), (12000, 1200)]
+    # Keep a file-backed source for tests that replace the session manager.
+    # The fixture does not then depend on a separate monitor link surviving.
     pcm = array.array("h", (
         int(sum(amplitude * math.sin(math.tau * frequency * i / 48000)
-                for frequency, amplitude in tones))
+                for frequency, amplitude in FIXTURE_TONES))
         for i in range(3840)
     ))
     if sys.byteorder != "little":
@@ -77,8 +78,53 @@ def input_fixture(runtime, source, channel_map):
             yield
 
 
-def expect_activity(lease, active):
-    expected = '1' if active else '0'
+@contextmanager
+def oscillator_fixture(runtime, source, channel_map):
+    # Generate the stimulus at the live graph clock. The baseline sink's
+    # monitor supplies the clock while its WirePlumber session is active.
+    nodes = [dict(type="builtin", name=f"tone{index}", label="sine",
+                  control=dict(Freq=frequency, Ampl=amplitude / 32768))
+             for index, (frequency, amplitude) in enumerate(FIXTURE_TONES, 1)]
+    nodes.append(dict(type="builtin", name="mix", label="mixer"))
+    graph = dict(nodes=nodes, inputs=[None], outputs=["mix:Out"], links=[
+        {"output": f"tone{index}:Out", "input": f"mix:In {index}"}
+        for index in range(1, len(FIXTURE_TONES) + 1)
+    ])
+    args = {
+        "filter.graph": graph,
+        "audio.channels": 1,
+        "audio.position": [channel_map.upper()],
+        "capture.props": {"node.name": "logilux_fixture_tone_clock", "audio.position": ["MONO"],
+                          "stream.capture.sink": True, "target.object": "logilux_qa_baseline",
+                          "node.dont-fallback": True},
+        "playback.props": {"node.name": source, "media.class": "Audio/Source", "priority.session": -200},
+    }
+    config = runtime / "microphone-tones.conf"
+    config.write_text(f"""
+context.spa-libs = {{
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.* = support/libspa-support
+}}
+context.modules = [
+    {{ name = libpipewire-module-protocol-native }}
+    {{ name = libpipewire-module-client-node }}
+    {{ name = libpipewire-module-adapter }}
+    {{ name = libpipewire-module-filter-chain args = {json.dumps(args)} }}
+]
+""")
+    with running_client(["pipewire", "-c", str(config)]) as oscillator:
+        deadline = time.monotonic() + 4
+        while True:
+            try:
+                node_record(source)
+                break
+            except StopIteration:
+                assert oscillator.poll() is None and time.monotonic() < deadline, "Fixture tone source did not start"
+                time.sleep(.025)
+        yield
+
+
+def expect_activity(lease, expected):
     observed = None
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline:
@@ -87,7 +133,7 @@ def expect_activity(lease, active):
         ready, _, _ = select.select([lease.stdout], [], [], 1)
         assert ready, 'Microphone activity query timed out'
         observed = lease.stdout.read(1)
-        assert observed in ('0', '1'), ('Invalid microphone activity reply', observed)
+        assert observed in ('0', '1', expected), ('Invalid microphone activity reply', observed)
         if observed == expected:
             return
         time.sleep(.075)
@@ -96,7 +142,7 @@ def expect_activity(lease, active):
 
 def verify_activity(helper, spec, recorder, recorder_env, endpoints_before):
     with effect_lease(helper, 'start-mic', spec) as lease:
-        expect_activity(lease, False)
+        expect_activity(lease, '0')
         setup_name = 'logilux_microphone_setup'
         source = spec['source']['source']
         setup = [*capture_command(source), f'--property=node.name={setup_name}']
@@ -116,11 +162,11 @@ def verify_activity(helper, spec, recorder, recorder_env, endpoints_before):
             # Keep the setup stream attached across several activity observations.
             for _ in range(3):
                 time.sleep(.075)
-                expect_activity(lease, False)
+                expect_activity(lease, '0')
         with running_client(recorder, env=recorder_env, stdout=subprocess.DEVNULL):
-            expect_activity(lease, True)
+            expect_activity(lease, '1')
             assert endpoints() == endpoints_before
-        expect_activity(lease, False)
+        expect_activity(lease, '0')
         assert endpoints() == endpoints_before
 
 
@@ -132,14 +178,16 @@ def main(helper, auxiliary, alsa, graph_rate):
         command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(graph_rate))
     source = "logilux_input_fixture"
     channel_map = "aux0" if auxiliary else "mono"
-    with input_fixture(runtime, source, channel_map):
+    fixture = oscillator_fixture if alsa and not os.environ.get("LOGILUX_PRIVATE_WP_RESTART") else input_fixture
+    with fixture(runtime, source, channel_map):
         serial = int(node_record(source)["info"]["props"]["object.serial"])
         spec = dict(source=dict(source=source, node=source, serial=serial, monitor=False,
                                 layout="AuxMono" if auxiliary else "Mono"),
                     graph=uuid.uuid4().hex, config=voice_config(6.))
         devices = endpoints()
         defaults = tuple(command("pactl", f"get-default-{kind}") for kind in ("sink", "source"))
-        assert command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes")
+        probe = command(helper, "probe-mic", json.dumps(spec))
+        assert probe.endswith(" 2 yes"), probe
         with effect_lease(helper, "start-mic", {**spec, "report_cookie": True}) as lease:
             assert endpoints() == devices
             cookie = lease.server_cookie
@@ -295,10 +343,10 @@ def main(helper, auxiliary, alsa, graph_rate):
             restart_request = os.environ.get("LOGILUX_PRIVATE_WP_RESTART")
             if restart_request:
                 restarted["graph"] = uuid.uuid4().hex
-                with effect_lease(helper, "start-mic", restarted, disconnected=True) as lease:
+                with effect_lease(helper, "start-mic", restarted) as lease:
                     assert 1.85 < sample() / baseline < 2.10
                     Path(restart_request).touch(exist_ok=False)
-                    assert lease.wait(timeout=5) == 1
+                    expect_activity(lease, '2')
                     deadline = time.monotonic() + 6
                     while not command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes"):
                         assert time.monotonic() < deadline, "WirePlumber did not restore the policy"
@@ -319,7 +367,7 @@ if __name__ == "__main__":
     parser.add_argument("helper")
     parser.add_argument("--aux", action="store_true", help="Use a one-channel AUX0 capture profile")
     parser.add_argument("--alsa", action="store_true", help="Record through the ALSA PipeWire PCM")
-    parser.add_argument("--graph-rate", type=int, choices=(32000, 44100, 48000, 96000),
+    parser.add_argument("--graph-rate", type=int, choices=(32000, 44100, 48000, 88200, 96000, 176400, 192000),
                         help="Force the graph rate of this private PipeWire server")
     args = parser.parse_args()
     main(args.helper, args.aux, args.alsa, args.graph_rate)

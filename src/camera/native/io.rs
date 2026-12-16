@@ -1,7 +1,7 @@
 use super::{Mode, abi::*, interval::Interval, pixel_format, ranked_modes, stepped, unavailable};
 use crate::{
     camera::{
-        capture::{Dequeued, StreamIo},
+        capture::{Dequeued, StreamIo, preview_start_error},
         decode::{MAX_INPUT_BYTES, VideoFormat},
     },
     devices::Device,
@@ -18,6 +18,8 @@ use std::{
 
 #[cfg(test)]
 type IoctlScript = Box<dyn Fn(libc::c_ulong, &mut dyn std::any::Any) -> std::io::Result<()>>;
+
+const CAMERA_DISCONNECTED: &str = "Camera disconnected. Reconnect it and start preview again.";
 
 struct Mapping {
     pointer: NonNull<u8>,
@@ -70,6 +72,36 @@ impl NativeStreamIo {
             return script(request, data);
         }
         crate::camera::ioctl(&self.file, request, data)
+    }
+    fn forget_disconnected_driver(&mut self) {
+        // The driver can no longer accept commands on this descriptor. Keep
+        // the userspace mappings until the normal teardown unmaps them.
+        self.queued = false;
+        self.dequeued.clear();
+        self.requested = false;
+        self.original = None;
+        self.restore_format = false;
+    }
+    fn capture_ioctl<T: 'static>(&mut self, request: libc::c_ulong, data: &mut T) -> Result<()> {
+        if self.connected_ioctl(request, data)? {
+            Ok(())
+        } else {
+            Err(unavailable(CAMERA_DISCONNECTED))
+        }
+    }
+    fn connected_ioctl<T: 'static>(
+        &mut self,
+        request: libc::c_ulong,
+        data: &mut T,
+    ) -> Result<bool> {
+        match self.call(request, data) {
+            Ok(()) => Ok(true),
+            Err(error) if error.raw_os_error() == Some(libc::ENODEV) => {
+                self.forget_disconnected_driver();
+                Ok(false)
+            }
+            Err(error) => Err(error.into()),
+        }
     }
     fn optional_unsupported(error: &std::io::Error) -> bool {
         matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOTTY))
@@ -239,7 +271,9 @@ impl NativeStreamIo {
         }
         if self.restore_format {
             let mut raw = original.format;
-            self.call(S_FMT, &mut raw)?;
+            if !self.connected_ioctl(S_FMT, &mut raw)? {
+                return Ok(());
+            }
             // SAFETY: both formats use the single-planar capture variant.
             let (expected, actual) = unsafe { (original.format.data.pixels, raw.data.pixels) };
             if raw.kind != original.format.kind
@@ -261,7 +295,9 @@ impl NativeStreamIo {
         }
         if let Some(expected) = original.interval {
             let mut parm = expected;
-            self.call(S_PARM, &mut parm)?;
+            if !self.connected_ioctl(S_PARM, &mut parm)? {
+                return Ok(());
+            }
             let interval = Interval::read(&expected.data[2..4]).expect("saved interval");
             let restored = Interval::read(&parm.data[2..4]);
             if parm.kind != expected.kind
@@ -364,14 +400,7 @@ impl StreamIo for NativeStreamIo {
                 {
                     last = error.into()
                 }
-                Err(crate::error::Error::Io(error))
-                    if error.raw_os_error() == Some(libc::EBUSY) =>
-                {
-                    return Err(unavailable(
-                        "Camera is busy. Close other apps using it and retry preview.",
-                    ));
-                }
-                Err(error) => return Err(error),
+                Err(error) => return Err(preview_start_error(error)),
             }
         }
         Err(last)
@@ -385,7 +414,13 @@ impl StreamIo for NativeStreamIo {
         req.count = count;
         req.kind = 1;
         req.memory = 1;
-        self.call(REQBUFS, &mut req)?;
+        if count == 0 {
+            if !self.connected_ioctl(REQBUFS, &mut req)? {
+                return Ok(0);
+            }
+        } else {
+            self.capture_ioctl(REQBUFS, &mut req)?;
+        }
         self.requested = req.count > 0;
         Ok(req.count)
     }
@@ -443,16 +478,14 @@ impl StreamIo for NativeStreamIo {
         self.dequeued.remove(&index);
         self.queued = true;
         let mut b = Self::raw_buffer(index);
-        self.call(QBUF, &mut b)?;
-        Ok(())
+        self.capture_ioctl(QBUF, &mut b)
     }
     fn stream_on(&mut self) -> Result<()> {
         if !self.requested || !self.queued {
             return Err(unavailable("Camera buffers are not queued"));
         }
         let mut kind = 1u32;
-        self.call(STREAMON, &mut kind)?;
-        Ok(())
+        self.capture_ioctl(STREAMON, &mut kind)
     }
     fn next_buffer(&mut self, deadline: Instant, cancel: &AtomicBool) -> Result<Option<Dequeued>> {
         loop {
@@ -479,14 +512,23 @@ impl StreamIo for NativeStreamIo {
             if rc == 0 {
                 continue;
             }
-            if p.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            if p.revents & libc::POLLHUP != 0 {
+                return Err(unavailable(CAMERA_DISCONNECTED));
+            }
+            if p.revents & (libc::POLLERR | libc::POLLNVAL) != 0 {
                 return Err(unavailable("Camera capture disconnected or failed"));
             }
             let mut b = Self::raw_buffer(0);
-            match self.call(DQBUF, &mut b) {
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e.into()),
+            match self.capture_ioctl(DQBUF, &mut b) {
+                Err(crate::error::Error::Io(e))
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e),
                 Ok(()) => {}
             }
             if b.kind != 1
@@ -523,7 +565,7 @@ impl StreamIo for NativeStreamIo {
             return Ok(());
         }
         let mut kind = 1u32;
-        self.call(STREAMOFF, &mut kind)?;
+        self.connected_ioctl(STREAMOFF, &mut kind)?;
         self.queued = false;
         self.dequeued.clear();
         Ok(())

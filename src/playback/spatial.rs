@@ -1,10 +1,12 @@
-//! Convolve multichannel PCM with measured left/right ear responses at 48 kHz.
+//! Convolve multichannel PCM with left/right ear responses measured at 48 kHz.
 use crate::{
     error::{Error, Result},
     model::PlaybackLayout,
 };
 
+const NATIVE_RATE: u32 = 48_000;
 const TAPS: usize = 256;
+const RESAMPLE_RADIUS: usize = 16;
 const POSITIONS: usize = 9;
 const MAX_INPUT_BYTES: usize = 8192;
 const BANK: &[u8; POSITIONS * 2 * TAPS * 4] =
@@ -16,8 +18,9 @@ const SURROUND_71: &[usize] = &[0, 1, 2, 7, 8, 5, 6];
 
 pub struct SurroundStream {
     placement: &'static [usize],
-    taps: Box<[[[f32; TAPS]; 2]; POSITIONS]>,
-    history: Box<[[f32; TAPS * 2]; 7]>,
+    taps: [[Box<[f32]>; 2]; POSITIONS],
+    history: [Box<[f32]>; 7],
+    lfe_alpha: f32,
     cursor: usize,
     sub: f32,
     tail: [u8; 31],
@@ -26,6 +29,20 @@ pub struct SurroundStream {
 
 impl SurroundStream {
     pub fn for_layout(layout: PlaybackLayout) -> Option<Self> {
+        Self::at_rate(layout, NATIVE_RATE)
+    }
+
+    pub fn supports_rate(rate: u32) -> bool {
+        matches!(
+            rate,
+            44_100 | NATIVE_RATE | 88_200 | 96_000 | 176_400 | 192_000
+        )
+    }
+
+    pub fn at_rate(layout: PlaybackLayout, rate: u32) -> Option<Self> {
+        if !Self::supports_rate(rate) {
+            return None;
+        }
         let placement = match layout {
             PlaybackLayout::Stereo => return None,
             PlaybackLayout::Surround51 => SURROUND_51,
@@ -33,14 +50,28 @@ impl SurroundStream {
         };
         let mut words = BANK.as_chunks::<4>().0.iter().copied();
         let taps = std::array::from_fn(|_| {
-            std::array::from_fn(|_| {
-                std::array::from_fn(|_| f32::from_le_bytes(words.next().expect("fixed D2 bank")))
+            std::array::from_fn(|_| -> Box<[f32]> {
+                let native = std::array::from_fn(|_| {
+                    f32::from_le_bytes(words.next().expect("fixed D2 bank"))
+                });
+                if rate == NATIVE_RATE {
+                    Box::new(native)
+                } else {
+                    resample_impulse(&native, rate)
+                }
             })
         });
+        let length = taps[0][0].len();
+        let lfe_alpha = if rate == NATIVE_RATE {
+            0.015_585_24
+        } else {
+            (1. - (-std::f64::consts::TAU * 120. / f64::from(rate)).exp()) as f32
+        };
         Some(Self {
             placement,
-            taps: Box::new(taps),
-            history: Box::new([[0.0; TAPS * 2]; 7]),
+            taps,
+            history: std::array::from_fn(|_| vec![0.0; length * 2].into_boxed_slice()),
+            lfe_alpha,
             cursor: 0,
             sub: 0.0,
             tail: [0; 31],
@@ -85,28 +116,72 @@ impl SurroundStream {
 
     /// Render one finite frame in the layout's channel order, with LFE fourth.
     pub fn render_frame(&mut self, input: &[f32; 8]) -> [f32; 2] {
-        self.cursor = (self.cursor + TAPS - 1) % TAPS;
+        let length = self.taps[0][0].len();
+        self.cursor = self.cursor.checked_sub(1).unwrap_or(length - 1);
         let mut stereo = [0.0; 2];
         for (port, &position) in self.placement.iter().enumerate() {
             let input_port = port + usize::from(port >= 3);
             let history = &mut self.history[port];
             let sample = input[input_port].clamp(-8.0, 8.0);
             history[self.cursor] = sample;
-            history[self.cursor + TAPS] = sample;
-            let recent = &history[self.cursor..self.cursor + TAPS];
+            history[self.cursor + length] = sample;
+            let recent = &history[self.cursor..self.cursor + length];
             for (ear, sum) in stereo.iter_mut().enumerate() {
                 *sum += dot(recent, &self.taps[position][ear]);
             }
         }
         // A 120 Hz one-pole filter keeps the LFE channel centered and subdued.
-        self.sub += 0.015_585_24 * (input[3].clamp(-8.0, 8.0) - self.sub);
+        self.sub += self.lfe_alpha * (input[3].clamp(-8.0, 8.0) - self.sub);
         stereo = stereo.map(|sample| sample * 0.5 + self.sub * 0.25);
         let peak = stereo[0].abs().max(stereo[1].abs()).max(1.0);
         stereo.map(|sample| sample / peak)
     }
 }
 
-fn dot(recent: &[f32], taps: &[f32; TAPS]) -> f32 {
+// Resample the impulse once per renderer. The same causal offset on all
+// directions and ears retains the relative arrival times of the D2 bank.
+fn resample_impulse(native: &[f32; TAPS], rate: u32) -> Box<[f32]> {
+    use std::f64::consts::PI;
+    let ratio = f64::from(rate) / f64::from(NATIVE_RATE);
+    let cutoff = ratio.min(1.);
+    let radius = RESAMPLE_RADIUS as f64;
+    let length = ((TAPS + 2 * RESAMPLE_RADIUS) * rate as usize)
+        .div_ceil(NATIVE_RATE as usize)
+        .next_multiple_of(8);
+    (0..length)
+        .map(|frame| {
+            let time = frame as f64 / ratio - radius;
+            let first = ((time - radius).ceil() as usize).min(TAPS);
+            let end = ((time + radius).floor() as usize + 1).min(TAPS);
+            let value: f64 = native[first..end]
+                .iter()
+                .enumerate()
+                .map(|(index, &tap)| {
+                    let distance = time - (first + index) as f64;
+                    let angle = PI * distance / radius;
+                    let window = 0.42 + 0.5 * angle.cos() + 0.08 * (2. * angle).cos();
+                    let x = PI * cutoff * distance;
+                    let sinc = if x == 0. { 1. } else { x.sin() / x };
+                    f64::from(tap) * cutoff * window * sinc
+                })
+                .sum();
+            // The samples represent a convolution kernel, whose gain is its sum.
+            (value / ratio) as f32
+        })
+        .collect()
+}
+
+fn dot(recent: &[f32], taps: &[f32]) -> f32 {
+    // Let the compiler specialize the hot path for the native D2 tap count.
+    if taps.len() == TAPS {
+        dot_lanes(&recent[..TAPS], &taps[..TAPS])
+    } else {
+        dot_lanes(recent, taps)
+    }
+}
+
+#[inline(always)]
+fn dot_lanes(recent: &[f32], taps: &[f32]) -> f32 {
     let mut lane = [0.0; 8];
     for (a, b) in recent
         .as_chunks::<8>()
@@ -124,6 +199,54 @@ fn dot(recent: &[f32], taps: &[f32; TAPS]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resampled_d2_bank_preserves_gain_and_arrival_time() {
+        let response = |taps: &[f32], rate: u32, hz: f64| {
+            let angle = std::f64::consts::TAU * hz / f64::from(rate);
+            let mut real = 0.;
+            let mut imag = 0.;
+            for (index, &tap) in taps.iter().enumerate() {
+                let phase = index as f64 * angle;
+                real += f64::from(tap) * phase.cos();
+                imag += f64::from(tap) * phase.sin();
+            }
+            real.hypot(imag)
+        };
+        let energy_center = |taps: &[f32]| {
+            let mut energy = 0.;
+            let mut position = 0.;
+            for (index, &tap) in taps.iter().enumerate() {
+                let squared = f64::from(tap).powi(2);
+                energy += squared;
+                position += squared * index as f64;
+            }
+            position / energy
+        };
+        let layout = PlaybackLayout::Surround71;
+        let native = SurroundStream::for_layout(layout).unwrap();
+        for rate in [44_100, 88_200, 96_000, 176_400, 192_000] {
+            let converted = SurroundStream::at_rate(layout, rate).unwrap();
+            let ratio = f64::from(rate) / f64::from(NATIVE_RATE);
+            for (original, resampled) in native
+                .taps
+                .iter()
+                .flatten()
+                .zip(converted.taps.iter().flatten())
+            {
+                for hz in [400., 1600., 6000., 12000.] {
+                    let before = response(original, NATIVE_RATE, hz);
+                    let after = response(resampled, rate, hz);
+                    assert!((before - after).abs() < 0.0001, "{rate} Hz, {hz} Hz tone");
+                }
+                let center = energy_center(resampled) / ratio - RESAMPLE_RADIUS as f64;
+                assert!(
+                    (energy_center(original) - center).abs() < 0.75,
+                    "{rate} Hz arrival time"
+                );
+            }
+        }
+    }
 
     #[test]
     fn fragmented_surround_and_rejected_pcm_preserve_frame_state() {

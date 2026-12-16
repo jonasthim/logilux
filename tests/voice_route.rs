@@ -159,10 +159,16 @@ struct Daemon {
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn service_applies_saved_microphone_profiles_on_the_original_input() {
     for (graph_rate, source_rate) in [
+        (16000, 16000),
+        (22050, 22050),
+        (24000, 24000),
         (32000, 32000),
         (44100, 44100),
         (48000, 48000),
+        (88200, 88200),
         (96000, 96000),
+        (176400, 176400),
+        (192000, 192000),
         (48000, 96000),
     ] {
         let _clock = PrivateGraphRate::set(graph_rate);
@@ -170,7 +176,7 @@ fn service_applies_saved_microphone_profiles_on_the_original_input() {
             verify_microphone_service_route(MicrophoneRoute::Direct, source_rate, channels);
         }
     }
-    let _clock = PrivateGraphRate::set(24000);
+    let _clock = PrivateGraphRate::set(12000);
     verify_microphone_service_route(MicrophoneRoute::VirtualUnsupportedClock, 48000, 1);
 }
 
@@ -213,14 +219,35 @@ enum MicrophoneRoute {
     VirtualUnsupportedClock,
 }
 
+fn private_server_supports_direct_microphone() -> bool {
+    let graph = Command::new("pw-dump").output().unwrap();
+    assert!(graph.status.success());
+    let objects: Vec<serde_json::Value> = serde_json::from_slice(&graph.stdout).unwrap();
+    let core = objects
+        .iter()
+        .find(|object| object["type"] == "PipeWire:Interface:Core")
+        .expect("private PipeWire core");
+    let version = core["info"]["version"].as_str().expect("server version");
+    let version: Vec<u32> = version
+        .split('-')
+        .next()
+        .unwrap()
+        .split('.')
+        .map(|part| part.parse().expect("numeric server version"))
+        .collect();
+    matches!(version.as_slice(), [1, minor, _] if *minor >= 6)
+}
+
 fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: u8) {
     let direct = matches!(route, MicrophoneRoute::Direct);
-    let missing_policy = matches!(route, MicrophoneRoute::VirtualWithoutPolicy);
+    let policy_missing = matches!(route, MicrophoneRoute::VirtualWithoutPolicy);
     assert_eq!(
         std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1"),
-        !missing_policy
+        !policy_missing
     );
     private_audio();
+    // The component can supply its own readback on early PipeWire 1.6.
+    let suggest_policy_setup = policy_missing && private_server_supports_direct_microphone();
     use logilux::{
         client::Client,
         model::{DeviceSettings, Profile},
@@ -303,6 +330,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
     let mut original = Profile::new("Original microphone").unwrap();
     let mut bypassed = DeviceSettings::default();
     bypassed.voice.bypass = true;
+    bypassed.voice.character = logilux::dsp::character::CharacterVoice::Giant;
     original.devices.insert(device_id.into(), bypassed);
     let mut edited = Profile::new("Edited microphone").unwrap();
     let mut settings = DeviceSettings::default();
@@ -338,7 +366,11 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
         "{rate} Hz, {channels} channels: {active:?}"
     );
     assert!(active.effects_bypassed);
-    assert_eq!(active.started_without_direct_policy, missing_policy);
+    assert_eq!(
+        active.applied_character,
+        Some(logilux::dsp::character::CharacterVoice::Off)
+    );
+    assert_eq!(active.started_without_direct_policy, suggest_policy_setup);
     let active_settings = active.settings.as_ref().unwrap();
     assert_eq!(active_settings.profile_id, original.id);
     assert_eq!(active_settings.device_id, device_id);
@@ -361,6 +393,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
             .unwrap(),
     );
     assert!(pending.effects_bypassed);
+    assert_eq!(pending.applied_character, active.applied_character);
     assert!(pending.settings.unwrap().update_pending);
     let reopened = status(
         Client::new(state.path())
@@ -382,7 +415,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
         }
         let stopped = status(client.request(Request::StopMicrophone).unwrap());
         assert_eq!(stopped.phase, "Stopped");
-        assert_eq!(stopped.started_without_direct_policy, missing_policy);
+        assert_eq!(stopped.started_without_direct_policy, suggest_policy_setup);
         assert!(stopped.error.is_none());
         assert!(stopped.settings.is_none());
         assert_eq!(source_names(), before);
@@ -406,6 +439,10 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
     assert_eq!(updated.phase, "Waiting for audio");
     assert!(updated.in_place);
     assert!(!updated.effects_bypassed);
+    assert_eq!(
+        updated.applied_character,
+        Some(logilux::dsp::character::CharacterVoice::Robot)
+    );
     let active_settings = updated.settings.as_ref().unwrap();
     assert_eq!(active_settings.profile_id, edited.id);
     assert!(!active_settings.update_pending);
@@ -419,6 +456,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
             let current = status(client.request(Request::Snapshot).unwrap());
             if current.phase == expected {
                 assert_eq!(current.output, source);
+                assert_eq!(current.applied_character, updated.applied_character);
                 assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
                 return;
             }
@@ -457,6 +495,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
     let current = status(client.request(Request::Snapshot).unwrap());
     assert_eq!(current.output, source);
     assert!(!current.effects_bypassed);
+    assert_eq!(current.applied_character, updated.applied_character);
     let mut profile = Profile::new("Microphone effects off").unwrap();
     let mut cleanup = logilux::dsp::bluevoice::presets()[0].settings.clone();
     cleanup.high_pass_filter.enabled = false;
@@ -487,6 +526,10 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
             .unwrap(),
     );
     assert!(dry.effects_bypassed, "{dry:?}");
+    assert_eq!(
+        dry.applied_character,
+        Some(logilux::dsp::character::CharacterVoice::Off)
+    );
     assert!(dry.in_place);
     assert_eq!(dry.output, source);
     assert_eq!(native_child(daemon.child.id(), "start-mic"), lease);
@@ -497,6 +540,7 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
     );
     assert_eq!(stopped.phase, "Stopped");
     assert!(stopped.error.is_none());
+    assert!(stopped.applied_character.is_none());
     assert!(!std::path::Path::new(&format!("/proc/{lease}")).exists());
     assert_eq!(source_names(), before);
 }
@@ -1138,6 +1182,10 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     else {
         panic!("start")
     };
+    assert_eq!(
+        started.voice.applied_character,
+        Some(logilux::dsp::character::CharacterVoice::Off)
+    );
     let output = started.voice.output;
     let old_capture = capture_child(daemon.child.id());
     let Response::MicrophoneRestarted(restarted) = client
@@ -1153,6 +1201,10 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
     };
     assert_eq!(restarted.output, output);
     assert_eq!(restarted.input, source);
+    assert_eq!(
+        restarted.applied_character,
+        Some(logilux::dsp::character::CharacterVoice::Robot)
+    );
     assert!(restarted.error.is_none());
     let deadline = Instant::now() + Duration::from_secs(2);
     while std::path::Path::new(&format!("/proc/{old_capture}")).exists() {
@@ -1165,7 +1217,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         client
             .request(Request::RestartMicrophone {
                 source: source.clone().into(),
-                profile_id: b.id,
+                profile_id: a.id,
                 device_id: "synthetic".into(),
                 expected_revision: 1,
             })
@@ -1176,6 +1228,10 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         panic!("snapshot after rejected capture")
     };
     assert_eq!(kept_live.voice.output, output);
+    assert_eq!(
+        kept_live.voice.applied_character,
+        restarted.applied_character
+    );
     assert!(kept_live.voice.error.is_none());
     assert!(kept_live.voice.frames > restarted.frames);
     std::fs::remove_file(&fault).unwrap();
@@ -1218,6 +1274,7 @@ fn service_restart_tracks_saved_profile_and_preserves_output_on_rejection() {
         panic!("delete replacement")
     };
     assert_eq!(stopped.voice.phase, "Stopped");
+    assert!(stopped.voice.applied_character.is_none());
     assert!(
         !logilux::audio::sources()
             .unwrap()

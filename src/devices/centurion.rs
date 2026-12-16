@@ -1,7 +1,7 @@
 //! Centurion framing reconstructed from public protocol references; see docs/research.
 use super::{
     Connections, Device,
-    firmware::{Component, Versions, parse_centurion},
+    firmware::{Component, Entity, Versions, parse_centurion},
     transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
@@ -170,6 +170,30 @@ fn read_firmware(
     })
 }
 
+fn read_hardware_revision(
+    versions: &mut Versions,
+    feature_index: Option<u8>,
+    read: impl FnOnce(u8) -> Result<Vec<u8>>,
+) {
+    let Some(feature_index) = feature_index else {
+        return;
+    };
+    if versions.issue.is_some() || versions.entities.iter().any(|entity| entity.kind == 2) {
+        return;
+    }
+    match read(feature_index).and_then(|data| match data.as_slice() {
+        [_, revision, _, _, ..] => Ok(*revision),
+        _ => Err(protocol("Incomplete Centurion device information")),
+    }) {
+        Ok(revision) => versions.entities.push(Entity {
+            kind: 2,
+            name: "Device code".into(),
+            version: format!("0x{revision:02X}"),
+        }),
+        Err(error) => versions.issue = Some(format!("Hardware revision unavailable ({error})")),
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Feature {
     pub index: u8,
@@ -247,9 +271,11 @@ fn with_receiver_connection<S, T>(
     let session = open(path)?;
     // The interface may have gone away while the previous command held the lock.
     check_connection()?;
-    let result = operation(session)?;
-    check_connection()?;
-    Ok(result)
+    let result = operation(session);
+    if matches!(&result, Ok(_) | Err(Error::HeadsetOffline)) {
+        check_connection()?;
+    }
+    result
 }
 impl<T: Transport> Centurion<T> {
     pub fn connect(transport: T) -> Result<Self> {
@@ -314,29 +340,37 @@ impl<T: Transport> Centurion<T> {
             }
         }
     }
-    pub(super) fn receiver_versions(&mut self) -> Versions {
-        let feature = Self::direct(&mut self.transport, 0, 0, &[1, 0], self.operation_deadline)
-            .and_then(|info| {
+    pub(super) fn reported_versions(&mut self) -> [Versions; 2] {
+        let deadline = self.operation_deadline;
+        let receiver_request = |transport: &mut T, feature, function, params: &[u8]| {
+            Self::direct(transport, feature, function, params, deadline)
+        };
+        let receiver_feature =
+            receiver_request(&mut self.transport, 0, 0, &[1, 0]).and_then(|info| {
                 parse_feature(&info)?.ok_or_else(|| {
                     Error::Unavailable("USB receiver firmware information is unavailable".into())
                 })
             });
-        read_firmware(Component::Receiver, feature, |feature, selector| {
-            Self::direct(
-                &mut self.transport,
-                feature,
-                1,
-                selector,
-                self.operation_deadline,
-            )
-        })
-    }
+        let receiver_index = receiver_feature.as_ref().ok().map(|feature| feature.index);
+        let mut receiver =
+            read_firmware(Component::Receiver, receiver_feature, |index, selector| {
+                receiver_request(&mut self.transport, index, 1, selector)
+            });
+        let headset_feature = self.feature(0x0100);
+        let headset_index = headset_feature.as_ref().ok().map(|feature| feature.index);
+        let mut headset = read_firmware(Component::Headset, headset_feature, |index, selector| {
+            self.request(index, 1, selector)
+        });
 
-    pub(super) fn headset_versions(&mut self) -> Versions {
-        let feature = self.feature(0x0100);
-        read_firmware(Component::Headset, feature, |feature, selector| {
-            self.request(feature, 1, selector)
-        })
+        // Finish the firmware reads for both components before spending the
+        // remaining time on optional hardware revisions.
+        read_hardware_revision(&mut receiver, receiver_index, |index| {
+            receiver_request(&mut self.transport, index, 0, &[])
+        });
+        read_hardware_revision(&mut headset, headset_index, |index| {
+            self.request(index, 0, &[])
+        });
+        [receiver, headset]
     }
 
     pub fn request(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
@@ -371,9 +405,7 @@ impl<T: Transport> Centurion<T> {
                 BridgeReply::Data(reply) => return Ok(reply),
                 BridgeReply::Rejected(code) => {
                     if let Ok(true) = self.receiver_is_disconnected(deadline) {
-                        return Err(Error::Unavailable(
-                            "Headset is powered off or not connected".into(),
-                        ));
+                        return Err(Error::HeadsetOffline);
                     }
                     return Err(receiver_rejection(code));
                 }
@@ -441,6 +473,7 @@ impl<T: Transport> Centurion<T> {
         let mut diagnostics = Vec::new();
         let sidetone = match self.sidetone() {
             Ok(value) => Some(value),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
             Err(e) => {
                 diagnostics.push(e.to_string());
                 None
@@ -448,6 +481,7 @@ impl<T: Transport> Centurion<T> {
         };
         let sleep_minutes = match self.sleep_minutes() {
             Ok(value) => Some(value),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
             Err(e) => {
                 diagnostics.push(e.to_string());
                 None
@@ -455,6 +489,7 @@ impl<T: Transport> Centurion<T> {
         };
         let onboard_eq = match self.equalizer() {
             Ok(value) => Some(value),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
             Err(e) => {
                 diagnostics.push(e.to_string());
                 None
@@ -759,31 +794,41 @@ mod tests {
     }
 
     #[test]
-    fn replacement_before_return_discards_the_successful_receiver_result() {
-        let fixture = ReceiverFixture::new();
-        let read = |replace_after_read| {
-            with_receiver_connection(
-                fixture.sysfs.path(),
-                &fixture.connections,
-                &fixture.device,
-                |_| {
-                    Ok(Receiver {
-                        requested_timeout: Duration::ZERO,
-                    })
-                },
-                |mut transport| {
-                    let reply = Centurion::direct(&mut transport, 1, 0, &[], None)?;
-                    if replace_after_read {
-                        fixture.replace();
-                    }
-                    Ok(reply)
-                },
-            )
-        };
-        assert_eq!(read(false).unwrap(), [2]);
-        assert!(
-            matches!(read(true), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
-        );
+    fn replacement_before_return_discards_successful_and_offline_receiver_results() {
+        for offline in [false, true] {
+            let fixture = ReceiverFixture::new();
+            let read = |replace_after_read| {
+                with_receiver_connection(
+                    fixture.sysfs.path(),
+                    &fixture.connections,
+                    &fixture.device,
+                    |_| {
+                        Ok(Receiver {
+                            requested_timeout: Duration::ZERO,
+                        })
+                    },
+                    |mut transport| {
+                        let reply = Centurion::direct(&mut transport, 1, 0, &[], None)?;
+                        if replace_after_read {
+                            fixture.replace();
+                        }
+                        if offline {
+                            Err(Error::HeadsetOffline)
+                        } else {
+                            Ok(reply)
+                        }
+                    },
+                )
+            };
+            if offline {
+                assert!(matches!(read(false), Err(Error::HeadsetOffline)));
+            } else {
+                assert_eq!(read(false).unwrap(), [2]);
+            }
+            assert!(
+                matches!(read(true), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+            );
+        }
     }
 
     #[test]
@@ -820,6 +865,118 @@ mod tests {
         assert_eq!(versions.entities.len(), 2);
         assert_eq!(versions.entities[1].version, "3.32");
         assert!(versions.issue.is_none());
+    }
+
+    #[test]
+    fn hardware_revision_reads_device_information_without_losing_firmware() {
+        for (reply, revision) in [
+            (vec![4, 17, 0x0a, 0xf7], Some("0x11")),
+            (vec![0x1a, 0xff, 5, 9], Some("0xFF")),
+            (vec![4, 17, 0x0a], None),
+        ] {
+            let mut versions = read_firmware(
+                Component::Receiver,
+                Ok(Feature {
+                    index: 2,
+                    version: 5,
+                }),
+                |_, _| Ok(vec![1, 2, 0, 2, 0]),
+            );
+            read_hardware_revision(&mut versions, Some(2), |index| {
+                assert_eq!(index, 2);
+                Ok(reply)
+            });
+            assert_eq!(versions.entities[0].version, "0.02");
+            assert_eq!(
+                versions.entities.get(1).map(|entity| (
+                    entity.label(),
+                    entity.name.as_str(),
+                    entity.version.as_str()
+                )),
+                revision.map(|value| ("Hardware revision", "Device code", value))
+            );
+            assert_eq!(versions.issue.is_none(), revision.is_some());
+        }
+    }
+
+    #[test]
+    fn hardware_revision_does_not_repeat_an_entity_or_retry_an_offline_component() {
+        let mut reported = Versions::read(Component::Receiver, 1, |_| {
+            Ok(Some(Entity {
+                kind: 2,
+                name: String::new(),
+                version: "11".into(),
+            }))
+        });
+        let mut offline = read_firmware(
+            Component::Headset,
+            Ok(Feature {
+                index: 3,
+                version: 5,
+            }),
+            |_, _| Err(Error::Timeout),
+        );
+        read_hardware_revision(&mut reported, Some(2), |_| {
+            panic!("already read the hardware revision")
+        });
+        read_hardware_revision(&mut offline, Some(3), |_| panic!("headset is offline"));
+        assert_eq!(reported.entities.len(), 1);
+        assert!(offline.entities.is_empty() && offline.issue.is_some());
+    }
+
+    #[test]
+    fn component_versions_read_firmware_before_requesting_each_revision() {
+        type Exchange = (&'static [u8], &'static [u8]);
+        struct FirmwareTransport {
+            exchanges: std::collections::VecDeque<Exchange>,
+            reply: Option<&'static [u8]>,
+        }
+
+        impl Transport for FirmwareTransport {
+            fn send(&mut self, report: &[u8]) -> Result<()> {
+                let (request, reply) = self.exchanges.pop_front().expect("expected getter");
+                assert_eq!(payload(report)?, Some(request));
+                assert!(self.reply.replace(reply).is_none());
+                Ok(())
+            }
+
+            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+                Ok(frame(self.reply.take().expect("expected reply"), 0)?.to_vec())
+            }
+        }
+
+        let transport = FirmwareTransport {
+            exchanges: [
+                (&[0, 0x0d, 0, 3][..], &[0, 0x0d, 4, 0, 0][..]),
+                (&[0, 0x0d, 1, 0], &[0, 0x0d, 2, 0, 5]),
+                (&[2, 0x1d], &[2, 0x1d, 1, 2, 0, 2, 0]),
+                (
+                    &[4, 0x1d, 0, 5, 0, 0, 0x0d, 1, 0],
+                    &[4, 0x10, 0, 6, 0, 0, 0x0d, 3, 0, 5],
+                ),
+                (
+                    &[4, 0x1d, 0, 3, 0, 3, 0x1d],
+                    &[4, 0x10, 0, 8, 0, 3, 0x1d, 1, 2, 0, 3, 0],
+                ),
+                (&[2, 0x0d], &[2, 0x0d, 0x1a, 0xff, 5, 9]),
+                (
+                    &[4, 0x1d, 0, 3, 0, 3, 0x0d],
+                    &[4, 0x10, 0, 7, 0, 3, 0x0d, 0x1b, 0x12, 0x0a, 0xf7],
+                ),
+            ]
+            .into(),
+            reply: None,
+        };
+        let mut client = Centurion::connect(transport).unwrap();
+        let [receiver, headset] = client.reported_versions();
+        assert_eq!(receiver.component, Component::Receiver);
+        assert_eq!(receiver.entities[0].version, "0.02");
+        assert_eq!(receiver.entities[1].version, "0xFF");
+        assert_eq!(headset.component, Component::Headset);
+        assert_eq!(headset.entities[0].version, "0.03");
+        assert_eq!(headset.entities[1].version, "0x12");
+        assert!(receiver.issue.is_none() && headset.issue.is_none());
+        assert!(client.transport.exchanges.is_empty());
     }
 
     struct Receiver {

@@ -140,7 +140,7 @@ publishing Apply.
 
 ## Apply through the device service
 
-The draft uses service protocol 30 for approvals and write requests. Reopen
+The draft uses service protocol 33 for approvals and write requests. Reopen
 the desktop to replace an older idle service before using these controls.
 Saved profiles keep schema 11.
 
@@ -179,6 +179,12 @@ read. The Rust fixture checked that expired preparation sends no flash
 requests. Each guest saw exactly 73 write reports across the low-level and service
 checks, including one unanswered Begin. Physical flash and the resulting
 button behavior still require acceptance on the supported mouse.
+
+After updating the draft to protocol 33, the synthetic X11 and Weston
+fixtures again verified Cancel and one confirmed write request. The
+disposable CachyOS guest replayed the full write and restoration through
+the updated service and Linux hidraw, observing the same 73 write reports.
+The onboard unit tests and daemon upgrade suite passed.
 
 ## Identify the selected onboard profile
 

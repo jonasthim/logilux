@@ -4,6 +4,8 @@ pub(super) struct State {
     pub client: PreviewClient,
     texture: Option<egui::TextureHandle>,
     dimensions: Option<[usize; 2]>,
+    // The controls observation can distinguish instances that share a Gear ID.
+    connection: Option<String>,
     local_error: Option<String>,
 }
 impl State {
@@ -12,6 +14,7 @@ impl State {
             client: PreviewClient::new(root),
             texture: None,
             dimensions: None,
+            connection: None,
             local_error: None,
         }
     }
@@ -52,36 +55,41 @@ impl State {
     fn heading(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device, eligible: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Camera preview", 16.));
-            ui.with_layout(
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| match self.client.phase() {
-                    Phase::Starting | Phase::Live => {
-                        if ui.button("Stop preview").clicked() {
-                            self.stop();
-                        }
-                    }
-                    Phase::Stopping => {
-                        ui.add_enabled(false, egui::Button::new("Stopping…"));
-                    }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let phase = self.client.phase();
+                let (enabled, button) = match phase {
+                    Phase::Starting | Phase::Live => (true, egui::Button::new("Stop preview")),
+                    Phase::Stopping => (false, egui::Button::new("Stopping…")),
                     Phase::Off | Phase::Error => {
-                        let text =
-                            if self.client.phase() == Phase::Error || self.local_error.is_some() {
-                                "Retry preview"
-                            } else {
-                                "Start preview"
-                            };
-                        if ui.add_enabled(eligible, widgets::primary(text)).clicked() {
-                            self.clear_image();
-                            let ctx = ui.ctx().clone();
-                            self.local_error = self
-                                .client
-                                .start(&d.id, move || ctx.request_repaint())
-                                .err()
-                                .map(|error| error.to_string());
-                        }
+                        let text = if phase == Phase::Error || self.local_error.is_some() {
+                            "Retry preview"
+                        } else {
+                            "Start preview"
+                        };
+                        (eligible, widgets::primary(text))
                     }
-                },
-            );
+                };
+                let action = ui.add_enabled(enabled, button);
+                if !action.clicked() {
+                    return;
+                }
+                // One widget keeps keyboard focus when capture changes its action.
+                action.request_focus();
+                match phase {
+                    Phase::Starting | Phase::Live => self.stop(),
+                    Phase::Off | Phase::Error => {
+                        self.clear_image();
+                        self.connection = None;
+                        let ctx = ui.ctx().clone();
+                        self.local_error = self
+                            .client
+                            .start(&d.id, move || ctx.request_repaint())
+                            .err()
+                            .map(|error| error.to_string());
+                    }
+                    Phase::Stopping => {}
+                }
+            });
         });
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(&d.name).small().color(MUTED));
@@ -196,11 +204,37 @@ impl App {
     }
     pub(super) fn reconcile_camera_preview(&mut self, ctx: &egui::Context) {
         let selected = self.camera_preview_device(ctx);
-        self.preview
-            .client
-            .reconcile(selected.as_deref(), selected.is_some());
-        if selected.is_none() {
+        let current_connection = selected
+            .as_ref()
+            .and_then(|id| self.readings.camera_connections.get(id));
+        let preview_device = self.preview.client.device_id();
+        let camera_changed = preview_device.is_some() && selected.as_deref() != preview_device;
+        let session_active = selected.is_some()
+            && selected.as_deref() == preview_device
+            && matches!(self.preview.client.phase(), Phase::Starting | Phase::Live);
+        if session_active
+            && self
+                .preview
+                .connection
+                .as_ref()
+                .zip(current_connection)
+                .is_some_and(|(previous, current)| previous != current)
+        {
+            self.preview.client.reconcile(None, false);
+            self.preview.connection = None;
             self.preview.clear_image();
+            self.preview.local_error = Some("Camera reconnected. Start preview again.".into());
+        } else {
+            self.preview
+                .client
+                .reconcile(selected.as_deref(), selected.is_some());
+            if session_active && self.preview.connection.is_none() {
+                self.preview.connection = current_connection.cloned();
+            }
+        }
+        if selected.is_none() || camera_changed {
+            self.preview.clear_image();
+            self.preview.connection = None;
             self.preview.local_error = None;
         }
         self.preview.poll(ctx);

@@ -1,9 +1,9 @@
 //! A single hardware adjustment distinguishes rejection from an uncertain write.
 use super::control_helper::{ApplyGuard, ApplyOutcome};
 use super::{
-    CameraControl, Control, SET_CONTROL,
-    brio::{FIELD_OF_VIEW, FieldOfView},
-    controls_on_file, ioctl,
+    CameraControl, Control, IMAGE_STABILIZATION, SET_CONTROL, control_registered, controls_on_file,
+    ioctl,
+    logitech::{FIELD_OF_VIEW, LogitechControl, VideoPipeControl},
 };
 use crate::devices::{ApplyReport, Device};
 use crate::error::{Error, Result};
@@ -285,11 +285,12 @@ fn check_guard(
     Ok(())
 }
 
-pub(super) fn camera_dependency(id: u32) -> Option<u32> {
+pub(crate) fn camera_dependency(id: u32) -> Option<u32> {
     match id {
-        0x0098091a => Some(0x0098090c), // White balance temperature.
-        0x009a0902 => Some(0x009a0901), // Exposure time.
-        0x009a090a => Some(0x009a090c), // Focus distance.
+        0x0098091a => Some(0x0098090c),          // White balance temperature.
+        0x009a0902 => Some(0x009a0901),          // Exposure time.
+        0x009a090a => Some(0x009a090c),          // Focus distance.
+        0x009a090d => Some(IMAGE_STABILIZATION), // Zoom can be limited by stabilization.
         _ => None,
     }
 }
@@ -310,13 +311,19 @@ pub(crate) fn unreadable_mode_dependency(
     writable_mode_dependents(controls, mode).find(|control| control.current.is_none())
 }
 
-pub(super) const VOLATILE: u32 = 0x0080;
+pub(crate) const VOLATILE: u32 = 0x0080;
 
 pub(super) fn readable_mode(control: &CameraControl) -> Option<i32> {
     control.current.filter(|_| control.flags & VOLATILE == 0)
 }
 
-const MODE_CONTROLS: [u32; 4] = [0x0098090c, 0x009a0901, 0x009a090c, FIELD_OF_VIEW];
+const MODE_CONTROLS: [u32; 5] = [
+    0x0098090c,
+    0x009a0901,
+    0x009a090c,
+    FIELD_OF_VIEW,
+    IMAGE_STABILIZATION,
+];
 
 fn has_current_mode_baseline(
     controls: &[CameraControl],
@@ -519,7 +526,7 @@ fn apply_controls(
 pub(super) struct NativeControlIo {
     file: File,
     path: std::path::PathBuf,
-    field_of_view: Option<FieldOfView>,
+    extension: Option<LogitechControl>,
 }
 
 impl NativeControlIo {
@@ -528,11 +535,14 @@ impl NativeControlIo {
         let mut io = Self {
             file,
             path,
-            field_of_view: None,
+            extension: None,
         };
-        if FieldOfView::supported(device) {
+        if let Some(kind) = VideoPipeControl::for_device(device)
+            && (kind != VideoPipeControl::Stabilization
+                || !control_registered(&io.file, kind.id())?)
+        {
             let connection = io.connection()?;
-            io.field_of_view = FieldOfView::find(&io.file, &io.path);
+            io.extension = kind.find(&io.file, &io.path);
             if io.connection()? != connection {
                 return Err(Error::Unavailable(
                     "Camera connection changed while discovering controls".into(),
@@ -542,9 +552,14 @@ impl NativeControlIo {
         Ok(io)
     }
 
-    fn brio_field_of_view(&self) -> Result<FieldOfView> {
-        self.field_of_view
-            .ok_or_else(|| Error::Unavailable("Camera no longer exposes BRIO field of view".into()))
+    fn extension_for(&self, id: u32) -> Result<Option<LogitechControl>> {
+        let control = self.extension.filter(|control| control.kind.id() == id);
+        if id == FIELD_OF_VIEW && control.is_none() {
+            return Err(Error::Unavailable(
+                "Camera no longer exposes BRIO field of view".into(),
+            ));
+        }
+        Ok(control)
     }
 }
 impl ControlIo for NativeControlIo {
@@ -555,24 +570,24 @@ impl ControlIo for NativeControlIo {
         let mut controls = controls_on_file(&self.file)?;
         if controls.len() < 512
             && let Some(control) = self
-                .field_of_view
-                .and_then(|fov| fov.control(&self.file).ok())
+                .extension
+                .and_then(|control| control.control(&self.file).ok())
         {
             controls.push(control);
         }
         Ok(controls)
     }
     fn set(&mut self, id: u32, value: i32) -> Result<()> {
-        if id == FIELD_OF_VIEW {
-            self.brio_field_of_view()?.set(&self.file, value)?;
+        if let Some(control) = self.extension_for(id)? {
+            control.set(&self.file, value)?;
         } else {
             ioctl(&self.file, SET_CONTROL, &mut Control { id, value })?;
         }
         Ok(())
     }
     fn current(&mut self, id: u32) -> Result<i32> {
-        if id == FIELD_OF_VIEW {
-            Ok(self.brio_field_of_view()?.current(&self.file)?)
+        if let Some(control) = self.extension_for(id)? {
+            Ok(control.current(&self.file)?)
         } else {
             super::current(&self.file, id)
         }
