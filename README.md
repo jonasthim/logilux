@@ -187,6 +187,9 @@ Distribution packages, including the AUR recipe, install an optional
 so an inactive optional systemd unit does not mean the backend is missing.
 When the installed app starts after an upgrade, it replaces a verified older idle
 service automatically. Active work requires the explicit Restart service action.
+The same handoff applies when the native package is removed while its service
+is still running, even if the AppImage has the same version. The AppImage
+starts its own service with the existing profiles once the old service stops.
 For manual repair, save your work, close older windows, run `logilux stop`, then
 reopen the installed app. Stopping ends live processing and macro playback; saved
 profiles remain in the state directory. See

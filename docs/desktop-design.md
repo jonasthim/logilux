@@ -1262,6 +1262,10 @@ If work starts between the initial idle check and the attempted shutdown,
 Gear shows the same upgrade screen after the client reads the active work
 from the older service.
 
+When switching to an AppImage after removing a native package, the same
+screen names any reserved work and explains that the running service's
+executable was removed. An idle service hands off automatically.
+
 ![Synthetic upgrade notice showing a reserved microphone session](images/service-upgrade/active-microphone.png)
 
 ![Synthetic upgrade notice after a camera adjustment starts during the idle check](images/service-upgrade/late-camera-adjustment.png)

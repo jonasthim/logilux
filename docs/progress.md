@@ -1,3 +1,13 @@
+## Switch to the AppImage after removing a native install
+
+The development client replaces an idle service whose executable was removed,
+even when its build version and protocol match. An isolated transition from
+the public 0.64.0 archive to a rebuilt test AppImage kept its saved profile.
+A private service fixture
+verified that an active microphone session requires confirmation and
+firmware installation prevents replacement.
+[Handoff verification](research/2026-12-16-unlinked-service-handoff.md).
+
 ## Keep receiver queue checks within the held-read deadline
 
 A CI pairing test spent the fixture's held-read interval locating the

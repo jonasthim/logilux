@@ -109,13 +109,19 @@ fn inspect_owner(
         return Err(Error::Unavailable("The user service has a different supervisor. Reopen its installed Logilux build to upgrade it.".into()));
     }
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    let running = fs::read_link(proc_root.join(peer.pid.to_string()).join("exe"))?;
+    let proc_exe = proc_root.join(peer.pid.to_string()).join("exe");
+    let running = fs::read_link(&proc_exe)?;
     let bytes = running.as_os_str().as_bytes();
     let executable = PathBuf::from(std::ffi::OsString::from_vec(
         bytes.strip_suffix(b" (deleted)").unwrap_or(bytes).to_vec(),
     ));
-    if !same_executable(&executable)? {
-        return Err(Error::Unavailable("This service is managed by logilux.service. Open the installed Logilux build to upgrade it; a different executable will not replace its unit.".into()));
+    match same_executable(&executable) {
+        Ok(true) => {}
+        Err(Error::Io(error))
+            if error.kind() == std::io::ErrorKind::NotFound
+                && io::executable_unlinked(&proc_exe) => {}
+        Err(error) => return Err(error),
+        Ok(false) => return Err(Error::Unavailable("This service is managed by logilux.service. Open the installed Logilux build to upgrade it; a different executable will not replace its unit.".into())),
     }
     Ok(Some(Owner {
         executable,
@@ -200,25 +206,43 @@ fn start_with(state: &Path, manager: &mut impl Manager, deadline: Instant) -> Re
             ));
         }
     }
-    if !same_executable(&owner.executable)? {
-        return Err(Error::Unavailable(
-            "Open the installed Logilux build to start its managed user service.".into(),
-        ));
-    }
-    loop {
+    let installed = match same_executable(&owner.executable) {
+        Ok(true) => true,
+        Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+        Ok(false) => {
+            return Err(Error::Unavailable(
+                "Open the installed Logilux build to start its managed user service.".into(),
+            ));
+        }
+    };
+    let unit_pid = loop {
         let pid = manager.run(&["show", "--property=MainPID", "--value", UNIT], deadline)?;
-        if pid.parse::<i32>().ok() != Some(owner.previous_pid) {
-            break;
+        let pid = pid.parse::<i32>().ok();
+        if pid != Some(owner.previous_pid) {
+            break pid;
         }
         // The instance lock may close just before systemd observes process exit.
         // A Start against the still-active old unit would be a no-op. Conversely,
         // PID reuse/current replacement must never trigger a stop or restart.
-        if same_executable(&PathBuf::from(format!("/proc/{}/exe", owner.previous_pid)))
-            .unwrap_or(false)
+        if installed
+            && same_executable(&PathBuf::from(format!("/proc/{}/exe", owner.previous_pid)))
+                .unwrap_or(false)
         {
-            break;
+            break pid;
         }
         io::pause(deadline)?;
+    };
+    if !installed {
+        if unit_pid == Some(0) && owner.executable.try_exists().is_ok_and(|exists| !exists) {
+            // A removed package can leave its loaded unit and daemon behind.
+            // Drop ownership only after that unit no longer has a main process.
+            fs::remove_file(state.join(MARKER))?;
+            return Ok(false);
+        }
+        return Err(Error::Unavailable(
+            "The previous Logilux user service still owns its installation. Reopen Logilux after it stops.".into(),
+        ));
     }
     manager.run(&["start", UNIT], deadline)?;
     Ok(true)
@@ -339,5 +363,30 @@ mod tests {
                 .iter()
                 .all(|args| !args.contains(&"start".to_owned()))
         );
+    }
+
+    #[test]
+    fn a_removed_install_can_leave_its_inactive_unit_without_starting_it_again() {
+        let (t, peer, mut manager) = fixture();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let executable = t.path().join("removed-logilux");
+        let owner = Owner {
+            executable,
+            previous_pid: peer.pid,
+        };
+        let marker = t.path().join(MARKER);
+        fs::write(&marker, serde_json::to_vec(&owner).unwrap()).unwrap();
+        fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
+
+        manager.pid = 456;
+        assert!(start_with(t.path(), &mut manager, deadline).is_err());
+        assert!(marker.exists());
+
+        manager.stopping = 2;
+        manager.pid = 0;
+        assert!(!start_with(t.path(), &mut manager, deadline).unwrap());
+        assert_eq!(manager.stopping, 0);
+        assert!(!marker.exists());
+        assert!(manager.calls.iter().all(|args| args[0] == "show"));
     }
 }
