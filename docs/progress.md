@@ -1,3 +1,13 @@
+## Queue a firmware version refresh during an automatic read
+
+**Refresh versions** accepts one click while Logilux is reading device
+settings in the background. The version read waits for that work, and
+the existing connection check still guards the reply. The earlier build
+dropped the click. A 29-action desktop fixture holds a generated camera
+read and verifies one headset version retry after two clicks, followed by
+the normal error display, manual retry and StreamCam version checks. It
+passed on X11 and Weston Wayland with no device-control writes.
+
 ## Read the installed StreamCam firmware version
 
 The Device tab and `logilux firmware DEVICE_ID` show the StreamCam
