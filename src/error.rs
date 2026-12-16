@@ -33,6 +33,8 @@ pub enum Error {
         "Background reads paused on this connection. Read the device manually or reconnect the receiver."
     )]
     BackgroundHidppPaused,
+    #[error("Headset is powered off or not connected")]
+    HeadsetOffline,
     #[error("Operation timed out")]
     Timeout,
 }

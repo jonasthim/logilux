@@ -9,6 +9,8 @@ use std::{
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
+const HEADSET_OFFLINE: &str = "Headset offline · will retry automatically";
+
 #[derive(Clone, PartialEq, Eq)]
 struct Connection {
     usb_id: String,
@@ -138,7 +140,7 @@ impl Readings {
             .flatten()
     }
     pub fn loading(&mut self, id: &str) {
-        if !self.stale_hidpp.contains_key(id) {
+        if !self.stale_hidpp.contains_key(id) && self.status(id) != Some(HEADSET_OFFLINE) {
             self.issues.insert(id.into(), "Reading device…");
         }
     }
@@ -178,6 +180,9 @@ impl Readings {
         self.invalidate_read(id);
         self.errors
             .insert(id.into(), error.chars().take(512).collect());
+    }
+    pub fn headset_offline(&mut self, id: &str) {
+        self.retire(id, HEADSET_OFFLINE);
     }
     pub fn failed_paired_read(&mut self, id: &str, error: &str) {
         if let Some(state) = self.hidpp.remove(id) {

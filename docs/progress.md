@@ -55,6 +55,20 @@ The GitHub Pages product site through Pangolin resolved its four download
 buttons to the public 0.57.0 assets.
 [0.57.0 release acceptance](research/2026-12-16-0.57.0-release-acceptance.md).
 
+## Retry confirmed offline PRO X 2 headsets automatically
+
+A physical PRO X 2 receiver reported its disconnected headset through the
+private service. The desktop uses that confirmed status to retire current
+readings and try again after 30 seconds, without waiting for USB
+re-enumeration. Generated receiver replies verify how offline is detected.
+Desktop tests restore live settings on the same receiver connection. A
+confirmed disconnect during sidetone, sleep or EQ reads clears the partial
+result. A manual refresh that confirms the headset is offline rearms polling
+after ordinary errors have exhausted the retry schedule. A disposable CachyOS
+guest also verified offline, mid-read disconnect and recovery through Linux
+hidraw with an emulated receiver and the installed device access policy.
+[Receiver transaction scope](research/2026-12-11-pro-x2-eq-transactions.md).
+
 ## Check release downloads from the public URLs
 
 The release workflow can retry download verification independently after
