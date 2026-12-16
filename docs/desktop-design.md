@@ -343,8 +343,14 @@ Save edited copy submits a fresh profile identity from the current draft. It use
 expected revision0, preserves the original and persistent override, and waits for
 the matching snapshot. The saved body must match the submitted copy before the
 editor can switch. Newer edits, different selection, changed/missing responses
-and failures keep the editor intact. Ctrl S does not queue a competing source
-write while a copy or another operation is pending.
+and failures keep the editor intact. The action accepts one click during an
+automatic device read. The original editor stays open until the service
+confirms the copy. A second click or Ctrl+S during that wait sends no competing
+write.
+An edited copy can store the current camera values. The source editor retains
+the camera preview history and can still restore the original settings.
+
+![The synthetic copy opens after saving, and the original profile stays active](images/edited-copy-background-read.png)
 
 Settings offers Share diagnostics with a read-only JSON preview and explicit
 Copy/Refresh/Close actions. Preview data is frozen until Refresh; it comes from
