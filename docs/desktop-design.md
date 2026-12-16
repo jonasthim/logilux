@@ -795,7 +795,8 @@ exact saved values, explicit request counts and the separate audio evidence.
 ## Installed firmware versions
 
 The Device tab reads installed versions on first visit for StreamCam and
-eligible HID connections. **Refresh versions** retries a read. StreamCam
+eligible HID connections. **Refresh versions** queues one retry for the
+selected connection if an automatic device read is in progress. StreamCam
 reports its camera application version. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
 contact. **Hardware revision · Device code** displays the raw hexadecimal
