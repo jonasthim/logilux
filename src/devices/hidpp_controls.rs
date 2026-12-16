@@ -690,14 +690,16 @@ impl<T: Transport> Hidpp<T> {
             params[12] = u8::from(info.feature_id == 0x8071);
             commands.push(params);
         }
-        for params in commands {
+        for params in &commands {
             verify_connection(self)?;
             self.request(
                 f.index,
                 if info.feature_id == 0x8071 { 1 } else { 3 },
-                &params,
+                params,
             )?;
-            if info.readable {
+        }
+        if info.readable {
+            for params in &commands {
                 let data = self.request(f.index, 14, &[params[0]])?;
                 need(&data, 12)?;
                 if data[..12] != params[..12] {

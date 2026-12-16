@@ -92,6 +92,12 @@ Linux kernels verify the error and the empty inventory. Physical receiver
 behavior remains open.
 [Receiver rejection evidence](research/2026-12-12-lightspeed-pairing-reference.md#receiver-rejection-reasons).
 
+Readable HID++ lighting verifies the zones after the last write. A
+two-zone fixture catches an earlier zone changing during a later write,
+and still accepts a batch whose final values match. Physical verification
+of coupled zones remains open.
+[Final lighting readback](research/device-families.md#final-lighting-readback).
+
 The development stereo de-popper and de-esser share each band's attenuation
 across channels. The 48 kHz reference comparison covers all 12 factory
 cleanup chains with unequal left and right signals. The largest measured
