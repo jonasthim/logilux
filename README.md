@@ -332,6 +332,7 @@ the pending settings before retrying.
 Image editing waits while the service still owns values it must restore.
 The editor becomes available after a verified restore, a confirmed replacement
 or an outside change.
+[Physical StreamCam profile verification on X11 and KWin Wayland](docs/research/2026-12-11-foreground-camera.md#physical-streamcam-profile-switching).
 
 On GNOME Shell 46 or 50, open a profile and choose **Install GNOME integration**.
 Sign out and back in, then enable **Logilux App Profiles** in GNOME Extensions.
@@ -864,6 +865,8 @@ Power the headset on to resume automatic readings. Ordinary read failures
 retry after two and five seconds before waiting for a manual **Refresh**.
 If **Refresh headset** confirms the headset is offline, it resumes checking
 in the background.
+Manual camera, headset and HID++ refreshes queue one read when Logilux is
+already reading device settings automatically.
 Read failures remain visible on the device page. Saved preferences
 and unsaved drafts are retained. Automatic reads start no microphone or camera
 stream and apply no settings. Catalogue-only devices without a read adapter are

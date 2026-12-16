@@ -64,7 +64,10 @@ impl App {
             ui.heading("Headphones");
             if d.has_pro_x2_hid()
                 && ui
-                    .add_enabled(self.pending == 0, egui::Button::new("Refresh headset"))
+                    .add_enabled(
+                        self.can_refresh_device(),
+                        egui::Button::new("Refresh headset"),
+                    )
                     .clicked()
             {
                 self.read_device(d);
@@ -199,7 +202,7 @@ impl App {
                 ui.label(if d.has_pro_x2_hid() { "Logilux reads this headset's band frequencies and current gains automatically. Refresh headset to retry." } else { "This model has no implemented onboard EQ adapter. Playback EQ runs independently in Logilux." });
                 if widgets::action(
                     ui,
-                    d.has_pro_x2_hid() && self.pending == 0,
+                    d.has_pro_x2_hid() && self.can_refresh_device(),
                     "Refresh headset",
                 )
                 .clicked()

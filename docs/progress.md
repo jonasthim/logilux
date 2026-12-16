@@ -87,6 +87,16 @@ and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
 
+## Queue manual device refreshes during automatic reads
+
+The 0.64.0 package preview dropped **Refresh controls** when the fixture
+held another camera's automatic read. The updated Overview, Image,
+Headphones and HID++ device controls share the existing foreground-request
+queue. The native regression holds a generated read, clicks the camera and
+headset refresh buttons twice each and checks the requested device IDs.
+X11 and Weston Wayland each passed 25 actions with one camera read, one
+headset read and no hardware setting writes.
+
 ## Queue saved camera settings during an automatic read
 
 The Device page accepts one **Apply saved settings** click while an automatic
@@ -3087,6 +3097,19 @@ The GitHub pull request build caught a reader opening the generated camera
 state during a helper write. The Rust fixture and Python helper now replace
 that file atomically, so a concurrent reader sees one complete observation.
 The fixture passed 30 repeated runs of its reconnect and restoration assertions.
+
+## Verify foreground profiles on a physical StreamCam
+
+The 0.64.0 AppImage preview changed brightness from 128 to 129 when a
+linked window became active. Both X11 and KWin Wayland restored 128 when
+the linked profile lost focus, when a persistent Desktop profile took over,
+when the Image editor acquired control and on normal shutdown. Releasing
+the editor reapplied the linked value. The test read each value from the
+camera without opening capture. Separate X11 checks applied automatic modes
+and one manual step each for focus, exposure and white balance. The service
+restored the manual baselines after focus loss. Test cleanup verified the
+camera's original modes and readings.
+[Physical camera profile evidence](research/2026-12-11-foreground-camera.md#physical-streamcam-profile-switching).
 
 ## Racing wheel driver readback
 
