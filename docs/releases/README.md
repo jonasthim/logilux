@@ -95,6 +95,9 @@ Pull requests affecting packaging, direct microphone routing or the native
 audio helper build and install packages and exercise the GUI with synthetic
 devices and private IPC.
 The preview also checks microphone routing and recovery with generated audio.
+The Ubuntu audio test images reuse the package retry helper for transient APT
+index and download failures. The release workflow builds them with `scripts`
+as the Docker context. Signed indexes and package hashes are still verified.
 Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
