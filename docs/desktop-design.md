@@ -12,8 +12,9 @@ is available for an immediate inventory check. [Empty Gear](images/automatic-gea
 
 When a USB event subscription is interrupted, the desktop invalidates the device
 readings and continues periodic discovery. A new subscription triggers a fresh
-inventory read. Device adjustments wait for that inventory, while playback Stop
-stays available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
+inventory read. A connect or disconnect during an automatic read invalidates
+queued device adjustments until inventory refresh. Playback Stop stays
+available. [Device-event recovery checks](research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
 
 Microphone Start waits for matching readiness from the paired native capture and
 virtual-source helpers. Restart replaces only raw capture and retains the source

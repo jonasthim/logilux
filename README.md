@@ -844,6 +844,8 @@ Interface bursts are coalesced (150ms settling, at most500ms delay). The regular
 three-second service status refresh remains a fallback when monitoring is
 unavailable or an event is missed. If the event socket fails, Logilux reconnects
 in the background and refreshes the device list before accepting adjustments.
+If a device connects or disconnects while an adjustment is queued, Logilux
+asks you to retry after it refreshes the device list.
 [Device-event recovery checks](docs/research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
 Supported camera, PRO X2 and HID++ controls
 read automatically on connection/reconnection and refresh every30seconds while

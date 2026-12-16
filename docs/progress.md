@@ -4116,6 +4116,15 @@ writes/capture and complete state cleanup. Full336/headless244 tests, strict
 Clippy/fmt and optimized build pass. Final branch review/CI/publication remain.
 See the [acceptance record](research/2026-12-08-upgrade-autoread-resize-acceptance.md).
 
+## Hold queued device adjustments until inventory refresh
+
+A desktop worker test detected that publishing a device-change notification
+during an automatic read cleared its queued paths. The old worker then
+forwarded the waiting Apply before refreshing inventory. The worker now
+retains the refresh requirement after publishing the notification. The test
+checks that the queued Apply stays out of the service and a fresh Apply
+reaches it after a successful inventory refresh.
+
 ## Processed udev hotplug refresh candidate
 
 The worker now listens for USB/hidraw/video4linux device events and wakes promptly
