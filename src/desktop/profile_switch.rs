@@ -64,7 +64,7 @@ impl App {
             return;
         }
         let discard = matches!(choice, Choice::Discard);
-        if (discard && self.pending > 0) || (!discard && !self.can_save_and_switch()) {
+        if (discard && !self.foreground_idle()) || (!discard && !self.can_save_and_switch()) {
             return;
         }
         if discard && (self.camera_live.has_history() || self.camera_live.busy()) {
@@ -226,7 +226,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        !saving && self.pending == 0,
+                        !saving && self.foreground_idle(),
                         egui::Button::new(RichText::new("Discard and switch").color(DANGER)),
                     )
                     .clicked()

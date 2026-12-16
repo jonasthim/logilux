@@ -236,6 +236,9 @@ If newer edits arrive during the save, those edits also remain open.
 **Save profile**, Ctrl+S and **Save and switch** accept one save while
 automatic device settings are being read. The save runs as soon as the
 read finishes.
+**Discard and switch** and **Discard and close** stay available during an
+automatic device read. When camera edits need restoring, the app waits
+for the read and restores the camera before switching or closing.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity

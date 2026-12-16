@@ -1066,7 +1066,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        self.pending == 0 || self.camera_live.busy(),
+                        self.foreground_idle() || self.camera_live.busy(),
                         egui::Button::new("Discard and close"),
                     )
                     .clicked()

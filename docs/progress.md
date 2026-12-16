@@ -756,6 +756,15 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
+## Keep discard available when switching profiles or closing
+
+The public 0.61.0 package dropped both confirmation clicks during a held
+automatic device read. In the native X11 and Wayland fixtures,
+**Discard and switch** opens the destination without writing the draft.
+**Discard and close** waits for the read, restores the generated camera
+to its previous brightness, and closes cleanly. The existing profile
+tests still cover a pending foreground save and a removed destination.
+
 ## Keep profile and macro saves available during automatic reads
 
 The published 0.48.0 app dropped Save profile clicks while a newly connected
