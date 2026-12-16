@@ -249,6 +249,9 @@ independent V4L2 capture, which completed all 120 frames. The camera kept
 its capture format and frame interval. The test discarded the frames and
 stopped the isolated service. All 22 commands passed on each of X11 and
 Weston Wayland, including refresh, simulated permission loss, and retry.
+The desktop fixture waits for each asynchronous firmware reply before
+checking the rendered fields. It still requires exactly six version
+requests and zero device-control writes for the complete scenario.
 [Synthetic Device tab](../images/firmware-inventory/streamcam.png).
 [Linux UVC query documentation](https://docs.kernel.org/userspace-api/media/drivers/uvcvideo.html) ·
 [Legacy Logitech control mapping](https://github.com/llmike/v4l2-tools/blob/master/libwebcam-src-0.2.4/uvcdynctrl/data/046d/logitech.xml).
