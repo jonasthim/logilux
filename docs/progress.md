@@ -169,8 +169,12 @@ The desktop sends the verified camera connection with the saved profile
 revision. The helper rejects a replacement camera before writing, including
 one at the same port. In the native X11 and Wayland fixture, the stale request
 leaves brightness at 128 and the next request after a controls read applies
-175 to the new connection. This changes service protocol 32 to 33. Saved
-profiles keep schema 11.
+175 to the new connection. The 0.61.0 package wrote through a USB replacement
+in a CachyOS guest. The candidate kept the same replacement at brightness 0
+on two guest kernels, then verified 32 and restored 0 after a fresh read. A
+physical StreamCam rejected a deliberately mismatched connection and stayed
+at 128. This changes service protocol 32 to 33. Saved profiles keep schema
+11. [Native camera checks](research/2026-12-15-camera-kernel-uvc.md#saved-camera-apply-after-re-enumeration).
 
 ## Verify automatic webcam reconnect in the installed desktop
 
