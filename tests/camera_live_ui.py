@@ -2,7 +2,7 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing']
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
@@ -152,6 +152,19 @@ elif args.case=='processing':
   {'action':'assert_camera_hardware','id':0x009a0916,'value':0},
   *switch_labels('Off','Off'),
   {'action':'assert_camera_writes','count':6},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
+elif args.case=='stabilization':
+ commands += [
+  {'action':'assert_text','contains':['IMAGE PROCESSING','Image stabilization','Zoom, Absolute','Stop preview']},
+  {'action':'assert_camera_hardware','id':0x009a090d,'value':350},
+  {'action':'click_text','text':'Image stabilization','offset':[108,0]},
+  {'action':'assert_camera_hardware','id':0x009a0916,'value':1},
+  {'action':'assert_camera_hardware','id':0x009a090d,'value':180},
+  {'action':'assert_preview','counts':{'active':1}},
+  {'action':'capture','path':'streamcam-stabilization.png'},
+  discard,{'action':'assert_camera_hardware','id':0x009a0916,'value':0},
+  {'action':'assert_camera_hardware','id':0x009a090d,'value':350},
+  {'action':'assert_camera_writes','count':3},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
 commands += [{'action':'quit'}]
 (args.out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))
