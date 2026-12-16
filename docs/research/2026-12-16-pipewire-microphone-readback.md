@@ -170,3 +170,10 @@ audio in a network-isolated container without hardware monitors. The
 measurements confirm recovery after the restart. Physical speech,
 the length of the restart gap and conferencing service acceptance remain
 open.
+
+The checksum-verified Debian preview repeated this test through the normal
+installed binaries and WirePlumber component. The first run stopped when
+`pw-dump` timed out during the policy restart. The repeat checked the
+service lease record and measured the received audio. It verified a
+replacement DSP lease, both Robot sidebands and the original Opus stream.
+[Hosted package preview](https://github.com/jonasthim/logilux/actions/runs/49692547703).
