@@ -134,6 +134,21 @@ read, the menu requires each discovered zone to advertise the effect. The
 encoder checks the zones again before sending a lighting command. A saved
 choice that is unavailable remains selected until the user edits it.
 
+For Apply, a zone's effect lookup ends as soon as it finds the preferred
+variant. Cycle still checks later entries for `0x03` after finding `0x15`.
+All zones must pass validation before the first write, and a full device
+read still enumerates every advertised effect. The wire fixtures include
+unused trailing descriptors and a mixed Cycle configuration.
+
+A timed two-zone receiver fixture used the 300 ms automatic profile deadline
+and generated HID++ replies 12 ms apart. Both builds included the final
+connection check. With the preferred Off effect first
+in each list, scanning five entries per zone previously wrote only one zone.
+With nine entries per zone it wrote neither. Stopping at the preferred entry
+completed both writes and the final identity check in about 253 ms in both
+cases. At 16 ms per reply the final confirmation can still exceed the
+deadline. These measurements describe the generated fixture.
+
 The 20-command desktop fixture passed on X11 and Weston Wayland. Two zones
 both offered Off and Static, with Breathing and Cycle each present on only one
 zone. The editor kept the saved Wave setting until the user replaced it. Saving
@@ -178,6 +193,25 @@ physical microphone recording or firmware operation is used for this increment.
 Full-app compatibility still requires other protocol families, device-specific
 quirks, additional controls, onboard persistence, racing, firmware and physical
 acceptance. This increment does not label all150 models fully supported.
+
+### Final lighting readback
+
+On a `0x8070` device advertising readback, the adapter writes the validated
+RAM effects and then reads the zones. A successful result requires every
+final reply to match the requested bytes. The write loop still checks
+the selected connection before each zone. An error stops further writes
+and may leave some settings changed. `0x8071` still reports command
+acknowledgement.
+
+The generated two-zone fixture accepts the first write, then changes that
+zone again when it receives the second write. An immediate read after each
+setter used to return success. With final readback, the application reports
+a mismatch. A second run verifies both matching values. The test does not
+establish that a particular physical device has coupled zones.
+
+```sh
+cargo test --locked --test hidpp_controls lighting_checks_earlier_zones_after_the_last_setter
+```
 
 ## Review fixes and remaining polish
 

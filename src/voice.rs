@@ -91,12 +91,15 @@ pub(crate) const MICROPHONE_ACTIVITY_UNKNOWN: &str = "Activity unknown";
 pub const MICROPHONE_ACTIVITY_QUERY: u8 = b'?';
 #[doc(hidden)]
 pub const MICROPHONE_VERIFY_QUERY: u8 = b'!';
+#[doc(hidden)]
+pub const MICROPHONE_UPDATE_UNCHANGED: &str = "Unchanged: ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MicrophoneActivity {
     Idle,
     Processing,
     GraphMissing,
+    PolicyReplaced,
     TimedOut,
 }
 

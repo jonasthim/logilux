@@ -65,7 +65,6 @@ struct Flight {
 }
 struct Save {
     profile: Profile,
-    source: Uuid,
     boundary: u64,
     display_boundary: u64,
 }
@@ -499,15 +498,12 @@ impl State {
             });
         }
     }
-    pub fn save_started(&mut self, profile: &Profile, source: Option<Uuid>) {
-        if let Some(source) = source {
-            self.save = Some(Save {
-                profile: profile.clone(),
-                source,
-                boundary: self.sequence,
-                display_boundary: self.edit_sequence,
-            });
-        }
+    pub fn save_started(&mut self, profile: &Profile) {
+        self.save = Some(Save {
+            profile: profile.clone(),
+            boundary: self.sequence,
+            display_boundary: self.edit_sequence,
+        });
     }
     pub fn save_failed(&mut self, profile: &Profile) {
         if self.save.as_ref().is_some_and(|s| &s.profile == profile) {
@@ -522,7 +518,7 @@ impl State {
         let committed: BTreeSet<_> = self
             .history
             .iter()
-            .filter(|u| u.context.profile == save.source && u.sequence <= save.boundary)
+            .filter(|u| u.context.profile == profile.id && u.sequence <= save.boundary)
             .filter(|u| {
                 self.history
                     .iter()
@@ -546,7 +542,7 @@ impl State {
             u.sequence > save.boundary || !committed.contains(&(u.context.clone(), u.commit_id))
         });
         self.touched.retain(|(context, id), generation| {
-            context.profile != save.source
+            context.profile != profile.id
                 || *generation > save.display_boundary
                 || !profile
                     .devices
@@ -1123,7 +1119,7 @@ mod tests {
             .or_default()
             .camera
             .insert(1, 20);
-        s.save_started(&p, Some(p.id));
+        s.save_started(&p);
         s.enqueue(c.clone(), 1, 30, now);
         let b = ready(&mut s, &c, 20, now);
         verified(&mut s, &b, 20, controls(30));
@@ -1144,7 +1140,7 @@ mod tests {
         let a = ready(&mut s, &c, 10, now);
         verified(&mut s, &a, 10, controls(20));
         let p = Profile::new("other").unwrap();
-        s.save_started(&p, Some(c.profile));
+        s.save_started(&p);
         s.save_confirmed(&p);
         assert!(s.has_history());
     }
@@ -1212,7 +1208,7 @@ mod tests {
         let mut p = Profile::new("Mode").unwrap();
         p.id = c.profile;
         p.devices.entry(c.device).or_default().camera.insert(2, 1);
-        s.save_started(&p, Some(p.id));
+        s.save_started(&p);
         s.save_confirmed(&p);
         assert!(!s.has_history());
     }
@@ -1659,15 +1655,37 @@ mod integration_tests {
         assert!(matches!(rx.try_recv().unwrap(),Request::DeleteProfile{id:deleted} if deleted==id));
     }
     #[test]
-    fn edited_copy_cannot_move_unmatched_preview_into_the_copy_editor() {
-        let (mut app, rx, events, _root) = fixture();
-        let now = Instant::now();
-        preview_then_stage(&mut app, &rx, &events, now);
-        let id = app.editor.draft.as_ref().unwrap().id;
-        app.save_edited_copy();
-        saved(&mut app, &rx, &events);
-        assert_eq!(app.editor.draft.as_ref().unwrap().id, id);
-        assert!(app.camera_live.has_history());
+    fn edited_copy_keeps_the_source_preview_restorable() {
+        for value in [20, 30] {
+            let (mut app, rx, events, _root) = fixture();
+            let now = Instant::now();
+            preview_then_stage(&mut app, &rx, &events, now);
+            let source = app.editor.draft.as_mut().unwrap();
+            let source_id = source.id;
+            source
+                .devices
+                .get_mut("camera")
+                .unwrap()
+                .camera
+                .insert(1, value);
+
+            app.save_edited_copy();
+            let copy = saved(&mut app, &rx, &events);
+            assert_ne!(copy.id, source_id);
+            assert_eq!(copy.devices["camera"].camera[&1], value);
+            assert_eq!(app.editor.draft.as_ref().unwrap().id, source_id);
+            assert!(app.editor.dirty);
+
+            app.discard_profile();
+            let ctx = eframe::egui::Context::default();
+            app.drive_camera_live(&ctx, now + Duration::from_secs(2));
+            let undo = command(&rx);
+            assert_eq!(undo.value, 10);
+            reply(&mut app, &events, undo, 20);
+            app.drive_camera_live(&ctx, now + Duration::from_secs(3));
+            assert!(!app.camera_live.has_history());
+            assert!(!app.editor.dirty);
+        }
     }
     #[test]
     fn external_profile_removal_keeps_the_editor_that_owns_camera_preview() {

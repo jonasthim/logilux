@@ -123,10 +123,19 @@ elif args.case=='missed-reconnect':
   {'action':'click_text','text':'Stop preview'},
   {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}}]
 elif args.case=='close':
- commands += [drag,hardware,{'action':'chrome','button':'close'},
+ commands += [{'action':'click_text','text':'Brightness','offset':[219,0],'hold_before_release':0.15},
+  hardware,{'action':'chrome','button':'close'},
   {'action':'assert_text','contains':['Unsaved changes','Discard and close']},
-  {'action':'click_text','text':'Discard and close'},
-  {'action':'assert_closed'},original,{'action':'assert_preview','counts':{'active':0}}]
+  {'action':'locate_text','text':'Discard and close'},
+  {'action':'hold','ops':['AutomaticReadDevice'],'device_id':'qa-close-camera'},
+  {'action':'connect_fixture_camera','id':'qa-close-camera'},
+  {'action':'assert_auto_reads','minimum':{'qa-close-camera':1},'timeout':5},
+  {'action':'click_last_text_target','hold_before_release':0.08},
+  {'action':'capture','path':'camera-restore-before-close.png'},
+  {'action':'release'},
+  {'action':'assert_closed'},original,{'action':'assert_preview','counts':{'active':0}},
+  {'action':'assert_ops','sequence':['SetCameraControl','AutomaticReadDevice','SetCameraControl'],
+   'counts':{'SetCameraControl':2,'SaveProfile':0,'ApplyDevice':0}}]
 elif args.case=='processing':
  def switch_labels(wide_range, stabilization):
   return [

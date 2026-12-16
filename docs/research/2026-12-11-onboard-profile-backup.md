@@ -186,6 +186,21 @@ disposable CachyOS guest replayed the full write and restoration through
 the updated service and Linux hidraw, observing the same 73 write reports.
 The onboard unit tests and daemon upgrade suite passed.
 
+### Verification after updating the 0.62 development tree
+
+The draft was rebuilt against the 0.62.0 development main at `e7bf2d75` with
+service protocol 33. CachyOS 7.3.8, Debian 6.12.117 and Ubuntu 5.15.0 guests
+each ran the unprivileged service against a generated wired mouse through
+UHID and hidraw. The fixture observed 73 write reports while exercising
+confirmed writes, exact restoration, replay and interrupted-write recovery.
+Each guest removed its generated device on exit.
+
+The native confirmation fixture also passed 20 commands each on X11 and
+Weston Wayland. Cancel sent no write request. Confirmation sent one request
+with the selected device and draft. Physical verification on a wired
+PRO X Superlight 2 remains open.
+
+
 ## Identify the selected onboard profile
 
 After the directory and sector checks, the reader queries function 4 for the

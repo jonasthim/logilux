@@ -25,7 +25,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Shared HID++2 controls across devices advertising the implemented features: live battery, legacy/extended DPI, polling rates up to 8kHz, receiver slot identities and RAM-only zone lighting. [Protocol coverage and verification limits](docs/research/device-families.md).
 - Sensitivity follows the mouse’s advertised DPI steps after a device read. On a two-axis mouse, stages use values shared by both axes. Extended DPI reads include all verified range pages and a DPI change preserves the current lift-off distance. An unavailable saved stage stays in the profile and offers the closest supported replacement.
 - If a paired mouse or keyboard is replaced during **Apply**, Logilux stops writing and reports the settings it already confirmed. Refresh the device before applying to the replacement.
-- The Lighting effect menu follows the options shared by all zones after a device read. Each zone can use either advertised Cycle variant. Wave requires a supported Wave variant on every zone. A saved effect that the current zones cannot apply stays visible until you choose a replacement. The draft preview shows Static, Breathing, Cycle and Wave on the device illustration. Save the profile, then choose **Apply to device** to change the hardware.
+- The Lighting effect menu follows the options shared by all zones after a device read. Each zone can use either advertised Cycle variant. Wave requires a supported Wave variant on every zone. A saved effect that the current zones cannot apply stays visible until you choose a replacement. The draft preview shows Static, Breathing, Cycle and Wave on the device illustration. Save the profile, then choose **Apply to device** to change the hardware. Apply checks each zone for the saved effect and stops looking through that zone's effects once it finds the preferred variant.
 - A failed HID++ software control change tries to restore the previous onboard mode and lighting ownership on the same connection. If Logilux asks for a reconnect, reconnect the USB receiver for paired gear or reconnect the directly connected device. If automatic reads pause, the device page keeps the last successful read. Use **Read live settings** to read the device manually. After switching Linux accounts, reconnect the receiver or directly connected device before changing software lighting control.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md)
 - Installed firmware versions under **Gear → device → Device**, for the PRO X 2 LIGHTSPEED receiver/headset and HID++ devices that report firmware entities. Use **Refresh versions** after reconnecting a component. The receiver can report its bootloader version and hardware revision code while the headset is off. Some PRO X 2 components report only the bootloader firmware version.
@@ -61,6 +61,10 @@ Logilux adds about 34 ms of buffering, plus audio-server, device and
 character-voice latency. [Synthetic full-preset comparisons](tests/fixtures/native-cleanup-presets/README.md)
 verify the combined stages on generated 48 kHz mono input.
 
+The startup noise-reduction candidate protects speech that follows digital
+silence and waits for a steady background before using its room estimate.
+[Recorded speech and startup noise measurements](docs/research/2026-12-16-startup-noise-estimate.md).
+
 Hardware Apply uses the saved profile revision you selected. The development
 build waits for a connected service and fresh inventory before enabling Apply.
 The service rejects a conflicting save before accessing the device. Older
@@ -72,11 +76,16 @@ for the previous service to finish closing.
 See [profiles, upgrades and diagnostics](#profiles-upgrades-and-diagnostics)
 for the current protocol and saved-data versions.
 
+On devices with readable lighting settings, Apply verifies the zones after
+all lighting writes are complete.
+
 Since 0.13.0, camera slider, toggle and menu changes preview on the camera
 immediately. **Save profile** keeps previewed settings;
-**Discard** restores previous camera values before clearing the draft. Close and
-profile switching wait for restoration. If a camera disconnects or a value has
-changed externally, the draft stays open with a restoration error and an explicit
+**Discard** restores previous camera values before clearing the draft. It
+stays available during an automatic device read and restores the camera when
+that read finishes. Close and profile switching wait for restoration. If a
+camera disconnects or a value has changed externally, the draft stays open
+with a restoration error and an explicit
 choice to leave camera changes. A failed or uncertain write requires refreshing
 controls before further changes. These checks do not provide an atomic lock
 against other camera applications. Preview Start/Stop remains independent, and
@@ -233,6 +242,9 @@ If newer edits arrive during the save, those edits also remain open.
 **Save profile**, Ctrl+S and **Save and switch** accept one save while
 automatic device settings are being read. The save runs as soon as the
 read finishes.
+**Discard and switch** and **Discard and close** stay available during an
+automatic device read. When camera edits need restoring, the app waits
+for the read and restores the camera before switching or closing.
 
 Use **Export draft copy** on Profiles to back up unsaved edits as JSON, including
 when the service is unavailable. It creates a fresh recovery-profile identity
@@ -246,7 +258,10 @@ that still references the macro if deletion is blocked.
 Use **Save edited copy** to keep the current edits as a new “copy” profile while
 preserving the original saved profile. This is also a way to keep your work after
 a revision conflict. The editor opens the copy after a confirmed save; newer
-in-flight edits stay open instead. Saving waits for pending operations.
+in-flight edits stay open instead. **Save edited copy** accepts one click
+during an automatic device read and saves the copy when that read finishes.
+If the source editor has live camera changes, it stays open so you can
+restore the camera from that editor.
 
 On X11, KDE Plasma 6 Wayland or supported GNOME Wayland versions, link a program
 in Profiles and save. Enter the
@@ -275,6 +290,8 @@ lighting after focus settles, and restores the fallback values when leaving the
 linked app. Automatic HID++ controls and steering range restore only on the
 connection they changed. If that connection was replaced, an active linked
 profile can apply its saved values once the new connection is verified.
+Logilux rechecks the mouse or keyboard after the final settings reply before
+recording an automatic change.
 Logilux preserves DPI, polling rate and steering range changes made by another
 tool while the linked profile is active.
 Imported and duplicated profiles start with automatic application off.
@@ -401,8 +418,9 @@ recording path. **Activity unknown** appears while Logilux checks
 the running graph and recording connection. If PipeWire rebuilds the graph
 or WirePlumber restarts while the PipeWire session stays open, Logilux tries
 to restore the applied effects on the same input. It can recover between calls
-and while recording. The development build checks the running rate before
-reattaching effects. Stop cancels recovery. If the graph remains unavailable,
+and while recording. After a WirePlumber restart, the development build starts
+recovery as soon as the replacement audio policy is visible. It checks the
+running rate before reattaching effects. Stop cancels recovery. If the graph remains unavailable,
 Logilux reports the error and offers Start again. After reconnecting a disconnected microphone, choose **Start
 microphone** to apply effects to the new connection. Use **System default**
 if your headset is already the default input. **Bypassed** means apps receive
@@ -411,7 +429,10 @@ and setting Character to **Off** also passes the original samples through on
 the direct microphone at any supported graph rate. After picking a different character voice, use
 **Save profile**, then **Restart microphone**. While processing is running,
 the Character tab shows the effect applied to the microphone. This line
-keeps showing the current effect as you edit and save the next choice.
+keeps showing the current effect as you edit and save the next choice. If an
+edit is rejected before the audio settings change, or the previous settings
+are restored and verified, Logilux keeps the current processing session.
+Retry **Restart microphone** when the input is available.
 The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
@@ -442,8 +463,8 @@ default under ordinary WirePlumber settings.
 Save, then use **Restart microphone** to hear edited settings on the current
 route. Restart stays available if you reopen the app while the running profile
 and device have saved microphone changes. Saving another profile leaves the
-running session alone. A background device read queues the restart until that
-read finishes.
+running session alone. **Start microphone** and **Restart microphone** can queue
+while a background device read finishes.
 In the development build, **Start microphone** and **Restart microphone** use
 the saved profile revision shown in the app. If another window saves a newer
 revision first, review the updated settings and try again. A rejected
@@ -509,6 +530,8 @@ restore the last applied curve on the same output. **Stop EQ** cancels the
 attempt. If your headset reconnects and the output changes, stop the old EQ
 session and choose **Start EQ** on the current output. A queued Start checks
 that the selected output is still the one shown when you clicked.
+**Start EQ** and **Update EQ** can queue while a background device read
+finishes. Save the profile first and wait for any pending profile writes.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
 reports the timeout. After the route closes, use **Start EQ** to try again.

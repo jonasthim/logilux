@@ -107,15 +107,15 @@ impl App {
     pub(super) fn stop_voice(&mut self) {
         self.send(Request::StopMicrophone);
     }
-    fn microphone_restart_blocked(&self) -> bool {
-        // Device polling is read-only. The worker runs a queued restart after
-        // the in-flight read without bypassing a user operation or a save.
+    pub(super) fn microphone_start_blocked(&self) -> bool {
+        // The worker can finish a read-only poll before starting or
+        // restarting the microphone. User operations and saves still wait.
         self.editor.dirty
             || self.mic_start_pending
             || self.pending > usize::from(self.automatic.in_flight())
     }
     pub(super) fn restart_voice(&mut self) {
-        if self.microphone_restart_blocked() {
+        if self.microphone_start_blocked() {
             self.notice = Some((
                 "Save the profile and wait for pending changes before restarting.".into(),
                 true,
@@ -872,7 +872,7 @@ impl App {
                                 if (self.editor.dirty || self.camera_live.has_history())
                                     && ui
                                         .add_enabled(
-                                            self.pending == 0,
+                                            self.foreground_idle(),
                                             egui::Button::new("Discard"),
                                         )
                                         .clicked()
@@ -885,7 +885,7 @@ impl App {
                                 {
                                     if widgets::action(
                                         ui,
-                                        !self.microphone_restart_blocked()
+                                        !self.microphone_start_blocked()
                                             && self.microphone_input_available()
                                             && device.as_ref().is_some_and(|device| {
                                                 self.microphone_saved_revision(profile.id, &device.id).is_some()
@@ -1068,7 +1068,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        self.pending == 0 || self.camera_live.busy(),
+                        self.foreground_idle() || self.camera_live.busy(),
                         egui::Button::new("Discard and close"),
                     )
                     .clicked()

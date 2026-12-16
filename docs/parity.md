@@ -2,6 +2,16 @@
 
 User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. A Windows 11 reference VM now runs G HUB2026.8; its installed app.asar matches the previously analyzed artifact by SHA-256. Guest Additions7.2.22 and resolution changes are verified. The PRO X2 receiver was temporarily passed through with explicit authorization: G HUB recognized it, microphone controls were inspected, Blue VO!CE was restored off, and the receiver returned to Linux.
 
+The stable 0.61.0 package verification covers all nine public files, the
+Debian service handoff on stock PipeWire 1.6.2 and FUSE cleanup and resize
+on X11 and Wayland. [0.61.0 release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
+
+
+The local 0.62.0 combined-branch rehearsal passed ten synthetic desktop
+runs and private PipeWire playback and microphone upgrade checks. The
+hosted package matrix and public-download validation are pending.
+[0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
+
 | Feature | Implementation | Evidence / remaining work |
 |---|---|---|
 | Audio stack compatibility | Published 0.9.0; generated audio on two stacks, packages on four distributions | Native playback, capture and virtual microphone are integrated; live publication adapts to forced server quanta within 64KiB. The virtual microphone uses low automatic routing priority and stays selectable by name. Ten helper and seventeen application cases pass on current PipeWire and Ubuntu 22.04, including measured PCM, stable Restart, failure/Stop and exact legacy recovery. Corrected package CI and public-file verification pass; the published app/helper bytes equal the accepted packaged pair. Physical acceptance remains open. [Audio evidence](research/2026-12-09-native-voice-source-integration-acceptance.md), [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md) |
@@ -16,7 +26,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Device access setup | Published in0.8.4; private-filesystem/container/native UI/distro/download checks pass | Own active-seat udev policy and uinput module setup; native hooks and portable admin helper share effective precedence, preserve administrator overrides and defer offline/chroot activation. Actual AppImage root-owned private extraction and foreground-PTY auth regressions pass. Explicit asynchronous GUI action; no Solaar dependency, root daemon, world write or manual-command onboarding. Published 0.42.0 includes a systemd socket and an unprivileged listener for tracked HID++ commands. It validates the caller UID and an open hidraw descriptor before recording connection ownership in a private runtime directory. A booted Arch guest verified installer activation and active-seat transfers with generated HID and BRIO devices. Arch granted camera access before installation and after removal. The HID node retained its ACL until reconnection. Physical active-seat acceptance remains open. [Live seat verification](research/2026-12-16-device-access-live-seat.md). Gear and Settings recheck the effective files on return, and Gear Refresh rechecks on demand. A stale setup button checks the current files before opening authentication. |
 | Device catalogue | Partial | 150 normalized models with searchable classification and capability data. Search accepts the displayed device type and product aliases recorded in the catalogue. Results use the available window height, and model details scroll independently. Tab and Shift+Tab reveal focused model rows. Enter opens the focused model. Native X11 and Wayland fixtures cover the 940 × 640 layout. Shared USB IDs require more evidence to assign a model. Generated sysfs cases distinguish the PRO Racing Wheel and RS50 base by product name, including the Xbox RS50 in PC mode. See each connected device page for working controls. [Shared ID evidence](research/2026-12-11-shared-usb-model-identity.md) |
 | USB audio discovery | Implemented | Recognised catalogue microphones, headsets and speakers can appear through an ALSA card with suitable PCM streams. Linux USB ancestry binds available software audio routes to the device. Generated card, reconnect and desktop cases verify this path. Physical acceptance with an audio-only catalogue device remains open. [USB audio evidence](research/2026-12-11-usb-audio-discovery.md) |
-| Profile CRUD and selection | Implemented | Save edited copy preserves current edits under a fresh identity, including after conflicts. Ordinary and copy saves require matching content and the next revision; older acknowledgements cannot rewind newer editor content. The dock, Ctrl+S, disconnected-device card and Save and switch queue one save behind an automatic read. Synthetic X11 and Wayland checks verify saved EQ values and reject repeated inputs during a held camera read. SQLite transactions and revisions, empty first launch, reopen, restart, manual activation and a draft-preserving editor switch dialog are covered. |
+| Profile CRUD and selection | Implemented | Save edited copy preserves current edits under a fresh identity, including after conflicts. Ordinary and copy saves require matching content and the next revision; older acknowledgements cannot rewind newer editor content. Discard and switch and Discard and close accept a click during an automatic device read in the candidate. The dock, Ctrl+S, disconnected-device card and Save and switch queue one save behind an automatic read. Synthetic X11 and Wayland checks verify saved EQ values and reject repeated inputs during a held camera read. SQLite transactions and revisions, empty first launch, reopen, restart, manual activation and a draft-preserving editor switch dialog are covered. |
 | Profile import/export | Implemented, including offline draft recovery | Local draft-copy JSON uses a fresh identity and the 1 MiB import bound. Schema 8 accepts schemas 1–7 on import and protects saved wheel ranges and automatic range activation against older writers. Imported and copied profiles start with automatic device changes off. Duplicate IDs are rejected, and storage is bounded to 1 MiB per object and 8 MiB total |
 | Application profiles / persistent override | Partial | X11, KDE Plasma 6 Wayland and supported GNOME Wayland versions select profiles by the foreground executable or Steam App ID. KWin observations retain their original process directory until focus changes. [Process identity verification](research/2026-12-11-steam-profile-links.md#keeping-a-kwin-focus-observation-tied-to-one-process). The GNOME Shell extension is installed and enabled per user. Opted-in links follow HID++ mouse and keyboard settings, same-format running playback EQ, running microphone processing and reversible saved camera settings. The persistent profile takes priority. The published 0.59.0 build selected distinct App IDs for two generated Windows windows running through Proton on X11 and GE-Proton on native KWin Wayland. Steam-client launches, physical device acceptance, other compositors and launchers, changing playback format and physical camera profile transitions remain open. [Proton process acceptance](research/2026-12-11-steam-profile-links.md#proton-windows-processes-on-private-x11-and-wayland-desktops). [Profile evidence](research/2026-12-11-steam-profile-links.md), [GNOME evidence](research/2026-12-11-gnome-foreground.md), [HID++ evidence](research/2026-12-11-hidpp-profile-apply.md), [Playback evidence](research/2026-12-11-profile-playback-eq.md), [Microphone evidence](research/2026-12-11-profile-microphone.md) |
 | PRO X2 battery | Hardware read verified | Native Rust getter succeeded on 046d:0af7. The development build binds the cached battery to the receiver connection and drops the stale value on reconnect. A read-only check on the physical headset succeeded with the new receiver access. [Receiver connection checks](research/2026-12-13-pro-x2-connection-verification.md) |
@@ -35,7 +45,7 @@ User target: a full Linux G HUB equivalent, implemented in Rust. This ledger rec
 | Foreground camera settings | Implemented, synthetic service and desktop acceptance | Applies an opted-in linked profile after focus settles, restores verified values on the same connection and yields to Image edits until Save or Discard. An interrupted restore retains ownership and uses a fresh read before retrying. USB attachment and same-port re-enumeration rearm the active linked profile on a fresh baseline. Before changing an automatic mode, the foreground path checks that a manual value is readable and stable at both preparation and write time. Capture stays open. Linked profile Apply and restore recheck a dependent control’s mode before writing. A manual baseline change after preparation stops the affected mode and dependent writes while independent settings can still apply. Synthetic exposure tests cover an outside mode change before a write and after Logilux verified its own mode write. Physical acceptance remains pending. [Evidence](research/2026-12-11-foreground-camera.md) |
 | Apply saved camera settings | Implemented, synthetic acceptance | Owned helper uses one validated file, applies modes before dependent controls and verifies the final state. A disconnect or indeterminate result leaves saved settings available for retry. [Evidence](research/2026-12-11-camera-apply.md) |
 | Camera capture/preview / HDR / EIS | Published 0.10.0; physical StreamCam preview, Stop and client disconnect verified on 0.23.0 | Explicit Start/Stop on Image, independent of profiles/control reads. Native negotiation tries up to 16 ranked modes and uses the advertised discrete, continuous or stepwise intervals for the accepted format. Missing interval enumeration keeps the driver rate. Normal cleanup restores the original format and readable adjustable rate, including equivalent fractions returned by the driver. Forced-kill, unplug and unreadable-rate limits remain. [Rate negotiation](research/2026-12-11-preview-frame-intervals.md) Dedicated cancellable client synchronizes subscription with UI navigation, authenticates the service and displays only the latest session-matching RGB frame and retires capture on navigation, disconnect, close/minimize intent or reported hidden viewport. Generated source flows cover moving pixels while editing lower controls with pinned Stop at minimum size, plus recovery; the rebuilt corrected AppImage passes all nine flows on both backends, separately from pending final delivery gates; packaged lifetime verifies the retained app descriptor after client exit. Child/socket tests cover ownership, malformed/stalled producers, forced kill/reap and owner crash; the before-helper-guard proof now isolates HUP/CONT while retaining exact SIGKILL and reaping, with a failing missing-guard control; service RPC tests cover fresh inventory and Stop during blocked ordinary work. The Image page presents driver-advertised wide dynamic range, stabilization and sensor HDR controls through the live adjustment path. X11 and Wayland verify that the On and Off switch labels follow live edits and Discard. [Image processing verification](research/2026-12-12-camera-image-processing.md). Physical verification of those controls, vendor-specific processing, broader camera coverage and unplug recovery remain open. [StreamCam hardware check](research/2026-12-11-streamcam-preview-hardware.md), [UI acceptance](research/2026-12-10-camera-preview-ui-acceptance.md), [published delivery](research/2026-12-10-0.10.0-release-acceptance.md), [service acceptance](research/2026-12-09-camera-preview-service-acceptance.md), [capture core](research/2026-12-09-camera-capture-core-acceptance.md) |
-| Live camera image adjustments | Published 0.13.0 / IPC13; source and actual asset checks verified | Per-control observed-connection/expected-current/readback checks, 75 ms coalescing and one owned bounded read/write helper. Native pre-write metadata retains dependent manual values across automatic-mode changes. Save retires matching history/display overrides; Discard restores in reverse order, with source-profile ownership across copy/delete/switch and explicit partial-failure choices. Unknown dependent baselines stay unresolved. Late replies preserve newer drafts; reconnects fence old writes/proof. Final correction checks pass 24 live-control flows/374 commands and two BRIO read flows/28 commands on private X11/Wayland; 690 full/517 headless tests pass, 35 test entry points explicitly ignored. All 18 preview regression flows/338 commands also pass (42 combined/712 commands). Final hosted Rust/package checks and all nine downloaded assets pass. The downloaded AppImage passes 46 native flows/830 commands with no fixture errors, physical writes or retained private state/preview. [Published acceptance](research/2026-12-10-0.13.0-release-acceptance.md). Separately, the user confirms StreamCam live slider changes and Discard on 0.13.0. Broader physical/driver acceptance and all vendor camera behavior remain open. [Evidence](research/2026-12-10-camera-live-controls-acceptance.md) |
+| Live camera image adjustments | Published 0.13.0 / IPC13; source and actual asset checks verified | Per-control observed-connection/expected-current/readback checks, 75 ms coalescing and one owned bounded read/write helper. Native pre-write metadata retains dependent manual values across automatic-mode changes. Save retires matching history/display overrides; Discard restores in reverse order, with source-profile ownership across copy/delete/switch and explicit partial-failure choices. In the candidate, Discard accepts clicks during an automatic read. Private X11 and Wayland verify that restoration waits for the read. Unknown dependent baselines stay unresolved. Late replies preserve newer drafts; reconnects fence old writes/proof. Final correction checks pass 24 live-control flows/374 commands and two BRIO read flows/28 commands on private X11/Wayland; 690 full/517 headless tests pass, 35 test entry points explicitly ignored. All 18 preview regression flows/338 commands also pass (42 combined/712 commands). Final hosted Rust/package checks and all nine downloaded assets pass. The downloaded AppImage passes 46 native flows/830 commands with no fixture errors, physical writes or retained private state/preview. [Published acceptance](research/2026-12-10-0.13.0-release-acceptance.md). Separately, the user confirms StreamCam live slider changes and Discard on 0.13.0. Broader physical/driver acceptance and all vendor camera behavior remain open. [Evidence](research/2026-12-10-camera-live-controls-acceptance.md) |
 | Transient preview-buffer recovery | Published 0.12.1; component/helper/download checks pass | Recover driver-flagged/empty owned buffers within the original deadline, capped at 32 consecutive losses. Hard bounds, decode failures, cancellation and cleanup remain enforced. Full 612/headless 479 tests and 18 native flows/338 commands pass; focused review found no Critical/Important issues; final hosted Rust/package gates and nine actual downloads pass. The downloaded AppImage passes 22 native flows/450 commands; the user reports repeated preview and explicit camera Apply work on one StreamCam. Broader physical acceptance remains open. [Evidence](research/2026-12-10-camera-frame-recovery-acceptance.md) The development capture also skips unflagged truncated MJPEG and YUYV within the same deadline and shared 32-frame limit. Generated helper and component checks cover resume, exhaustion and cleanup. [Payload recovery](research/2026-12-13-camera-payload-recovery.md) |
 | Saved-revision hardware Apply | Published in 0.11.0, with candidate HID++ timing and connection checks | The service checks the saved revision before discovery. Replies bind profile, revision and device. The HID++ candidate rejects a replaced connection and shares a deadline across its settings and readback. Synthetic transport and sysfs tests cover those boundaries. Physical acceptance and unsupported-field coverage remain open. [HID++ evidence](research/2026-12-11-hidpp-profile-apply.md) The desktop disables Apply while refreshing device connections and rejects queued lighting mode or button macro commands after a connection change. [Device refresh checks](research/2026-12-13-device-action-hotplug.md) |
 | Shareable support diagnostics | Implemented | Local preview/copy with allowlisted version/count/model/USB/probe metadata;64-device bound; private strings and raw diagnostics excluded; stale status labelled |
@@ -68,6 +78,24 @@ Package previews and releases validate the same built archive independently
 on Ubuntu 22.04, Ubuntu 24.04, Fedora and Arch, with a separate AppImage
 administrator check. Every target must pass before the workflow stages
 release downloads. [Release procedure](releases/README.md).
+
+Automatic HID++ DPI, polling rate and lighting changes require the same
+connection after the last reply. Generated receiver replies confirm that a
+replacement at the end of the command clears the old control record without
+scheduling a fallback write. Physical receiver switching remains open.
+[HID++ profile acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
+Playback EQ Start and Update can queue behind a read-only automatic device
+check. The native surround fixture holds a camera read and verifies the
+next saved 7.1 start after the service returns. Pending profile writes
+still gate both EQ actions.
+
+Save edited copy accepts one operation during an automatic device read.
+The source editor stays open until the service confirms the submitted copy.
+Private X11 and Wayland verify that duplicate clicks create one copy and
+the original remains active. A copy with matching camera values preserves
+the source editor and its original camera settings for Discard.
+
 The published 0.53.0 files passed digest verification, and its AppImage
 passed a generated idle and active microphone upgrade to the local 0.54.0
 candidate. [0.53.0 acceptance](research/2026-12-15-0.53.0-release-acceptance.md).
@@ -75,17 +103,36 @@ The stable 0.54.0 release passed five package targets and verification of
 all nine downloads. Its AUR recipe is available as a release download.
 [0.54.0 public downloads and runtime checks](research/2026-12-15-0.54.0-release-acceptance.md).
 
+Lighting Apply validates the saved effect in every zone. The setter stops
+enumerating a zone once it finds the preferred variant. Full device reads
+still populate the effect menu. A timed receiver fixture finished both
+writes within the automatic profile deadline at 12 ms per reply on two
+zones advertising nine effects each. Physical lighting remains open.
+[Effect lookup evidence](research/device-families.md#lighting-effect-availability).
+
 The development build reports legacy pairing rejections received while
 polling, after checking the stored slots. Synthetic hidraw tests on three
 Linux kernels verify the error and the empty inventory. Physical receiver
 behavior remains open.
 [Receiver rejection evidence](research/2026-12-12-lightspeed-pairing-reference.md#receiver-rejection-reasons).
 
+Readable HID++ lighting verifies the zones after the last write. A
+two-zone fixture catches an earlier zone changing during a later write,
+and still accepts a batch whose final values match. Physical verification
+of coupled zones remains open.
+[Final lighting readback](research/device-families.md#final-lighting-readback).
+
 The development stereo de-popper and de-esser share each band's attenuation
 across channels. The 48 kHz reference comparison covers all 12 factory
 cleanup chains with unequal left and right signals. The largest measured
 RMS sample error after alignment was 0.000473. Physical speech remains open.
 [Linked stereo band verification](research/2026-12-15-linked-stereo-band-cleanup.md).
+
+Offline factory comparison with four recorded voices found a larger
+divergence after leading digital silence than with a background present
+from the first frame. The measured startup-silence prototype improved the
+clean comparison and failed the existing startup noise-learning check.
+[Recorded speech comparison](research/2026-12-16-recorded-speech-cleanup.md).
 
 The development service checks the live graph rate when starting effects.
 Its private service test keeps generated mono and stereo inputs at six
@@ -97,8 +144,27 @@ WirePlumber restarts over the same PipeWire session. The private package check
 verifies the last applied effects, the retained recording and unchanged
 endpoints. [Policy restart verification](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
 [Source and graph rate checks](research/2026-12-15-microphone-source-rates.md).
+A rejected microphone update preserves the applied settings and lets the active
+session recover when the helper confirms that it made no write or verified
+restoration. An update that cannot be verified still retires the affected graph.
+[Update verification](research/2026-12-16-microphone-update-outcomes.md).
+
 Recovery checks the selected running graph before opening a replacement lease.
 [Automatic rate verification](research/2026-12-13-microphone-graph-recovery.md#wait-for-a-supported-running-rate).
+
+A confirmed replacement WirePlumber policy now triggers microphone recovery
+on the next activity check. In three private 48 kHz Chrome calls, the
+interruption in the Robot effect fell from 700–750 ms to 50–150 ms.
+All three calls kept the same input and received track.
+[Recovery timing](research/2026-12-13-microphone-graph-recovery.md#resume-when-the-replacement-policy-appears).
+
+A noise-reduction candidate advances the estimate through initial digital
+silence and recovers steady background attenuation after a short
+observation. Ten recorded voices cover the offline comparison, and three
+speech cases passed through the original 48 kHz PipeWire input. Early
+room noise is louder in the isolated stage test, and two backgrounds
+move closer to the guarded native reference with factory presets.
+[Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
 
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without
@@ -139,6 +205,10 @@ The development audio helper reports a policy conflict if separate PipeWire
 metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a
 separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
+
+Microphone Start and Restart can queue during an automatic device read.
+The native fixture holds an unrelated camera read and verifies that the
+requested input still starts after the read returns.
 
 Firefox 162.0 kept one browser track and one PulseAudio recording stream
 on the original default microphone through all four character voices and

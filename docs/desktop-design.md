@@ -43,6 +43,8 @@ eligibility check with Ctrl+S.
 An automatic device read lets one save queue from the dock, card or switch
 dialog. The dock shows an unsaved draft and the dialog shows a pending save
 until the service confirms the submitted revision and content.
+**Discard and switch** also accepts the click during an automatic read. It
+still waits for any camera restoration before opening the destination editor.
 
 Explicit successful reads replace hardware observations and their timestamps.
 Failed reads, observed disconnection or changed USB/HID identity retire cached
@@ -255,6 +257,9 @@ its device page and follows the selected PipeWire instance. If that instance
 disappears, the picker shows **Selected input unavailable** until the user
 chooses again or selects **Automatic input**.
 Automatic selection stays bound to its USB device during processing.
+**Start microphone** stays available during automatic device reads and starts
+the selected input after the read finishes. Pending profile writes still block
+the start.
 If its PipeWire input reconnects while processing is still active, the dock
 offers **Restart microphone** for the current connection. If the device has
 no unique compatible input, the picker asks for a choice. Another device
@@ -285,8 +290,9 @@ While the Microphone page is visible, the live readout updates about four
 times a second and yields to queued device and profile actions.
 **Activity unknown** appears while Logilux checks the connection or
 restores the effects graph, including between recordings and after a
-WirePlumber restart. Recovery retries for up to four seconds on the same
-input. Stop stays available in all three states and cancels recovery.
+WirePlumber restart. Once the replacement policy is visible, Logilux begins
+recovery on the same input. It can retry for up to four seconds. Stop stays
+available in all three states and cancels recovery.
 The title bar shows **Virtual mic** when the Microphone page points to
 **Logilux Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
@@ -349,8 +355,14 @@ Save edited copy submits a fresh profile identity from the current draft. It use
 expected revision0, preserves the original and persistent override, and waits for
 the matching snapshot. The saved body must match the submitted copy before the
 editor can switch. Newer edits, different selection, changed/missing responses
-and failures keep the editor intact. Ctrl S does not queue a competing source
-write while a copy or another operation is pending.
+and failures keep the editor intact. The action accepts one click during an
+automatic device read. The original editor stays open until the service
+confirms the copy. A second click or Ctrl+S during that wait sends no competing
+write.
+An edited copy can store the current camera values. The source editor retains
+the camera preview history and can still restore the original settings.
+
+![The synthetic copy opens after saving, and the original profile stays active](images/edited-copy-background-read.png)
 
 Settings offers Share diagnostics with a read-only JSON preview and explicit
 Copy/Refresh/Close actions. Preview data is frozen until Refresh; it comes from
@@ -448,6 +460,10 @@ different card is selected in the draft. It updates after the service accepts a
 replacement. It hides while the recording connection is uncertain and after
 Stop. Processing bypass reports Character Off. Saved changes use the existing
 restart workflow.
+
+If Restart refuses saved settings before they change, the page reports the
+reason and keeps the previous applied effect. The saved update can be applied
+with Restart once the original input has recovered.
 
 ![Robot is applied while Chipmunk is selected in the saved profile](images/character-applied-voice.png)
 
@@ -630,6 +646,12 @@ draft or changing microphone state. Logic also reconciles reported viewport
 visibility while hidden. External compositor visibility reporting varies; this
 does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
 close dialog keeps the draft and leaves preview Off until explicitly started.
+
+**Discard and close** accepts the click during an automatic read. The app
+waits for camera restoration before closing and offers recovery if restoration
+fails.
+
+![The synthetic camera restoration dialog while closing during an automatic read](images/camera-restore-before-close.png)
 
 Release 0.12.1 keeps preview running through recoverable flagged/empty driver
 buffers within the original frame deadline, with a 32-consecutive-buffer limit.
@@ -1067,6 +1089,8 @@ after its exact acknowledgement. Discard, Discard and switch, and Discard and cl
 restore camera values in reverse order before clearing edits or leaving. A visible
 restoration dialog offers Keep editing, refresh/retry, and an explicit choice to
 leave camera changes when restoration fails. It keeps Stop preview available.
+Discard opens the restoration dialog even during an automatic device read.
+The camera write waits for the read to finish.
 Restoration checks the last previewed value, preserves detected external changes,
 and never sends an old connection's queued writes to a reconnected device. A crash
 or power loss cannot guarantee restoration; the camera may retain its last value.
@@ -1082,6 +1106,8 @@ connection observed by the read. This published 0.13.0 interaction uses IPC13.
 ![Generated camera image after a live slider edit](images/v0.13.0/camera-live-preview.png)
 
 ![Generated camera image restored by Discard](images/v0.13.0/camera-live-restored.png)
+
+![Camera restoration waiting for a held background read in a synthetic Wayland session](images/camera-discard-background-read.png)
 
 These screenshots use generated frames, fabricated devices and private profiles.
 The frame color follows the fixture camera's verified brightness; no user image or
@@ -1144,6 +1170,9 @@ While EQ is running, recovering or stopping, the output label uses the
 original PipeWire identity. If the headset reconnects under the same name,
 the old output shows as unavailable and **Stop EQ** stays accessible.
 **Start EQ** asks the service to verify the identity shown when you clicked.
+**Start EQ** and **Update EQ** stay available during an automatic device
+read and run after the read finishes. Pending profile writes still block
+these actions.
 Stopped selection still chooses the only compatible output automatically
 or asks you to choose among the device's outputs. The service also
 rechecks the selected USB device's association before startup.
@@ -1252,6 +1281,11 @@ returns individual readback results. If a command times out, Apply only tries
 the remaining settings after it confirms the same connection and checks control
 mode again. A connection change stops the remaining writes. Refresh the device
 before trying Apply again.
+
+**Apply mouse and keyboard settings when active** checks the same HID++
+connection after the last reply for each automatic DPI, polling rate or lighting
+change. If the device changed during the command, leaving the linked app
+does not schedule a fallback write for the displaced device.
 
 **Apply saved camera settings when active** uses the linked profile's saved
 image settings. When you focus the Image page, the service releases the

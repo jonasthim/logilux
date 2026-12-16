@@ -1,13 +1,22 @@
-## Connect the G-SHIFT draft to the device service
+## Rehearse the combined 0.62.0 build
 
-The draft build offers a confirmed write for disabled, unselected profiles on
-a wired format-7 PRO X Superlight 2. The normal service checks the whole
-sector before and after the write. Synthetic X11 and Wayland fixtures verify
-Cancel and the exact confirmed request. An isolated guest checked the write,
-readback, approval replay and exact restoration through hidraw on three
-Linux kernels. A lost Begin reply still allows verified backups after a
-daemon restart. The write gate survives HID rebinds, and expired preparation
-sends no flash requests. Physical write acceptance is pending. [Onboard write evidence](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service).
+Ten synthetic X11 and Wayland runs exercised startup, update and Discard
+while a device read was held. On private PipeWire, stereo and surround EQ
+used the selected output. The public 0.61.0 Debian service kept its active
+recorder on the original input during an upgrade rehearsal and the local
+successor applied the saved effect. This build combines the release branch
+with the camera Discard candidate. Hosted package and public-download
+verification are pending.
+[0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
+
+## Publish and verify 0.61.0
+
+The stable workflow passed six package targets and verified all nine public
+files. An upgrade from the previous stable Debian package kept the same
+recording, regular microphone and saved profile on stock PipeWire 1.6.2.
+The public AppImage passed FUSE cleanup and seven resize checks each on X11
+and Wayland. All four product page download buttons resolve to 0.61.0.
+[Release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
 ## Publish and verify 0.60.0
 
 All six package jobs and the public download check passed. The stable Debian
@@ -87,6 +96,14 @@ guest also verified offline, mid-read disconnect and recovery through Linux
 hidraw with an emulated receiver and the installed device access policy.
 [Receiver transaction scope](research/2026-12-11-pro-x2-eq-transactions.md).
 
+## Recheck profile hardware after the last reply
+
+Automatic DPI, polling rate and lighting changes now recheck the selected
+mouse or keyboard after the last reply. Generated HID++ tests replace the
+paired unit after successful device replies and verify that leaving the
+linked application schedules no fallback write for the displaced unit.
+[Automatic HID++ acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
 ## Check release downloads from the public URLs
 
 The release workflow can retry download verification independently after
@@ -147,6 +164,15 @@ The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
 
+## Restore camera edits after an automatic device read
+
+The public 0.61.0 package dropped the Discard click while an automatic
+read for a second camera was held. On private X11 and Wayland the candidate
+accepts the click, waits for the read, and verifies restoration on the
+original connection. The linked-camera fixture records one preview write,
+one restore, and no profile save or Apply request. The camera and profile
+tests also verify that a pending save keeps Discard from replacing the draft.
+
 ## Verify automatic webcam reconnect in the installed desktop
 
 Gear explains automatic discovery and uses a singular count for one device.
@@ -174,6 +200,23 @@ under CPU contention, Ubuntu passed all 24 candidate runs. The public
 0.60.0 package reported three Stop failures in 24 runs with the same
 fixture.
 [Combined microphone verification](research/2026-12-16-combined-microphone-recovery.md).
+
+## Start the microphone during a background read
+
+The public 0.61.0 AppImage dropped a Start click during a held automatic
+camera read. The development desktop queues Start through the same gate
+as Restart. Private X11 and Wayland runs verify that one Start reaches the
+service with the selected input and that switching to another microphone
+still uses its saved device association.
+
+## Keep microphone processing after a verified rejection
+
+If a restart request reaches the helper while the WirePlumber policy is
+away, the helper reports that it rejected the settings before writing.
+The worker keeps the session and lets it restore the last applied effects
+on the same input. A verified rollback also preserves the session.
+An unconfirmed write still retires the graph.
+[Microphone update checks](research/2026-12-16-microphone-update-outcomes.md).
 
 ## Verify Dilla on the regular microphone with stock PipeWire 1.6.2
 
@@ -313,6 +356,16 @@ WirePlumber during an active recording and verifies that a saved, unapplied
 change stays pending.
 [Microphone policy restart checks](research/2026-12-13-microphone-graph-recovery.md#recover-after-a-wireplumber-restart).
 
+## Resume the microphone when WirePlumber's replacement policy appears
+
+The service begins recovery when the helper sees the required metadata after
+losing the previous policy. Unknown activity still uses the recovery grace
+period. In three 48 kHz Chrome calls, the interval with weak Robot sidebands
+fell from 700–750 ms to 50–150 ms. The PipeWire source and received tracks
+stayed the same. The unit test verifies that the worker retires the old
+lease after the confirmed replacement reply and restores the same settings.
+[Recovery timing](research/2026-12-13-microphone-graph-recovery.md#resume-when-the-replacement-policy-appears).
+
 ## Verify the default input and output after an audio restart
 
 When the previous devices reappear, Logilux checks whether they are still
@@ -320,6 +373,15 @@ the default input and output. A changed selection points the user to sound
 settings. If the last inventory query times out, Logilux keeps the result
 of its last complete check.
 [Default recovery evidence](research/2026-12-15-audio-restart-device-recovery.md#verify-the-default-selection-after-the-devices-return).
+
+## Compare factory microphone cleanup on recorded speech
+
+All 12 factory presets processed four LibriSpeech clips in stereo. The
+comparison reproduced a mismatch after leading digital silence and
+measured a prototype that reduced it. The prototype failed the existing
+startup noise-learning test, so the shipping processing stays on the
+verified implementation.
+[Recorded speech comparison](research/2026-12-16-recorded-speech-cleanup.md).
 
 ## Verify stereo microphone noise reduction against the native reference
 
@@ -330,6 +392,20 @@ retained noise estimate changed the measured recovery after silence.
 An automated Rust regression checks both channels against the corresponding
 mono runs across irregular reads.
 [Stereo noise measurements](research/2026-12-13-native-noise-band-model.md#stereo-isolation-and-recovery-from-digital-silence).
+
+## Test cleanup after leading digital silence
+
+The startup noise estimate improves the recorded-speech comparisons in
+three private PipeWire recordings and passes the steady noise-learning
+and calibrated-mute regressions. Quiet white noise and a filtered fan
+move closer to the native processor in the first 0.20–0.40 seconds after
+sound begins for all 12 presets. Six isolated-stage room fixtures show
+greater early output than 0.61.0. Listening on a physical microphone
+still needs verification.
+The estimate handover counts its decision frame once. A review variant
+that kept the gain open during initial silence increased first-speech
+error against the guarded reference, so the startup gain ramp remains.
+[Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
 
 ## Link stereo de-popping and de-essing across channels
 
@@ -457,6 +533,14 @@ rehearsal used the downloaded AppImage and the local 0.52.0 candidate.
 It kept the recorder and audio defaults through the handoff. The Arch
 recipe is available from the release.
 [0.51.0 acceptance](research/2026-12-15-0.51.0-release-acceptance.md).
+
+## Queue playback EQ behind an automatic read
+
+Start and Update can wait behind a background device read in the serial
+worker. The saved profile and target output still apply. The private
+surround fixture holds a camera read during a switch from 5.1 to 7.1.
+The public 0.61.0 AppImage dropped the start click in that overlap.
+The corrected application sends the 7.1 start after the read returns.
 
 ## Bind playback EQ to the observed output
 
@@ -705,6 +789,15 @@ with another object of the same name and verify a deliberate restart on
 the new object. A failed cleanup still needs Stop.
 [Verification](research/2026-12-15-playback-eq-retry.md).
 
+## Keep discard available when switching profiles or closing
+
+The public 0.61.0 package dropped both confirmation clicks during a held
+automatic device read. In the native X11 and Wayland fixtures,
+**Discard and switch** opens the destination without writing the draft.
+**Discard and close** waits for the read, restores the generated camera
+to its previous brightness, and closes cleanly. The existing profile
+tests still cover a pending foreground save and a removed destination.
+
 ## Keep profile and macro saves available during automatic reads
 
 The published 0.48.0 app dropped Save profile clicks while a newly connected
@@ -725,6 +818,16 @@ fixtures verify that Save macro and Ctrl+S each save one revision and preserve
 the recorded steps while changing the repeat mode. The Save macro fixture
 reads the label in the footer during the held camera request. A hosted run's
 full-window OCR exceeded the fixture's reply deadline.
+
+## Save an edited profile copy during an automatic read
+
+The public 0.61.0 package dropped the Save edited copy click during a
+held automatic camera read. The candidate sends one copy after the read
+even when clicked twice. Private X11 and Wayland runs preserve the
+original profile and open the copy after the service confirms it.
+If the copy contains the exact previewed camera values, the source editor
+stays open and can still restore the camera. The matching-value regression
+exercises the original editor, the saved copy, and the hardware restore.
 
 ## Report the linked microphone capture when package validation fails
 
@@ -1674,6 +1777,13 @@ fails leaves the previous values visible as stale and clears their write proof.
 Retries can reach the background pool's paused response, and a fresh manual read
 restores proof. Reconnect clears stale values for the previous connection.
 
+## Verify readable lighting after the last zone write
+
+The lighting adapter reads back the zones after every write has finished.
+A generated two-zone device that changes the first zone during the second
+write now returns a readback mismatch. A matching batch still verifies.
+[Final lighting readback](research/device-families.md#final-lighting-readback).
+
 ## Restore hardware control after rejected lighting takeover
 
 The control action reads the original onboard mode and RGB ownership before
@@ -1766,6 +1876,16 @@ socket and an emulated HID++ endpoint. It also killed the daemon while the
 emulated device was paused. Afterward, both a replacement service and a
 second service with a different state directory required a reconnect.
 [Protocol coverage](research/device-families.md#implemented-contracts).
+
+## Reduce lighting effect lookups during Apply
+
+When applying a saved effect, each zone's lookup stops as soon as the
+preferred variant is available. If only a fallback variant has been seen,
+the lookup continues. Generated HID++ replies verify that Apply checks
+all zones before writing. At 12 ms per reply, the two-zone fixture with
+nine effects per zone finished both writes in about 253 ms. The full
+descriptor scan previously reached its 300 ms limit.
+[Lighting effect lookup](research/device-families.md#lighting-effect-availability).
 
 ## Match the Lighting menu to the connected zones
 
@@ -2691,6 +2811,17 @@ readback. The same Rust test verifies edit and restore over guest hidraw
 on CachyOS, Debian and Ubuntu. Physical acceptance and an in-app write
 action remain open.
 [Transaction evidence](research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
+## Connect the G-SHIFT draft to the device service
+
+The draft build offers a confirmed write for disabled, unselected profiles on
+a wired format-7 PRO X Superlight 2. The normal service checks the whole
+sector before and after the write. Synthetic X11 and Wayland fixtures verify
+Cancel and the exact confirmed request. An isolated guest checked the write,
+readback, approval replay and exact restoration through hidraw on three
+Linux kernels. A lost Begin reply still allows verified backups after a
+daemon restart. The write gate survives HID rebinds, and expired preparation
+sends no flash requests. Physical write acceptance is pending. [Onboard write evidence](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service).
 
 ## Onboard profile backup
 

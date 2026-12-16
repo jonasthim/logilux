@@ -240,15 +240,14 @@ impl App {
             &request,
             Request::StartMicrophone { .. } | Request::RestartMicrophone { .. }
         );
-        let camera_save = if let Request::SaveProfile { profile, .. } = &request {
-            Some((
-                profile.clone(),
-                self.editor
-                    .draft
-                    .as_ref()
-                    .filter(|draft| draft.id == profile.id || draft.devices == profile.devices)
-                    .map(|p| p.id),
-            ))
+        let camera_save = if let Request::SaveProfile { profile, .. } = &request
+            && self
+                .editor
+                .draft
+                .as_ref()
+                .is_some_and(|draft| draft.id == profile.id)
+        {
+            Some(profile.clone())
         } else {
             None
         };
@@ -286,8 +285,8 @@ impl App {
             if let Some((profile, device)) = camera_apply {
                 self.camera_live.apply_started(profile, &device);
             }
-            if let Some((profile, source)) = camera_save {
-                self.camera_live.save_started(&profile, source);
+            if let Some(profile) = camera_save {
+                self.camera_live.save_started(&profile);
             }
             if starting {
                 self.mic_start_pending = true;
@@ -352,7 +351,7 @@ impl App {
             || self.close_requested
     }
     pub(super) fn discard_profile(&mut self) {
-        if self.pending == 0 || self.camera_live.busy() {
+        if self.foreground_idle() || self.camera_live.busy() {
             self.begin_camera_restore(camera_live::AfterRestore::Discard);
             if self.camera_live.take_finished().is_some() {
                 self.editor.discard();

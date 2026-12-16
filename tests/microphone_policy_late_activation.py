@@ -121,6 +121,11 @@ def verify(helper):
 
             assert command(*probe_mic).endswith(' 2 no-policy')
             assert command(*probe_eq).endswith(' 1 no-policy')
+            reply = command(helper, 'set-mic', json.dumps(dict(spec, report_update_status=True)))
+            assert reply.startswith('Unchanged: ') and 'microphone policy is unavailable' in reply, reply
+            legacy = subprocess.run([helper, 'set-mic', json.dumps(spec)],
+                                    capture_output=True, text=True, timeout=4)
+            assert legacy.returncode == 1 and not legacy.stdout, legacy
             dry_before = require_dry()
             with policy_process(root, copies=1):
                 assert command(*probe_mic).endswith(' 2 yes')

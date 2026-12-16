@@ -1706,11 +1706,17 @@ impl Service {
                     |client, info| permit(client, LiveValue::ReportRate(info.current), requested),
                 )
             }
-            Value::Lighting(lighting) => {
-                client.set_lighting_guarded(lighting, verify).map(|_| true)
-            }
+            Value::Lighting(lighting) => client
+                .set_lighting_guarded(lighting, &mut verify)
+                .map(|_| true),
             Value::WheelRange(_) => unreachable!("wheel adjustments use the wheel driver"),
         };
+        let result = result.and_then(|written| {
+            if written {
+                verify(client)?;
+            }
+            Ok(written)
+        });
         if connection_changed {
             return Outcome::ConnectionChanged;
         }
@@ -3927,7 +3933,7 @@ printf 'Detached\n'
         settings: std::rc::Rc<std::cell::Cell<MouseSettings>>,
         reply: Option<Vec<u8>>,
         unit: u8,
-        replace_at: Option<(u8, u8)>,
+        replace_at: Option<((u8, u8), u8)>,
         failure: Option<MouseWriteFailure>,
         wrote: bool,
     }
@@ -3977,9 +3983,14 @@ printf 'Detached\n'
                 }
                 _ => panic!("unexpected HID++ request {data:?}"),
             };
-            if self.replace_at == Some(request) {
-                self.unit = 2;
-                self.replace_at = None;
+            if let Some((command, remaining)) = self.replace_at.as_mut()
+                && *command == request
+            {
+                *remaining -= 1;
+                if *remaining == 0 {
+                    self.unit = 2;
+                    self.replace_at = None;
+                }
             }
             self.wrote |= self.settings.get().writes != s.writes;
             self.settings.set(s);
@@ -4012,14 +4023,14 @@ printf 'Detached\n'
 
     fn mouse_fixture(
         settings: &std::rc::Rc<std::cell::Cell<MouseSettings>>,
-        replace_at: Option<(u8, u8)>,
+        replace_at: Option<((u8, u8), u8)>,
     ) -> crate::devices::hidpp::Hidpp<MouseHid> {
         mouse_fixture_with_failure(settings, replace_at, None)
     }
 
     fn mouse_fixture_with_failure(
         settings: &std::rc::Rc<std::cell::Cell<MouseSettings>>,
-        replace_at: Option<(u8, u8)>,
+        replace_at: Option<((u8, u8), u8)>,
         failure: Option<MouseWriteFailure>,
     ) -> crate::devices::hidpp::Hidpp<MouseHid> {
         use crate::devices::hidpp::{Hidpp, ReportSupport};
@@ -4232,13 +4243,16 @@ printf 'Detached\n'
     }
 
     #[test]
-    fn automatic_mouse_profile_checks_the_paired_unit_after_reads_and_between_zones() {
+    fn automatic_mouse_profile_checks_the_paired_unit_through_the_last_reply() {
         use crate::model::{DeviceSettings, LightingEffect, Profile};
         use profile_device_settings::{Control, Controller, Outcome};
         for (control, replace_at, allowed_writes) in [
-            (Control::Dpi, (6, 5), 0),
-            (Control::ReportRate, (7, 1), 0),
-            (Control::Lighting, (10, 3), 1),
+            (Control::Dpi, ((6, 5), 1), 0),
+            (Control::ReportRate, ((7, 1), 1), 0),
+            (Control::Lighting, ((10, 3), 1), 1),
+            (Control::Lighting, ((10, 3), 2), 2),
+            (Control::Dpi, ((6, 6), 1), 1),
+            (Control::ReportRate, ((7, 2), 1), 1),
         ] {
             let hardware = std::rc::Rc::new(std::cell::Cell::new(MouseSettings {
                 x: 800,
@@ -4272,8 +4286,14 @@ printf 'Detached\n'
             let outcome = Service::apply_profile_hidpp(&mut client, &action, |client| {
                 Ok(client.identity()?.as_deref() == Some(original_unit.as_str()))
             });
-            assert!(matches!(outcome, Outcome::ConnectionChanged));
+            assert!(
+                matches!(outcome, Outcome::ConnectionChanged),
+                "replacement during request {replace_at:?} went unreported"
+            );
             assert_eq!(hardware.get().writes, allowed_writes);
+            controller.record(action, outcome, tick + Duration::from_secs(1));
+            controller.update(None, Some(&baseline), tick + Duration::from_secs(2));
+            assert!(controller.next(tick + Duration::from_secs(3)).is_none());
         }
     }
 
@@ -4293,7 +4313,7 @@ printf 'Detached\n'
                 period: 1,
                 writes: 0,
             }));
-            let mut client = mouse_fixture(&hardware, Some(replacement));
+            let mut client = mouse_fixture(&hardware, Some((replacement, 1)));
             let original_unit = client.identity().unwrap().unwrap();
             let mut settings = DeviceSettings {
                 active_dpi: 2,

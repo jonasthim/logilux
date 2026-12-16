@@ -5,12 +5,16 @@ pub(super) struct PendingCopy {
     submitted: Profile,
 }
 impl App {
+    pub(super) fn can_save_edited_copy(&self) -> bool {
+        self.editor.dirty
+            && self.foreground_idle()
+            && !self.camera_live.busy()
+            && self.copy_save.is_none()
+            && self.profile_switch.is_none()
+    }
+
     pub(super) fn save_edited_copy(&mut self) {
-        if self.camera_live.busy()
-            || self.pending > 0
-            || self.copy_save.is_some()
-            || self.profile_switch.is_some()
-        {
+        if !self.can_save_edited_copy() {
             return;
         }
         let Some(source) = self.editor.draft.clone() else {

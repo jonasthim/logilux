@@ -563,7 +563,10 @@ impl<T: Transport> Hidpp<T> {
         }
         Ok(true)
     }
-    fn lighting_info(&mut self) -> Result<Option<(Feature, LightingState)>> {
+    fn lighting_info(
+        &mut self,
+        preferred_effect: Option<u16>,
+    ) -> Result<Option<(Feature, LightingState)>> {
         let (id, f) = if let Some(f) = self.feature(0x8071)? {
             (0x8071, f)
         } else if let Some(f) = self.feature(0x8070)? {
@@ -607,10 +610,11 @@ impl<T: Transport> Hidpp<T> {
                 if data[0] != index || data[1] != effect {
                     return Err(malformed("Lighting effect identity mismatch"));
                 }
-                effects.push(ZoneEffect {
-                    index: effect,
-                    id: word(&data, 2)?,
-                });
+                let id = word(&data, 2)?;
+                effects.push(ZoneEffect { index: effect, id });
+                if preferred_effect == Some(id) {
+                    break;
+                }
             }
             zones.push(LightingZone {
                 index,
@@ -628,7 +632,7 @@ impl<T: Transport> Hidpp<T> {
         )))
     }
     pub fn lighting(&mut self) -> Result<Option<LightingState>> {
-        Ok(self.lighting_info()?.map(|(_, state)| state))
+        Ok(self.lighting_info(None)?.map(|(_, state)| state))
     }
     pub fn set_lighting(&mut self, lighting: &Lighting) -> Result<bool> {
         self.set_lighting_guarded(lighting, |_| Ok(()))
@@ -639,22 +643,20 @@ impl<T: Transport> Hidpp<T> {
         lighting: &Lighting,
         mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<bool> {
-        let (f, info) = self
-            .lighting_info()?
-            .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
         let effect = if lighting.brightness == 0 {
             LightingEffect::Off
         } else {
             lighting.effect
         };
-        if effect.hidpp_ids().is_empty() {
-            return Err(unavailable(
-                "This lighting effect has no implemented hardware encoder",
-            ));
-        }
+        let preferred = *effect.hidpp_ids().first().ok_or_else(|| {
+            unavailable("This lighting effect has no implemented hardware encoder")
+        })?;
         if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
             return Err(malformed("Invalid lighting parameters"));
         }
+        let (f, info) = self
+            .lighting_info(Some(preferred))?
+            .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
         if info.zones.is_empty() {
             return Err(unavailable("Device advertises no lighting zones"));
         }
@@ -690,14 +692,16 @@ impl<T: Transport> Hidpp<T> {
             params[12] = u8::from(info.feature_id == 0x8071);
             commands.push(params);
         }
-        for params in commands {
+        for params in &commands {
             verify_connection(self)?;
             self.request(
                 f.index,
                 if info.feature_id == 0x8071 { 1 } else { 3 },
-                &params,
+                params,
             )?;
-            if info.readable {
+        }
+        if info.readable {
+            for params in &commands {
                 let data = self.request(f.index, 14, &[params[0]])?;
                 need(&data, 12)?;
                 if data[..12] != params[..12] {
