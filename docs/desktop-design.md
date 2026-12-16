@@ -1137,6 +1137,9 @@ While EQ is running, recovering or stopping, the output label uses the
 original PipeWire identity. If the headset reconnects under the same name,
 the old output shows as unavailable and **Stop EQ** stays accessible.
 **Start EQ** asks the service to verify the identity shown when you clicked.
+**Start EQ** and **Update EQ** stay available during an automatic device
+read and run after the read finishes. Pending profile writes still block
+these actions.
 Stopped selection still chooses the only compatible output automatically
 or asks you to choose among the device's outputs. The service also
 rechecks the selected USB device's association before startup.
