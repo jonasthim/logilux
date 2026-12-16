@@ -224,6 +224,7 @@ pub struct Service {
     headset_batteries: BTreeMap<String, HeadsetBattery>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
+    wheel_inputs: crate::devices::wheel::axes::Inputs,
     device_registry: crate::devices::registry::DeviceRegistry,
     firmware_check: Option<PendingFirmwareCheck>,
     firmware_install: firmware::InstallController,
@@ -371,6 +372,7 @@ impl Service {
             headset_batteries: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
+            wheel_inputs: Default::default(),
             device_registry: Default::default(),
             firmware_check: None,
             firmware_install: Default::default(),
@@ -441,6 +443,7 @@ impl Service {
                 break;
             }
             let now = Instant::now();
+            self.wheel_inputs.expire(now);
             if !installing && now >= next_connection_scan {
                 next_connection_scan = now + Duration::from_secs(1);
                 self.refresh_profile_connections();
@@ -2662,12 +2665,9 @@ impl Service {
             }
             Request::WheelAxes { device_id, .. } => {
                 let (devices, connections) = crate::devices::discover_with_connections(&self.sysfs);
-                let sample = crate::devices::wheel::axes::read(
-                    &self.sysfs,
-                    &devices,
-                    &connections,
-                    &device_id,
-                )?;
+                let sample =
+                    self.wheel_inputs
+                        .read(&self.sysfs, &devices, &connections, &device_id)?;
                 return Ok(Response::WheelAxes { device_id, sample });
             }
             Request::AdjustWheel { device_id, change } => {

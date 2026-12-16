@@ -7,11 +7,12 @@ use crate::{
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Axis {
@@ -106,6 +107,7 @@ struct InputState {
     buttons: Option<Vec<Button>>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
 struct Endpoint {
     class: PathBuf,
     directory: Directory,
@@ -149,7 +151,7 @@ impl Endpoint {
             && Self::number(&self.directory) == Some(self.major_minor)
     }
 
-    fn sample(&self, codes: &[u8]) -> io::Result<InputState> {
+    fn sample(&self, cached: Option<File>, codes: &[u8]) -> io::Result<(InputState, File)> {
         let path = Path::new("/dev/input").join(&self.name);
         let matches = |metadata: &fs::Metadata| {
             let device = metadata.rdev();
@@ -159,10 +161,22 @@ impl Endpoint {
         if !matches(&fs::symlink_metadata(&path)?) || !self.current() {
             return Err(io::Error::from_raw_os_error(libc::ENODEV));
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(&path)?;
+        let file = match cached {
+            Some(file) => {
+                // An open descriptor survives an active-seat ACL change.
+                rustix::fs::accessat(
+                    rustix::fs::CWD,
+                    &path,
+                    rustix::fs::Access::READ_OK,
+                    rustix::fs::AtFlags::EACCESS,
+                )?;
+                file
+            }
+            None => OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+                .open(&path)?,
+        };
         if !matches(&file.metadata()?) || !self.current() {
             return Err(io::Error::from_raw_os_error(libc::ENODEV));
         }
@@ -175,7 +189,7 @@ impl Endpoint {
             .and_then(Option::as_ref)
             .filter(|axis| axis.minimum < axis.maximum)
             .and_then(|_| buttons::read(&file));
-        Ok(InputState { axes, buttons })
+        Ok((InputState { axes, buttons }, file))
     }
 }
 
@@ -211,17 +225,64 @@ fn pedal_state(wheel: &BoundWheel<'_>) -> Pedals {
     }
 }
 
-pub(crate) fn read(
-    sysfs: &Path,
-    devices: &[Device],
-    connections: &Connections,
-    id: &str,
-) -> Result<Sample> {
-    let device = devices
-        .iter()
-        .find(|device| device.id == id)
-        .ok_or_else(changed)?;
-    read_with(sysfs, device, connections, Endpoint::sample)
+const INPUT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
+
+struct OpenInput {
+    endpoint: Endpoint,
+    file: File,
+    expires: Instant,
+}
+
+#[derive(Default)]
+pub(crate) struct Inputs {
+    open: BTreeMap<String, OpenInput>,
+}
+
+impl Inputs {
+    pub(crate) fn expire(&mut self, now: Instant) {
+        self.open.retain(|_, reader| reader.expires > now);
+    }
+
+    pub(crate) fn read(
+        &mut self,
+        sysfs: &Path,
+        devices: &[Device],
+        connections: &Connections,
+        id: &str,
+    ) -> Result<Sample> {
+        let mut previous = self.open.remove(id);
+        let device = devices
+            .iter()
+            .find(|device| device.id == id)
+            .ok_or_else(changed)?;
+
+        // The USB HID driver may only collect reports while evdev is open.
+        // Retain the verified input across polls while the panel is sampling.
+        let mut selected = None;
+        let sample = read_with(sysfs, device, connections, |endpoint, codes| {
+            let cached = previous
+                .take_if(|input| &input.endpoint == endpoint)
+                .map(|input| input.file);
+            let (reading, file) = endpoint.sample(cached, codes)?;
+            if reading
+                .axes
+                .first()
+                .and_then(Option::as_ref)
+                .is_some_and(|axis| axis.minimum < axis.maximum)
+            {
+                selected = Some(OpenInput {
+                    endpoint: endpoint.clone(),
+                    file,
+                    expires: Instant::now() + INPUT_IDLE_TIMEOUT,
+                });
+            }
+            Ok(reading)
+        })?;
+        if let Some(selected) = selected {
+            self.open.insert(id.to_owned(), selected);
+        }
+        Ok(sample)
+    }
 }
 
 fn read_with(

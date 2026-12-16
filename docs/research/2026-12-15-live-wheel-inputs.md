@@ -56,3 +56,18 @@ keyboard interfaces and matching digital and analog directions. Both
 private desktop fixtures verify a held button and D-pad direction, then
 confirm that the indication clears. The fixtures use generated data and
 send no settings writes.
+
+## Keep the Linux input open while sampling
+
+The 0.59.0 package preview could read the G29's 900° range in a booted
+guest, but the live meters kept the initial values when Logilux was the
+only reader. Opening the same event node in a second process let the stock
+kernel driver receive the generated reports. Its USB HID input can stop
+collecting reports when the last input reader closes.
+[Linux USB HID open and close](https://github.com/torvalds/linux/blob/master/drivers/hid/usbhid/hid-core.c).
+
+The service now holds the verified read-only event descriptor across polls
+and rechecks the input identity and the desktop user's permission before
+sampling. Each connected wheel keeps its own reader. One second without
+sampling releases the descriptor, including after leaving Wheel inputs or
+closing the app. A failed or removed input is released on its next read.
