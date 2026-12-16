@@ -41,3 +41,18 @@ The measurements verify live brightness and stabilization switch readback
 on this camera and capture format. Physical stabilization crop, automatic
 zoom changes on other settings or firmware, and the broader camera matrix
 remain open.
+
+## Repeat on the stable publication build
+
+The stable package-validation artifact reports source commit `4ca52aa3`.
+Its executable SHA-256 is
+`507bede08293b70d5fca8569e68cb97cd4c77146b272f90e9431e4ca232a1e90`.
+The stable and preview executables have different checksums, so the two
+physical checks were repeated with the stable build.
+
+The stabilization switch read back Off, On and Off through the same 720p
+preview, with 42 decoded frames received. The separate brightness check
+again read 128, 160 and 128. Mean luma was 139.17, 163.14 and 139.93. Both
+runs restored the original controls during capture and the original format
+and rate after Stop. The checks saved no frames.
+[Stable package workflow](https://github.com/jonasthim/logilux/actions/runs/49749061391).
