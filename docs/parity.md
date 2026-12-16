@@ -8,8 +8,9 @@ on X11 and Wayland. [0.61.0 release acceptance](research/2026-12-16-0.61.0-relea
 
 
 The local 0.62.0 combined-branch rehearsal passed ten synthetic desktop
-runs and private PipeWire playback and microphone upgrade checks. The
-hosted package matrix and public-download validation are pending.
+runs and private PipeWire playback and microphone upgrade checks. The GitHub
+preview passed six package targets and physical StreamCam and PRO X 2 reads.
+Public-download validation follows the stable publication run.
 [0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
 
 | Feature | Implementation | Evidence / remaining work |
