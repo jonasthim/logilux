@@ -505,9 +505,14 @@ image stabilization or a sensor HDR mode. The switches and menu use the
 camera's reported values and the same live readback and Discard flow as the
 rest of Image. Switches show **On** or **Off** and expose the camera control's
 name to assistive technology. Long driver-provided names wrap within the
-control row. The HDR menu uses options provided by the driver.
+control row. The HDR menu uses options provided by the driver. On a StreamCam
+with the supported extension, the same section shows **Image stabilization**.
+When the camera reports a change to zoom after toggling stabilization,
+Discard restores zoom after restoring the previous mode.
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
+
+![Live stabilization and zoom readback with a synthetic StreamCam](images/streamcam-stabilization.png)
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 
