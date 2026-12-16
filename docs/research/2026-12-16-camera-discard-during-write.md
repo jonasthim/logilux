@@ -17,6 +17,11 @@ the response. The X11 and Weston Wayland tests each verified four camera
 writes, zero saves or device Apply requests, and a clean Stop preview.
 Both used generated frames and private device fixtures.
 
+The combined Wayland test paused redraws while Discard waited for a held
+contrast write. The preview stopped and released its capture lease. After
+the write finished, Discard restored both settings in reverse order. The
+fixture recorded four writes, one preview cleanup and no active preview.
+
 ![Discard waits for readback before restoring generated camera settings](../images/camera-discard-during-write.png)
 
 Run the focused fixture with the matching desktop executable.

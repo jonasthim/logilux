@@ -16,6 +16,17 @@ warning in the desktop app. Setup refreshes the inventory after
 authorization so users can try their connected devices.
 [CachyOS traces and forced-step tests](research/2026-12-16-device-access-activation-stage.md).
 
+## Release camera capture when KDE minimizes Logilux
+
+A private KWin Wayland session showed that an external minimize could leave
+preview capturing after the compositor stopped requesting redraws. Preview now
+uses a three-second redraw deadline. The generated camera stopped after 3.39
+seconds and stayed off when the window returned. A visible preview kept running
+while another window had focus. GNOME Shell 46.0 and 50.1 confirmed the same
+failure and the new capture release. Start and Stop worked again after
+restoring on KDE and GNOME.
+[Verification](research/2026-12-16-camera-preview-external-minimize.md).
+
 ## Switch to the AppImage after removing a native install
 
 The development client replaces an idle service whose executable was removed,
@@ -35,6 +46,14 @@ now locate both buttons before holding a read. They capture the queued state
 and check for zero requests before releasing the read, then recognize the
 saved frame. The final request counts and verified results remain checked.
 [Receiver fixture evidence](research/2026-12-12-lightspeed-pairing-reference.md#verify-queued-pairing-under-slow-screen-recognition).
+
+## Verify microphone restart after returning to the active profile
+
+The hosted Wayland fixture detected the Restart microphone button, sent a
+press and release in the same compositor millisecond, and observed no restart
+request. The fixture now holds the located button for 80 ms and verifies one
+restart on the original input and the applied Robot effect.
+[Trace and reruns](research/2026-12-16-microphone-profile-restart-test.md).
 
 ## Queue a firmware version refresh during an automatic read
 

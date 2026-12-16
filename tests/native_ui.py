@@ -743,6 +743,26 @@ try:
   if action=='preview_fixture':
    assert command['mode'] in ('normal','error','busy','replaced','disconnected','delay','stall')
    preview.mode=command['mode'];continue
+  if action == 'assert_preview_stops_without_redraw':
+   # Pause only this fixture's compositor, which sends no visibility event.
+   import signal
+   assert backend == 'wayland' and session.compositor is not None
+   before = preview.snapshot()
+   assert (before['opens'], before['stopped'], before['active']) == (1, 0, 1), before
+   session.compositor.send_signal(signal.SIGSTOP)
+   try:
+    time.sleep(.25)
+    assert preview.snapshot()['active'] == 1, 'A short redraw delay stopped preview'
+    until = time.monotonic() + 5
+    while True:
+     stats = preview.snapshot()
+     if (stats['cleanups'], stats['stopped'], stats['active']) == (1, 1, 0):
+      break
+     assert time.monotonic() < until, ('Preview kept capturing without redraws', stats)
+     time.sleep(.025)
+   finally:
+    session.compositor.send_signal(signal.SIGCONT)
+   continue
   if action=='assert_preview':
    until=time.monotonic()+command.get('timeout',5)
    while True:

@@ -660,9 +660,12 @@ The selected camera must actually remain in the snapshot; the disconnected
 device display fallback cannot retain capture. Leaving Image, disconnect, close
 intent and the custom minimize button stop preview without saving/discarding a
 draft or changing microphone state. Logic also reconciles reported viewport
-visibility while hidden. External compositor visibility reporting varies; this
-does not establish KWin/GNOME physical desktop acceptance. Cancelling a dirty
-close dialog keeps the draft and leaves preview Off until explicitly started.
+visibility while hidden. If a compositor withholds redraws without reporting
+visibility, the development build allows three seconds before stopping preview.
+A visible, unfocused window can keep preview running while redraws continue.
+Restoring the window or cancelling a dirty close dialog leaves preview Off until
+explicitly started. The draft stays open when you cancel the dialog.
+[External minimize verification](research/2026-12-16-camera-preview-external-minimize.md).
 
 **Discard and close** accepts the click during an automatic read. The app
 waits for camera restoration before closing and offers recovery if restoration
