@@ -41,3 +41,14 @@ removing the native package. The rebuilt AppImage reported the active
 macro and left the old process running. After explicit macro cancellation,
 it replaced the service and returned the same profile. Both boots ran
 without network access or physical devices.
+
+## Fedora package verification for the handoff change
+
+The handoff pull request's hosted Fedora job was still downloading the
+package validation artifact when the other targets finished. The local
+check downloaded that same artifact and verified the input archive and
+every packaged file. The build source commit `c296f8bf` had the same
+source tree as the pull request head. The repository's Fedora check
+passed installation, desktop launch, LADSPA loading, `rpm -V` and
+removal in a disposable container.
+[Handoff package run](https://github.com/jonasthim/logilux/actions/runs/49818152036).
