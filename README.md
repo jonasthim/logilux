@@ -812,8 +812,13 @@ in the background and refreshes the device list before accepting adjustments.
 Supported camera, PRO X2 and HID++ controls
 read automatically on connection/reconnection and refresh every30seconds while
 the app is open. The selected device goes first; reads run one at a time after
-pending user actions. Failures retry after2s and5s, then wait for a manual
-**Refresh**. Read failures remain visible on the device page. Saved preferences
+pending user actions. When the PRO X 2 USB receiver confirms the headset is
+offline, the device page shows its status and checks again every 30 seconds.
+Power the headset on to resume automatic readings. Ordinary read failures
+retry after two and five seconds before waiting for a manual **Refresh**.
+If **Refresh headset** confirms the headset is offline, it resumes checking
+in the background.
+Read failures remain visible on the device page. Saved preferences
 and unsaved drafts are retained. Automatic reads start no microphone or camera
 stream and apply no settings. Catalogue-only devices without a read adapter are
 not repeatedly probed.
