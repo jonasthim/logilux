@@ -1,11 +1,11 @@
-## Retry Ubuntu audio-builder package acquisition
+## Keep camera Discard available during a live write
 
-The release package preview failed while Ubuntu's mirror served an index
-whose size differed from the signed metadata. The Ubuntu audio builders
-now use the existing bounded index and package-download retry helper.
-A controlled APT status-100 check verified that each acquisition phase
-retried and final installation ran once.
-[Hosted build failure](https://github.com/jonasthim/logilux/actions/runs/49846689911/job/153594609751).
+The camera dock now uses the same Discard readiness check as the restoration
+handler. A private test held a contrast write, clicked Discard once and
+verified that the dialog waited for readback. The app restored contrast and
+an earlier brightness edit before clearing the draft. The 0.65.0 preview
+AppImage dropped the same click. The candidate passed on X11 and Wayland.
+[Trace and screenshot](research/2026-12-16-camera-discard-during-write.md).
 
 ## Report which device-access activation step failed
 
@@ -1218,6 +1218,15 @@ direct audio setup shortcut. X11 and Wayland verified the stopped state. The
 installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
+
+## Retry Ubuntu audio-builder package acquisition
+
+The release package preview failed while Ubuntu's mirror served an index
+whose size differed from the signed metadata. The Ubuntu audio builders
+now use the existing bounded index and package-download retry helper.
+A controlled APT status-100 check verified that each acquisition phase
+retried and final installation ran once.
+[Hosted build failure](https://github.com/jonasthim/logilux/actions/runs/49846689911/job/153594609751).
 
 ## Give each package validation target its own release job
 
