@@ -111,3 +111,260 @@ stayed on the original generated input through a verified gain change. The
 service still uses the virtual capture route on that stack while the normal
 service lifecycle needs verification.
 [DSP activation measurements](research/2026-12-16-pipewire-microphone-readback.md#dsp-activation-and-removal-on-stock-pipewire-162).
+
+The development audio helper reports a policy conflict if separate PipeWire
+metadata objects advertise the same Logilux effect. A private session with
+an existing recorder measured direct microphone effects after loading a
+separate WirePlumber profile. [Policy ownership verification](research/2026-12-15-wireplumber-policy-ownership.md).
+
+Firefox 162.0 kept one browser track and one PulseAudio recording stream
+on the original default microphone through all four character voices and
+Off. The measured PCM confirmed each preset using generated audio and the
+exact 0.54.0 candidate AppImage. The listed endpoints and default devices
+stayed stable throughout the test. A second recording verified Robot after
+graph changes between 192, 96 and 48 kHz. [Firefox microphone verification](research/2026-12-15-firefox-microphone-recording.md).
+
+The development desktop keeps manual microphone choices on their device
+pages and uses the selected device’s automatic input when moving between
+devices. X11 and Wayland verify that the existing session remains active
+until an explicit restart switches inputs.
+[Input selection verification](research/2026-12-11-associated-microphone-input.md#separate-selections-for-each-gear-device).
+
+Manual selection is checked against the selected PipeWire object's serial.
+A private service test rejects Start and Restart when a replacement reuses
+the original name. X11 and Wayland show that the old selection is unavailable.
+[Manual selection verification](research/2026-12-11-associated-microphone-input.md#verify-a-manual-choice-by-pipewire-serial).
+
+Chrome for Testing also kept one Opus stream open between two local
+WebRTC peers while microphone processing started, changed character
+and stopped. The receiving peer measured all four effects through the
+original generated input. [Browser call rehearsal](research/2026-12-15-firefox-microphone-recording.md#change-effects-while-browsers-are-already-recording).
+
+CachyOS 7.3.8 and 6.18.67 LTS passed live brightness edits through
+the Linux UVC driver with generated video. The same preview delivered
+the changed and restored image. A request using the old USB connection
+could no longer edit the reattached camera.
+[Kernel camera control verification](research/2026-12-15-camera-kernel-controls.md).
+
+The service client keeps a filesystem reference to the original socket while
+comparing it with the path during a connection or a failed launch. A
+replacement cannot reuse the original inode during either check.
+[Service socket verification](research/2026-12-15-service-socket-replacement.md).
+
+When an older service refuses an automatic idle shutdown, the development
+client checks that same service again and shows its busy upgrade notice if
+work started. A private socket fixture verifies that a late camera adjustment
+stays reserved and the upgrade offers an explicit restart. An idle service's
+unrelated refusal keeps its original error.
+
+Native packages offer an in-app restart of the already running WirePlumber
+user service when direct audio is unavailable. The app verifies a new running
+WirePlumber process. Starting the effect again checks direct routing.
+[Audio restart verification](research/2026-12-15-restart-audio-session.md).
+
+The development build checks that the previous audio devices are visible
+after confirming the service restart. It reports a separate notice when
+device recovery cannot be confirmed.
+[Audio device recovery](research/2026-12-15-audio-restart-device-recovery.md).
+
+
+Switching between compatible direct microphone inputs keeps the verified
+replacement after the previous helper is reaped on timeout. Worker tests and
+a private PipeWire server cover the handoff, retained recorders and Stop.
+The service gives the caller the primary handoff failure before it clears
+the replacement graph. The old input stops reporting live processing when
+its lease starts closing.
+An unresolved direct graph stays with the service after the worker exits.
+Another Stop verifies the graph before clearing the warning.
+[Input handoff checks](research/2026-12-13-direct-microphone-input-handoff.md).
+
+Direct microphone startup and recovery verify detachment if a helper fails
+before readiness. WirePlumber and the running adapter confirm retirement of
+the same graph. The service reserves unresolved graphs across a restart for
+a Stop retry.
+[Startup cleanup verification](research/2026-12-13-direct-microphone-input-handoff.md#cleanup-when-the-helper-fails-before-readiness).
+
+The public 0.47.0 packages verified the service handoff on the original
+synthetic microphone. The shipped audio files match the 32 and 96 kHz Dilla
+preview tests, and the downloaded app passed the X11 and Wayland macro text
+editor fixtures. [Release verification](research/2026-12-15-0.47.0-release-acceptance.md).
+
+With every Blue VO!CE stage disabled and Character set to Off, the
+development direct microphone passes through the original samples at all
+supported graph rates. The active 44.1 kHz waveform still differs from the
+reference. [Stereo capture comparison](research/2026-12-13-microphone-capture-formats.md#stereo-waveform-and-dry-path-follow-up).
+
+Noise reduction caches the fixed FFT permutation and phase tables at
+stream creation. Separate optimized baseline and candidate binaries
+produced identical PCM in the measured mono and stereo cases.
+[Processing measurements](research/2026-12-13-noise-fft-performance.md).
+
+After a failed manual HID++ Apply transaction, remaining settings require a
+fresh handle for the verified original connection and a control-mode check.
+[Apply verification](research/device-families.md#user-flow).
+
+Tests establish behavior at their stated boundaries. Mock input is not physical output acceptance; EQ payload agreement is not a vendor coefficient capture; capability names are not hardware support. Remaining source-backed work is tracked in [the next implementation plan](superpowers/plans/2026-12-07-full-parity-next.md).
+
+The built-in AM preset uses the measured noise recovery timing. Three
+captured 48 kHz mono windows exercise the combined stages. Logilux retains
+the original preset asset and applies the measured default when selecting
+a factory preset. The Release control remains adjustable for custom
+profiles. [AM comparison](research/2026-12-13-native-voice-multiband.md#am-factory-noise-recovery).
+
+A private two-server release check verifies startup through a fallback
+PipeWire socket, measures Robot during interrupted readiness, and clears the
+recovery record after the original server exits. While the original server
+is alive and detach is unconfirmed, changing cores leaves the record intact.
+[Endpoint recovery check](../CONTRIBUTING.md#microphone-endpoint-recovery).
+
+The development release workflow stages the immediately preceding public
+stable archive by SHA-256. Its Arch check compares that executable pair
+with the installed candidate through idle daemon replacement and a retained
+recording. [Package upgrade verification](research/2026-12-15-release-upgrade-ci.md).
+
+The AppImage checks whether its staged LADSPA module, WirePlumber script
+and configuration match the running AppImage. Settings can identify a
+stale setup and a different native policy. The live audio route is
+reported separately by the Headphones and Microphone controls.
+[Portable setup checks](research/2026-12-13-portable-audio-setup.md).
+
+A camera preview verifies the USB connection from its reservation before and
+after opening the capture node. A replacement with the same catalogue ID needs
+a new preview reservation. [Preview reservation verification](research/2026-12-13-preview-connection-reservation.md).
+
+When the active V4L2 descriptor reports that its device disappeared, the
+development helper releases mapped buffers and drops the old restoration
+state. The preview can be started again on the current connection.
+The development preview worker also checks the USB instance reserved at
+startup while it forwards frames. A real Unix preview lease with a generated
+producer verifies that a confirmed replacement ends the stream and releases
+its owner even when no controls are read. The same test preserves the stream
+through a temporarily unavailable USB reading. The development helper discards
+MJPEG frames within input bounds whose dimensions differ from the negotiated
+mode. It uses the existing 32-buffer recovery limit and never displays those
+frames.
+[MJPEG frame recovery](research/2026-12-13-camera-payload-recovery.md#recover-after-an-mjpeg-resolution-mismatch).
+An emulated USB device in a disposable Linux guest exercised the real
+`uvcvideo` capture path, disconnect, retry, and 15 → 30 → 15 fps restoration.
+Changing only the USB instance reading ended the follow-up preview while
+the driver could still deliver frames. The 0.56.0 candidate recovered from
+four incomplete MJPEG frames on two guest kernels. Sustained frame loss
+ended the preview, restored the original format and allowed retry.
+[Kernel UVC verification](research/2026-12-15-camera-kernel-uvc.md).
+The desktop also closes an active preview when a controls read confirms a
+new connection for the same Gear entry. Generated X11 and Wayland tests
+verify the old preview stops and a fresh one requires **Retry preview**.
+Scripted driver and generated X11 and Wayland checks cover this path.
+Physical unplug and replug during capture remain open.
+[Preview disconnect verification](research/2026-12-15-camera-preview-disconnect.md).
+
+The direct surround startup tests cover a late audio helper, a temporarily
+missing attachment receipt and a failed release. The worker proceeds to the
+multichannel export after a verified release.
+[Startup evidence](research/2026-12-11-spatial-playback-integration.md#recovering-from-a-late-surround-helper).
+
+A V4L2 busy response when opening the preview or starting capture offers
+**Retry preview**. Scripted driver tests cover denial on open, format change,
+buffer allocation and stream start. Cleanup frees owned buffers and retains
+restoration for formats Logilux previously changed. Generated X11 and Wayland
+flows cover using Enter to retry a failed preview and Space to stop capture.
+[Busy StreamCam verification](research/2026-12-13-busy-camera-preview.md).
+
+Automatic HID++ settings and steering range discard a pending restore when
+the original connection is replaced. Steering range also checks the identity
+of the bound driver attribute. The service fixture covers focus loss and
+shutdown with a replacement before the next discovery scan.
+[Connection verification](research/2026-12-13-profile-restore-connection.md).
+On the same wheel connection, a restore also checks the live range against
+the values the profile could have written. The service fixture covers focus
+loss and shutdown after an outside range change.
+[Live range verification](research/2026-12-13-wheel-range-outside-change.md).
+Automatic mouse profiles also check live X and Y DPI and the polling rate
+before restore. The same locked HID++ operation preserves outside changes.
+Paired identity is checked again after the control read and between lighting
+zone writes.
+[Mouse profile verification](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
+The fwupd lookup runs off the daemon loop. A private D-Bus service and
+generated USB camera verify that macro cancellation completes while a
+lookup is waiting, and that a replacement at the same port invalidates
+the pending result. The desktop also handles other requests while the lookup
+is pending. X11 and Wayland verify the pending and result displays.
+During the visible installation confirmation, automatic reads wait for the
+user to confirm or dismiss it. The desktop scheduler test verifies that
+the camera read resumes after dismissal.
+[Firmware lookup verification](research/2026-12-13-firmware-check-responsiveness.md).
+
+The [REA evidence audit](research/2026-12-09-rea-evidence-audit.md) records current
+native decompiler readiness and the new static processing/gating observations.
+Those observations do not promote complete DSP equivalence or physical support.
+
+Published0.8.4 artifact, package and native interaction evidence is recorded in
+[the release acceptance](research/2026-12-09-0.8.4-release-acceptance.md).
+
+Published 0.9.0 downloads, frozen source, packaged audio and native interaction
+evidence are recorded in [release acceptance](research/2026-12-09-0.9.0-release-acceptance.md).
+
+Published 0.13.1 also corrects the camera footer flashing/movement during
+held slider drags. Two failing Rust regressions become green; the held-drag native case passes
+24 commands on each backend. All 26 camera flows / 428 commands and the one
+UI-scope review pass. Final hosted CI/package, publication and actual released-AppImage checks pass. The [focused report](research/2026-12-10-camera-footer-stability.md)
+separates the user-confirmed StreamCam result from this UI correction.
+
+Published 0.14.0 / IPC14 carries auxiliary mono and stereo microphone layouts
+and auxiliary stereo output through native negotiation and route checks.
+Headphones automatically selects the only compatible output associated with
+the headset. Multiple compatible outputs offer a choice restricted to the same
+device. Start checks the output identity last shown in the desktop before
+allocating audio. The live label and worker hold that identity even when a
+replacement uses the same name. USB HID keys include the serial and port. Previous
+settings remain exportable and can be re-entered under the new key.
+[Audio routing acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+Hardware Apply in 0.14.0 reports the individual operations it attempted.
+The Microphone page uses explicit Start, Restart and Stop. Spatial audio and the
+reported physical onboard EQ setter mismatch are open.
+
+An earlier candidate lost the private Pulse service during newer-stack legacy
+recovery. The published build checks the connected server before unloading a
+live old export. The final package job passed on all three Linux stacks.
+[Earlier result](https://github.com/jonasthim/logilux/actions/runs/48614633188).
+[Stable workflow](https://github.com/jonasthim/logilux/actions/runs/48726073701).
+[Download verification](research/2026-12-11-0.14.0-release-acceptance.md).
+
+The legacy microphone teardown test now checks the private Pulse service after
+both retained exports are removed. The Giant voice test measures from audible
+input onset. Both changes concern synthetic verification. Physical microphone
+acceptance remains open.
+[Audio test evidence](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+Native capture QA now checks a client-owned source across MONO, FL/FR, AUX0
+and AUX0/AUX1 layouts. Pipe-source recovery remains a separate required case.
+Stock Arch PipeWire 1.6.12 passed the preceding 34-case comparison. Physical
+headset acceptance remains open. [Results](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+On a Pulse server reporting PipeWire 1.6.2, live legacy microphone exports
+are retained until session logout. Inactive FIFO cleanup and current native
+microphone processing remain available. On the other tested stacks, recovery
+unloads positively identified legacy modules. [Acceptance](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+The 0.14.0 packaging gate exercises the optimized app and audio helper.
+One supplemental Ubuntu 26.04 reset-to-flat measurement missed the expected
+level. Three focused checks and a full subsequent run passed.
+[Recorded levels and limits](research/2026-12-10-headset-audio-routing-acceptance.md).
+
+The [PRO X 2 spatial reference](research/2026-12-11-pro-x2-spatial-reference.md)
+captures vendor render differences across effect states, stream sizes and
+isolated channels. Private Linux transports retained all tested 5.1 and 7.1
+inputs. An independent Rust experiment produced directional binaural output
+from open measured filters. Spatial playback remains outside the shipped app.
+
+Published 0.14.1 corrects the PRO X 2 live EQ selector and receiver error
+reporting. Its nine public assets, exact source and runtime were checked
+independently. The physical transaction covers one gain change and exact
+restoration. [Release acceptance](research/2026-12-11-0.14.1-release-acceptance.md).
+
+Published 0.16.0 passed independent verification of all nine downloads, 35
+private audio cases on each of three stacks, and 23 native desktop flows.
+Private X11 and KWin sessions verified foreground matching with generated
+windows. [Release acceptance](research/2026-12-11-0.16.0-release-acceptance.md).
