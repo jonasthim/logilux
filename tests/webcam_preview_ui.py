@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','redraw-timeout'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -161,6 +161,16 @@ elif args.case=='no-profile':
   {'action':'click_text','text':'Stop preview','region':[516,149,94,20]},
   {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='redraw-timeout':
+ commands += [
+  {'action':'assert_backend','backend':'wayland'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  {'action':'assert_preview_stops_without_redraw'},
+  {'action':'assert_text','contains':['Start preview'],'absent':['Retry preview']},
+  {'action':'assert_preview','counts':{'opens':1,'cleanups':1,'stopped':1,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview'],'counts':{'StartCameraPreview':1,'SaveProfile':0,'ApplyDevice':0}},
  ]
 elif args.case=='visibility':
  commands += [
