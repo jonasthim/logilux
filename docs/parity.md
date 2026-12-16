@@ -105,6 +105,13 @@ in the development build. Private Linux UVC and native desktop checks cover
 live readback, stale values and restoration. Physical checks remain open.
 [StreamCam stabilization verification](research/2026-12-12-camera-image-processing.md#streamcam-stabilization-extension).
 
+Discard can complete after an unconfirmed camera mode change when the helper
+returned a valid pre-write snapshot and readback verifies the previous mode
+and every stable writable value. An unavailable or different value keeps the
+restoration incomplete. Native desktop fixtures and emulated UVC kernel checks
+cover the two boundaries.
+[Unconfirmed mode verification](research/2026-12-10-camera-live-controls-acceptance.md#confirm-discard-after-an-unconfirmed-mode-write).
+
 The development audio helper reports a policy conflict if separate PipeWire
 metadata objects advertise the same Logilux effect. A private session with
 an existing recorder measured direct microphone effects after loading a

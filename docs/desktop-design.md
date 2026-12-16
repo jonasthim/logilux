@@ -537,6 +537,14 @@ gets a controls reply, the preview card also clears the old frame and offers
 
 ![Retry preview after the fixture reports a new camera connection](images/camera-preview-controls-reconnect.png)
 
+An unconfirmed mode write asks for **Retry camera read**. Discard then verifies
+the previous mode and compares the stable writable settings with the camera's
+pre-write values. A complete match clears the draft and keeps preview open.
+The restoration notice remains when those original values are unavailable or
+a setting still differs.
+
+![Generated camera preview after Discard verifies restoration following an unconfirmed mode edit](images/camera-mode-discard-recovered.png)
+
 When a driver enumerates a control without returning its current value,
 Image shows **Value unreadable** in that row. The count shows how many
 current values were read. **Use defaults** skips unreadable rows and modes

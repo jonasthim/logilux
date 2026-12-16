@@ -621,6 +621,12 @@ defaults** adjusts controls with a readable baseline so Discard can restore them
 If a mode would change a manual setting whose current value is unreadable,
 Image asks you to refresh that setting before changing the mode.
 
+After an unconfirmed camera mode change, choose **Retry camera read** before
+using **Discard**. If the camera returns all previously stable writable values
+after the mode is restored, Discard completes. If a value still differs or the
+original values could not be verified, Logilux keeps the draft and reports the
+incomplete restoration.
+
 Supported BRIO webcams that report the expected Logitech extension show
 **Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
 The setting follows the same live edit and Discard workflow as other camera

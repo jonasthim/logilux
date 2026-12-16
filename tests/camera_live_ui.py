@@ -2,12 +2,12 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization']
+CASES=['core','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
 args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-query='camera fixture image' if args.case=='processing' else 'streamcam image'
+query='camera fixture image' if args.case in ('processing','mode-uncertain') else 'streamcam image'
 start=[{'action':'route','query':query},{'action':'click_text','text':'Start preview'},{'action':'assert_preview','minimum':{'frames':3}}]
 drag={'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[100,0]}
 hardware={'action':'assert_camera_hardware','id':9963776,'minimum':150}
@@ -153,6 +153,23 @@ elif args.case=='processing':
   *switch_labels('Off','Off'),
   {'action':'assert_camera_writes','count':6},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
+elif args.case=='mode-uncertain':
+ commands += [
+  {'action':'camera_live_fixture','mode':'uncertain'},
+  {'action':'click_text','text':'Wide dynamic range','offset':[108,0]},
+  {'action':'assert_camera_hardware','id':0x009a0915,'value':1},
+  {'action':'assert_text','contains':['Camera change could not be confirmed','Retry camera read','Stop preview']},
+  {'action':'camera_live_fixture','mode':'normal'},
+  {'action':'click_text','text':'Retry camera read','accent':True},
+  {'action':'assert_text','contains':['Wide dynamic range','Stop preview']},
+  discard,{'action':'assert_camera_hardware','id':0x009a0915,'value':0},
+  {'action':'assert_text','contains':['Changes preview immediately','Stop preview'],
+   'absent':['A dependent camera baseline could not be verified']},
+  {'action':'capture','path':'camera-mode-discard-recovered.png'},
+  {'action':'assert_camera_writes','count':2},
+  {'action':'assert_preview','counts':{'active':1}},
+  {'action':'assert_ops','sequence':['SetCameraControl','CameraControls','SetCameraControl'],
+   'counts':{'CameraControls':1,'SetCameraControl':2,'SaveProfile':0,'ApplyDevice':0}},*stop]
 elif args.case=='stabilization':
  commands += [
   {'action':'assert_text','contains':['IMAGE PROCESSING','Image stabilization','Zoom, Absolute','Stop preview']},

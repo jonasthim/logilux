@@ -144,6 +144,15 @@ readback, restoration and stale-write rejection with an emulated camera.
 Discard restores an observed zoom change after restoring the switch.
 [StreamCam stabilization verification](research/2026-12-12-camera-image-processing.md#streamcam-stabilization-extension).
 
+## Confirm Discard after an unconfirmed camera mode write
+
+A state regression demonstrated that Discard stayed incomplete even after
+native readback confirmed the original mode and all stable writable values.
+The helper's validated pre-write snapshot now supplies the comparison after
+mode restoration. Missing or different values retain the incomplete state
+and prompt the user to keep editing or leave the camera changes explicitly.
+[Camera mode recovery verification](research/2026-12-10-camera-live-controls-acceptance.md#confirm-discard-after-an-unconfirmed-mode-write).
+
 ## Verify an open browser call and live camera edits
 
 A local Chrome WebRTC call stayed open as Logilux started microphone
