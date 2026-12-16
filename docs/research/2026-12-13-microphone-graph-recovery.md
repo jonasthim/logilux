@@ -149,6 +149,35 @@ after the restart. Closing the helper's input then confirms detachment and
 the recorder returns to its dry signal. The separate duplicate-policy
 fixture still rejects overlapping policy owners.
 
+## Keep capture-link proxies until server removal
+
+Under contention on Ubuntu 26.04, two of 48 instrumented startup runs saw
+PipeWire 1.6.2 reject a vanished global. A queued destroy for the same proxy
+then produced a core error during startup. The direct lease disappeared
+before readback in those runs. Other runs selected the virtual input after the
+same error. The server sends a resource-removal acknowledgement when a bind fails. [PipeWire
+registry binding and removal](https://github.com/PipeWire/pipewire/blob/1.6.2/src/pipewire/impl-core.c#L53-L73).
+
+The helper now holds each capture-link proxy until the server reports its
+removal. Graph activity uses the current link serial and ignores activity
+from a removed proxy. This keeps errors from outstanding observation requests
+attributed to their own proxy. The original source and graph checks remain
+part of direct processing. A deterministic test replaces a link at the same
+PipeWire global ID with a new serial while the old binding is still active.
+Only the replacement binding contributes to activity.
+
+The candidate passed the complete stock Ubuntu 26.04 graph suite with the
+retirement receipt fix, including WirePlumber restart and recovery on the
+same input. In 128 focused starts, the earlier startup error did not recur.
+Of those runs, 125 completed, one private server failed during setup and two
+failed at Stop with missed retirement receipts using the startup helper by
+itself. A further 40 runs repeatedly opened and closed a second recorder
+while retaining the original. With both fixes, 35 completed and none had the
+earlier startup error. The remaining runs missed a signal threshold, an
+activity check or a Stop acknowledgement under load. These generated-signal
+checks leave physical microphone acceptance and the remaining load failures
+open.
+
 ## Wait for a supported running rate
 
 The 0.57.0 Arch package job timed out once while restoring direct microphone
