@@ -53,6 +53,11 @@ until explicit Stop, then verifies takeover by the new executable. The recorder,
 saved profile, original input and audio defaults are checked throughout.
 A first release has no earlier stable baseline. [Upgrade verification](../research/2026-12-15-release-upgrade-ci.md).
 
+The hosted user-unit check also removes the candidate's native executable
+while its daemon is running. It verifies that a launcher of the same version
+can start an app-owned daemon with the saved profile once the original
+unit exits.
+
 [AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
 1. Update the version in both workspace manifests and `Cargo.lock`, and author

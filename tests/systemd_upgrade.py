@@ -89,6 +89,31 @@ with tempfile.TemporaryDirectory(prefix='logilux-unit-qa-') as name:
         manager('stop','logilux.service')
         assert pid()==0 and not (state/'service.sock').exists(),'systemctl stop no longer controls the daemon'
         print('Actual enabled user unit: deleted old executable -> current build handshake, owned new PID, enabled state preserved, systemctl stop removed socket')
+
+        # A same-version AppImage must also leave a removed native installation.
+        # The second launcher here is a copy of the exact current package binary.
+        portable = home / 'portable-logilux'
+        shutil.copyfile(new, portable)
+        portable.chmod(0o755)
+        manager('start', 'logilux.service')
+        native_pid = pid()
+        assert native_pid > 0
+        deadline = time.monotonic() + 10
+        while not (state / 'service.sock').exists():
+            assert time.monotonic() < deadline, 'native unit did not export its socket'
+            time.sleep(.02)
+        as_user(executable, 'profiles', 'create', 'Generated install transition', '--state-dir', state)
+        expected = json.loads(as_user(executable, 'profiles', 'list', '--state-dir', state).stdout)
+        unit.unlink()
+        executable.unlink()
+        assert pid() == native_pid and Path(f'/proc/{native_pid}/exe').stat().st_nlink == 0
+        try:
+            profiles = json.loads(as_user(portable, 'profiles', 'list', '--state-dir', state).stdout)
+            assert profiles == expected, profiles
+            assert pid() == 0 and (state / 'service.sock').exists()
+            print('Same-version removal: native unit stopped, app-owned service retained the saved profile')
+        finally:
+            as_user(portable, 'stop', '--state-dir', state, check=False)
     finally:
         # useradd may have written the account before an interrupted post-hook.
         # Recover this exact test-owned identity even if creation did not return.

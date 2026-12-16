@@ -35,10 +35,13 @@ enum Kind {
 struct Inspection {
     peer: ServicePeer,
     kind: Kind,
+    executable_unlinked: bool,
 }
 impl Inspection {
     fn matching(&self) -> bool {
-        matches!(&self.kind,Kind::Modern(info) if info.build_version == BUILD_VERSION && info.protocol_version == VERSION)
+        !self.executable_unlinked
+            && matches!(&self.kind, Kind::Modern(info)
+                if info.build_version == BUILD_VERSION && info.protocol_version == VERSION)
     }
     fn notice(&self) -> UpgradeNotice {
         let (can_restart, reason) = match &self.kind {
@@ -65,7 +68,14 @@ impl Inspection {
                 .into_iter()
                 .filter_map(|(reserved, name)| reserved.then_some(name))
                 .collect();
-                let reason = if active.is_empty() {
+                let reason = if self.executable_unlinked && active.is_empty() {
+                    "The running service's executable was removed. Logilux needs to start the service from the current installation.".into()
+                } else if self.executable_unlinked {
+                    format!(
+                        "The service still has {} reserved. Its executable was removed. Restarting ends that work and starts the service from the current installation.",
+                        active.join(", ")
+                    )
+                } else if active.is_empty() {
                     format!("The older service ({}) is idle and needs upgrading.", info.build_version)
                 } else {
                     format!(
@@ -197,9 +207,12 @@ fn inspect(path: &Path, expected: Option<&ServicePeer>, deadline: Instant) -> Re
                 .cloned()
                 .ok_or_else(|| Error::Protocol("Unexpected service-info response".into()))?,
         )?;
+        let executable_unlinked =
+            io::executable_unlinked(&Path::new("/proc").join(peer.pid.to_string()).join("exe"));
         return Ok(Inspection {
             peer,
             kind: Kind::Modern(info),
+            executable_unlinked,
         });
     }
     if reply.version != 7 {
@@ -232,6 +245,7 @@ fn inspect(path: &Path, expected: Option<&ServicePeer>, deadline: Instant) -> Re
     Ok(Inspection {
         peer,
         kind: Kind::Legacy { idle, activity },
+        executable_unlinked: false,
     })
 }
 struct Quiesced {
