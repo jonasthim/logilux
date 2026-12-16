@@ -274,8 +274,11 @@ def verify(old, new, profile_schemas=None, expect_virtual_fallback=False, expect
                     levels['new_robot'] = spectrum(recording, (375, 305, 445))
                     assert_route()
                 assert min(levels['new_robot'][hz] for hz in ('305.00', '445.00')) > 600, levels
-                stopped = exchange(*new_identity, 'StopMicrophone')['MicrophoneStatus']
-                assert stopped['phase'] == 'Stopped' and not stopped.get('error'), stopped
+                if new_identity[1] >= 35:
+                    stopped = exchange(*new_identity, 'StopMicrophone')['MicrophoneStatus']
+                    assert stopped['phase'] == 'Stopped' and not stopped.get('error'), stopped
+                else:
+                    snapshot(new_identity, 'StopMicrophone')
                 levels['dry_after'] = spectrum(recording, (375, 305, 445))
                 assert levels['dry_after']['375.00'] > 3200, levels
                 assert max(levels['dry_after'][hz] for hz in ('305.00', '445.00')) < 100, levels

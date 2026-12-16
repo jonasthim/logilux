@@ -20,3 +20,12 @@ With a recording active, explicit handoff retained the same recorder,
 regular microphone, audio defaults and schema 11 profile across protocols
 34 and 35. The desktop notice test verified successful and unconfirmed
 Stop replies independent of the previous Restart notice.
+
+The review corrected the desktop cancellation test to deliver a real
+protocol 35 Stop reply after a pending Restart. It verifies the final
+“Microphone stopped” notice. The release handoff fixture also accepts the
+snapshot reply used through protocol 34. In isolated Arch sessions, the
+published 0.27.0 and 0.43.0 portable binaries passed with both the direct
+and virtual routes. The 0.65.0-to-candidate run passed with protocol 35.
+All three runs kept the original recorder and defaults, returned to dry
+capture after Stop, and converged on one service for eight idle clients.

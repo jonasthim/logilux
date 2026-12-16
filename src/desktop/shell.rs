@@ -2042,18 +2042,19 @@ mod tests {
                 )),
             })
             .unwrap();
-        let mut stopped = a.editor.snapshot.clone();
-        stopped.voice.phase.clear();
+        let mut stopped = a.editor.snapshot.voice.clone();
+        stopped.phase = "Stopped".into();
         events
             .send(worker::Event::Reply {
                 request: Some(Request::StopMicrophone),
-                result: Ok(Response::Snapshot(Box::new(stopped))),
+                result: Ok(Response::MicrophoneStatus(stopped)),
             })
             .unwrap();
         a.receive();
         assert!(requests.try_recv().is_err());
         assert_eq!(a.pending, 0);
         assert!(!a.mic_start_pending && !a.voice_running());
+        assert_eq!(a.notice, Some(("Microphone stopped".into(), false)));
     }
     #[test]
     fn microphone_restart_queues_behind_a_background_device_read_once() {
