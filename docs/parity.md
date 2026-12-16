@@ -87,6 +87,12 @@ cleanup chains with unequal left and right signals. The largest measured
 RMS sample error after alignment was 0.000473. Physical speech remains open.
 [Linked stereo band verification](research/2026-12-15-linked-stereo-band-cleanup.md).
 
+Offline factory comparison with four recorded voices found a larger
+divergence after leading digital silence than with a background present
+from the first frame. The measured startup-silence prototype improved the
+clean comparison and failed the existing startup noise-learning check.
+[Recorded speech comparison](research/2026-12-16-recorded-speech-cleanup.md).
+
 The development service checks the live graph rate when starting effects.
 Its private service test keeps generated mono and stereo inputs at six
 matching source and graph rates, including 16 and 24 kHz, and checks a 96 kHz
