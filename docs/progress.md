@@ -1,3 +1,14 @@
+## Rehearse the combined 0.62.0 build
+
+Ten synthetic X11 and Wayland runs exercised startup, update and Discard
+while a device read was held. On private PipeWire, stereo and surround EQ
+used the selected output. The public 0.61.0 Debian service kept its active
+recorder on the original input during an upgrade rehearsal and the local
+successor applied the saved effect. This build combines the release branch
+with the camera Discard candidate. Hosted package and public-download
+verification are pending.
+[0.62.0 combined rehearsal](research/2026-12-16-0.62.0-combined-rehearsal.md).
+
 ## Publish and verify 0.61.0
 
 The stable workflow passed six package targets and verified all nine public
