@@ -207,3 +207,17 @@ The same optimized candidate passed both real-daemon fixtures under
 Bubblewrap, using fwupd's synthetic camera and a local HTTPS source. The
 normal path installed and read back version 1.2.4. The lost-reply path kept
 the installation reservation active until the original fwupd daemon exited.
+
+## Physical PRO X 2 reads with the public 0.62.0 AppImage
+
+The executable extracted from the verified public AppImage had SHA-256
+`507bede08293b70d5fca8569e68cb97cd4c77146b272f90e9431e4ca232a1e90`.
+With a temporary service state directory, `logilux probe DEVICE_ID` read
+battery, sidetone, sleep timer and all five onboard EQ bands from a connected
+PRO X 2 LIGHTSPEED. `logilux firmware DEVICE_ID` reported Bootloader 0.02 and
+raw device code `0xFF` for both the receiver and the powered headset.
+
+The check used the connected USB receiver and did not write hardware
+settings, capture audio or install firmware. The installed version of the
+application firmware and physical firmware installation remain unverified.
+[Published 0.62.0 AppImage](https://github.com/jonasthim/logilux/releases/tag/v0.62.0).

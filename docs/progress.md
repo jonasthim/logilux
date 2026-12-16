@@ -619,6 +619,13 @@ require a matching connection and original driver value. Generated X11
 and Wayland desktop checks exercise both Apply orders.
 [Wheel draft verification](research/2026-12-11-wheel-pedal-modes.md#keeping-edits-to-both-wheel-controls).
 
+## Read the physical PRO X 2 with the public 0.62.0 AppImage
+
+A temporary service read battery, sidetone, sleep timer, five onboard EQ
+bands and the receiver and headset firmware inventory. The check used the
+checksum-verified 0.62.0 release executable and did not write settings.
+[Physical hardware reads](research/2026-12-11-firmware-inventory.md#physical-pro-x-2-reads-with-the-public-0620-appimage).
+
 ## Release camera preview buffers after device removal
 
 A simulated V4L2 disconnect reproduced a preview cleanup failure with
