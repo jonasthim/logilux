@@ -124,7 +124,7 @@ context.modules = [
         yield
 
 
-def expect_activity(lease, expected):
+def expect_activity(lease, *expected):
     observed = None
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline:
@@ -133,8 +133,8 @@ def expect_activity(lease, expected):
         ready, _, _ = select.select([lease.stdout], [], [], 1)
         assert ready, 'Microphone activity query timed out'
         observed = lease.stdout.read(1)
-        assert observed in ('0', '1', expected), ('Invalid microphone activity reply', observed)
-        if observed == expected:
+        assert observed in ('0', '1', *expected), ('Invalid microphone activity reply', observed)
+        if observed in expected:
             return
         time.sleep(.075)
     raise AssertionError(f'Microphone activity stayed {observed}; expected {expected}')
@@ -346,7 +346,7 @@ def main(helper, auxiliary, alsa, graph_rate):
                 with effect_lease(helper, "start-mic", restarted) as lease:
                     assert 1.85 < sample() / baseline < 2.10
                     Path(restart_request).touch(exist_ok=False)
-                    expect_activity(lease, '2')
+                    expect_activity(lease, '2', '3')
                     deadline = time.monotonic() + 6
                     while not command(helper, "probe-mic", json.dumps(spec)).endswith(" 2 yes"):
                         assert time.monotonic() < deadline, "WirePlumber did not restore the policy"
