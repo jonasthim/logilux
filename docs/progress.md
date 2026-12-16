@@ -28,6 +28,15 @@ edits the draft locally and can complete immediately. The native regression hold
 camera read and verifies one request and the corresponding driver readback
 for each hardware adjustment. The old build lost the range Apply click.
 
+## Publish and verify 0.63.0
+
+All six package targets passed. The nine public downloads match the tested
+artifact, and the product page points to the four versioned packages. The
+downloaded AppImage released its owned FUSE mount and passed the Pair and
+Unpair fixtures on X11 and Wayland. The public Arch recipe passed its
+separate source and checksum check.
+[Release acceptance](research/2026-12-16-0.63.0-release-acceptance.md).
+
 ## Publish and verify 0.62.0
 
 All six package targets passed. The nine public downloads match the tested
