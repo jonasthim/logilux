@@ -668,7 +668,10 @@ workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
 Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
-zoom change the camera reported during the edit.
+zoom change the camera reported during the edit. A physical StreamCam
+passed switch and brightness readback during a continuous 720p preview
+with the 0.62.0 package preview.
+[Physical camera verification](docs/research/2026-12-16-streamcam-live-physical.md).
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
 your framing and **Stop preview** to release capture. Preview works independently
