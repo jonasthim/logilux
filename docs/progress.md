@@ -18,6 +18,14 @@ service upgrade and recovered 720p preview after incomplete MJPEG frames on
 two disposable CachyOS guests.
 [0.56.0 release acceptance](research/2026-12-15-0.56.0-release-acceptance.md).
 
+## Publish and verify 0.58.0
+
+All five package jobs passed. The nine public downloads matched the tested
+workflow artifact. The public AppImage passed normal FUSE launch and cleanup
+and seven native resize checks on each desktop. The live product page
+resolved all four download buttons to 0.58.0.
+[0.58.0 release acceptance](research/2026-12-16-0.58.0-release-acceptance.md).
+
 ## Publish and verify 0.57.0
 
 All five package jobs passed against the original build after retrying Arch
