@@ -1,3 +1,12 @@
+## Publish and verify 0.61.0
+
+The stable workflow passed six package targets and verified all nine public
+files. An upgrade from the previous stable Debian package kept the same
+recording, regular microphone and saved profile on stock PipeWire 1.6.2.
+The public AppImage passed FUSE cleanup and seven resize checks each on X11
+and Wayland. All four product page download buttons resolve to 0.61.0.
+[Release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
+
 ## Publish and verify 0.60.0
 
 All six package jobs and the public download check passed. The stable Debian
