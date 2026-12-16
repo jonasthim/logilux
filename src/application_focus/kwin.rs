@@ -2,8 +2,8 @@ use super::{
     ApplicationDetection, ForegroundProcess, RETRY_INTERVAL, SAMPLE_INTERVAL, Sample, publish,
 };
 use std::{
+    collections::BTreeSet,
     fs,
-    io::Write,
     path::Path,
     sync::{
         Arc, Mutex,
@@ -21,6 +21,7 @@ use zbus::{
 const KWIN_NAME: &str = "org.kde.KWin";
 const SCRIPTING_INTERFACE: &str = "org.kde.kwin.Scripting";
 const CALLBACK_PATH: &str = "/io/github/jonasthim/Logilux/ApplicationFocus";
+const MAX_SCRIPT_SLOTS: usize = 8;
 const SCRIPT: &str = r#"
 let observation = 0;
 function report(window) {
@@ -76,6 +77,16 @@ pub(super) fn watch(
     }
 }
 
+fn exported_script_ids(manager: &Proxy<'_>) -> Result<BTreeSet<i32>, Box<dyn std::error::Error>> {
+    let xml = manager.introspect()?;
+    let node = zbus_xml::Node::from_reader(xml.as_bytes())?;
+    Ok(node
+        .nodes()
+        .iter()
+        .filter_map(|child| child.name()?.strip_prefix("Script")?.parse().ok())
+        .collect())
+}
+
 fn observe_session(
     state: &Path,
     sample: &Mutex<Sample>,
@@ -108,34 +119,60 @@ fn observe_session(
     let state_path = state
         .to_str()
         .ok_or("KWin requires a UTF-8 service state path")?;
-    // The state directory's service lock ensures that this name belongs to one daemon.
-    // Reuse it to clear a script left behind by a crash or a package replacement.
-    let name = format!("logilux-focus:{state_path}");
-    if manager.call::<_, _, bool>("isScriptLoaded", &(&name,))?
-        && !manager.call::<_, _, bool>("unloadScript", &(&name,))?
-    {
-        return Err("The previous Logilux focus script is still loaded".into());
+    // The state directory's service lock owns this bounded set of names.
+    // Reuse them to clear scripts left behind by a crash.
+    let mut names = vec![format!("logilux-focus:{state_path}")];
+    names.extend(
+        (1..MAX_SCRIPT_SLOTS).map(|index| format!("logilux-focus-slot-{index}:{state_path}")),
+    );
+    for name in &names {
+        if manager.call::<_, _, bool>("isScriptLoaded", &(name,))?
+            && !manager.call::<_, _, bool>("unloadScript", &(name,))?
+        {
+            return Err("The previous Logilux focus script is still loaded".into());
+        }
     }
-    let mut file = tempfile::NamedTempFile::new_in(&state)?;
-    writeln!(
-        file,
-        "const receiver = {};",
+
+    let source = format!(
+        "const receiver = {};\n{SCRIPT}",
         serde_json::to_string(receiver.as_str())?
-    )?;
-    file.write_all(SCRIPT.as_bytes())?;
-    file.flush()?;
-    let path = file
-        .path()
-        .to_str()
-        .ok_or("KWin requires a UTF-8 script path")?;
-    if stop.load(Ordering::Relaxed) {
-        return Ok(());
-    }
-    let id: i32 = manager.call("loadScript", &(path, &name))?;
-    if id < 0 {
-        return Err("KWin could not load Logilux application detection".into());
-    }
+    );
+    let mut loaded = Vec::new();
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let mut selected = None;
+        for name in &names {
+            if stop.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let mut ids = exported_script_ids(&manager)?;
+            let file = tempfile::NamedTempFile::new_in(&state)?;
+            fs::write(file.path(), b"// Reserved Logilux focus script slot.\n")?;
+            let path = file
+                .path()
+                .to_str()
+                .ok_or("KWin requires a UTF-8 script path")?;
+            let id: i32 = manager.call("loadScript", &(path, name))?;
+            if id < 0 {
+                return Err("KWin could not load Logilux application detection".into());
+            }
+            loaded.push((name, file));
+            // KWin can reuse an exported ID after another script is unloaded.
+            // Keep the inert reservation but never run that object's old script.
+            if !ids.insert(id) {
+                continue;
+            }
+            if exported_script_ids(&manager)? != ids {
+                return Err("KWin script registration changed during setup".into());
+            }
+            let (_, file) = loaded.last().expect("registered focus script");
+            fs::write(file.path(), source.as_bytes())?;
+            selected = Some((id, name));
+            break;
+        }
+        let (id, name) = selected.ok_or("KWin could not allocate a free focus script path")?;
+        if stop.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let script = Proxy::new(
             &connection,
             owner.as_str(),
@@ -145,11 +182,10 @@ fn observe_session(
         script.call::<_, _, ()>("run", &())?;
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut next_check = Instant::now();
-        let mut file = Some(file);
         while !stop.load(Ordering::Relaxed) {
             if Instant::now() >= next_check {
                 if bus.get_name_owner(KWIN_NAME.try_into()?)? != owner
-                    || !manager.call::<_, _, bool>("isScriptLoaded", &(&name,))?
+                    || !manager.call::<_, _, bool>("isScriptLoaded", &(name,))?
                 {
                     return Err("KWin application detection was disconnected".into());
                 }
@@ -162,7 +198,6 @@ fn observe_session(
                 (update.sequence, update.process.clone())
             };
             if sequence > 0 {
-                file.take();
                 publish(
                     sample,
                     ApplicationDetection::Ready,
@@ -177,6 +212,8 @@ fn observe_session(
         }
         Ok(())
     })();
-    let _ = manager.call::<_, _, bool>("unloadScript", &(&name,));
+    for (name, _file) in loaded.into_iter().rev() {
+        let _ = manager.call::<_, _, bool>("unloadScript", &(name,));
+    }
     result
 }

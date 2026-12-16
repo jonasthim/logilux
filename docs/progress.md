@@ -585,6 +585,16 @@ change the executable or Steam profile associated with an older focus
 observation. Private KWin and X11 profile checks passed.
 [Process identity verification](research/2026-12-11-steam-profile-links.md#keeping-a-kwin-focus-observation-tied-to-one-process).
 
+## Recover KDE application detection when KWin reuses a script ID
+
+An isolated KWin session reproduced Logilux 0.62.0's unavailable application
+detection after another script was unloaded. The development build verified
+the script object path before starting the Logilux observer. The private
+fixture selected executable and Steam-linked profiles and removed only
+Logilux's observers at shutdown. The host KDE session reported detection
+ready with the development build.
+[KWin script ID verification](research/2026-12-11-steam-profile-links.md#recovering-from-a-reused-kwin-script-id).
+
 ## Preserve the other wheel setting after Apply
 
 The Device page keeps a pending pedal mode when a range change completes,

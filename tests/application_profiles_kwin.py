@@ -49,8 +49,26 @@ def exercise(binary, out, state):
         assert child.poll() is None
         return child
 
+    def script_loaded(name):
+        return call("qdbus6", "org.kde.KWin", "/Scripting",
+                    "org.kde.kwin.Scripting.isScriptLoaded", name).stdout.strip() == "true"
+
+    def leave_script_id_gap():
+        script = state / "idle.js"
+        script.write_text("// This fixture has no window or keyboard actions.\n")
+        first, retained = "logilux-fixture-first", "logilux-fixture-retained"
+        script_ids = [int(call("qdbus6", "org.kde.KWin", "/Scripting",
+                               "org.kde.kwin.Scripting.loadScript",
+                               str(script), name).stdout.strip()) for name in (first, retained)]
+        assert script_ids[0] >= 0 and script_ids[1] > script_ids[0], script_ids
+        call("qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", first)
+        wait_for(lambda: script_loaded(first), False, "earlier KWin script removed")
+        assert script_loaded(retained)
+        return retained, f"/Scripting/Script{script_ids[1]}"
+
     try:
         kwin = compositor("kwin")
+        retained_script, retained_path = leave_script_id_gap()
         service_state = state / "service"
         service = spawn("daemon", [binary, "daemon", "--state-dir", service_state])
         wait_for((service_state / "service.sock").is_socket, True, "service socket")
@@ -59,11 +77,17 @@ def exercise(binary, out, state):
         request(service_state, "SelectProfile", {"id": fallback})
         konsole = Path(shutil.which("konsole")).resolve()
         linked = create_profile(service_state, "Terminal", str(konsole))
-        script_name = f"logilux-focus:{service_state.resolve()}"
+        state_path = service_state.resolve()
+        script_names = [f"logilux-focus:{state_path}",
+                        *(f"logilux-focus-slot-{index}:{state_path}" for index in range(1, 8))]
 
         def loaded():
-            return call("qdbus6", "org.kde.KWin", "/Scripting",
-                        "org.kde.kwin.Scripting.isScriptLoaded", script_name).stdout.strip() == "true"
+            return any(script_loaded(name) for name in script_names)
+
+        def verify_retained_script():
+            assert script_loaded(retained_script)
+            interfaces = call("qdbus6", "org.kde.KWin", retained_path).stdout
+            assert "org.kde.kwin.Script.run" in interfaces, interfaces
 
         def observe(expected, detection="ready", persistent=None):
             def observed():
@@ -87,7 +111,8 @@ def exercise(binary, out, state):
         observe(linked)
         request(service_state, "DeleteProfile", {"id": linked})
         observe(None, detection="unconfigured")
-        wait_for(loaded, False, "last application link removed the script")
+        wait_for(loaded, False, "last application link removed all Logilux scripts")
+        verify_retained_script()
         linked = create_profile(service_state, "Terminal", str(konsole))
         observe(linked)
 
@@ -97,7 +122,8 @@ def exercise(binary, out, state):
         observe(steam)
         request(service_state, "Shutdown")
         assert service.wait(timeout=6) == 0
-        wait_for(loaded, False, "focus script removed before service restart")
+        wait_for(loaded, False, "focus scripts removed before service restart")
+        verify_retained_script()
         service = spawn("restarted-daemon", [binary, "daemon", "--state-dir", service_state])
         wait_for(loaded, True, "service reloads KWin script before any client connects")
         observe(steam)
@@ -118,7 +144,7 @@ def exercise(binary, out, state):
         return {"executable_path": True, "foreign_bus_callback_ignored": True, "exit_fallback": True,
                 "persistent_override": True, "display_loss_fallback": True,
                 "steam_id_selected_from_focused_process": True, "background_monitor_started_on_restart": True,
-                "last_link_unloaded_script": True, "compositor_reconnect": True, "shutdown_unloaded_script": True}
+                "script_id_gap_recovered": True, "last_link_unloaded_script": True, "compositor_reconnect": True, "shutdown_unloaded_script": True}
     finally:
         for child in reversed(children):
             NativeSession.stop_process(child)

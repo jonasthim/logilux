@@ -30,7 +30,7 @@ manifests. The 17-command desktop picker fixture passed on X11 and Weston
 Wayland. It filtered two synthetic games by App ID, cancelled without
 saving, and verified that choosing and saving generated exactly one
 `SaveProfile` for `steam:971234` with no hardware writes.
-Actual Steam or Proton game launches remain to be verified.
+The Proton process checks below were added after these initial fixtures.
 
 Both focus fixtures restart the daemon with a linked app already focused.
 The X11 fixture observes the monitor thread before the first IPC request.
@@ -79,3 +79,26 @@ executable, and ran the Proton children in a private network namespace
 without a Steam account. This verifies the actual Windows window and process
 boundary. Launches initiated from the signed-in Steam client remain open.
 [Published build](https://github.com/jonasthim/logilux/releases/tag/v0.59.0).
+
+## Recovering from a reused KWin script ID
+
+KWin 6.8.4 assigns a new script ID from the current number of loaded scripts.
+Unloading an earlier script can leave that ID occupied by a later script,
+and KWin still returns the reused ID when it fails to export the new object.
+[Upstream KWin loader](https://raw.githubusercontent.com/KDE/kwin/v6.8.4/src/scripting/scripting.cpp).
+
+The private KWin fixture preloads two inert scripts and unloads the first.
+The published 0.62.0 binary reported application detection unavailable in
+that session. The development build compares the exported paths before and
+after loading a temporary script. It holds a bounded set of inert
+reservations until KWin provides a new path and starts only the observer
+registered at that path. The callback still checks the compositor's
+D-Bus sender. Removing the last link or shutting down unloads the named
+Logilux scripts and retains the unrelated fixture's script and object path.
+
+With the change, the fixture also passed executable and Steam App ID
+selection, persistent override, fallback on client exit, and recovery after
+service and compositor restart. On the host KWin 6.8.4 session, an isolated
+daemon reported detection ready while a Steam game was running. The check
+left focus under desktop control and did not observe the game's profile
+activate. Foreground switching from the signed-in Steam client remains open.
