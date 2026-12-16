@@ -1278,6 +1278,10 @@ QA_MODE=pairing_session python3 tests/native_ui.py < tests/pairing_session_ui.js
 
 ### Foreground camera controls
 
+The desktop fixture holds an automatic read for a second camera during
+Discard. It checks that restoration waits for the read and sends exactly
+one restore to the original camera without saving or applying the profile.
+
 ```sh
 cargo test --locked --lib camera::profile
 cargo test --locked --lib foreground_camera_restores_before_editing_and_guards_restoration

@@ -165,6 +165,15 @@ The preview button also keeps keyboard focus through startup, failure and
 retry, so Enter can retry or stop without another pointer click.
 [Busy preview verification](research/2026-12-13-busy-camera-preview.md#busy-before-the-first-frame).
 
+## Restore camera edits after an automatic device read
+
+The public 0.61.0 package dropped the Discard click while an automatic
+read for a second camera was held. On private X11 and Wayland the candidate
+accepts the click, waits for the read, and verifies restoration on the
+original connection. The linked-camera fixture records one preview write,
+one restore, and no profile save or Apply request. The camera and profile
+tests also verify that a pending save keeps Discard from replacing the draft.
+
 ## Verify automatic webcam reconnect in the installed desktop
 
 Gear explains automatic discovery and uses a singular count for one device.

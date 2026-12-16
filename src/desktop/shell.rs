@@ -870,7 +870,7 @@ impl App {
                                 if (self.editor.dirty || self.camera_live.has_history())
                                     && ui
                                         .add_enabled(
-                                            self.pending == 0,
+                                            self.foreground_idle(),
                                             egui::Button::new("Discard"),
                                         )
                                         .clicked()

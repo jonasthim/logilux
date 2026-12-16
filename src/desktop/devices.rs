@@ -383,7 +383,7 @@ impl App {
                         self.save(ui.ctx());
                     }
                     if ui
-                        .add_enabled(self.pending == 0, egui::Button::new("Discard draft"))
+                        .add_enabled(self.foreground_idle(), egui::Button::new("Discard draft"))
                         .clicked()
                     {
                         self.discard_profile();
