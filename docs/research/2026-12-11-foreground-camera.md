@@ -46,7 +46,9 @@ write or failed readback, the controller rereads the connection and control
 values. It retries only with a fresh guard covering the original profile
 values, any values already restored, and the relevant mode. Unreadable
 values retain the pending restore. A definite disconnect, replacement or
-outside value change releases it. Image editing waits for this decision.
+outside value change releases the affected setting and its mode dependencies.
+The service restores other verified settings on the same connection before
+Image editing proceeds.
 The service fixture interrupts a restore, checks that the editor is still
 waiting, and verifies that the original values return when the helper recovers.
 Controller tests cover partial restoration and a mode write that exposes a
@@ -134,3 +136,31 @@ The checks used V4L2 control readback on the original connection. After
 each private service stopped, the test restored the camera's original
 automatic mode and confirmed its original reported value. Actual device
 replacement and outside changes during the write still need physical checks.
+
+## Restore settings independently after an outside edit
+
+The 0.64.0 package preview applied brightness and contrast at 129 to a
+physical StreamCam from a private X11 application profile. A separate
+V4L2 client set brightness to 130. The release guard preserved 130 but
+also left contrast at 129 instead of its original 128. Refocusing used
+130 as the new brightness baseline. The test cleaned up both settings
+and verified the starting values without opening a capture stream.
+
+The controller can drop the affected controls from a guarded retry and
+restore the remaining settings on the same connection. A skipped mode
+also skips the associated manual value, and an outside edit to that
+manual value skips the mode that could overwrite it. Before writing a
+mode, the worker verifies previously observed manual values again. If a
+mode or manual value was unreadable, the existing confirmation path still
+applies. Diagnostics reports when outside changes were kept.
+
+The local candidate left brightness at 130 and restored contrast to 128
+on focus loss without an Image reservation. Diagnostics reported the
+retained outside edit. Refocusing reapplied 129 to both settings. A second
+focus loss restored the new baseline of 130 and 128. The test stopped the
+private service and verified cleanup at the original 128 and 128.
+Separate X11 tests on the same camera verified the original manual focus,
+exposure and white balance after applying profiles that changed a mode or
+one manual step. No test opened video capture. The focused camera suite
+passed 64 tests. A simultaneous outside change during an individual ioctl,
+physical replacement and additional camera models remain unverified.

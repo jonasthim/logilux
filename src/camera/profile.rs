@@ -44,6 +44,7 @@ struct Held {
     applied: Values,
     connection_changed: bool,
     release: Option<Release>,
+    skipped_outside_edit: bool,
 }
 
 enum Release {
@@ -55,7 +56,6 @@ enum Restoration {
     Complete,
     Ready(Values),
     Pending,
-    Changed,
 }
 
 impl Held {
@@ -64,6 +64,28 @@ impl Held {
             .iter()
             .map(|control| (control.id, control))
             .collect();
+        // A mode and the values it can overwrite must be released together.
+        let group = |id| camera_dependency(id).unwrap_or(id);
+        let changed_groups: BTreeSet<_> = self
+            .expected
+            .iter()
+            .filter_map(|(&id, &expected)| {
+                let control = controls.get(&id)?;
+                let baseline = self.restore.get(&id).copied();
+                if baseline.is_some() && !stable(control) {
+                    return None;
+                }
+                let value = readable_mode(control)?;
+                (value != expected && baseline != Some(value)).then(|| group(id))
+            })
+            .collect();
+        if !changed_groups.is_empty() {
+            self.skipped_outside_edit = true;
+            self.restore
+                .retain(|&id, _| !changed_groups.contains(&group(id)));
+            self.expected
+                .retain(|&id, _| !changed_groups.contains(&group(id)));
+        }
         let mut guard = Values::new();
         let mut remaining = false;
         let mut pending = false;
@@ -81,10 +103,9 @@ impl Held {
                 }
                 remaining = true;
                 match self.expected.get(&id) {
-                    Some(expected) if *expected == value => {
+                    Some(_) => {
                         guard.insert(id, value);
                     }
-                    Some(_) => return Restoration::Changed,
                     None => {
                         // A verified mode write can expose a manual value that
                         // was unreadable before that write. Pin it before retry.
@@ -122,15 +143,14 @@ impl Held {
         if !remaining && !pending {
             return Restoration::Complete;
         }
-        for (&id, &expected) in &self.expected {
+        for &id in self.expected.keys() {
             if self.restore.contains_key(&id) {
                 continue;
             }
             match controls.get(&id).and_then(|control| readable_mode(control)) {
-                Some(value) if value == expected => {
-                    guard.insert(id, expected);
+                Some(value) => {
+                    guard.insert(id, value);
                 }
-                Some(_) => return Restoration::Changed,
                 None => pending = true,
             }
         }
@@ -666,15 +686,16 @@ impl Controller {
         };
         match held.restore_state(controls, written) {
             Restoration::Complete => {
+                let skipped_outside_edit = held.skipped_outside_edit;
                 self.held.remove(device);
-                self.notices.remove(device);
-            }
-            Restoration::Changed => {
-                self.held.remove(device);
-                self.notices.insert(
-                    device.into(),
-                    "Camera values changed before the profile could be restored".into(),
-                );
+                if skipped_outside_edit {
+                    self.notices.insert(
+                        device.into(),
+                        "Kept camera settings that changed outside this profile".into(),
+                    );
+                } else {
+                    self.notices.remove(device);
+                }
             }
             // Read after any failed write. A fresh read can begin the next guarded attempt.
             Restoration::Ready(expected) if errors.is_none() => {
@@ -833,6 +854,7 @@ impl Plan {
             applied: self.desired.clone(),
             connection_changed: false,
             release: None,
+            skipped_outside_edit: false,
         })
     }
 }
@@ -1005,8 +1027,10 @@ mod tests {
                 ],
                 &[],
             ),
-            Restoration::Changed
+            Restoration::Complete
         ));
+        assert!(held.skipped_outside_edit);
+        assert_eq!(held.restore, [(BRIGHTNESS, 10)].into());
         assert!(matches!(
             held.restore_state(
                 &[
@@ -1018,6 +1042,42 @@ mod tests {
             ),
             Restoration::Complete
         ));
+    }
+
+    #[test]
+    fn a_changed_mode_protects_its_manual_value_and_restores_independent_controls() {
+        let plan = Plan {
+            connection: "camera-1".into(),
+            desired: [(MODE, 2), (EXPOSURE, 80), (BRIGHTNESS, 60)].into(),
+            before: vec![
+                control(MODE, 1, 0),
+                control(EXPOSURE, 24, 0),
+                control(BRIGHTNESS, 10, 0),
+            ],
+        };
+        for (mode, exposure) in [(2, 90), (3, 80)] {
+            let mut held = plan
+                .held(
+                    &[
+                        control(MODE, 2, 0),
+                        control(EXPOSURE, 80, 0),
+                        control(BRIGHTNESS, 60, 0),
+                    ],
+                    Some(&[MODE, EXPOSURE, BRIGHTNESS]),
+                )
+                .unwrap();
+            let readings = [
+                control(MODE, mode, 0),
+                control(EXPOSURE, exposure, 0),
+                control(BRIGHTNESS, 60, 0),
+            ];
+            let Restoration::Ready(expected) = held.restore_state(&readings, &[]) else {
+                panic!("expected a guarded restore of brightness only");
+            };
+            assert_eq!(expected, [(BRIGHTNESS, 60)].into());
+            assert_eq!(held.restore, [(BRIGHTNESS, 10)].into());
+            assert!(held.skipped_outside_edit);
+        }
     }
 
     #[test]

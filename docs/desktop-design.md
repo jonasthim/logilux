@@ -1331,7 +1331,10 @@ Profile Apply and restore check the relevant mode again before writing a
 dependent setting. A readable, stable mode can guard the write even when the
 driver marks the mode read-only. Independent settings can still apply if a
 dependent setting loses its mode or manual baseline during profile Apply.
-Restoration checks the recorded values before it starts.
+Restoration checks the recorded values before it starts. An outside edit
+keeps the affected setting and any mode or manual control that depends on
+it. Other settings can still return to their previous values. Diagnostics
+reports when the service kept outside edits.
 
 Camera **Apply to device** also uses one bounded device session. Camera mode
 settings are applied before their dependent values. A final read checks the

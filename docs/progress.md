@@ -46,6 +46,17 @@ edits the draft locally and can complete immediately. The native regression hold
 camera read and verifies one request and the corresponding driver readback
 for each hardware adjustment. The old build lost the range Apply click.
 
+## Restore independent camera settings after an outside edit
+
+On the physical StreamCam, the 0.64.0 package preview preserved a V4L2
+brightness edit but left the linked profile's contrast behind. The
+candidate retains the new brightness and restores contrast on the same
+connection when the app loses focus. It takes the new brightness as the
+baseline on the next activation. X11 also verified manual focus, exposure
+and white-balance restoration after automatic and manual profile changes.
+Test cleanup checked all original values. No video capture was opened.
+[Restore verification](research/2026-12-11-foreground-camera.md#restore-settings-independently-after-an-outside-edit).
+
 ## Rehearse the 0.64.0 service upgrade
 
 The public 0.63.0 service kept a physical StreamCam preview and, in a
