@@ -87,3 +87,26 @@ The values are the larger of the two channels' RMS differences between
 the digital-zero and residual captures, relative to the digital-zero
 capture of the same build. These checks cover one preset and matched
 48 kHz stereo transport. They used recorded speech and generated noise.
+
+## 96 kHz session with conversion around the 48 kHz chain
+
+A second four-session AM comparison doubled each input frame to feed a
+96 kHz stereo source. PipeWire used a fixed 1,024-frame quantum and the
+FIFO used 1,024-frame writes. The microphone chain still ran at 48 kHz
+through Logilux's rate conversion. The measured recorder offset was the
+same in all four captures. Each recorder stayed on its original source
+through Stop, and the visible sources and defaults stayed the same.
+
+| Window | 0.63.0 preview | Candidate |
+| --- | ---: | ---: |
+| First 200 ms of background after mute | 264.88% | 0.0166% |
+| Later background before speech | 919.51% | 0.0277% |
+| First 500 ms after speech starts | 889.56% | 0.0248% |
+| Rest of the recorded speech | 24.15% | 0.0027% |
+
+The percentages use the same paired RMS measure as the 48 kHz comparison.
+The 96 kHz input SHA-256 values were
+`5e2694457e9c2a6aaa53d068f70513a675e8e23f44e63166c505f1238beba96d`
+for zero and
+`e963218764444e9a9bfa66ef793afae61ef4114eeefd3e3a557e73b32e4f5573`
+for the residual.
