@@ -497,7 +497,7 @@ impl<T: Transport> Centurion<T> {
         };
         Ok(HeadsetState {
             battery: battery[0],
-            charging: matches!(battery[2], 1..=3),
+            charging: matches!(battery[2], 1 | 2),
             sidetone,
             sleep_minutes,
             diagnostics,
@@ -977,6 +977,54 @@ mod tests {
         assert_eq!(headset.entities[1].version, "0x12");
         assert!(receiver.issue.is_none() && headset.issue.is_none());
         assert!(client.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn headset_battery_distinguishes_charging_from_charge_complete() {
+        struct BatteryTransport {
+            battery: [u8; 3],
+            reply: Option<Vec<u8>>,
+        }
+
+        impl Transport for BatteryTransport {
+            fn send(&mut self, report: &[u8]) -> Result<()> {
+                let request = payload(report)?.expect("bridge request");
+                let feature = request[5];
+                let value = match (feature, &request[7..]) {
+                    (0, [0x01, 0x04]) => [3, 0, 1],
+                    (0, _) => [0, 0, 0], // Other headset state features are absent.
+                    (3, []) => self.battery,
+                    _ => panic!("expected a battery or feature read"),
+                };
+                let [a, b, c] = value;
+                let response = [4, 0x10, 0, 6, 0, feature, SOFTWARE_ID, a, b, c];
+                assert!(self.reply.replace(frame(&response, 0)?.to_vec()).is_none());
+                Ok(())
+            }
+
+            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+                Ok(self
+                    .reply
+                    .take()
+                    .expect("expected battery or feature reply"))
+            }
+        }
+
+        for (status, charging) in [(0, false), (1, true), (2, true), (3, false)] {
+            let percent = if status == 3 { 100 } else { 52 };
+            let mut client = Centurion {
+                transport: BatteryTransport {
+                    battery: [percent, percent, status],
+                    reply: None,
+                },
+                bridge: 4,
+                healthy: true,
+                operation_deadline: None,
+            };
+            let state = client.state().unwrap();
+            assert_eq!(state.battery, percent);
+            assert_eq!(state.charging, charging, "charge status {status}");
+        }
     }
 
     struct Receiver {

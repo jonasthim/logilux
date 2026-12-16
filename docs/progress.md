@@ -1719,6 +1719,15 @@ rejects stale queued lighting changes and button-macro arming requests, and
 retires their replies when a connection changes mid-operation. The lighting
 service rechecks the selected HID++ connection before publishing readback.
 [Device refresh checks](research/2026-12-13-device-action-hotplug.md).
+## Clear the PRO X 2 charging indicator at charge completion
+
+The headset state reader now distinguishes active charging from completed
+charge. A synthetic transport covers all four documented protocol statuses.
+A separate physical read across two private service instances matched the
+battery response bytes to the reported percentage in eight requests. This
+short run did not reproduce the variation seen across earlier Gear tests.
+[Battery verification](research/2026-12-16-pro-x2-battery-state.md).
+
 ## Bind PRO X 2 commands and battery readings to the observed receiver
 
 Battery, firmware and saved headset settings use the same command lock and
