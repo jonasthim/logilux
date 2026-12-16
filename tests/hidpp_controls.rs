@@ -355,6 +355,7 @@ fn lighting_steps() -> Vec<Step> {
 #[test]
 fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
     let mut steps = lighting_steps();
+    steps[3].3[3] = 3; // The preferred Static effect makes the third descriptor unnecessary.
     steps.extend([
         (6, 3, vec![0, 1, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0], vec![]),
         (6, 14, vec![0], vec![0, 1, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0]),
@@ -453,7 +454,7 @@ fn cycle_uses_each_rgb_zones_advertised_variant_in_ram() {
     let mut device = device(vec![
         (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
         (6, 0, vec![255, 255, 0], vec![255, 255, 2, 0, 0, 0, 0]),
-        (6, 0, vec![0, 255, 0], vec![0, 255, 0, 2, 3, 0]),
+        (6, 0, vec![0, 255, 0], vec![0, 255, 0, 2, 4, 0]),
         (6, 0, vec![0, 0, 0], vec![0, 0, 0, 0x15, 0, 0, 0, 0]),
         (6, 0, vec![0, 1, 0], vec![0, 1, 0, 1, 0, 0, 0, 0]),
         (6, 0, vec![0, 2, 0], vec![0, 2, 0, 3, 0, 0, 0, 0]),
@@ -604,7 +605,7 @@ fn wave_checks_each_zone_before_writing_and_does_not_use_base_wave() {
 
 #[test]
 fn unavailable_lighting_effect_does_not_send_any_setter() {
-    let mut d = device(lighting_steps());
+    let mut d = device(vec![]);
     assert!(
         d.set_lighting(&Lighting {
             effect: LightingEffect::Audio,

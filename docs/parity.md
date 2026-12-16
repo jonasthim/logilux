@@ -91,6 +91,13 @@ The stable 0.54.0 release passed five package targets and verification of
 all nine downloads. Its AUR recipe is available as a release download.
 [0.54.0 public downloads and runtime checks](research/2026-12-15-0.54.0-release-acceptance.md).
 
+Lighting Apply validates the saved effect in every zone. The setter stops
+enumerating a zone once it finds the preferred variant. Full device reads
+still populate the effect menu. A timed receiver fixture finished both
+writes within the automatic profile deadline at 12 ms per reply on two
+zones advertising nine effects each. Physical lighting remains open.
+[Effect lookup evidence](research/device-families.md#lighting-effect-availability).
+
 The development build reports legacy pairing rejections received while
 polling, after checking the stored slots. Synthetic hidraw tests on three
 Linux kernels verify the error and the empty inventory. Physical receiver
