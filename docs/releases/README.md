@@ -60,6 +60,12 @@ while its daemon is running. It verifies that a launcher of the same version
 can start an app-owned daemon with the saved profile once the original
 unit exits.
 
+The Arch package check also runs the packed AppImage before and after
+`pacman -R`. It requires the AppImage to reuse the installed service first,
+then replace that same service after Linux shows its executable was removed.
+It verifies the saved profile and checks that Stop releases the successor's
+socket.
+
 [AppImage metadata guide](https://docs.appimage.org/packaging-guide/optional/appstream.html).
 
 1. Update the version in both workspace manifests and `Cargo.lock`, and author
