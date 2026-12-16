@@ -77,6 +77,14 @@ guest also verified offline, mid-read disconnect and recovery through Linux
 hidraw with an emulated receiver and the installed device access policy.
 [Receiver transaction scope](research/2026-12-11-pro-x2-eq-transactions.md).
 
+## Recheck profile hardware after the last reply
+
+Automatic DPI, polling rate and lighting changes now recheck the selected
+mouse or keyboard after the last reply. Generated HID++ tests replace the
+paired unit after successful device replies and verify that leaving the
+linked application schedules no fallback write for the displaced unit.
+[Automatic HID++ acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
+
 ## Check release downloads from the public URLs
 
 The release workflow can retry download verification independently after

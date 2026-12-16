@@ -34,8 +34,10 @@ a changed value, including an independently changed Y axis. After an
 ambiguous write it can restore a matching attempted value or a preceding
 readback already owned by the profile. The service rechecks the physical
 connection and paired unit immediately before each numeric write and
-before each lighting zone. An unreadable identity defers the write. A
-confirmed replacement releases the displaced unit's control record.
+before each lighting zone. It checks them again after the last acknowledgement
+or readback before recording success. An unreadable identity defers a write
+that has yet to start. A confirmed replacement releases the displaced unit's
+control record.
 
 A service fixture with a recording backend verifies that rapid focus
 changes cause zero writes, a settled focus sends a single DPI change, and
@@ -81,6 +83,14 @@ read and between two lighting zone writes. The replacement receives no
 setter. The fixture checks the guard after the current-value read and again
 before sending the second zone.
 
+The fixture also replaces the paired unit as the final lighting setter
+replies, and in separate runs as the DPI and polling rate setters reply.
+The former implementation accepted the completed lighting replies as a
+successful change to the original device. With the final identity check,
+all three completed transactions report a connection change and leaving
+the app schedules no stale fallback write. The fixture uses generated
+HID++ replies and does not change a physical device.
+
 ```sh
-cargo test --locked --lib automatic_mouse_profile_checks_the_paired_unit_after_reads_and_between_zones
+cargo test --locked --lib automatic_mouse_profile_checks_the_paired_unit_through_the_last_reply
 ```
