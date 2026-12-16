@@ -333,6 +333,20 @@ paired unit after successful device replies and verify that leaving the
 linked application schedules no fallback write for the displaced unit.
 [Automatic HID++ acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
 
+## Check native package files against the release AppImage
+
+Package checks now extract the checksummed AppImage inside each disposable
+container that needs its files. The validation bundle omits the unpacked build
+directory. Rebundling the hosted 0.65.0 preview kept every release checksum and
+reduced the validation archive by 56 MB before compression and 21 MB with gzip.
+The private extraction initially prevented the Ubuntu test account from
+running the portable device-access check. The package check now grants
+traversal to the reference directories only. The public 0.65.0 image
+then ran the status command as the test user on Ubuntu 22.04 and 24.04.
+Both containers matched the installed executable and DSP byte-for-byte
+against the staged AppImage files.
+[Package verification](releases/README.md#creating-a-release).
+
 ## Check release downloads from the public URLs
 
 The release workflow can retry download verification independently after
