@@ -33,6 +33,31 @@ pub(super) struct PairingConfirmation {
     slot: Option<u8>,
 }
 
+impl PairingConfirmation {
+    pub(super) fn from_request(request: &Request) -> Option<Self> {
+        let (device_id, epoch, approval, slot) = match request {
+            Request::PairingStart {
+                device_id,
+                connection_epoch,
+                approval,
+            } => (device_id, *connection_epoch, *approval, None),
+            Request::PairingRemove {
+                device_id,
+                connection_epoch,
+                approval,
+                slot,
+            } => (device_id, *connection_epoch, *approval, Some(*slot)),
+            _ => return None,
+        };
+        Some(Self {
+            device_id: device_id.clone(),
+            epoch,
+            approval,
+            slot,
+        })
+    }
+}
+
 pub(super) struct GShiftDraft {
     device_id: String,
     epoch: u64,
@@ -485,6 +510,17 @@ impl App {
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
+        if let Some(pending) = &self.pairing_action_pending
+            && pending.device_id == device.id
+            && pending.epoch == epoch
+        {
+            ui.label(match pending.slot {
+                Some(slot) => format!("Unpairing slot {slot} queued…"),
+                None => "Pairing queued…".into(),
+            });
+            ui.separator();
+            return;
+        }
         let progress = self.editor.snapshot.pairing.as_ref();
         let active = self.pairing_active();
         let ready = self.connected && !self.topology_pending && self.foreground_idle() && !active;
@@ -653,7 +689,7 @@ impl App {
             }
         }
         ui.separator();
-        if refresh || (ready && needs_initial_read) {
+        if refresh || (ready && needs_initial_read && self.pending == 0) {
             self.pairing_read_visit = Some((device.id.clone(), epoch));
             self.pairing_inventory = Default::default();
             self.pairing_confirmation = None;
@@ -1810,6 +1846,36 @@ mod tests {
             requests.try_recv().unwrap(),
             Request::AutomaticReadDevice { device_id, .. } if device_id == camera.id
         ));
+        let mut frame = ctx.run_ui(Default::default(), |ui| {
+            app.pairing_inventory(ui, &receiver)
+        });
+        frame.textures_delta.clear();
+        assert!(
+            requests.try_recv().is_err(),
+            "initial inventory must wait for an idle worker"
+        );
+        assert_eq!(app.pending, 1);
+
+        let request = Request::PairingStart {
+            device_id: receiver.id.clone(),
+            connection_epoch: epoch,
+            approval: uuid::Uuid::new_v4(),
+        };
+        app.send(request.clone());
+        assert_eq!(
+            app.pairing_action_pending
+                .as_ref()
+                .map(|pending| pending.device_id.as_str()),
+            Some(receiver.id.as_str())
+        );
+        events
+            .send(worker::Event::Reply {
+                request: Some(request),
+                result: Err("Fixture receiver disappeared".into()),
+            })
+            .unwrap();
+        app.receive();
+        assert!(app.pairing_action_pending.is_none());
     }
 
     #[test]

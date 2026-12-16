@@ -579,11 +579,12 @@ profile, and closing the last Proton window restored the manual selection.
 
 ## Keep receiver pairing usable during automatic device reads
 
-Pairing and unpairing can queue behind one ongoing automatic read. New
-automatic reads wait during confirmation and active pairing so they do
-not hold up cancellation or status checks. The X11 and Wayland fixtures
-confirm pairing while a simulated camera read is held, then verify that
-only one pairing request reaches the service.
+Pairing and unpairing can queue behind one ongoing automatic read. The
+Device page names the queued action until the service responds. Initial
+pairing inventory waits for an idle worker. New automatic reads wait
+during confirmation and active pairing. The X11 and Wayland fixtures
+hold a simulated camera read while confirming each action, then verify
+that the request reaches the service once after the read finishes.
 [Pairing verification](research/2026-12-12-lightspeed-pairing-reference.md#pairing-confirmation-during-automatic-device-reads).
 
 ## Keep KWin focus profiles tied to the observed process
