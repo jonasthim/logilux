@@ -611,6 +611,15 @@ Set `TMPDIR` to a
 writable directory with more space if `/tmp` is full or quota-limited. The
 fixture verifies raw key events, key release on Stop, permission recovery,
 reuse of the output and removal on shutdown.
+Add `--profile-lua-input` to exercise a saved profile's Lua keyboard and mouse
+output in the guest, including signed relative movement, wheel events and
+retirement of the script's two virtual devices when switching profiles.
+Add `--profile-gaming-keys` to boot the emulated HID++ gaming keyboard and
+exercise numbered callbacks, profile routing release, lost acknowledgements
+and recovery after an abrupt daemon exit. Add `--profile-mouse-buttons` to
+exercise simultaneous keyboard and mouse callbacks, primary-button opt-in,
+independent route recovery and receiver-slot replacement. These modes use the
+guest's own kernel devices.
 
 Add `--xorg-module-dir /usr/lib/xorg/modules` to repeat the run with a
 focused X11 client inside the guest. The directory needs the Xorg dummy

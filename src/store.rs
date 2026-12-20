@@ -1,5 +1,8 @@
 use crate::{
-    devices::assignment_controls::{DiversionRecovery, MappingRecovery},
+    devices::{
+        assignment_controls::{DiversionRecovery, MappingRecovery},
+        script_inputs::{ScriptInputKind, ScriptInputRoute},
+    },
     model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
 use std::path::Path;
@@ -44,6 +47,12 @@ fn decode_profile(body: &str) -> Result<Profile> {
     profile.schema_version = PROFILE_SCHEMA;
     Ok(profile)
 }
+fn decode_macro(body: &str) -> Result<MacroDefinition> {
+    let definition: MacroDefinition = serde_json::from_str(body)?;
+    definition.validate()?;
+    Ok(definition)
+}
+
 pub(crate) struct StoredButtonDiversion {
     pub key: String,
     pub recovery: DiversionRecovery,
@@ -58,6 +67,13 @@ pub(crate) enum MappingJournal {
 
 fn mapping_recovery_key(device: &str, control: u16) -> String {
     format!("profile_button_mapping:{device}:{control:04x}")
+}
+
+fn script_input_journal_key(kind: ScriptInputKind) -> &'static str {
+    match kind {
+        ScriptInputKind::Keyboard => "gaming_key_diversion",
+        ScriptInputKind::Mouse => "mouse_button_spy",
+    }
 }
 
 pub struct Store {
@@ -115,6 +131,45 @@ impl Store {
     pub(crate) fn clear_button_diversion(&self, key: &str) -> Result<()> {
         self.connection
             .execute("DELETE FROM metadata WHERE key=?1", [key])?;
+        Ok(())
+    }
+
+    pub(crate) fn script_input_route(
+        &self,
+        kind: ScriptInputKind,
+    ) -> Result<Option<ScriptInputRoute>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT value FROM metadata WHERE key=?1")?;
+        let mut rows = query.query([script_input_journal_key(kind)])?;
+        rows.next()?
+            .map(|row| {
+                let body: String = row.get(0)?;
+                Ok(serde_json::from_str(&body)?)
+            })
+            .transpose()
+    }
+
+    pub(crate) fn record_script_input_route(
+        &self,
+        kind: ScriptInputKind,
+        recovery: &ScriptInputRoute,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+            rusqlite::params![
+                script_input_journal_key(kind),
+                serde_json::to_string(recovery)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_script_input_route(&self, kind: ScriptInputKind) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM metadata WHERE key=?1",
+            [script_input_journal_key(kind)],
+        )?;
         Ok(())
     }
 
@@ -353,6 +408,35 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+    pub(crate) fn macro_by_id(&self, id: Uuid) -> Result<MacroDefinition> {
+        use rusqlite::OptionalExtension;
+        let body: String = self
+            .connection
+            .query_row(
+                "SELECT body FROM macros WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound)?;
+        decode_macro(&body)
+    }
+
+    pub(crate) fn unique_macro_by_name(&self, name: &str) -> Result<Option<MacroDefinition>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT body FROM macros WHERE name=?1 COLLATE BINARY LIMIT 2")?;
+        let mut rows = query.query([name])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let body: String = row.get(0)?;
+        if rows.next()?.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(decode_macro(&body)?))
+    }
+
     pub fn macros(&self) -> Result<Vec<MacroDefinition>> {
         let mut query = self
             .connection
@@ -360,14 +444,7 @@ impl Store {
         let bodies = query
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        bodies
-            .into_iter()
-            .map(|body| {
-                let m: MacroDefinition = serde_json::from_str(&body)?;
-                m.validate()?;
-                Ok(m)
-            })
-            .collect()
+        bodies.into_iter().map(|body| decode_macro(&body)).collect()
     }
     pub(crate) fn require_unassigned_macro(&self, id: Uuid) -> Result<()> {
         require_unassigned_macro(&self.connection, id)

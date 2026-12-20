@@ -649,3 +649,36 @@ fn near_limit_legacy_profile_normalizes_within_the_limit_and_its_backup_restores
     assert_eq!(imported.schema_version, PROFILE_SCHEMA);
     assert_eq!(imported.devices, migrated.devices);
 }
+
+#[test]
+fn profile_scripts_roundtrip_but_import_and_copy_require_opt_in() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Script").unwrap();
+    let script = ProfileScript {
+        source: "function OnEvent(event) end".into(),
+        enabled: true,
+        gaming_keyboard: Some("fixture-keyboard".into()),
+        gaming_mouse: Some("fixture-mouse".into()),
+    };
+    profile.script = Some(Box::new(script.clone()));
+    let saved = store.save_profile(&profile, 0).unwrap();
+    assert_eq!(
+        store.profile(saved.id).unwrap().script,
+        Some(Box::new(script.clone()))
+    );
+    let copied = store.duplicate_profile(saved.id, "Copy").unwrap();
+    let disabled = Some(Box::new(ProfileScript {
+        enabled: false,
+        ..script
+    }));
+    assert_eq!(copied.script, disabled);
+    let mut other = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let imported = other
+        .import_profile(&store.export_profile(saved.id).unwrap())
+        .unwrap();
+    assert_eq!(imported.script, disabled);
+    let mut invalid = saved.clone();
+    invalid.script.as_mut().unwrap().source = "x".repeat(64 * 1024 + 1);
+    assert!(store.save_profile(&invalid, saved.revision).is_err());
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+}
