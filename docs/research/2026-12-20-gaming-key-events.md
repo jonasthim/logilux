@@ -63,7 +63,7 @@ python3 tests/macro_uinput_acceptance.py --profile-gaming-keys \
 ```
 
 Physical keyboard and receiver acceptance, M-bank selection and LED control,
-mouse callbacks and newer gaming-key transports remain open.
+and newer gaming-key transports remain open. See [mouse-button callbacks](2026-12-20-mouse-button-events.md) for the subsequent implementation.
 
 ![Synthetic gaming-key script selection](../images/profile-scripting/active-gaming-keys.png)
 

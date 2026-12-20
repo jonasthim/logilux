@@ -6,8 +6,10 @@ separate persistent recovery journals using common identity checks and guarded
 setup and cleanup. Both CachyOS kernel guests verified ten ordered callbacks,
 primary-button opt-in with matched release, profile switching, abrupt daemon
 exit, independent recovery after a lost mouse acknowledgement, and preservation
-of a replacement receiver slot's external state. Both subscriptions stop on
-profile exit. Native X11 and Wayland each passed 23 mouse editor commands,
+of a replacement receiver slot's external state. Both kernels also verified
+release of held mouse and keyboard output during receiver command-lock
+contention and original-unit restoration after leaving the script. Both
+subscriptions stop on profile exit. Native X11 and Wayland each passed 23 mouse editor commands,
 three saves and zero physical writes, plus keyboard and script editor regression
 fixtures. The workspace passed 1,204 tests (71 ignored) and Clippy. Physical hardware and vendor-specific button ordering still need
 acceptance. Profile schema 15 and service protocol 40 carry mouse selection and
