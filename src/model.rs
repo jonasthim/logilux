@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 12;
+pub const PROFILE_SCHEMA: u32 = 13;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -41,6 +41,14 @@ pub struct Profile {
     /// A target equal to the control ID restores the device's default action.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub button_mappings: BTreeMap<String, BTreeMap<u16, u16>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ProfileScript>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProfileScript {
+    pub source: String,
+    #[serde(default)]
+    pub enabled: bool,
 }
 impl Profile {
     pub(crate) fn disable_automatic_activation(&mut self) {
@@ -51,6 +59,9 @@ impl Profile {
         self.follow_wheel_range = false;
         self.follow_button_macros = false;
         self.follow_button_mappings = false;
+        if let Some(script) = self.script.as_mut() {
+            script.enabled = false;
+        }
     }
 
     pub fn new(name: &str) -> Result<Self> {
@@ -73,6 +84,7 @@ impl Profile {
             bindings: BTreeMap::new(),
             button_macros: BTreeMap::new(),
             button_mappings: BTreeMap::new(),
+            script: None,
         })
     }
     pub fn validate(&self) -> Result<()> {
@@ -82,6 +94,12 @@ impl Profile {
             "Unsupported profile schema",
         )?;
         require(!self.id.is_nil(), "Profile identity is missing")?;
+        if let Some(script) = &self.script {
+            require(
+                crate::profile_script::valid_source(&script.source),
+                "Profile script must contain Lua source of at most 64 KiB",
+            )?;
+        }
         if let Some(app) = &self.application {
             require(
                 !app.trim().is_empty() && app.len() <= 4096 && !app.contains('\0'),

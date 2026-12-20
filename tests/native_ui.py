@@ -515,6 +515,9 @@ def serve():
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
      exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
      snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
+     if os.environ.get('QA_MODE')=='profile_script':
+      script=profile.get('script')
+      snapshot['script_status']={'profile_id':profile['id'],'phase':'active','log':'Profile active\n','error':None} if script and script.get('enabled') else None
      voice_settings=snapshot['voice'].get('settings')
      if voice_settings is not None and voice_settings['profile_id']==profile['id']:
       saved_voice=profile['devices'].get(voice_settings['device_id'],{}).get('voice')
@@ -974,6 +977,12 @@ try:
   if action=='assert_profile_application':
    actual=snapshot['profiles'][0]['application']
    assert actual==command['value'],actual
+   continue
+  if action=='assert_profile_script':
+   profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])
+   script=profile.get('script')
+   if command.get('removed'):assert script is None,script
+   else:assert script and script['enabled']==command['enabled'] and 'PROFILE_ACTIVATED' in script['source'],script
    continue
   if action=='assert_profile_activation':
    profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])

@@ -1,0 +1,15 @@
+{"action":"click_text","text":"Profiles"}
+{"action":"click_text","text":"Add Lua script","hold_before_release":0.08}
+{"action":"assert_text","contains":["Lua script","Run script when this profile is active","Save profile"],"timeout_seconds":3}
+{"action":"capture","path":"lua-script-draft.png"}
+{"action":"assert_profile_script","name":"Desktop","removed":true}
+{"action":"click_text","text":"Run script when this profile is active","hold_before_release":0.08}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_profile_script","name":"Desktop","enabled":true}
+{"action":"assert_text","contains":["Script status","Active","Profile active"],"timeout_seconds":3}
+{"action":"capture","path":"lua-script-active.png"}
+{"action":"click_text","text":"Remove script","hold_before_release":0.08}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_profile_script","name":"Desktop","removed":true}
+{"action":"assert_ops","sequence":["SaveProfile","SaveProfile"],"counts":{"SaveProfile":2,"RunMacro":0,"ApplyDevice":0}}
+{"action":"quit"}

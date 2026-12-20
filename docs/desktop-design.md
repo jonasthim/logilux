@@ -1420,3 +1420,14 @@ unconfirmed result.
 ![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)
 
 ![Steam library picker with two synthetic installed games](images/application-profiles/steam-library.png)
+
+### Profile Lua editor
+
+**Add Lua script** creates a disabled local template and scrolls the profile
+workspace to its source editor. **Edit Lua script** returns to the editor.
+The code, enabled checkbox and Remove action are part of the current draft.
+Only saving the profile changes the active script. The status and bounded log
+show the service's running state for that profile. Imported or copied scripts
+retain their source and require explicit enabling.
+
+![Lua editor and active script log with synthetic data](images/profile-scripting/active-lua.png)

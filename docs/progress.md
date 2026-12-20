@@ -1,3 +1,16 @@
+## Add profile Lua lifecycle and saved macro playback
+
+A profile can save and explicitly enable Lua source. The isolated Rust-hosted
+Lua 5.4 helper follows active profiles, preserves state for the activation and
+deactivation callbacks, and integrates with the existing named macro player.
+The helper and output queues are bounded. Imported and copied profile scripts
+start disabled. The private daemon test verifies script-owned cancellation and
+manual macro independence with delay-only macros. Private X11 verifies real
+foreground and persistent-profile transitions. Both native desktop backends
+verify the draft, saved script status and removal. Hardware button events and
+other SDK APIs remain open.
+[Lua verification](research/2026-12-20-profile-lua.md).
+
 ## Follow application profiles on compatible Litra lights
 
 A linked profile can now apply saved white light power, brightness and color

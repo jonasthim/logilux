@@ -1,0 +1,679 @@
+//! Profile-scoped Lua callbacks. The interpreter runs in a dedicated child.
+use crate::error::{Error, Result};
+use mlua::{
+    Function, HookTriggers, Lua, LuaOptions, MultiValue, StdLib, VmState, chunk::ChunkMode,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    cell::Cell,
+    io::{BufRead, BufReader, Read, Write},
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+pub(crate) const MAX_SOURCE_BYTES: usize = 64 * 1024;
+const MAX_MEMORY: usize = 8 * 1024 * 1024;
+const MAX_LOG_BYTES: usize = 4096;
+const MAX_OUTPUTS: usize = 128;
+const ACTIVATION_LIMIT: Duration = Duration::from_secs(5);
+const DEACTIVATION_LIMIT: Duration = Duration::from_millis(200);
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "event", content = "data")]
+pub enum ScriptOutput {
+    Log(String),
+    ClearLog,
+    PlayMacro(String),
+    AbortMacro,
+    Activated,
+    Deactivated,
+    Failed(String),
+}
+
+pub(crate) fn valid_source(source: &str) -> bool {
+    !source.trim().is_empty() && source.len() <= MAX_SOURCE_BYTES && !source.contains('\0')
+}
+
+struct Budget {
+    started: Instant,
+    deadline: Cell<Instant>,
+    outputs: Cell<usize>,
+    cancelled: Arc<AtomicBool>,
+    deactivating: Cell<bool>,
+    event_running: Cell<bool>,
+}
+impl Budget {
+    fn check(&self) -> mlua::Result<()> {
+        if !self.deactivating.get() && self.cancelled.load(Ordering::Relaxed) {
+            return Err(mlua::Error::runtime("Profile script cancelled"));
+        }
+        if Instant::now() >= self.deadline.get() {
+            return Err(mlua::Error::runtime(
+                "Profile script callback exceeded its time limit",
+            ));
+        }
+        Ok(())
+    }
+    fn output(&self) -> mlua::Result<()> {
+        self.check()?;
+        let count = self.outputs.get();
+        if count >= MAX_OUTPUTS {
+            return Err(mlua::Error::runtime(
+                "Profile script callback emitted too many messages",
+            ));
+        }
+        self.outputs.set(count + 1);
+        Ok(())
+    }
+    fn callback(&self, deactivating: bool) {
+        self.deactivating.set(deactivating);
+        self.event_running.set(true);
+        self.outputs.set(0);
+        self.deadline.set(
+            Instant::now()
+                + if deactivating {
+                    DEACTIVATION_LIMIT
+                } else {
+                    ACTIVATION_LIMIT
+                },
+        );
+    }
+}
+
+struct Interpreter {
+    lua: Lua,
+    budget: Rc<Budget>,
+}
+impl Interpreter {
+    fn new(
+        cancelled: Arc<AtomicBool>,
+        emit: impl Fn(ScriptOutput) -> mlua::Result<()> + 'static,
+    ) -> mlua::Result<Self> {
+        let lua = Lua::new_with(
+            StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
+            LuaOptions::default(),
+        )?;
+        lua.set_memory_limit(MAX_MEMORY)?;
+        let globals = lua.globals();
+        // Base functions that load other code or can catch the instruction-limit
+        // error are intentionally absent. I/O, OS, package and debug libraries
+        // are never loaded into the profile environment.
+        for name in [
+            "load",
+            "loadfile",
+            "dofile",
+            "require",
+            "collectgarbage",
+            "pcall",
+            "xpcall",
+            "print",
+        ] {
+            globals.set(name, mlua::Value::Nil)?;
+        }
+        let string = globals.get::<mlua::Table>("string")?;
+        string.set("dump", mlua::Value::Nil)?;
+        let format = string.get::<Function>("format")?;
+        let started = Instant::now();
+        let budget = Rc::new(Budget {
+            started,
+            deadline: Cell::new(started + ACTIVATION_LIMIT),
+            outputs: Cell::new(0),
+            cancelled,
+            deactivating: Cell::new(false),
+            event_running: Cell::new(false),
+        });
+        let hook_budget = budget.clone();
+        lua.set_hook(
+            HookTriggers::new().every_nth_instruction(1000),
+            move |_, _| {
+                hook_budget.check()?;
+                Ok(VmState::Continue)
+            },
+        )?;
+        let emit = Rc::new(emit);
+        let log_budget = budget.clone();
+        let log_emit = emit.clone();
+        let log = lua.create_function(move |_, args: MultiValue| {
+            log_budget.output()?;
+            let formatted: mlua::LuaString = format.call(args)?;
+            let text = formatted.to_string_lossy();
+            if text.len() > MAX_LOG_BYTES {
+                return Err(mlua::Error::runtime(
+                    "Profile script log message is too long",
+                ));
+            }
+            log_emit(ScriptOutput::Log(text))
+        })?;
+        globals.set("OutputLogMessage", log.clone())?;
+        globals.set("OutputDebugMessage", log)?;
+        let clear_budget = budget.clone();
+        let clear_emit = emit.clone();
+        globals.set(
+            "ClearLog",
+            lua.create_function(move |_, ()| {
+                clear_budget.output()?;
+                clear_emit(ScriptOutput::ClearLog)
+            })?,
+        )?;
+        let play_budget = budget.clone();
+        let play_emit = emit.clone();
+        globals.set(
+            "PlayMacro",
+            lua.create_function(move |_, name: String| {
+                play_budget.output()?;
+                if !play_budget.event_running.get() || play_budget.deactivating.get() {
+                    return Err(mlua::Error::runtime(
+                        "Start macros from an active profile event",
+                    ));
+                }
+                if name.trim().is_empty() || name.len() > 256 || name.contains('\0') {
+                    return Err(mlua::Error::runtime("Invalid saved macro name"));
+                }
+                play_emit(ScriptOutput::PlayMacro(name))
+            })?,
+        )?;
+        let abort_budget = budget.clone();
+        globals.set(
+            "AbortMacro",
+            lua.create_function(move |_, ()| {
+                abort_budget.output()?;
+                emit(ScriptOutput::AbortMacro)
+            })?,
+        )?;
+        let sleep_budget = budget.clone();
+        globals.set(
+            "Sleep",
+            lua.create_function(move |_, millis: u32| {
+                sleep_budget.check()?;
+                let until = Instant::now() + Duration::from_millis(u64::from(millis));
+                while Instant::now() < until {
+                    sleep_budget.check()?;
+                    std::thread::sleep(
+                        until
+                            .saturating_duration_since(Instant::now())
+                            .min(Duration::from_millis(5)),
+                    );
+                }
+                sleep_budget.check()
+            })?,
+        )?;
+        let clock_budget = budget.clone();
+        globals.set(
+            "GetRunningTime",
+            lua.create_function(move |_, ()| {
+                clock_budget.check()?;
+                Ok(clock_budget
+                    .started
+                    .elapsed()
+                    .as_millis()
+                    .min(u128::from(u64::MAX)) as u64)
+            })?,
+        )?;
+        drop(globals);
+        Ok(Self { lua, budget })
+    }
+
+    fn load(&self, source: &str) -> mlua::Result<()> {
+        if !valid_source(source) {
+            return Err(mlua::Error::runtime("Invalid profile script source"));
+        }
+        self.lua
+            .load(source)
+            .set_name("profile script")
+            .set_mode(ChunkMode::Text)
+            .exec()?;
+        self.lua.globals().get::<Function>("OnEvent")?;
+        Ok(())
+    }
+    fn event(&self, event: &'static str, deactivating: bool) -> mlua::Result<()> {
+        self.budget.callback(deactivating);
+        let handler = self.lua.globals().get::<Function>("OnEvent")?;
+        handler.call::<()>((event, mlua::Value::Nil, mlua::Value::Nil))
+    }
+}
+
+fn report_error(error: impl std::fmt::Display) -> ScriptOutput {
+    let mut message = error.to_string();
+    if message.len() > MAX_LOG_BYTES {
+        message.truncate(message.floor_char_boundary(MAX_LOG_BYTES));
+    }
+    ScriptOutput::Failed(message)
+}
+
+fn send(output: ScriptOutput) -> mlua::Result<()> {
+    let mut stdout = std::io::stdout().lock();
+    serde_json::to_writer(&mut stdout, &output).map_err(mlua::Error::external)?;
+    stdout.write_all(b"\n").map_err(mlua::Error::external)?;
+    stdout.flush().map_err(mlua::Error::external)
+}
+
+/// Private helper entry point. The parent supplies one JSON source line and
+/// closes stdin to deactivate it. No device or profile storage is opened here.
+pub fn run_helper() -> Result<()> {
+    // The parent also arms its death signal before exec. Disable core dumps in
+    // this interpreter and limit address space independently of Lua's allocator.
+    for (resource, maximum) in [(libc::RLIMIT_AS, 512 * 1024 * 1024), (libc::RLIMIT_CORE, 0)] {
+        let limit = libc::rlimit {
+            rlim_cur: maximum,
+            rlim_max: maximum,
+        };
+        if unsafe { libc::setrlimit(resource, &limit) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0) } < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut line = String::new();
+    {
+        let mut input =
+            BufReader::new(std::io::stdin().lock()).take((MAX_SOURCE_BYTES * 6 + 4) as u64);
+        input.read_line(&mut line)?;
+    }
+    let source: String = serde_json::from_str(&line)?;
+    if !valid_source(&source) {
+        return Err(Error::Unavailable("Invalid profile script source".into()));
+    }
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let stop = cancelled.clone();
+    std::thread::spawn(move || {
+        let mut byte = [0u8; 1];
+        let _ = std::io::stdin().read(&mut byte);
+        stop.store(true, Ordering::Relaxed);
+    });
+    let run = || -> mlua::Result<()> {
+        let interpreter = Interpreter::new(cancelled.clone(), send)?;
+        if let Err(error) = interpreter.load(&source) {
+            return if cancelled.load(Ordering::Relaxed) {
+                send(ScriptOutput::Deactivated)
+            } else {
+                Err(error)
+            };
+        }
+        let result = interpreter.event("PROFILE_ACTIVATED", false);
+        if result.is_ok() {
+            send(ScriptOutput::Activated)?;
+            while !cancelled.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        } else if !cancelled.load(Ordering::Relaxed) {
+            return result;
+        }
+        interpreter.event("PROFILE_DEACTIVATED", true)?;
+        send(ScriptOutput::Deactivated)
+    };
+    if let Err(error) = run() {
+        send(report_error(error)).map_err(|error| Error::Protocol(error.to_string()))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn profile_callbacks_keep_state_and_emit_supported_commands() {
+        let outputs = Rc::new(RefCell::new(Vec::new()));
+        let observed = outputs.clone();
+        let lua = Interpreter::new(Arc::new(AtomicBool::new(false)), move |output| {
+            observed.borrow_mut().push(output);
+            Ok(())
+        })
+        .unwrap();
+        lua.load(
+            r#"
+            local count = 0
+            function OnEvent(event, arg, family)
+                assert(arg == nil and family == nil)
+                count = count + 1
+                OutputLogMessage("%s %d\n", event, count)
+                if event == "PROFILE_ACTIVATED" then
+                    PlayMacro("Meeting shortcut")
+                    local before = GetRunningTime()
+                    Sleep(10)
+                    assert(GetRunningTime() >= before + 10)
+                else
+                    AbortMacro()
+                end
+            end
+        "#,
+        )
+        .unwrap();
+        lua.event("PROFILE_ACTIVATED", false).unwrap();
+        lua.event("PROFILE_DEACTIVATED", true).unwrap();
+        assert_eq!(
+            *outputs.borrow(),
+            vec![
+                ScriptOutput::Log("PROFILE_ACTIVATED 1\n".into()),
+                ScriptOutput::PlayMacro("Meeting shortcut".into()),
+                ScriptOutput::Log("PROFILE_DEACTIVATED 2\n".into()),
+                ScriptOutput::AbortMacro
+            ]
+        );
+    }
+
+    #[test]
+    fn profile_script_limits_and_environment() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let lua = Interpreter::new(flag.clone(), |_| Ok(())).unwrap();
+        lua.load(
+            r#"
+            assert(io == nil and os == nil and package == nil and debug == nil)
+            assert(load == nil and loadfile == nil and dofile == nil and require == nil)
+            assert(pcall == nil and xpcall == nil and coroutine == nil)
+            function OnEvent(event) while true do end end
+        "#,
+        )
+        .unwrap();
+        flag.store(true, Ordering::Relaxed);
+        assert!(lua.event("PROFILE_ACTIVATED", false).is_err());
+        assert!(lua.event("PROFILE_DEACTIVATED", true).is_err());
+        let lua = Interpreter::new(Arc::new(AtomicBool::new(false)), |_| Ok(())).unwrap();
+        assert!(
+            lua.load("local huge = string.rep('x', 100 * 1024 * 1024)")
+                .is_err()
+        );
+        assert!(lua.load("local x = 1").is_err());
+        lua.load("function OnEvent() PlayMacro('No') end").unwrap();
+        assert!(lua.event("PROFILE_DEACTIVATED", true).is_err());
+        lua.load("function OnEvent() for i=1,129 do OutputLogMessage('x') end end")
+            .unwrap();
+        assert!(lua.event("PROFILE_ACTIVATED", false).is_err());
+    }
+}
+
+/// The daemon owns the helper and drains its small, bounded message queue.
+/// Closing the input requests deactivation. A hard timeout also covers a
+/// script stuck inside a Lua library call rather than its instruction hook.
+pub(crate) struct Process {
+    child: crate::camera::control_helper::ControlChild,
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    input: Option<std::thread::JoinHandle<()>>,
+    output: Option<std::thread::JoinHandle<()>>,
+    messages: std::sync::mpsc::Receiver<ScriptOutput>,
+    failed_transport: Arc<AtomicBool>,
+    activation_deadline: Instant,
+    activated: bool,
+}
+impl Process {
+    pub(crate) fn start(source: &str) -> Result<Self> {
+        if !valid_source(source) {
+            return Err(Error::Unavailable("Invalid profile script source".into()));
+        }
+        let mut command = std::process::Command::new("/proc/self/exe");
+        command.arg("profile-script-helper");
+        let mut child = crate::camera::control_helper::spawn_command(command)?;
+        let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.process.kill();
+            let _ = child.process.wait();
+            return Err(Error::Protocol(
+                "Missing profile script protocol pipe".into(),
+            ));
+        };
+        let source = serde_json::to_string(source)?;
+        let (stop, closed) = std::sync::mpsc::channel::<()>();
+        let failed_transport = Arc::new(AtomicBool::new(false));
+        let failed_send = failed_transport.clone();
+        let input = std::thread::spawn(move || {
+            if writeln!(input, "{source}")
+                .and_then(|_| input.flush())
+                .is_err()
+            {
+                failed_send.store(true, Ordering::Relaxed);
+                return;
+            }
+            // Until the controller requests deactivation, keep stdin open.
+            let _ = closed.recv();
+        });
+        let (tx, messages) = std::sync::mpsc::sync_channel(MAX_OUTPUTS + 2);
+        let failed_read = failed_transport.clone();
+        let output = std::thread::spawn(move || {
+            let mut reader = BufReader::new(output);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                // JSON escaping can expand a log message by six times.
+                let size = (&mut reader)
+                    .take((MAX_LOG_BYTES * 6 + 512) as u64)
+                    .read_until(b'\n', &mut line);
+                match size {
+                    Ok(0) => break,
+                    Ok(_) if line.last() == Some(&b'\n') => {
+                        if let Ok(message) = serde_json::from_slice::<ScriptOutput>(&line) {
+                            if tx.try_send(message).is_err() {
+                                failed_read.store(true, Ordering::Relaxed);
+                            }
+                        } else {
+                            failed_read.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    _ => {
+                        failed_read.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            stop: Some(stop),
+            input: Some(input),
+            output: Some(output),
+            messages,
+            failed_transport,
+            activation_deadline: Instant::now() + ACTIVATION_LIMIT + Duration::from_secs(2),
+            activated: false,
+        })
+    }
+
+    pub(crate) fn poll(&mut self) -> Vec<ScriptOutput> {
+        let messages: Vec<_> = self.messages.try_iter().take(MAX_OUTPUTS + 2).collect();
+        self.activated |= messages
+            .iter()
+            .any(|message| matches!(message, ScriptOutput::Activated));
+        messages
+    }
+    pub(crate) fn failed(&mut self) -> Option<String> {
+        if self.failed_transport.load(Ordering::Relaxed) {
+            return Some("Profile script helper message transport failed".into());
+        }
+        if !self.activated && Instant::now() >= self.activation_deadline {
+            return Some("Profile script helper exceeded its activation deadline".into());
+        }
+        match self.child.process.try_wait() {
+            Ok(Some(status)) => Some(format!("Profile script helper exited ({status})")),
+            Ok(None) => None,
+            Err(error) => Some(format!("Could not inspect profile script helper: {error}")),
+        }
+    }
+    pub(crate) fn finish(&mut self) -> (Vec<ScriptOutput>, bool) {
+        let mut messages = self.poll();
+        let mut timed_out = false;
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+            let until = Instant::now() + DEACTIVATION_LIMIT + Duration::from_millis(300);
+            loop {
+                messages.extend(self.poll());
+                if matches!(self.child.process.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                if Instant::now() >= until {
+                    timed_out = true;
+                    let _ = self.child.process.kill();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let _ = self.child.process.wait();
+            if let Some(input) = self.input.take() {
+                let _ = input.join();
+            }
+            if let Some(output) = self.output.take() {
+                let _ = output.join();
+            }
+        }
+        messages.extend(self.poll());
+        (messages, timed_out)
+    }
+}
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScriptPhase {
+    Starting,
+    Active,
+    Stopped,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ScriptStatus {
+    pub profile_id: uuid::Uuid,
+    pub phase: ScriptPhase,
+    pub log: String,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Controller {
+    desired: Option<(uuid::Uuid, String)>,
+    process: Option<Process>,
+    ready_at: Option<Instant>,
+    pub(crate) status: Option<ScriptStatus>,
+}
+
+impl Controller {
+    pub(crate) fn matches(&self, desired: Option<(uuid::Uuid, &str)>) -> bool {
+        self.desired
+            .as_ref()
+            .map(|(id, source)| (*id, source.as_str()))
+            == desired
+    }
+    pub(crate) fn active(&self) -> bool {
+        self.process.is_some() || self.ready_at.is_some()
+    }
+    pub(crate) fn starting_due(&self) -> bool {
+        self.ready_at.is_some_and(|ready| Instant::now() >= ready)
+    }
+    pub(crate) fn replace(&mut self, desired: Option<(uuid::Uuid, &str)>) {
+        self.stop();
+        self.desired = desired.map(|(id, source)| (id, source.to_owned()));
+        if let Some((id, _)) = desired {
+            self.status = Some(ScriptStatus {
+                profile_id: id,
+                phase: ScriptPhase::Starting,
+                log: String::new(),
+                error: None,
+            });
+            self.ready_at = Some(Instant::now() + Duration::from_millis(350));
+        }
+    }
+    fn record(&mut self, message: ScriptOutput) -> Option<ScriptOutput> {
+        let status = self.status.as_mut()?;
+        match message {
+            ScriptOutput::Log(text) => {
+                status.log.push_str(&text);
+                const LOG_LIMIT: usize = 32 * 1024;
+                if status.log.len() > LOG_LIMIT {
+                    let trim = status.log.ceil_char_boundary(status.log.len() - LOG_LIMIT);
+                    status.log.drain(..trim);
+                }
+            }
+            ScriptOutput::ClearLog => status.log.clear(),
+            ScriptOutput::Activated => status.phase = ScriptPhase::Active,
+            ScriptOutput::Deactivated => status.phase = ScriptPhase::Stopped,
+            ScriptOutput::Failed(message) => {
+                status.phase = ScriptPhase::Failed;
+                status.error = Some(message);
+            }
+            command @ (ScriptOutput::PlayMacro(_) | ScriptOutput::AbortMacro) => {
+                return Some(command);
+            }
+        }
+        None
+    }
+    pub(crate) fn fail(&mut self, message: String) {
+        if let Some(status) = self.status.as_mut() {
+            status.phase = ScriptPhase::Failed;
+            status.error = Some(message);
+        }
+    }
+    pub(crate) fn command_error(&mut self, message: String) {
+        if let Some(status) = self.status.as_mut() {
+            status.error = Some(message);
+        }
+    }
+    pub(crate) fn poll(&mut self) -> Vec<ScriptOutput> {
+        if self.ready_at.is_some_and(|ready| Instant::now() >= ready) {
+            self.ready_at = None;
+            if let Some((_, source)) = &self.desired {
+                match Process::start(source) {
+                    Ok(process) => self.process = Some(process),
+                    Err(error) => self.fail(error.to_string()),
+                }
+            }
+        }
+        let Some(process) = self.process.as_mut() else {
+            return Vec::new();
+        };
+        let messages = process.poll();
+        let failed = process.failed();
+        let commands = messages
+            .into_iter()
+            .filter_map(|message| self.record(message))
+            .collect();
+        if let Some(error) = failed {
+            self.stop();
+            if self
+                .status
+                .as_ref()
+                .is_some_and(|status| status.phase != ScriptPhase::Failed)
+            {
+                self.fail(error);
+            }
+            return Vec::new();
+        }
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.phase == ScriptPhase::Failed)
+        {
+            self.stop();
+            return Vec::new();
+        }
+        commands
+    }
+    pub(crate) fn stop(&mut self) {
+        let pending = self.ready_at.take().is_some();
+        if let Some(mut process) = self.process.take() {
+            let (messages, timed_out) = process.finish();
+            for message in messages {
+                self.record(message);
+            }
+            if timed_out {
+                self.fail(
+                    "Profile script helper exceeded its deactivation deadline and was stopped"
+                        .into(),
+                );
+            }
+            if let Some(status) = self.status.as_mut()
+                && status.phase != ScriptPhase::Failed
+            {
+                status.phase = ScriptPhase::Stopped;
+            }
+        } else if pending && let Some(status) = self.status.as_mut() {
+            status.phase = ScriptPhase::Stopped;
+        }
+    }
+}
