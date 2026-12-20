@@ -309,8 +309,7 @@ Values stay in the draft until Apply. Refresh and mode changes invalidate
 stale reads; an unconfirmed update requires a refresh. When another wheel
 operation owns the worker, automatic axis reads retry with bounded backoff.
 Read-only cached values remain visible alongside a writable generator.
-Clicking the selected generator keeps its draft, and each editable value has
-an associated accessibility label.
+Clicking the selected generator keeps its draft. Each pedal has a stable widget scope, and the Apply action’s accessible name includes the pedal. Automatic reads allow one user action to queue behind the current read, before querying the remaining axes.
 [Synthetic pedal response editor](images/wheel-pedal-curve/wheel-pedal-curve.png).
 
 **Racing accessories** appears when the direct-drive driver exposes accessory

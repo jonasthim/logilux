@@ -85,6 +85,7 @@ pub struct Failure {
     pub upgrade: Option<UpgradeNotice>,
     pub reachable: bool,
     pub headset_offline: bool,
+    pub adjustment_dispatched: Option<bool>,
 }
 impl std::ops::Deref for Failure {
     type Target = str;
@@ -99,6 +100,7 @@ impl From<String> for Failure {
             upgrade: None,
             reachable: true,
             headset_offline: false,
+            adjustment_dispatched: None,
         }
     }
 }
@@ -128,6 +130,7 @@ impl From<Error> for Failure {
             upgrade,
             reachable,
             headset_offline,
+            adjustment_dispatched: None,
         }
     }
 }
@@ -461,10 +464,14 @@ fn run_worker<M: DeviceMonitor>(
         let recovery_snapshot =
             hotplug.recovering_inventory && matches!(&pending, None | Some(Request::Snapshot));
         let generation = hotplug.generation;
+        let dispatched = !queued_change && !(device_bound && hotplug.recovering_inventory);
         let mut result = if queued_change {
             Err("Device topology changed before this adjustment; refresh controls before continuing.".into())
         } else if device_bound && hotplug.recovering_inventory {
-            Err("Refreshing device inventory. Try again when the device is ready.".into())
+            let mut failure: Failure =
+                "Refreshing device inventory. Try again when the device is ready.".into();
+            failure.adjustment_dispatched = mutation.then_some(false);
+            Err(failure)
         } else {
             execute(WorkerCommand::Request(
                 pending.clone().unwrap_or(Request::Snapshot),
@@ -493,11 +500,15 @@ fn run_worker<M: DeviceMonitor>(
             if !hotplug.publish(&out) {
                 return false;
             }
-            result = Err(if mutation {
-                "Device topology changed before or during this adjustment; refresh controls before continuing."
+            let mut failure: Failure = if queued_change {
+                "Device topology changed before this adjustment; refresh controls before continuing."
+            } else if mutation {
+                "Device topology changed during this adjustment; refresh controls before continuing."
             } else {
                 "Device topology changed during this read; refreshing inventory before retry."
-            }.into());
+            }.into();
+            failure.adjustment_dispatched = mutation.then_some(dispatched);
+            result = Err(failure);
         }
         publish(pending, result)
     };
@@ -1305,7 +1316,10 @@ mod tests {
             next(),
             Event::Reply {
                 request: Some(Request::ApplyDevice { .. }),
-                result: Err(_)
+                result: Err(Failure {
+                    adjustment_dispatched: Some(false),
+                    ..
+                })
             }
         ));
         assert!(matches!(

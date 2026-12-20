@@ -139,6 +139,7 @@ struct App {
     wheel_inputs: device_controls::WheelInputs,
     wheel_pedal_curves: device_controls::WheelPedalCurves,
     wheel_accessory: device_controls::WheelAccessory,
+    wheel_pedal_curve_read_pending: bool,
     wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
     wheel_calibration_confirmation: Option<(String, u64, [u64; 6])>,
     wheel_profile_names: device_controls::ConnectionRead<crate::devices::wheel::ProfileNames>,
@@ -524,6 +525,8 @@ impl App {
                 self.camera_editing.pending = false;
             } else if matches!(request, Some(Request::FirmwareUpdates { .. })) {
                 self.firmware_check_pending = None;
+            } else if matches!(request, Some(Request::WheelPedalCurve { change: None, .. })) {
+                self.wheel_pedal_curve_read_pending = false;
             } else if matches!(request, Some(Request::WheelAxes { .. })) {
                 self.wheel_inputs.pending = false;
             } else if request.is_some() {
@@ -848,6 +851,14 @@ impl App {
                         Ok(_) => {
                             Err("The pedal response reply did not match this wheel or axis.".into())
                         }
+                        Err(error)
+                            if change.is_some() && error.adjustment_dispatched == Some(true) =>
+                        {
+                            Err(format!(
+                                "The pedal curve may have changed. Refresh pedal response before retrying. {}",
+                                error.message
+                            ))
+                        }
                         Err(error) => Err(error.message.clone()),
                     };
                     if change.is_some() {
@@ -869,11 +880,11 @@ impl App {
                         .or_default()
                         .complete(device_id, *connection_epoch, state);
                 } else if change.is_some() {
-                    self.notice = Some((
-                        "The pedal curve may have changed. Refresh pedal response before retrying."
-                            .into(),
-                        true,
-                    ));
+                    let message = match &result {
+                        Err(error) if error.adjustment_dispatched == Some(false) => error.message.clone(),
+                        _ => "The pedal curve may have changed. Refresh pedal response before retrying.".into(),
+                    };
+                    self.notice = Some((message, true));
                     self.notice_since = Some(std::time::Instant::now());
                     self.notice_key = None;
                 }

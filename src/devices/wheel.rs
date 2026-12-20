@@ -2000,6 +2000,41 @@ impl AdjustmentWorker {
         )
     }
 
+    pub fn start_pedal_curve_read(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        axis: PedalAxis,
+        connection: [u64; 6],
+        client_deadline: Option<Instant>,
+    ) -> Result<(
+        std::sync::mpsc::Receiver<Result<Option<PedalCurve>>>,
+        Instant,
+    )> {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(6);
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.start(
+            "wheel-pedal-curve",
+            "Wait for the previous wheel operation before reading pedal response.",
+            budget,
+            move |worker_deadline| {
+                pedal_curve::pedal_curve(
+                    &sysfs,
+                    &device_id,
+                    axis,
+                    connection,
+                    None,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
+    }
+
     pub fn calibrate(
         &mut self,
         sysfs: PathBuf,

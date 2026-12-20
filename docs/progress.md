@@ -27,7 +27,7 @@ initial four native workflows completed 118 commands and 103 requests. The
 reviewed X11 and Wayland pedal-curve fixtures additionally completed 80
 commands and 33 requests, including a busy-axis retry, unchanged selected-tab
 drafts and a held write without a stale confirmation. All completed without
-errors, physical writes or retained fixture state. Physical travel and stored-curve equivalence remain open. [Pedal response evidence](research/2026-12-20-wheel-tuning.md#desktop-pedal-response-curves).
+errors, physical writes or retained fixture state. A subsequent review separated automatic reads from foreground actions, deferred socket replies while the shared wheel worker executes, distinguished pre-dispatch topology rejection from uncertain writes, and scoped the pedal widgets by connection and axis. The socket fixture verifies that a snapshot can be served and another axis receives a busy reply while the initial read awaits delivery. The subsequent workspace passed 1,239 tests (71 ignored), and two native fixtures completed 80 commands and 33 requests without errors. Final Clippy passed after explicitly naming the accessible Apply actions. Physical travel and stored-curve equivalence remain open. [Pedal response evidence](research/2026-12-20-wheel-tuning.md#desktop-pedal-response-curves).
 
 ## Edit the RS50 custom RGB slot configuration
 
