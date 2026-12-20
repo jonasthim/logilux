@@ -35,8 +35,10 @@ The capability continuation jumps from `0x1f46c64` to `0x1f45890` and checks
 for at least one byte at `0x1f4595d`. The receiver information continuation
 jumps from `0x1f46ca4` to `0x1f45d30`. The check at `0x1f45df5` requires
 seven bytes. The parser combines bytes 0 and 1 as a big-endian word, copies
-byte 2, and combines bytes 3 through 6 as a big-endian 32-bit value. Field
-meanings and any use as a slot count need corroboration with receiver reports.
+byte 2, and combines bytes 3 through 6 as a big-endian 32-bit value. The later
+[receiver capacity trace](2026-12-21-modern-lightspeed-receiver-info.md)
+identifies byte 2 as the reported pairing capacity. Other field meanings
+remain open.
 
 Functions 5, 6 and 7 store the slot in a one-byte buffer immediately
 before dispatch at `0x1f3f065`, `0x1f3f2c5` and `0x1f3f525`. The reply
@@ -72,8 +74,9 @@ reports for a write-capable workflow.
 selected feature. JSON includes the feature version, the first capability byte
 and the seven-byte receiver information record. It preserves the wire byte
 order. A missing feature or short reply returns an error before JSON is
-written. The command keeps unknown fields numeric and does not infer a slot
-count, receiver compatibility or pairing state from them.
+written. The command exposes the statically corroborated `pairing_slots`
+field as a number or `null` for zero. Receiver compatibility and occupied
+slot identification remain open.
 
 `logilux pairing-slot RECEIVER_ID SLOT` uses the selected receiver's observed
 USB HID++ interface and checks that the connection still matches at the end

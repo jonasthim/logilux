@@ -645,6 +645,26 @@ impl App {
                 })
     }
 
+    fn modern_receiver_information(&self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        let Some(info) = self
+            .readings
+            .hidpp
+            .get(&device.id)
+            .and_then(|state| state.pairing.as_ref())
+        else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Pairing capacity");
+            ui.label(match info.pairing_slots {
+                Some(1) => "1 slot".into(),
+                Some(slots) => format!("{slots} slots"),
+                None => "Unspecified".into(),
+            });
+        });
+        ui.separator();
+    }
+
     fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         use crate::protocol::PairingPhase;
 
@@ -2966,6 +2986,7 @@ impl App {
             self.onboard_profiles(ui, d);
             self.firmware_versions(ui, d);
             self.firmware_updates(ui, d);
+            self.modern_receiver_information(ui, d);
             self.pairing_inventory(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),

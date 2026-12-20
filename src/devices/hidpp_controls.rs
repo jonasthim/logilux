@@ -178,6 +178,8 @@ pub struct HidppState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub illumination: Option<super::illumination::IlluminationState>,
     pub onboard_mode: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing: Option<super::pairing::ReceiverPairingInfo>,
 }
 
 /// Zero terminates the list. E000+step denotes a range ending at the next word.
@@ -257,6 +259,10 @@ impl<T: Transport> Hidpp<T> {
             .into(),
         ))
     }
+    fn receiver_pairing(&mut self) -> Result<Option<super::pairing::ReceiverPairingInfo>> {
+        super::pairing::read_advertised_receiver(self)
+    }
+
     pub fn device_name(&mut self) -> Result<Option<String>> {
         let Some(f) = self.feature(5)? else {
             return Ok(None);
@@ -1216,6 +1222,9 @@ impl<T: Transport> Hidpp<T> {
         read!(report_rate, report_rate, "Report rate");
         read!(lighting, lighting, "Lighting");
         read!(onboard_mode, onboard_mode, "Onboard mode");
+        if self.device == 0xff && !self.bluetooth && state.kind.as_deref() == Some("RECEIVER") {
+            read!(pairing, receiver_pairing, "Receiver pairing information");
+        }
         Ok(self)
     }
     pub fn apply_settings(

@@ -290,6 +290,8 @@ jobs:
           QA_MODE=firmware_updates LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-updates-wayland" python3 tests/native_ui.py < tests/firmware_updates_ui.jsonl
       - name: Exercise receiver inventory, pairing and removal on both desktops
         run: |
+          QA_MODE=modern_receiver LOGILUX_UI_OUT="$PWD/target/modern-receiver-x11" python3 tests/native_ui.py < tests/modern_receiver_ui.jsonl
+          QA_MODE=modern_receiver LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-wayland" python3 tests/native_ui.py < tests/modern_receiver_ui.jsonl
           QA_MODE=pairing_inventory LOGILUX_UI_OUT="$PWD/target/pairing-inventory-x11" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
           QA_MODE=pairing_inventory LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-inventory-wayland" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
           QA_MODE=pairing_session LOGILUX_UI_OUT="$PWD/target/pairing-session-x11" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl

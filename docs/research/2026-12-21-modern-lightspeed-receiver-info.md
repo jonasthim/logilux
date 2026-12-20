@@ -1,0 +1,42 @@
+# Modern LIGHTSPEED receiver capacity
+
+The Windows reference is G HUB 2026.8.1032159, `lghub_agent.exe`, SHA-256
+`fee879d9c091fd0d585e68dbb1b044ec9c35d3805b7e82978eda33cfa4bac9fc`.
+The preferred image base is `0x140000000`. This extends the earlier
+[feature 0x1894 trace](2026-12-12-lightspeed-pairing-reference.md).
+
+The receiver information reply parser at RVA `0x1f45d30` stores the
+big-endian word at `0x1f45e0f`, byte 2 at `0x1f45e1c` and the big-endian
+32-bit field at `0x1f45e46`. At `0x1f45ead` it transfers the resulting
+packed value to offset `0x198` of the completion state.
+
+The transceiver pairing-information consumer at `0x1875fd0` calls the
+feature method through its interface at `0x1876043`. It loads that same
+completion field at `0x1876075`, shifts it right by 48 bits at `0x187607f`
+and tests the resulting byte at `0x18760b8`. For a nonzero byte it writes
+the zero-extended value to `Receiver_Interface_Data` offset `0x5c` at
+`0x18760bf`.
+
+The embedded protobuf descriptor at file offset `0x4073a49` identifies
+`pairing_slots` as field 9 of `Receiver.Interface.Data` with type `uint32`.
+The generated parser at `0x143ed2d` recognizes tag `0x48` and the serializer
+at `0x143f05c` checks the value at offset `0x5c` before emitting field 9.
+These independent code paths identify reply byte 2 as the receiver's
+reported pairing capacity. A zero value is unspecified in this report.
+
+The full executable's REA Ghidra autoanalysis exceeded its startup deadline.
+REA/Ghidra 12.1.4 then successfully assembled three byte-identical slices
+of the pinned PE and decoded the six selected instructions at their original
+virtual addresses. The slices cover RVA ranges `0x1f45d30..0x1f45ec0`,
+`0x1875fd0..0x18760d0` and `0x143ee60..0x143f0a0` (end exclusive).
+The static evidence above is independently reproducible using disassembly
+and the embedded descriptor. The unused numeric fields remain available in
+the original byte order.
+
+Logilux reads this capacity in `pairing-receiver` and in ordinary HID++
+receiver reads when the root USB endpoint identifies as a receiver and
+advertises feature `0x1894`. The desktop keeps that observed receiver
+selectable alongside its children and displays the returned capacity. No
+new pairing writes are introduced. The slot range, empty-slot response,
+compatibility and modern pairing transactions still require corroboration.
+The local PRO X 2 receiver does not supply a physical `0x1894` reply.

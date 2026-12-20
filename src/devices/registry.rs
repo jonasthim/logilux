@@ -120,10 +120,10 @@ pub fn probe_with<T: Transport>(
             Err(_) => {}
         }
     }
-    if found.is_empty()
-        && let Some(receiver) = receiver
+    if let Some(receiver) = receiver
+        && (found.is_empty() || receiver.state.pairing.is_some())
     {
-        found.push(receiver);
+        found.insert(0, receiver);
     }
     if found.is_empty() {
         return Err(Error::Unavailable(
@@ -421,7 +421,12 @@ impl DeviceRegistry {
                 );
             } else {
                 // Keep the receiver selectable while an existing draft is open.
-                let mut receiver = parent.clone();
+                let mut receiver = self
+                    .entries
+                    .get(&parent.id)
+                    .filter(|entry| entry.state.pairing.is_some())
+                    .map(|entry| entry.device.clone())
+                    .unwrap_or_else(|| parent.clone());
                 receiver.status = format!("Receiver: {} last-observed endpoints", children.len());
                 result.push(receiver);
                 result.extend(children.into_iter().map(|p| p.device.clone()));

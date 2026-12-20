@@ -3660,7 +3660,15 @@ impl Service {
             .as_ref()
             .filter(|address| address.parent_id.is_some() && address.identity.is_some())
         else {
-            return registry::probe_until(device, deadline);
+            let entries = registry::probe_until(device, deadline)?;
+            if entries.iter().any(|entry| entry.state.pairing.is_some())
+                && !connections.owns_hid(&self.sysfs, device)
+            {
+                return Err(Error::Unavailable(
+                    "USB receiver changed during the read".into(),
+                ));
+            }
+            return Ok(entries);
         };
         let check_connection = || {
             connections

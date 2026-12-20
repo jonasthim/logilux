@@ -81,6 +81,10 @@ paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fix
 pairing_slots=[paired_fixture_mouse,paired_fixture_other] if unpair_session else []
 if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_session:
  snapshot.update(devices=[headset,receiver])
+if os.environ.get('QA_MODE')=='modern_receiver':
+ receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
+ snapshot.update(devices=[headset,receiver])
+ modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2}}
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
@@ -389,6 +393,7 @@ def serve():
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
+      if os.environ.get('QA_MODE')=='modern_receiver':state=modern_pairing
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
@@ -415,6 +420,8 @@ def serve():
       base='U1 65.03.B0038' if target['device_id']==g29['id'] else 'U2 10.02.B0009'
       motor=({'component':'WheelMotor','entities':[{'kind':0,'name':'','version':'SC 02.01.B0042'}],'issue':None} if target['device_id']==g29['id'] else {'component':'WheelMotor','entities':[],'issue':'The driver did not report this version.'})
       result={'FirmwareVersions':{'device_id':target['device_id'],'versions':[{'component':'WheelBase','entities':[{'kind':0,'name':'','version':base}],'issue':None},motor]}}
+     elif os.environ.get('QA_MODE')=='modern_receiver' and target['device_id']==receiver['id']:
+      result={'FirmwareVersions':{'device_id':receiver['id'],'versions':[]}}
      elif os.environ.get('QA_MODE')=='onboard_profiles':
       assert target['device_id']==mouse['id']
       result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}

@@ -10,7 +10,7 @@ use super::{
 use crate::error::{Error, Result};
 pub use legacy::LegacyPairedSlot;
 pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
     sync::atomic::AtomicBool,
@@ -29,11 +29,12 @@ pub struct PairedSlot {
     pub extended_information: [u8; 9],
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct ReceiverPairingInfo {
     pub feature_version: u8,
     pub capability_byte: u8,
     pub information_bytes: [u8; 7],
+    pub pairing_slots: Option<u8>,
 }
 
 pub fn read_slot(sysfs: &Path, device_id: &str, slot: u8) -> Result<PairedSlot> {
@@ -128,6 +129,22 @@ fn pairing_feature<T: Transport>(client: &mut Hidpp<T>) -> Result<Feature> {
 
 fn read_receiver_records<T: Transport>(client: &mut Hidpp<T>) -> Result<ReceiverPairingInfo> {
     let feature = pairing_feature(client)?;
+    read_receiver_feature(client, feature)
+}
+
+pub(super) fn read_advertised_receiver<T: Transport>(
+    client: &mut Hidpp<T>,
+) -> Result<Option<ReceiverPairingInfo>> {
+    client
+        .feature(LIGHTSPEED_PAIRING)?
+        .map(|feature| read_receiver_feature(client, feature))
+        .transpose()
+}
+
+fn read_receiver_feature<T: Transport>(
+    client: &mut Hidpp<T>,
+    feature: Feature,
+) -> Result<ReceiverPairingInfo> {
     let capabilities = client.request(feature.index, 0, &[])?;
     let capability_byte = *capabilities
         .first()
@@ -141,6 +158,7 @@ fn read_receiver_records<T: Transport>(client: &mut Hidpp<T>) -> Result<Receiver
         feature_version: feature.version,
         capability_byte,
         information_bytes,
+        pairing_slots: (information_bytes[2] != 0).then_some(information_bytes[2]),
     })
 }
 
@@ -250,11 +268,28 @@ mod tests {
         let report = read_receiver_records(&mut client).unwrap();
         assert_eq!(report.feature_version, 2);
         assert_eq!(report.capability_byte, 0xa0);
+        assert_eq!(report.pairing_slots, Some(2));
         assert_eq!(
             report.information_bytes,
             [0x12, 0x34, 2, 0x21, 0x43, 0x65, 0x87]
         );
         assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn zero_capacity_is_unspecified_and_missing_feature_is_optional() {
+        let mut supported = client(
+            9,
+            VecDeque::from([
+                (9, 0, vec![], vec![0]),
+                (9, 1, vec![], vec![0x12, 0x34, 0, 0xff, 0xff, 0xff, 0xff]),
+            ]),
+        );
+        let report = read_advertised_receiver(&mut supported).unwrap().unwrap();
+        assert_eq!(report.pairing_slots, None);
+        assert_eq!(report.information_bytes[2], 0);
+        let mut unsupported = client(0, VecDeque::new());
+        assert_eq!(read_advertised_receiver(&mut unsupported).unwrap(), None);
     }
 
     #[test]

@@ -1022,6 +1022,13 @@ process exits. Physical firmware installation and recovery remain open.
 
 ## Stored receiver pairings
 
+Modern USB HID++ receivers that identify as receivers and advertise feature
+`0x1894` display their reported **Pairing capacity** on the Device page after
+an automatic read. The value is **Unspecified** when the receiver reports
+zero. The receiver remains selectable alongside discovered child endpoints;
+a reconnect retires the old reading. The existing pairing changes status
+indicates availability of the supported pairing workflows.
+
 Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.
 The page reads the pairings when it opens and after the receiver reconnects.
 Each record shows the stored slot, the available name or reported device

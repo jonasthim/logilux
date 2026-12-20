@@ -6320,3 +6320,12 @@ The gate now starts a fresh private server for every existing direct-audio
 case, requires each case's exact functional inventory and binary hashes,
 and preserves every case's server receipt and logs. A failed case still
 fails the release gate. Hosted verification of the revised gate is pending.
+
+### 2026-12-21 — Decode modern LIGHTSPEED receiver capacity
+
+The feature `0x1894` information parser, transceiver consumer and generated
+protobuf field identify the reported pairing capacity at byte 2. Add the
+nullable capacity to the CLI and the Device page's automatic HID++ read.
+Keep the observed root receiver when children also respond. Preserve the raw
+record and the legacy pairing workflows.
+[Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md).
