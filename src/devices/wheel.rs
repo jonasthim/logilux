@@ -603,6 +603,7 @@ pub(crate) fn readbacks(
                 }
                 settings.range_control = None;
                 settings.pedal_control = None;
+                settings.tuning.onboard_filter = None;
                 settings.profile = settings
                     .profile
                     .zip(other.profile)
@@ -1836,6 +1837,62 @@ pub(crate) mod tests {
         assert!(desktop.tuning.onboard_filter.is_none());
         assert!(desktop.tuning.sensitivity.unwrap().connection.is_some());
         assert!(plan_saved_range(sysfs, &devices, &connections, id, 540, None).is_ok());
+    }
+
+    #[test]
+    fn onboard_filter_does_not_expose_a_writable_pair_across_ambiguous_interfaces() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let first = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            first.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        let populate = |path: &Path| {
+            for (file, value) in [
+                ("wheel_range", "540"),
+                ("wheel_mode", "onboard"),
+                ("wheel_profile", "3"),
+                ("wheel_ffb_filter", "7"),
+                ("wheel_ffb_filter_auto", "0"),
+            ] {
+                fs::write(path.join(file), format!("{value}\n")).unwrap();
+            }
+        };
+        populate(&first);
+        let (devices, settings) = discover(sysfs);
+        let id = &devices[0].id;
+        let expected = settings[id].tuning.onboard_filter.unwrap();
+        let other = interface(sysfs, "hidraw2", "1-1", "C276", "logitech-dd");
+        populate(&other);
+        let ambiguous = discover(sysfs).1[id].tuning;
+        assert!(ambiguous.onboard_filter.is_none());
+        assert_eq!(ambiguous.filter_level.unwrap().value, 7);
+        assert!(ambiguous.filter_level.unwrap().connection.is_none());
+        assert!(
+            apply(
+                sysfs,
+                id,
+                Adjustment::FilterPair(FilterPairChange {
+                    expected,
+                    level: 11,
+                    automatic: true,
+                }),
+                Instant::now() + Duration::from_secs(2)
+            )
+            .is_err()
+        );
+        for path in [&first, &other] {
+            assert_eq!(
+                fs::read_to_string(path.join("wheel_ffb_filter")).unwrap(),
+                "7\n"
+            );
+            assert_eq!(
+                fs::read_to_string(path.join("wheel_ffb_filter_auto")).unwrap(),
+                "0\n"
+            );
+        }
     }
 
     #[test]

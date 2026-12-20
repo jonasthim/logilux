@@ -247,8 +247,8 @@ verification and firmware persistence remain open. Classic independent desktop
 filter controls and compatibility firmware restrictions remain in place.
 
 Generated sysfs tests check bounds, wrong slot, changed automatic baseline,
-mismatched attribute identity, both target values, compatibility exclusion and desktop
-mode. The native fixture checks that editing the two values sends no request
+mismatched attribute identity, conflicting HID interfaces, both target values, compatibility exclusion and desktop
+mode. An identical second matching HID interface retains the common read-only values and withholds the paired editor. The stale paired request is rejected without writes. The native fixture checks that editing the two values sends no request
 until Apply, and that the paired request targets the selected device and slot. The native fixtures on X11 and Wayland completed 122 commands and 45 requests, with no errors, physical writes or retained fixture state.
 
 ![Synthetic onboard filter editor](../images/wheel-onboard-tuning/wheel-onboard-tuning.png)
