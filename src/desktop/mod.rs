@@ -758,7 +758,8 @@ impl App {
                 {
                     if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
                         self.wheel_accessory.read_at = None;
-                        self.wheel_accessory.retry_at = None;
+                        self.wheel_accessory.retry_at =
+                            Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
                     }
                     continue;
                 }
@@ -863,7 +864,7 @@ impl App {
                         .is_err_and(|error| error.topology_invalidated)
                 {
                     if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
-                        self.wheel_pedal_curves.finish_read(*axis);
+                        self.wheel_pedal_curves.defer(*axis);
                     }
                     continue;
                 }

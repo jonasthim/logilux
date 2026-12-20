@@ -2542,7 +2542,7 @@ impl App {
             ui.label("Reading pedal response…");
         }
         if !available && !pending && !failed {
-            ui.label("No connected pedals reported by the driver.");
+            ui.label("Pedal response curves are unavailable from the driver.");
         }
         if ready && let Some((axis, connection, change)) = action {
             self.notice = None;
