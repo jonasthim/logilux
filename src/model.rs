@@ -458,7 +458,7 @@ fn require(condition: bool, message: &str) -> Result<()> {
         Err(ModelError(message.into()))
     }
 }
-fn validate_name(name: &str) -> Result<()> {
+pub(crate) fn validate_name(name: &str) -> Result<()> {
     require(
         !name.trim().is_empty()
             && name.chars().count() <= 80

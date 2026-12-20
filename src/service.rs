@@ -1184,7 +1184,14 @@ impl Service {
         if self.script_macro {
             self.reap_macro();
         }
-        self.play_next_script_macro();
+        self.dispatch_script_commands(commands);
+    }
+
+    fn dispatch_script_commands(&mut self, commands: Vec<crate::profile_script::ScriptOutput>) {
+        // A pending abort takes precedence over an already queued repeat.
+        if !commands.contains(&crate::profile_script::ScriptOutput::AbortMacro) {
+            self.play_next_script_macro();
+        }
         for command in commands {
             match command {
                 crate::profile_script::ScriptOutput::PlayMacro(name) => {
@@ -3704,6 +3711,25 @@ mod tests {
         io::{BufRead, Write},
         process::{Child, Command, Stdio},
     };
+
+    #[test]
+    fn pending_lua_abort_does_not_start_a_finished_macros_queued_repeat() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut definition = crate::model::MacroDefinition::new("Queued delay");
+        definition.steps = vec![crate::model::MacroStep::Delay(1000)];
+        service.store.save_macro(&definition).unwrap();
+        service.script_queue.push_back(definition);
+        service.dispatch_script_commands(vec![crate::profile_script::ScriptOutput::AbortMacro]);
+        assert!(service.script_queue.is_empty());
+        assert!(service.macro_job.is_none());
+        assert!(service.macro_status.is_none());
+    }
 
     #[test]
     fn expired_firmware_check_closes_its_reply_but_owns_the_slot_until_completion() {

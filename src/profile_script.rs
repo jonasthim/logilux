@@ -19,6 +19,7 @@ pub(crate) const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const MAX_MEMORY: usize = 8 * 1024 * 1024;
 const MAX_LOG_BYTES: usize = 4096;
 const MAX_OUTPUTS: usize = 128;
+const MESSAGE_CAPACITY: usize = MAX_OUTPUTS * 3 + 2;
 const ACTIVATION_LIMIT: Duration = Duration::from_secs(5);
 const DEACTIVATION_LIMIT: Duration = Duration::from_millis(200);
 
@@ -170,9 +171,7 @@ impl Interpreter {
                         "Start macros from an active profile event",
                     ));
                 }
-                if name.trim().is_empty() || name.len() > 256 || name.contains('\0') {
-                    return Err(mlua::Error::runtime("Invalid saved macro name"));
-                }
+                crate::model::validate_name(&name).map_err(mlua::Error::external)?;
                 play_emit(ScriptOutput::PlayMacro(name))
             })?,
         )?;
@@ -256,11 +255,7 @@ fn send(output: ScriptOutput) -> mlua::Result<()> {
 pub fn run_helper() -> Result<()> {
     // The parent also arms its death signal before exec. Disable core dumps in
     // this interpreter and limit address space independently of Lua's allocator.
-    for (resource, maximum) in [
-        (libc::RLIMIT_AS, 512 * 1024 * 1024),
-        (libc::RLIMIT_CORE, 0),
-        (libc::RLIMIT_CPU, 10),
-    ] {
+    for (resource, maximum) in [(libc::RLIMIT_AS, 512 * 1024 * 1024), (libc::RLIMIT_CORE, 0)] {
         let limit = libc::rlimit {
             rlim_cur: maximum,
             rlim_max: maximum,
@@ -435,7 +430,7 @@ impl Process {
             // Until the controller requests deactivation, keep stdin open.
             let _ = closed.recv();
         });
-        let (tx, messages) = std::sync::mpsc::sync_channel(MAX_OUTPUTS + 2);
+        let (tx, messages) = std::sync::mpsc::sync_channel(MESSAGE_CAPACITY);
         let failed_read = failed_transport.clone();
         let output = std::thread::spawn(move || {
             let mut reader = BufReader::new(output);
@@ -477,7 +472,7 @@ impl Process {
     }
 
     pub(crate) fn poll(&mut self) -> Vec<ScriptOutput> {
-        let messages: Vec<_> = self.messages.try_iter().take(MAX_OUTPUTS + 2).collect();
+        let messages: Vec<_> = self.messages.try_iter().take(MESSAGE_CAPACITY).collect();
         self.activated |= messages
             .iter()
             .any(|message| matches!(message, ScriptOutput::Activated));

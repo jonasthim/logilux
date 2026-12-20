@@ -171,7 +171,7 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
     // A non-returning deactivation callback is stopped and reported, without
     // preventing the next profile or service shutdown.
     first.script.as_mut().unwrap().source = "function OnEvent(event) if event == 'PROFILE_ACTIVATED' then OutputLogMessage('timeout fixture') else while true do end end end".into();
-    save(&client, first);
+    first = save(&client, first);
     wait_for(&client, |s| {
         s.script_status
             .as_ref()
@@ -193,6 +193,62 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
             .unwrap()
             .contains("time limit")
     );
+    // Each phase has its own output budget. Names share the model's character limit.
+    let long_name = "🎧".repeat(80);
+    let mut long_macro = MacroDefinition::new(&long_name);
+    long_macro.steps = vec![MacroStep::Delay(5)];
+    client
+        .request(Request::SaveMacro {
+            definition: long_macro,
+        })
+        .unwrap();
+    first.script.as_mut().unwrap().source = format!(
+        r#"
+        for i=1,128 do OutputLogMessage('L') end
+        function OnEvent(event)
+            if event == 'PROFILE_ACTIVATED' then
+                PlayMacro('{long_name}')
+                for i=1,127 do OutputLogMessage('A') end
+            else
+                for i=1,128 do OutputLogMessage('D') end
+            end
+        end
+    "#
+    );
+    save(&client, first.clone());
+    client
+        .request(Request::SelectProfile { id: first.id })
+        .unwrap();
+    let loaded = wait_for(&client, |s| {
+        s.script_status
+            .as_ref()
+            .is_some_and(|x| x.phase == ScriptPhase::Active)
+    });
+    let status = loaded.script_status.unwrap();
+    assert_eq!(
+        status.log,
+        format!("{}{}", "L".repeat(128), "A".repeat(127))
+    );
+    assert!(status.error.is_none());
+    wait_for(&client, |s| {
+        s.macro_status
+            .as_deref()
+            .is_some_and(|x| x.contains("Macro completed"))
+    });
+    client
+        .request(Request::SelectProfile { id: second.id })
+        .unwrap();
+    let stopped = wait_for(&client, |s| {
+        s.script_status
+            .as_ref()
+            .is_some_and(|x| x.phase == ScriptPhase::Stopped)
+    });
+    let status = stopped.script_status.unwrap();
+    assert_eq!(
+        status.log,
+        format!("{}{}{}", "L".repeat(128), "A".repeat(127), "D".repeat(128))
+    );
+    assert!(status.error.is_none());
     client.request(Request::Shutdown).unwrap();
     assert!(daemon.0.wait().unwrap().success());
 }

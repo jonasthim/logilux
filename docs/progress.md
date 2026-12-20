@@ -9,7 +9,10 @@ manual macro independence with delay-only macros. Private X11 verifies real
 foreground and persistent-profile transitions. Both native desktop backends
 verify the edited source, saved script status and removal. The combined
 workspace passed 1,194 tests (71 ignored), Clippy and the dedicated daemon
-timeout test. Hardware button events and
+timeout test. Additional review checks verified all three output allowances,
+80-character Unicode macro names and skipping a queued repeat when an abort
+is pending. The helper remains available while the profile is active.
+Hardware button events and
 other SDK APIs remain open.
 [Lua verification](research/2026-12-20-profile-lua.md).
 
