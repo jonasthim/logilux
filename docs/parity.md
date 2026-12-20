@@ -2,11 +2,11 @@
 
 User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. A Windows 11 reference VM now runs G HUB2026.8; its installed app.asar matches the previously analyzed artifact by SHA-256. Guest Additions7.2.22 and resolution changes are verified. The PRO X2 receiver was temporarily passed through with explicit authorization: G HUB recognized it, microphone controls were inspected, Blue VO!CE was restored off, and the receiver returned to Linux.
 
-The public 0.62.0 release passed six package targets and checks of all nine
-public files. Its AppImage passed FUSE cleanup and resize on X11 and Wayland.
-The stable packages also passed a private microphone upgrade on stock
-PipeWire 1.6.2 and live-control checks on a physical StreamCam.
-[0.62.0 release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
+The public 0.65.0 release passed all six package targets and verified all
+nine public downloads. The stable AppImage automatically read physical
+StreamCam controls on X11 and Wayland. The preview also read the PRO X 2
+LIGHTSPEED. The stable Debian package verified Dilla's regular audio
+routes during character changes and WirePlumber recovery. [0.65.0 release acceptance](research/2026-12-16-0.65.0-release-acceptance.md).
 
 The combined-branch rehearsal covered ten additional native desktop runs
 and direct playback and microphone upgrade checks. The GitHub preview
