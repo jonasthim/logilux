@@ -426,7 +426,9 @@ and character voices on the microphone already selected in your apps.
 The development build can also keep your regular microphone on PipeWire
 1.6.0–1.6.8 when the loaded Logilux component confirms the active effects.
 If the page asks you to load the audio component after an update, follow
-that prompt before starting the microphone again.
+that prompt before starting the microphone again. The updated component
+continues advertising compatible microphone policy versions so an existing
+service can finish upgrading on the regular microphone.
 If the page reports **Logilux Microphone** as the output, select that input
 in the app where you record or call.
 The development build supports 16, 22.05, 24, 32, 44.1, 48, 88.2, 96,
