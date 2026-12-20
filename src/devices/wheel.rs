@@ -2,7 +2,11 @@
 
 pub mod axes;
 mod lighting;
+mod pedal_curve;
 pub use lighting::{LightingSlot, LightingSlotChange, SlotEdit, SlotName, SlotPattern};
+pub use pedal_curve::{
+    Deadzone, PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit, Sensitivity,
+};
 
 use super::{Connections, Device, observation::Hid};
 use crate::error::{Error, Result};
@@ -42,6 +46,8 @@ pub struct Settings {
     pub lighting_effect: Option<LightingEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting_slot: Option<LightingSlot>,
+    #[serde(default)]
+    pub pedal_curve_access: [Option<[u64; 6]>; 3],
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -728,6 +734,7 @@ pub(crate) fn readbacks(
                 settings.calibration = None;
                 settings.combined_pedal_access = None;
                 settings.lighting_slot = None;
+                settings.pedal_curve_access = [None; 3];
                 settings.lighting_effect = settings
                     .lighting_effect
                     .zip(other.lighting_effect)
@@ -1200,6 +1207,7 @@ impl<'a> BoundWheel<'a> {
             combined_pedal_access: self.combined_pedal_access(profile),
             lighting_effect,
             lighting_slot,
+            pedal_curve_access: self.pedal_curve_access(profile),
         })
     }
 }
@@ -1918,6 +1926,79 @@ impl AdjustmentWorker {
         )
     }
 
+    pub fn pedal_curve(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        axis: PedalAxis,
+        connection: [u64; 6],
+        change: Option<PedalCurveChange>,
+        client_deadline: Option<Instant>,
+    ) -> Result<Option<PedalCurve>> {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(if change.is_some() { 12 } else { 6 });
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.exchange(
+            "wheel-pedal-curve",
+            "Wait for the previous wheel operation before editing pedal response.",
+            if change.is_some() {
+                "Pedal response may have changed. Wait for the operation to finish, then choose Refresh wheel before retrying."
+            } else {
+                "The pedal response read is still pending. Choose Refresh wheel when it finishes."
+            },
+            budget,
+            move |worker_deadline| {
+                pedal_curve::pedal_curve(
+                    &sysfs,
+                    &device_id,
+                    axis,
+                    connection,
+                    change,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
+    }
+
+    pub fn start_pedal_curve_read(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        axis: PedalAxis,
+        connection: [u64; 6],
+        client_deadline: Option<Instant>,
+    ) -> Result<(
+        std::sync::mpsc::Receiver<Result<Option<PedalCurve>>>,
+        Instant,
+    )> {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(6);
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.start(
+            "wheel-pedal-curve",
+            "Wait for the previous wheel operation before reading pedal response.",
+            budget,
+            move |worker_deadline| {
+                pedal_curve::pedal_curve(
+                    &sysfs,
+                    &device_id,
+                    axis,
+                    connection,
+                    None,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
+    }
+
     pub fn calibrate(
         &mut self,
         sysfs: PathBuf,
@@ -1976,6 +2057,33 @@ impl AdjustmentWorker {
                 profile_names(&sysfs, &device_id, change, deadline.min(worker_deadline))
             },
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hold_test_read(
+        &mut self,
+        released: std::sync::mpsc::Receiver<()>,
+    ) -> std::sync::mpsc::Receiver<Result<Option<PedalCurve>>> {
+        self.0
+            .start(
+                "held-test-read",
+                "busy",
+                Duration::from_secs(6),
+                move |_| {
+                    released.recv().unwrap();
+                    Ok(None)
+                },
+            )
+            .unwrap()
+            .0
+    }
+
+    pub fn finish_read(&mut self) {
+        self.0.finish_result();
+    }
+
+    pub fn abandon_read(&mut self) {
+        self.0.abandon_result();
     }
 
     pub fn active(&self) -> bool {

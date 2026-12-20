@@ -137,6 +137,9 @@ struct App {
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<(String, u64, u8)>,
     wheel_inputs: device_controls::WheelInputs,
+    wheel_pedal_curves: device_controls::WheelPedalCurves,
+    wheel_pedal_curve_read_pending: bool,
+    wheel_pedal_notice: Option<(String, crate::devices::wheel::PedalAxis, String)>,
     wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
     wheel_calibration_confirmation: Option<(String, u64, [u64; 6])>,
     wheel_profile_names: device_controls::ConnectionRead<crate::devices::wheel::ProfileNames>,
@@ -522,6 +525,8 @@ impl App {
                 self.camera_editing.pending = false;
             } else if matches!(request, Some(Request::FirmwareUpdates { .. })) {
                 self.firmware_check_pending = None;
+            } else if matches!(request, Some(Request::WheelPedalCurve { change: None, .. })) {
+                self.wheel_pedal_curve_read_pending = false;
             } else if matches!(request, Some(Request::WheelAxes { .. })) {
                 self.wheel_inputs.pending = false;
             } else if request.is_some() {
@@ -736,6 +741,127 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::WheelPedalCurve {
+                device_id,
+                connection_epoch,
+                axis,
+                connection,
+                change,
+            }) = &request
+            {
+                if change.is_none()
+                    && result
+                        .as_ref()
+                        .is_err_and(|error| error.topology_invalidated)
+                {
+                    if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                        self.wheel_pedal_curves.defer(*axis);
+                    }
+                    continue;
+                }
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch)
+                    && !self.topology_pending
+                    && self
+                        .editor
+                        .snapshot
+                        .wheels
+                        .get(device_id)
+                        .is_some_and(|settings| {
+                            settings.pedal_curve_access[axis.index()] == Some(*connection)
+                        })
+                {
+                    if change.is_none()
+                        && matches!(&result, Ok(Response::WheelPedalCurveBusy { device_id: returned, axis: returned_axis, connection: returned_connection }) if returned == device_id && returned_axis == axis && returned_connection == connection)
+                    {
+                        self.wheel_pedal_curves.defer(*axis);
+                        continue;
+                    }
+                    self.wheel_pedal_curves.finish_read(*axis);
+                    let state = match &result {
+                        Ok(Response::WheelPedalCurve {
+                            device_id: returned,
+                            axis: returned_axis,
+                            state,
+                        }) if returned == device_id
+                            && returned_axis == axis
+                            && state
+                                .as_ref()
+                                .is_none_or(|state| state.connection == *connection)
+                            && change.as_ref().is_none_or(|change| {
+                                state
+                                    .as_ref()
+                                    .is_some_and(|state| change.matches_after(**state))
+                            }) =>
+                        {
+                            Ok(state.as_ref().map(|state| **state))
+                        }
+                        Ok(_) => {
+                            Err("The pedal response reply did not match this wheel or axis.".into())
+                        }
+                        Err(error)
+                            if change.is_some() && error.adjustment_dispatched == Some(true) =>
+                        {
+                            Err(format!(
+                                "The pedal curve may have changed. Refresh pedal response before retrying. {}",
+                                error.message
+                            ))
+                        }
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    if change.is_some() {
+                        self.wheel_pedal_notice = state
+                            .as_ref()
+                            .err()
+                            .map(|message| (device_id.clone(), *axis, message.clone()));
+                        self.notice = Some(match &state {
+                            Ok(_) => (
+                                format!(
+                                    "Driver accepted {} command and reported its point count.",
+                                    axis.label().to_lowercase()
+                                ),
+                                false,
+                            ),
+                            Err(issue) => (issue.clone(), true),
+                        });
+                        self.wheel_inputs.reading.clear(device_id);
+                    } else if matches!(&state, Ok(Some(_)))
+                        && self
+                            .wheel_pedal_notice
+                            .as_ref()
+                            .is_some_and(|(id, warning_axis, _)| {
+                                id == device_id && warning_axis == axis
+                            })
+                    {
+                        let (_, _, message) = self.wheel_pedal_notice.take().unwrap();
+                        if self
+                            .notice
+                            .as_ref()
+                            .is_some_and(|(current, error)| *error && *current == message)
+                        {
+                            self.notice = None;
+                            self.notice_key = None;
+                            self.notice_since = None;
+                        }
+                    }
+                    self.wheel_pedal_curves
+                        .readings
+                        .entry(*axis)
+                        .or_default()
+                        .complete(device_id, *connection_epoch, state);
+                } else if change.is_some() {
+                    let message = match &result {
+                        Err(error) if error.adjustment_dispatched == Some(false) => error.message.clone(),
+                        _ => "The pedal curve may have changed. Refresh pedal response before retrying.".into(),
+                    };
+                    self.wheel_pedal_notice = Some((device_id.clone(), *axis, message.clone()));
+                    self.notice = Some((message, true));
+                    self.notice_since = Some(std::time::Instant::now());
+                    self.notice_key = None;
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             if let Some(Request::WheelProfileNames {
                 device_id,
                 connection_epoch,
@@ -937,6 +1063,7 @@ impl App {
                         self.wheel_range_draft = None;
                         self.wheel_pedal_draft = None;
                         self.wheel_combined_pedals.clear(device_id);
+                        self.wheel_pedal_curves = Default::default();
                         self.wheel_inputs.reading.clear(device_id);
                         self.wheel_centering_draft = None;
                         self.wheel_tuning_drafts.clear();
@@ -1125,7 +1252,22 @@ impl App {
                         && offline_headset.is_none()
                         && (automatic.is_none() || !error.reachable)
                     {
-                        self.notice = Some((error.message, true));
+                        let message = if matches!(
+                            request,
+                            Some(Request::WheelPedalCurve {
+                                change: Some(_),
+                                ..
+                            })
+                        ) && !error.reachable
+                        {
+                            format!(
+                                "The pedal curve may have changed. Refresh pedal response before retrying. {}",
+                                error.message
+                            )
+                        } else {
+                            error.message
+                        };
+                        self.notice = Some((message, true));
                     }
                 }
                 Ok(response) => {
@@ -1281,6 +1423,8 @@ impl App {
                         | Response::WheelProfileChangeRejected { .. }
                         | Response::WheelAxes { .. }
                         | Response::WheelCombinedPedals { .. }
+                        | Response::WheelPedalCurve { .. }
+                        | Response::WheelPedalCurveBusy { .. }
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }
@@ -1728,6 +1872,7 @@ impl eframe::App for App {
             self.wheel_calibration_confirmation = None;
             self.wheel_combined_pedals = Default::default();
             self.wheel_combined_pedals_read_at = None;
+            self.wheel_pedal_curves = Default::default();
         }
         self.record_macro_input(ui.ctx());
         self.capture_assignment_keys(ui.ctx());

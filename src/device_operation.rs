@@ -7,11 +7,18 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct Worker(Option<JoinHandle<()>>);
+pub(crate) struct Worker {
+    thread: Option<JoinHandle<()>>,
+    awaiting_result: bool,
+}
 
 impl Worker {
     pub fn active(&self) -> bool {
-        self.0.as_ref().is_some_and(|worker| !worker.is_finished())
+        self.awaiting_result
+            || self
+                .thread
+                .as_ref()
+                .is_some_and(|worker| !worker.is_finished())
     }
 
     pub fn exchange<T: Send + 'static>(
@@ -22,30 +29,57 @@ impl Worker {
         budget: Duration,
         operation: impl FnOnce(Instant) -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        let (receiver, deadline) = self.start(thread_name, busy_message, budget, operation)?;
+        match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(result) => {
+                self.reap();
+                result
+            }
+            Err(_) => {
+                self.abandon_result();
+                Err(Error::Unavailable(timeout_message.into()))
+            }
+        }
+    }
+
+    pub fn start<T: Send + 'static>(
+        &mut self,
+        thread_name: &str,
+        busy_message: &str,
+        budget: Duration,
+        operation: impl FnOnce(Instant) -> Result<T> + Send + 'static,
+    ) -> Result<(mpsc::Receiver<Result<T>>, Instant)> {
         if self.active() {
             return Err(Error::Unavailable(busy_message.into()));
         }
         self.reap();
         let (sender, receiver) = mpsc::sync_channel(1);
         let deadline = Instant::now() + budget;
-        self.0 = Some(
+        self.thread = Some(
             thread::Builder::new()
                 .name(thread_name.into())
                 .spawn(move || {
                     let _ = sender.send(operation(deadline));
                 })?,
         );
-        match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(result) => {
-                self.reap();
-                result
-            }
-            Err(_) => Err(Error::Unavailable(timeout_message.into())),
-        }
+        self.awaiting_result = true;
+        Ok((receiver, deadline))
+    }
+
+    // Sending a result is the last action of the operation. Its thread might
+    // still be scheduled, but it no longer owns any driver work.
+    pub fn finish_result(&mut self) {
+        self.awaiting_result = false;
+        drop(self.thread.take());
+    }
+
+    pub fn abandon_result(&mut self) {
+        self.awaiting_result = false;
     }
 
     fn reap(&mut self) {
-        if let Some(worker) = self.0.take() {
+        self.awaiting_result = false;
+        if let Some(worker) = self.thread.take() {
             let _ = worker.join();
         }
     }
@@ -54,6 +88,46 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deferred_read_retains_owner_until_the_operation_finishes() {
+        let mut worker = Worker::default();
+        let (release, stalled) = mpsc::channel();
+        let (result, _) = worker
+            .start(
+                "deferred-device-read",
+                "busy",
+                Duration::from_secs(1),
+                move |_| {
+                    stalled.recv().unwrap();
+                    Ok(42)
+                },
+            )
+            .unwrap();
+        assert!(matches!(result.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(worker.active());
+        assert!(
+            worker
+                .start::<i32>(
+                    "second-device-read",
+                    "busy",
+                    Duration::from_secs(1),
+                    |_| panic!("overlapping operation")
+                )
+                .is_err()
+        );
+        release.send(()).unwrap();
+        assert_eq!(
+            result
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .unwrap(),
+            42
+        );
+        assert!(worker.active(), "delivery still owns the completed read");
+        worker.finish_result();
+        assert!(!worker.active());
+    }
 
     #[test]
     fn timeout_retains_one_owner_and_blocks_another_operation() {

@@ -85,6 +85,8 @@ pub struct Failure {
     pub upgrade: Option<UpgradeNotice>,
     pub reachable: bool,
     pub headset_offline: bool,
+    pub adjustment_dispatched: Option<bool>,
+    pub topology_invalidated: bool,
 }
 impl std::ops::Deref for Failure {
     type Target = str;
@@ -99,6 +101,8 @@ impl From<String> for Failure {
             upgrade: None,
             reachable: true,
             headset_offline: false,
+            adjustment_dispatched: None,
+            topology_invalidated: false,
         }
     }
 }
@@ -128,6 +132,8 @@ impl From<Error> for Failure {
             upgrade,
             reachable,
             headset_offline,
+            adjustment_dispatched: None,
+            topology_invalidated: false,
         }
     }
 }
@@ -407,6 +413,10 @@ fn run_worker<M: DeviceMonitor>(
                         change: Some(_),
                         ..
                     }
+                    | Request::WheelPedalCurve {
+                        change: Some(_),
+                        ..
+                    }
                     | Request::WheelProfileNames {
                         change: Some(_),
                         ..
@@ -439,6 +449,7 @@ fn run_worker<M: DeviceMonitor>(
                         | Request::HeadsetMic { .. }
                         | Request::WheelAxes { .. }
                         | Request::WheelCombinedPedals { .. }
+                        | Request::WheelPedalCurve { .. }
                         | Request::WheelProfileNames { .. }
                         | Request::CameraControls { .. }
                         | Request::AutomaticReadDevice { .. }
@@ -451,10 +462,15 @@ fn run_worker<M: DeviceMonitor>(
         let recovery_snapshot =
             hotplug.recovering_inventory && matches!(&pending, None | Some(Request::Snapshot));
         let generation = hotplug.generation;
+        let dispatched = !queued_change && !(device_bound && hotplug.recovering_inventory);
         let mut result = if queued_change {
             Err("Device topology changed before this adjustment; refresh controls before continuing.".into())
         } else if device_bound && hotplug.recovering_inventory {
-            Err("Refreshing device inventory. Try again when the device is ready.".into())
+            let mut failure: Failure =
+                "Refreshing device inventory. Try again when the device is ready.".into();
+            failure.adjustment_dispatched = mutation.then_some(false);
+            failure.topology_invalidated = true;
+            Err(failure)
         } else {
             execute(WorkerCommand::Request(
                 pending.clone().unwrap_or(Request::Snapshot),
@@ -483,11 +499,16 @@ fn run_worker<M: DeviceMonitor>(
             if !hotplug.publish(&out) {
                 return false;
             }
-            result = Err(if mutation {
-                "Device topology changed before or during this adjustment; refresh controls before continuing."
+            let mut failure: Failure = if queued_change {
+                "Device topology changed before this adjustment; refresh controls before continuing."
+            } else if mutation {
+                "Device topology changed during this adjustment; refresh controls before continuing."
             } else {
                 "Device topology changed during this read; refreshing inventory before retry."
-            }.into());
+            }.into();
+            failure.adjustment_dispatched = mutation.then_some(dispatched);
+            failure.topology_invalidated = true;
+            result = Err(failure);
         }
         publish(pending, result)
     };
@@ -1123,6 +1144,38 @@ mod tests {
         });
     }
 
+    #[test]
+    fn hotplug_during_pedal_curve_read_marks_the_reply_retryable() {
+        blocked_device_operation_is_fenced(Request::WheelPedalCurve {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            axis: crate::devices::wheel::PedalAxis::Throttle,
+            connection: [1, 2, 3, 4, 5, 6],
+            change: None,
+        });
+    }
+
+    #[test]
+    fn hotplug_during_pedal_curve_adjustment_invalidates_before_its_reply() {
+        use crate::devices::wheel::{PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit};
+        blocked_device_operation_is_fenced(Request::WheelPedalCurve {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            axis: PedalAxis::Throttle,
+            connection: [1, 2, 3, 4, 5, 6],
+            change: Some(Box::new(PedalCurveChange {
+                expected: PedalCurve {
+                    connection: [1, 2, 3, 4, 5, 6],
+                    loaded_points: 0,
+                    maximum_points: 64,
+                    sensitivity: None,
+                    deadzone: None,
+                },
+                edit: PedalCurveEdit::Sensitivity(65),
+            })),
+        });
+    }
+
     fn wheel_range_request() -> Request {
         Request::AdjustWheel {
             device_id: "fixture".into(),
@@ -1135,6 +1188,10 @@ mod tests {
         }
     }
     fn blocked_device_operation_is_fenced(operation: Request) {
+        let expected_dispatch = match &operation {
+            Request::WheelPedalCurve { change, .. } => Some(change.as_ref().map(|_| true)),
+            _ => None,
+        };
         let (tx, rx, wake) = request_channel().unwrap();
         let (monitor, trigger) = UnixDatagram::pair().unwrap();
         monitor.set_nonblocking(true).unwrap();
@@ -1176,8 +1233,18 @@ mod tests {
             "old getter reply beat its queued topology invalidation"
         );
         assert!(
-            matches!(second, Event::Reply { result: Err(_), .. }),
-            "read from an old unit was published"
+            matches!(
+                second,
+                Event::Reply {
+                    result: Err(Failure {
+                        topology_invalidated: true,
+                        adjustment_dispatched,
+                        ..
+                    }),
+                    ..
+                } if expected_dispatch.is_none_or(|expected| adjustment_dispatched == expected)
+            ),
+            "read from an old unit was published or lost its topology marker"
         );
         assert!(matches!(
             fresh,
@@ -1254,7 +1321,10 @@ mod tests {
             next(),
             Event::Reply {
                 request: Some(Request::ApplyDevice { .. }),
-                result: Err(_)
+                result: Err(Failure {
+                    adjustment_dispatched: Some(false),
+                    ..
+                })
             }
         ));
         assert!(matches!(

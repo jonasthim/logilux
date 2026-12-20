@@ -8,6 +8,32 @@ checked their bytes and eight payload hashes. The product page links select
 controls. Physical wheel acceptance remains open.
 [0.69.0 release acceptance](research/2026-12-20-0.69.0-release-acceptance.md).
 
+## Adjust direct-drive pedal response curves
+
+The controller leaves steering-range work due while the shared wheel worker is busy and processes independent settings immediately. The desktop pauses periodic wheel-input polling during automatic pedal reads and clears a matching write warning on refresh. Apply feedback describes the observed point count without implying generator identity. The corrected workspace passed 1,243 tests (71 ignored), formatting and Clippy. X11 and Wayland fixtures passed 96 commands and 33 requests without errors, physical writes or retained state.
+
+Compatible desktop-mode wheels read each available pedal axis automatically.
+The sensitivity and deadzone generators are alternative actions on the same
+reported device curve. Apply validates the exact axis, attribute and baseline,
+replaces that curve even if its requested slider matches the driver's cache,
+and verifies the reported slider and live point count. The tests cover the
+built-in reset, invalid bounds, stale selection and per-axis isolation. Review
+fixes preserve selected-tab drafts and individual read-only values, clear old
+confirmations before Apply, report topology-invalidated writes and retry busy
+automatic reads with capped backoff. The controls have accessible labels. The
+full workspace passed 1,238 tests (71 ignored), formatting and Clippy. The
+initial four native workflows completed 118 commands and 103 requests. The
+reviewed X11 and Wayland pedal-curve fixtures additionally completed 80
+commands and 33 requests, including a busy-axis retry, unchanged selected-tab
+drafts and a held write without a stale confirmation. All completed without
+errors, physical writes or retained fixture state. A subsequent review separated automatic reads from foreground actions, deferred socket replies while the shared wheel worker executes, distinguished pre-dispatch topology rejection from uncertain writes, and scoped the pedal widgets by connection and axis. The socket fixture verifies that a snapshot can be served and another axis receives a busy reply while the initial read awaits delivery. The subsequent workspace passed 1,239 tests (71 ignored), and two native fixtures completed 80 commands and 33 requests without errors. Final Clippy passed after explicitly naming the accessible Apply actions. A further review now retains read ownership through result delivery, releases it before the socket reply, waits for pending reads before restoring application-controlled steering ranges, retries topology-invalidated reads and prevents refresh from repopulating a cleared cache with an older reply. RGB color-only edits skip the redundant direction setter, and both RGB actions have fresh confirmations and labelled controls. The exact workspace passed 1,241 tests (71 ignored), including a shutdown restoration fixture and stale topology reply regression, formatting and Clippy. Four further native pedal and RGB workflows completed 178 commands and 68 requests, including a held automatic read with Refresh wheel disabled and a held RGB Apply without a previous confirmation. All completed without errors, physical writes or retained fixture state. Physical travel and stored-curve equivalence remain open. [Pedal response evidence](research/2026-12-20-wheel-tuning.md#desktop-pedal-response-curves).
+
+The later review retains expired read ownership until driver completion, waits within the steering-range restoration budget when necessary, and releases script-owned input before restoring profiles. The desktop backs off topology-invalidated reads and explains when the driver cannot expose pedal curves. The regression fixture holds a read past its client deadline and confirms that a subsequent driver completion permits the range restoration. The revised workspace passed all 1,241 tests (71 ignored), formatting and Clippy.
+
+The controller now restores independent device settings before attempting a steering-range recovery that may wait for a busy wheel worker. The pedal curve write timeout explicitly reports possible changes and names Refresh wheel. A regression test with a wheel ordered before a mouse confirms that the mouse restoration runs first. The revised workspace passed 1,242 tests (71 ignored), formatting and Clippy.
+
+Automatic wheel input sampling now yields to a pending pedal read so foreground Apply stays available. A successful observed read clears only its associated pedal warning. Profile-linked range actions remain due while the shared wheel worker is busy, allowing other controls to run and the range to apply as soon as the worker returns; receipts describe the cached values and point count.
+
 ## Merge the verified wheel and CI improvements for 0.69.0
 
 The native onboard filter, steering centre calibration, combined pedal mode,

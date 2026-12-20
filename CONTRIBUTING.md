@@ -1378,6 +1378,8 @@ QA_MODE=wheel_lighting LOGILUX_UI_OUT="$PWD/target/wheel-lighting-x11" python3 t
 QA_MODE=wheel_lighting LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-lighting-wayland" python3 tests/native_ui.py < tests/wheel_lighting_ui.jsonl
 QA_MODE=wheel_rgb_slot LOGILUX_UI_OUT="$PWD/target/wheel-rgb-slot-x11" python3 tests/native_ui.py < tests/wheel_rgb_slot_ui.jsonl
 QA_MODE=wheel_rgb_slot LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-rgb-slot-wayland" python3 tests/native_ui.py < tests/wheel_rgb_slot_ui.jsonl
+QA_MODE=wheel_pedal_curve LOGILUX_UI_OUT="$PWD/target/wheel-pedal-curve-x11" python3 tests/native_ui.py < tests/wheel_pedal_curve_ui.jsonl
+QA_MODE=wheel_pedal_curve LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-pedal-curve-wayland" python3 tests/native_ui.py < tests/wheel_pedal_curve_ui.jsonl
 ```
 
 The Rust tests use synthetic sysfs trees and a private service socket. The

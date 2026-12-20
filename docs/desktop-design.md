@@ -298,6 +298,20 @@ When the input panel is visible, the app refreshes the state periodically and
 withholds separate pedal meters if the setting is combined or unknown. [Synthetic pedal editor](images/wheel-combined-pedals/wheel-combined-pedals-draft.png) ·
 [Combined mode input panel](images/wheel-combined-pedals/wheel-combined-pedals-live.png)
 
+**Pedal response** appears on a compatible desktop-mode wheel and reads each
+available driver axis on opening Device. An unsupported or absent pedal has no
+editable row. Each available row shows the live point count, cached sensitivity
+and the selected generator. Sensitivity and deadzone are mutually exclusive
+actions on that axis because both driver operations replace its only curve.
+The **Apply sensitivity curve** and **Apply deadzone curve** actions use the
+reported connection and baseline even if the cached value already matches.
+Values stay in the draft until Apply. Refresh and mode changes invalidate
+stale reads; an unconfirmed update requires a refresh. When another wheel
+operation owns the worker, automatic axis reads retry with bounded backoff.
+Read-only cached values remain visible alongside a writable generator.
+Clicking the selected generator keeps its draft. Each pedal has a stable widget scope, and the Apply action’s accessible name includes the pedal. Automatic reads allow one user action to queue behind the current read, before querying the remaining axes. Input sampling and combined-pedal mode polling wait for the in-flight response. A successful matching axis read dismisses that axis’s earlier uncertain-write notice. Apply reports the driver’s point count and cached values; the active generator and individual curve points are unavailable. Refresh wheel and Refresh pedal response wait for an in-flight pedal read so a fresh request cannot be replaced by an old reply.
+[Synthetic pedal response editor](images/wheel-pedal-curve/wheel-pedal-curve.png).
+
 **Wheel lighting** shows the driver's global brightness and, on recognized
 RGB-equipped RS50 devices, the current effect. Desktop choices include four
 animations and five stored custom slots. Native onboard profile choices include
@@ -307,7 +321,7 @@ slot action and explicitly identifies its cached RGB reapply. Both check the
 reported effect and slot. The selected desktop custom slot displays its reported name,
 direction and ten LED swatches with exact hexadecimal fields. Rename and pattern
 Apply are separate actions. Color edits stay in the draft until Apply, and the
-pattern remains editable after an independent successful rename. If the driver
+pattern remains editable after an independent successful rename. A color-only edit sends the colors with the unchanged direction verified in readback. The name, direction and individual LED inputs have accessible labels. Starting another RGB action clears the previous confirmation. If the driver
 reports a different slot, mode or attribute, the draft refreshes against the
 new reading. The editor identifies driver-cached values.
 [Synthetic desktop lighting](images/wheel-lighting/wheel-lighting-desktop.png) ·

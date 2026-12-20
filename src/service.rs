@@ -65,6 +65,14 @@ struct PendingFirmwareCheck {
     expires: Instant,
 }
 
+struct PendingPedalCurveRead {
+    reply: Option<(UnixStream, u64, u32)>,
+    device_id: String,
+    axis: crate::devices::wheel::PedalAxis,
+    result: mpsc::Receiver<Result<Option<crate::devices::wheel::PedalCurve>>>,
+    expires: Instant,
+}
+
 #[derive(PartialEq, Eq)]
 enum ProfileConnection {
     Hid(crate::devices::HidConnection),
@@ -225,6 +233,7 @@ pub struct Service {
     headset_batteries: BTreeMap<String, HeadsetBattery>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
+    pedal_curve_read: Option<PendingPedalCurveRead>,
     wheel_inputs: crate::devices::wheel::axes::Inputs,
     device_registry: crate::devices::registry::DeviceRegistry,
     firmware_check: Option<PendingFirmwareCheck>,
@@ -365,6 +374,7 @@ impl Service {
             headset_batteries: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
+            pedal_curve_read: None,
             wheel_inputs: Default::default(),
             device_registry: Default::default(),
             firmware_check: None,
@@ -440,6 +450,9 @@ impl Service {
             if stopping && !installing {
                 break;
             }
+            if let Err(error) = self.poll_pedal_curve_read() {
+                eprintln!("Pedal response reply: {error}");
+            }
             let now = Instant::now();
             self.wheel_inputs.expire(now);
             if !installing && now >= next_connection_scan {
@@ -464,7 +477,11 @@ impl Service {
                 .firmware_check
                 .as_ref()
                 .is_some_and(|check| check.reply.is_some());
-            if incoming.len() + self.replies.len() + usize::from(firmware_reader) < MAX_OPEN_CLIENTS
+            if incoming.len()
+                + self.replies.len()
+                + usize::from(firmware_reader)
+                + usize::from(self.pedal_curve_read.is_some())
+                < MAX_OPEN_CLIENTS
             {
                 match self.listener.accept() {
                     Ok((stream, _)) => {
@@ -500,11 +517,11 @@ impl Service {
         self.replies.clear();
         self.firmware_check.take();
         self.pairing.stop();
-        self.restore_profile_cameras();
-        self.restore_profile_devices();
         self.profile_script.replace(None);
         self.stop_script_macro();
         self.stop_profile_script_inputs();
+        self.restore_profile_cameras();
+        self.restore_profile_devices();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
         }
@@ -1695,7 +1712,10 @@ impl Service {
             .iter()
             .find(|profile| Some(profile.id) == foreground);
         self.profile_devices.update(foreground, fallback, now);
-        if let Some(action) = self.profile_devices.next(now) {
+        if let Some(action) = self
+            .profile_devices
+            .next_available(now, !self.wheel_adjustment.active())
+        {
             let result = apply(self, &action, now + PROFILE_DEVICE_BUDGET);
             self.profile_devices.record(action, result, Instant::now());
         }
@@ -2062,9 +2082,30 @@ impl Service {
             let Some(action) = self.profile_devices.next(now) else {
                 break;
             };
+            // Wait before recording an unavailable outcome. The ordinary
+            // profile retry interval exceeds the shutdown budget.
+            if matches!(action.value, profile_device_settings::Value::WheelRange(_)) {
+                while self.wheel_adjustment.active() && Instant::now() < deadline {
+                    if let Err(error) = self.poll_pedal_curve_read() {
+                        eprintln!("Pedal response read: {error}");
+                    }
+                    if self.wheel_adjustment.active() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            }
+            let now = Instant::now();
             let result =
                 self.apply_profile_control(&action, deadline.min(now + PROFILE_DEVICE_BUDGET));
             self.profile_devices.record(action, result, Instant::now());
+        }
+        if self.profile_devices.has_work() {
+            for issue in self.profile_devices.diagnostics() {
+                eprintln!("Application profile restoration: {issue}");
+            }
+            eprintln!(
+                "Some application-controlled device settings could not be restored before shutdown."
+            );
         }
     }
 
@@ -2309,6 +2350,7 @@ impl Service {
             | Request::ProbeDevice { device_id }
             | Request::WheelAxes { device_id, .. }
             | Request::WheelCombinedPedals { device_id, .. }
+            | Request::WheelPedalCurve { device_id, .. }
             | Request::CalibrateWheel { device_id, .. }
             | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
@@ -3013,6 +3055,34 @@ impl Service {
                     .remember_combined_pedals(&device_id, state);
                 return Ok(Response::WheelCombinedPedals { device_id, state });
             }
+            Request::WheelPedalCurve {
+                device_id,
+                axis,
+                connection,
+                change,
+                ..
+            } => {
+                if change.is_none() && self.wheel_adjustment.active() {
+                    return Ok(Response::WheelPedalCurveBusy {
+                        device_id,
+                        axis,
+                        connection,
+                    });
+                }
+                let state = self.wheel_adjustment.pedal_curve(
+                    self.sysfs.clone(),
+                    device_id.clone(),
+                    axis,
+                    connection,
+                    change.map(|change| *change),
+                    client_deadline,
+                )?;
+                return Ok(Response::WheelPedalCurve {
+                    device_id,
+                    axis,
+                    state: state.map(Box::new),
+                });
+            }
             Request::CalibrateWheel {
                 device_id,
                 connection,
@@ -3707,6 +3777,43 @@ impl Service {
         Ok(())
     }
 
+    fn poll_pedal_curve_read(&mut self) -> Result<()> {
+        let Some(pending) = &mut self.pedal_curve_read else {
+            return Ok(());
+        };
+        let result = match pending.result.try_recv() {
+            Ok(result) => {
+                self.wheel_adjustment.finish_read();
+                result
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.wheel_adjustment.abandon_read();
+                Err(Error::Unavailable(
+                    "The pedal response read ended early.".into(),
+                ))
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                if Instant::now() >= pending.expires
+                    && let Some((stream, id, version)) = pending.reply.take()
+                {
+                    self.send_reply(stream, id, version, Err(Error::Timeout))?;
+                }
+                // The caller's deadline does not release the driver worker.
+                return Ok(());
+            }
+        };
+        let pending = self.pedal_curve_read.take().expect("pending pedal read");
+        if let Some((stream, id, version)) = pending.reply {
+            let response = result.map(|state| Response::WheelPedalCurve {
+                device_id: pending.device_id,
+                axis: pending.axis,
+                state: state.map(Box::new),
+            });
+            self.send_reply(stream, id, version, response)?;
+        }
+        Ok(())
+    }
+
     fn handle_request(&mut self, stream: UnixStream, message: Result<Vec<u8>>) -> Result<()> {
         let mut id = 0;
         let mut response_version = VERSION;
@@ -3731,6 +3838,57 @@ impl Service {
         match request {
             Ok((Request::FirmwareUpdates { device_id, .. }, _)) => {
                 self.start_firmware_check(stream, id, response_version, &device_id)
+            }
+            Ok((
+                Request::WheelPedalCurve {
+                    device_id,
+                    axis,
+                    connection,
+                    change: None,
+                    ..
+                },
+                deadline,
+            )) => {
+                self.firmware_install.poll();
+                let result = if self.firmware_install.active() {
+                    Err(Error::Unavailable("A firmware installation is running. Keep the device connected until it finishes.".into()))
+                } else if self.pairing.blocks(&device_id) {
+                    Err(Error::Unavailable(
+                        "Finish pairing before using other controls on this receiver".into(),
+                    ))
+                } else if self.pedal_curve_read.is_some() || self.wheel_adjustment.active() {
+                    return self.send_reply(
+                        stream,
+                        id,
+                        response_version,
+                        Ok(Response::WheelPedalCurveBusy {
+                            device_id,
+                            axis,
+                            connection,
+                        }),
+                    );
+                } else {
+                    self.wheel_adjustment.start_pedal_curve_read(
+                        self.sysfs.clone(),
+                        device_id.clone(),
+                        axis,
+                        connection,
+                        deadline,
+                    )
+                };
+                match result {
+                    Ok((result, expires)) => {
+                        self.pedal_curve_read = Some(PendingPedalCurveRead {
+                            reply: Some((stream, id, response_version)),
+                            device_id,
+                            axis,
+                            result,
+                            expires,
+                        });
+                        Ok(())
+                    }
+                    Err(error) => self.send_reply(stream, id, response_version, Err(error)),
+                }
             }
             Ok((request, deadline)) => {
                 let result = self.dispatch_until(request, deadline);
@@ -6248,6 +6406,234 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert_eq!(
             fs::read_to_string(wheel.join("wheel_led_slot")).unwrap(),
             "1\n"
+        );
+    }
+
+    #[test]
+    fn pedal_curve_service_requests_keep_axes_independent() {
+        use crate::devices::wheel::{
+            PedalAxis, PedalCurveChange, PedalCurveEdit, tests::interface,
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        for (file, value) in [
+            ("wheel_range", "540\n"),
+            ("wheel_mode", "desktop\n"),
+            ("wheel_profile", "0\n"),
+            (
+                "wheel_throttle_curve",
+                "64/64 points loaded (0 = built-in curve)\n",
+            ),
+            ("wheel_throttle_sensitivity", "55\n"),
+            ("wheel_throttle_deadzone", "0 0\n"),
+            (
+                "wheel_brake_curve",
+                "0/64 points loaded (0 = built-in curve)\n",
+            ),
+            ("wheel_brake_sensitivity", "50\n"),
+        ] {
+            fs::write(wheel.join(file), value).unwrap();
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let access = service.snapshot().unwrap().wheels[&id].pedal_curve_access;
+        let request = |axis: PedalAxis, change| Request::WheelPedalCurve {
+            device_id: id.clone(),
+            connection_epoch: 1,
+            axis,
+            connection: access[axis.index()].unwrap(),
+            change,
+        };
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: None,
+            version: VERSION,
+            id: 1,
+            request: request(PedalAxis::Throttle, None),
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        dispatch_preloaded(&mut service, stream);
+        assert!(service.pedal_curve_read.is_some());
+        assert!(matches!(
+            service.dispatch(Request::Snapshot).unwrap(),
+            Response::Snapshot(_)
+        ));
+        let (mut second, stream) = UnixStream::pair().unwrap();
+        serde_json::to_writer(
+            &mut second,
+            &WireRequest {
+                id: 2,
+                request: request(PedalAxis::Brake, None),
+                ..wire
+            },
+        )
+        .unwrap();
+        second.write_all(b"\n").unwrap();
+        dispatch_preloaded(&mut service, stream);
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(second)).unwrap()).unwrap();
+        assert!(matches!(
+            reply.result.unwrap(),
+            Response::WheelPedalCurveBusy {
+                axis: PedalAxis::Brake,
+                ..
+            }
+        ));
+        let until = Instant::now() + Duration::from_secs(2);
+        while service.pedal_curve_read.is_some() && Instant::now() < until {
+            service.poll_pedal_curve_read().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(service.pedal_curve_read.is_none());
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        let Response::WheelPedalCurve {
+            device_id,
+            axis,
+            state: Some(state),
+        } = reply.result.unwrap()
+        else {
+            panic!("expected pedal response")
+        };
+        assert_eq!(device_id, id);
+        assert_eq!(axis, PedalAxis::Throttle);
+        let change = PedalCurveChange {
+            expected: *state,
+            edit: PedalCurveEdit::Sensitivity(65),
+        };
+        let Response::WheelPedalCurve {
+            state: Some(after), ..
+        } = service
+            .dispatch(request(PedalAxis::Throttle, Some(Box::new(change))))
+            .unwrap()
+        else {
+            panic!("expected pedal adjustment")
+        };
+        assert!(change.matches_after(*after));
+        let change = PedalCurveChange {
+            expected: *after,
+            edit: PedalCurveEdit::Deadzone {
+                lower: 5,
+                upper: 10,
+            },
+        };
+        let Response::WheelPedalCurve {
+            state: Some(after), ..
+        } = service
+            .dispatch(request(PedalAxis::Throttle, Some(Box::new(change))))
+            .unwrap()
+        else {
+            panic!("expected deadzone adjustment")
+        };
+        assert!(change.matches_after(*after));
+        assert!(
+            service
+                .dispatch(request(PedalAxis::Throttle, Some(Box::new(change))))
+                .is_err()
+        );
+        let Response::WheelPedalCurve {
+            state: Some(brake),
+            axis: PedalAxis::Brake,
+            ..
+        } = service.dispatch(request(PedalAxis::Brake, None)).unwrap()
+        else {
+            panic!("expected brake response")
+        };
+        assert_eq!(brake.loaded_points, 0);
+        assert_eq!(brake.sensitivity.unwrap().value, 50);
+        assert!(brake.deadzone.is_none());
+
+        // With no settings to restore, shutdown need not await a driver read.
+        let (release, held) = mpsc::channel();
+        let result = service.wheel_adjustment.hold_test_read(held);
+        service.pedal_curve_read = Some(PendingPedalCurveRead {
+            reply: None,
+            device_id: id.clone(),
+            axis: PedalAxis::Brake,
+            result,
+            expires: Instant::now() + Duration::from_secs(6),
+        });
+        service.restore_profile_devices();
+        assert!(service.wheel_adjustment.active());
+        release.send(()).unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while service.pedal_curve_read.is_some() && Instant::now() < until {
+            service.poll_pedal_curve_read().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(service.pedal_curve_read.is_none());
+
+        // A timed-out automatic read retains ownership until the driver returns.
+        // Shutdown must still restore the fallback if it returns in time.
+        let mut desktop = crate::model::Profile::new("Desktop").unwrap();
+        desktop.devices.insert(
+            id.clone(),
+            crate::model::DeviceSettings {
+                wheel_range: Some(540),
+                ..Default::default()
+            },
+        );
+        let desktop = service.store.save_profile(&desktop, 0).unwrap();
+        service.store.select_profile(desktop.id).unwrap();
+        let mut game = crate::model::Profile::new("Game").unwrap();
+        game.application = Some("steam:730".into());
+        game.follow_wheel_range = true;
+        game.devices.insert(
+            id.clone(),
+            crate::model::DeviceSettings {
+                wheel_range: Some(720),
+                ..Default::default()
+            },
+        );
+        let game = service.store.save_profile(&game, 0).unwrap();
+        service.application_profiles = vec![desktop, game.clone()];
+        let now = Instant::now();
+        for at in [now, now + Duration::from_millis(400)] {
+            service
+                .reconcile_profile_devices(at, Some(game.id), Service::apply_profile_control)
+                .unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_range")).unwrap(),
+            "720\n"
+        );
+        let (client, stream) = UnixStream::pair().unwrap();
+        let (release, held) = mpsc::channel();
+        let result = service.wheel_adjustment.hold_test_read(held);
+        service.pedal_curve_read = Some(PendingPedalCurveRead {
+            reply: Some((stream, 3, VERSION)),
+            device_id: id.clone(),
+            axis: PedalAxis::Brake,
+            result,
+            expires: Instant::now(),
+        });
+        service.poll_pedal_curve_read().unwrap();
+        assert!(service.pedal_curve_read.as_ref().unwrap().reply.is_none());
+        assert!(service.wheel_adjustment.active());
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert!(reply.result.is_err());
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            release.send(()).unwrap();
+        });
+        service.restore_profile_devices();
+        release.join().unwrap();
+        assert!(!service.wheel_adjustment.active());
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_range")).unwrap(),
+            "540\n"
         );
     }
 

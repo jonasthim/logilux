@@ -395,10 +395,10 @@ Logilux accepts only a consistent selected custom effect and slot in desktop
 mode on the identified RGB-equipped RS50. It reads all ten colors and the
 direction as a pair, validates exact attribute identities and checks the
 selected slot before applying. Rename writes the explicit printable name.
-Pattern Apply writes the desired direction, checks the intermediate cache and
+Pattern Apply writes a changed direction, checks the intermediate cache when that write occurs and
 then writes all ten explicit colors. A stale selection or intermediate mismatch
 stops further writes, and a partial or unconfirmed update requires a refresh.
-The name and pattern actions reuse the observed active slot, avoiding an
+A color-only edit leaves the direction setter untouched and verifies the unchanged direction with the ten explicit colors. This avoids an unnecessary upload from the driver’s cached colors. The name and pattern actions reuse the observed active slot, avoiding an
 additional slot-selection command that can upload cached RGB before the edit.
 The driver does not expose a cache validity bit or atomic slot-targeted sysfs
 transaction, so an external concurrent change may still race a setter.
@@ -418,3 +418,54 @@ Together with the existing lighting regression, four native runs completed
 fixture state.
 
 ![Synthetic desktop RGB slot editor](../images/wheel-rgb-slot/wheel-rgb-slot.png)
+
+## Desktop pedal response curves
+
+The [pinned TrueForce driver implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c)
+exposes the throttle, brake and clutch response curves on base feature 0x80A4,
+axes 1–3. The driver gates each pedal operation on successful pedal-unit
+discovery; a base feature alone does not establish pedal presence. The source
+also describes the hardware experiment that found uploading to the pedal MCU
+accepted curve data without changing the reported physical axis. The supported
+`wheel_<pedal>_sensitivity` and `wheel_<pedal>_deadzone` generators instead
+write the base axis. A non-neutral setting uploads 64 points, while sensitivity
+50 and zero deadzones revert to the built-in curve. Deadzone values are lower
+and upper percentages with a combined maximum of 99. Editing requires
+reported capacity for at least 64 points.
+
+Each generator writes the same single device curve. The driver's cached
+sensitivity and deadzone values are independent historical settings, so Logilux
+exposes them as alternative actions, displays the live loaded/max point count
+and never infers which generator is active from an old slider cache. Apply
+checks the observed desktop driver, axis attribute identities, live count and
+cached baseline. It sends one explicit generator command even when the new
+value equals the driver cache, because another generator may have replaced
+the active curve. Confirmation checks the updated cached setting, unchanged
+sibling cache and expected live count. Driver rejection or unconfirmed
+readback requires a refresh. The service uses the same bounded wheel worker
+as other wheel operations; initial inventory opens attribute identities without
+issuing live curve requests. The Device page reads available axes automatically. A six-second read window
+accounts for the driver’s five-second HID++ reply timeout. If the shared wheel
+worker is still occupied, a dedicated busy reply defers the next automatic axis
+read using 250 ms, 500 ms, one-second and then two-second backoff. An actual
+read failure remains visible and Apply remains explicit. A topology-invalidated
+write produces an uncertainty notice rather than accepting stale data. The service delivers read-only curve replies asynchronously, allowing unrelated dispatch while the wheel worker has one read in flight. The desktop tracks automatic curve reads independently from foreground actions, and the per-axis widget scope preserves keyboard focus when rows appear. The worker distinguishes a topology change before a write from a discarded reply after dispatch. Driver discovery may require reconnecting the wheel base with pedals attached. A topology-invalidated read uses bounded backoff while inventory recovers, and general refresh waits for the current automatic axis read. Once a result arrives the service releases the shared worker before replying. A caller timeout retains the read until the driver returns. Shutdown stops script-owned input first, skips waiting when there is no range to restore, and waits only within the two-second restoration budget for a busy wheel. Independent device controls are restored before waiting for a shared wheel read; an unsuccessful restoration is logged. A timed-out pedal write explicitly reports that the curve may already have changed and directs the user to Refresh wheel.
+
+The driver does not expose curve samples for readback, so the count and cached
+slider match establish the command's reported result. The pedal curves are
+stored on the base, and the exposed interface does not identify a particular
+attached pedal set independently. Physical travel and firmware persistence
+remain open. The unit test exercises built-in reset, replacing the same curve
+with each generator, reapplying a previously cached slider value, invalid
+deadzone bounds, replaced attributes and stale desktop mode. The service test
+verifies per-axis requests and the desktop worker fences a hotplug mutation.
+
+The full workspace passed 1,238 tests (71 ignored), formatting and Clippy.
+The initial four native pedal-curve and combined-pedal regression workflows
+completed 118 commands and 103 requests. Two reviewed X11 and Wayland pedal
+curve fixtures then completed 80 commands and 33 requests, exercising a busy
+axis read, repeated selection of the same generator, individual read-only
+values and a held Apply without an old confirmation. All completed without
+errors, physical writes or retained fixture state. After deferring read-only socket replies and separating the foreground request queue, 1,239 workspace tests passed with 71 ignored. Two further X11 and Wayland fixtures completed 80 commands and 33 requests without errors or retained state. The existing synthetic screenshot matched byte for byte. Final Clippy passed with the pedal-specific accessible Apply names. The further review validated releasing completed read ownership before replying, a bounded wait before restoring an application-controlled range, and topology-invalidated replies retrying without caching a driver error. The exact workspace passed 1,241 tests (71 ignored), formatting and Clippy. Four native pedal and RGB workflows completed 178 commands and 68 requests across X11 and Wayland, with no errors, physical writes or retained state.
+
+![Synthetic pedal response editor](../images/wheel-pedal-curve/wheel-pedal-curve.png)
