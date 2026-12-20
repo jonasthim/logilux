@@ -1175,6 +1175,51 @@ mod tests {
     }
 
     #[test]
+    fn hardware_apply_queues_once_behind_an_automatic_read() {
+        let (mut app, requests, _, _root) = app();
+        app.connected = true;
+        let id = "headset";
+        app.editor.snapshot.devices.push(crate::devices::Device {
+            id: id.into(),
+            model_id: String::new(),
+            name: "Fixture headset".into(),
+            kind: "HEADSET".into(),
+            usb_id: "046d:0af7".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        let now = std::time::Instant::now();
+        app.automatic.reconcile(
+            &[automatic::ReadState {
+                id: "camera".into(),
+                epoch: 1,
+                stamp: None,
+            }],
+            now,
+        );
+        let ticket = app.automatic.next(None, now).unwrap();
+        app.send(Request::AutomaticReadDevice {
+            device_id: ticket.id,
+            connection_epoch: ticket.epoch,
+        });
+        assert!(app.hardware_apply_ready(id));
+        let profile_id = uuid::Uuid::new_v4();
+        app.apply_hardware(id, profile_id, 2);
+        assert!(!app.hardware_apply_ready(id));
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(Request::AutomaticReadDevice { .. })
+        ));
+        assert!(
+            matches!(requests.try_recv(), Ok(Request::ApplyDevice { device_id, expected_revision: 2, .. }) if device_id==id)
+        );
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
     fn camera_footer_apply_text_stays_fixed_when_preview_pending_changes() {
         let (mut app, _, _, _root) = app();
         app.page = Page::Device;

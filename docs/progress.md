@@ -19,6 +19,14 @@ whole-window OCR missed it. The fixture now targets the visible popup region.
 The corrected 21-command lighting flow passed on X11 and Wayland using the
 checksummed hosted native executable, with two saves, no Apply and zero errors.
 
+The hosted zone fixture also exposed a race when an automatic read began
+after the saved Apply button was painted. The hardware Apply action now queues
+behind one read-only automatic refresh using the existing topology fence.
+The generated 61-command zone flow held a read, clicked Apply twice and
+confirmed exactly three saved revisions and three Applies across the entire
+flow. X11 and Wayland passed with zero fixture errors, as did all four
+hardware-Apply library cases.
+
 ## Extend USB microphone gain and capture mute
 
 The existing Linux mixer adapter now accepts uniquely associated catalogue
