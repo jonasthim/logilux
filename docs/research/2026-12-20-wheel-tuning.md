@@ -20,7 +20,7 @@ bound driver. Each observed file records its connection and baseline. The
 write worker opens exactly the observed attribute, rechecks the full reading
 and connection before writing the bounded raw value, then confirms readback.
 Ambiguous multi-interface readings become read-only when equal and disappear
-when conflicting. The driver's existing access policy controls who can apply values.
+when conflicting. The driver's existing access policy controls who can apply values. The direct-drive driver packages include their own device-access rules. [Driver installation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/README.md#install).
 
 Generated sysfs tests cover native 16-bit gain, percentage strength and its
 raw alias, damping, TRUEFORCE, native RS50 sensitivity, unsupported driver attributes,
@@ -97,7 +97,7 @@ rejected while automatic application-range control owns that wheel. Desktop
 range and tuning drafts clear on confirmed mode changes or uncertain writes; a
 definite pre-write rejection preserves them. Values update as the driver
 refreshes them. Selecting a slot verifies the driver's state. Physical wheel
-behavior, onboard name editing and persistence remain to be verified.
+behavior and persistence remain to be verified.
 
 Generated sysfs tests cover selecting a slot, returning to desktop mode, read-only
 onboard tuning, invalid slots, inconsistent mode, replaced attributes and name
@@ -110,3 +110,31 @@ with no errors, physical writes or retained fixture state. The workspace passed
 1,195 tests (71 ignored) and Clippy.
 
 ![Synthetic onboard profile selector](../images/wheel-profiles/wheel-profile-onboard.png)
+
+
+## Onboard slot naming
+
+The pinned driver's slot-name setter takes an explicit slot index and name.
+The driver supports up to 14 transport bytes and the RS50 firmware accepts a
+nine-character uppercase name. The setter persists the name immediately.
+[Driver naming API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_profile_names).
+
+The Logilux editor is available when the names attribute can be opened for
+writing and the selected name has a known baseline. The service validates the
+slot, printable ASCII characters, maximum length, observed file identity and
+fresh name. It writes one explicitly selected slot and verifies the returned
+name. An identified RS50 uses uppercase normalization; the other supported
+model uses the documented transport limit. The mode selector is independent,
+so renaming a slot does not require making it active. If the operation is
+uncertain, the UI requires a refreshed list before another write. The worker
+honors the earlier of the client's deadline and its own bounded operation
+window.
+
+Generated tests verify uppercase conversion, a rename of an inactive slot,
+unchanged active mode, stale and replaced file rejection, malformed and
+oversized input and an expired client deadline. The workspace passed 1,213
+tests (71 ignored), formatting and Clippy. The rename, slot selection and live
+input fixtures completed on X11 and Wayland, with 122 commands and 110 requests
+across six successful runs. Each rename fixture confirmed one explicit name
+write without changing the active mode. The temporary state was removed.
+Physical wheel verification and onboard tuning values remain open.

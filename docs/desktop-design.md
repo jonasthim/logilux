@@ -259,6 +259,12 @@ write clears them until the wheel can be read again.
 [Synthetic onboard wheel profile](images/wheel-profiles/wheel-profile-onboard.png) ·
 [Synthetic desktop wheel profile](images/wheel-profiles/wheel-profile-desktop.png)
 
+**Rename onboard slot** expands an editor for independently selecting a named
+slot. The current name is the draft baseline. **Write slot name** performs one
+explicit write to that slot and refreshes the names. The driver reports the
+stored name. The editor stays on the selected slot after a successful rename.
+[Synthetic slot name editor](images/wheel-profile-rename/wheel-profile-rename.png)
+
 
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live

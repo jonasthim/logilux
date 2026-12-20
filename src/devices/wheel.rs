@@ -264,6 +264,47 @@ pub struct ProfileName {
     pub name: String,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ProfileNames {
+    pub names: Vec<ProfileName>,
+    pub control: Option<ProfileNameControl>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ProfileNameControl {
+    pub connection: [u64; 6],
+    pub max_bytes: u8,
+    pub uppercase: bool,
+}
+
+impl ProfileNameControl {
+    pub(crate) fn normalized(self, name: &str) -> Option<String> {
+        if name.is_empty()
+            || name == "?"
+            || name.trim() != name
+            || name.len() > usize::from(self.max_bytes)
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+        {
+            return None;
+        }
+        Some(if self.uppercase {
+            name.to_ascii_uppercase()
+        } else {
+            name.into()
+        })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ProfileNameChange {
+    pub connection: [u64; 6],
+    pub slot: u8,
+    pub expected_name: String,
+    pub name: String,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Adjustment {
     Range(RangeChange),
@@ -897,7 +938,7 @@ fn parse_profile_names(text: &str) -> Result<Vec<ProfileName>> {
         if std::mem::replace(&mut seen[usize::from(slot)], true) {
             return Err(Error::Protocol("Duplicate wheel profile slot".into()));
         }
-        let name = name.trim();
+        let name = name.strip_prefix(' ').unwrap_or(name);
         if name == "?" {
             continue;
         }
@@ -912,11 +953,43 @@ fn parse_profile_names(text: &str) -> Result<Vec<ProfileName>> {
     Ok(names)
 }
 
-fn read_profile_names(
+fn read_profile_names_on_wheel(
+    wheel: &BoundWheel<'_>,
+    rs50: bool,
+    deadline: Instant,
+) -> Result<ProfileNames> {
+    if !wheel.current() || Instant::now() >= deadline {
+        return Err(stale_wheel());
+    }
+    let path = wheel.observed.path().join(PROFILE_NAMES_ATTRIBUTE);
+    let file = attribute(&path, false)?;
+    let connection = wheel.connection(&file).ok_or_else(stale_wheel)?;
+    let writable = wheel.writable_connection(&path, &file);
+    let mut text = String::new();
+    file.take(513).read_to_string(&mut text)?;
+    if text.len() > 512
+        || wheel.connection(&attribute(&path, false)?) != Some(connection)
+        || !wheel.current()
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    Ok(ProfileNames {
+        names: parse_profile_names(&text)?,
+        control: writable.map(|connection| ProfileNameControl {
+            connection,
+            max_bytes: if rs50 { 9 } else { 14 },
+            uppercase: rs50,
+        }),
+    })
+}
+
+fn profile_names(
     sysfs: &Path,
     device_id: &str,
+    change: Option<ProfileNameChange>,
     deadline: Instant,
-) -> Result<Vec<ProfileName>> {
+) -> Result<ProfileNames> {
     let (devices, connections) = super::discover_with_connections(sysfs);
     let device = devices
         .iter()
@@ -927,19 +1000,66 @@ fn read_profile_names(
     if candidates.next().is_some() || settings.profile.is_none() || Instant::now() >= deadline {
         return Err(stale_wheel());
     }
+    let rs50 = device.model_id == "rs50_base_drive";
+    let before = read_profile_names_on_wheel(&wheel, rs50, deadline)?;
+    let Some(change) = change else {
+        return Ok(before);
+    };
+    let control = before
+        .control
+        .filter(|control| control.connection == change.connection)
+        .ok_or_else(stale_wheel)?;
+    let requested = control.normalized(&change.name).ok_or_else(|| {
+        Error::Protocol(format!(
+            "Choose a printable profile name from 1 to {} bytes.",
+            control.max_bytes
+        ))
+    })?;
+    if !before
+        .names
+        .iter()
+        .any(|name| name.slot == change.slot && name.name == change.expected_name)
+    {
+        return Err(stale_wheel());
+    }
+    if change.expected_name == requested {
+        return Ok(before);
+    }
     let path = wheel.observed.path().join(PROFILE_NAMES_ATTRIBUTE);
-    let file = attribute(&path, false)?;
-    let connection = wheel.connection(&file).ok_or_else(stale_wheel)?;
-    let mut text = String::new();
-    file.take(513).read_to_string(&mut text)?;
-    if text.len() > 512
-        || wheel.connection(&attribute(&path, false)?) != Some(connection)
+    let mut writer = attribute(&path, true)?;
+    if wheel.connection(&writer) != Some(control.connection)
         || !wheel.current()
         || Instant::now() >= deadline
     {
         return Err(stale_wheel());
     }
-    parse_profile_names(&text)
+    // The slot number is part of the driver write. Selecting or altering
+    // the currently active slot is unnecessary when renaming another slot.
+    let value = format!("{}: {requested}\n", change.slot);
+    let uncertain = || {
+        Error::Unavailable(
+            "Wheel profile rename could not be confirmed. Refresh profile names before retrying."
+                .into(),
+        )
+    };
+    let written = writer.write(value.as_bytes()).map_err(|error| {
+        Error::Unavailable(format!(
+            "Wheel profile rename failed. Refresh profile names before retrying. {error}"
+        ))
+    })?;
+    if written != value.len() {
+        return Err(uncertain());
+    }
+    let after = read_profile_names_on_wheel(&wheel, rs50, deadline).map_err(|_| uncertain())?;
+    if after.control != Some(control)
+        || !after
+            .names
+            .iter()
+            .any(|name| name.slot == change.slot && name.name == requested)
+    {
+        return Err(uncertain());
+    }
+    Ok(after)
 }
 
 #[derive(Default)]
@@ -992,13 +1112,33 @@ impl AdjustmentWorker {
         (result, started.load(Ordering::SeqCst))
     }
 
-    pub fn profile_names(&mut self, sysfs: PathBuf, device_id: String) -> Result<Vec<ProfileName>> {
+    pub fn profile_names(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        change: Option<ProfileNameChange>,
+        client_deadline: Option<Instant>,
+    ) -> Result<ProfileNames> {
+        let rename = change.is_some();
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(if rename { 6 } else { 3 });
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
         self.0.exchange(
             "wheel-profile-names",
             "Wait for the previous wheel operation before reading profile names.",
-            "Wheel profile names are still pending. Refresh when the driver responds.",
-            Duration::from_secs(3),
-            move |deadline| read_profile_names(&sysfs, &device_id, deadline),
+            if rename {
+                "Wheel profile rename is still pending. Refresh names before retrying."
+            } else {
+                "Wheel profile names are still pending. Refresh when the driver responds."
+            },
+            budget,
+            move |worker_deadline| {
+                profile_names(&sysfs, &device_id, change, deadline.min(worker_deadline))
+            },
         )
     }
 
@@ -1228,7 +1368,9 @@ pub(crate) mod tests {
         let profile = settings[id].profile.unwrap();
         assert_eq!(profile.slot, 0);
         assert_eq!(
-            read_profile_names(sysfs, id, Instant::now() + Duration::from_secs(2)).unwrap(),
+            profile_names(sysfs, id, None, Instant::now() + Duration::from_secs(2))
+                .unwrap()
+                .names,
             vec![
                 ProfileName {
                     slot: 1,
@@ -1290,6 +1432,76 @@ pub(crate) mod tests {
             fs::read_to_string(native.join("wheel_profile")).unwrap(),
             "0\n"
         );
+    }
+
+    #[test]
+    fn profile_rename_targets_the_documented_slot_and_checks_live_name() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let native = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            native.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        fs::write(native.join("wheel_range"), "540\n").unwrap();
+        fs::write(native.join("wheel_mode"), "onboard\n").unwrap();
+        fs::write(native.join("wheel_profile"), "3\n").unwrap();
+        let path = native.join("wheel_profile_names");
+        fs::write(&path, "1: ROAD\n3: RACE\n").unwrap();
+        let id = discover(sysfs).0.remove(0).id;
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        let before = profile_names(sysfs, &id, None, deadline()).unwrap();
+        let control = before.control.unwrap();
+        assert_eq!(control.max_bytes, 9);
+        assert!(control.uppercase);
+        let rename = |slot, expected: &str, name: &str| ProfileNameChange {
+            connection: control.connection,
+            slot,
+            expected_name: expected.into(),
+            name: name.into(),
+        };
+        for change in [
+            rename(1, "ROAD", "TOO LONG 10"),
+            rename(1, "ROAD", "NO\n"),
+            rename(1, "ROAD", "?"),
+            rename(1, "ROAD", "ÅBC"),
+            rename(1, "STALE", "DUNE"),
+            rename(2, "ROAD", "DUNE"),
+            rename(0, "ROAD", "DUNE"),
+        ] {
+            assert!(profile_names(sysfs, &id, Some(change), deadline()).is_err());
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1: ROAD\n3: RACE\n");
+        let mut worker = AdjustmentWorker::default();
+        assert!(matches!(
+            worker.profile_names(
+                sysfs.into(),
+                id.clone(),
+                Some(rename(1, "ROAD", "DUNE")),
+                Some(Instant::now())
+            ),
+            Err(Error::Timeout)
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1: ROAD\n3: RACE\n");
+        // The generated regular file represents two fixed-size driver lines.
+        // Renaming the first line with an equal-length value preserves the other.
+        let after = profile_names(sysfs, &id, Some(rename(1, "ROAD", "dune")), deadline()).unwrap();
+        assert_eq!(after.names[0].name, "DUNE");
+        assert_eq!(after.names[1].name, "RACE");
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_profile")).unwrap(),
+            "3\n"
+        );
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_mode")).unwrap(),
+            "onboard\n"
+        );
+        assert!(profile_names(sysfs, &id, Some(rename(1, "ROAD", "DUST")), deadline()).is_err());
+        fs::rename(&path, native.join("old_names")).unwrap();
+        fs::write(&path, "1: DUNE\n3: RACE\n").unwrap();
+        assert!(profile_names(sysfs, &id, Some(rename(1, "DUNE", "DUST")), deadline()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1: DUNE\n3: RACE\n");
     }
 
     #[test]

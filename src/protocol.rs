@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 43;
+pub const VERSION: u32 = 44;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -288,6 +288,7 @@ pub enum Request {
     WheelProfileNames {
         device_id: String,
         connection_epoch: u64,
+        change: Option<crate::devices::wheel::ProfileNameChange>,
     },
     AutomaticReadDevice {
         device_id: String,
@@ -474,7 +475,7 @@ pub enum Response {
     },
     WheelProfileNames {
         device_id: String,
-        names: Vec<crate::devices::wheel::ProfileName>,
+        names: crate::devices::wheel::ProfileNames,
     },
     CameraControls {
         device_id: String,

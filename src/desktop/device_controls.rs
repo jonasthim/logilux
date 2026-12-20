@@ -827,7 +827,9 @@ impl App {
         };
         let ready = self.foreground_idle();
         let read = self.wheel_profile_names.result(&device.id, epoch);
-        let names = read.and_then(|result| result.as_ref().ok());
+        let names = read
+            .and_then(|result| result.as_ref().ok())
+            .map(|result| &result.names);
         let label = |slot: u8| {
             if slot == 0 {
                 "Desktop mode".into()
@@ -898,17 +900,137 @@ impl App {
         let refresh = ui
             .add_enabled(ready, egui::Button::new("Refresh profile names"))
             .clicked();
+        let rename = read
+            .and_then(|result| result.as_ref().ok())
+            .and_then(|reading| {
+                if reading.control.is_none() || reading.names.is_empty() {
+                    self.wheel_profile_name_draft = None;
+                    return None;
+                }
+                egui::CollapsingHeader::new("Rename onboard slot")
+                    .id_salt(("wheel-profile-name", &device.id))
+                    .show(ui, |ui| {
+                        Self::wheel_profile_name_editor(
+                            ui,
+                            &device.id,
+                            epoch,
+                            profile.slot,
+                            ready,
+                            reading,
+                            &mut self.wheel_profile_name_draft,
+                        )
+                    })
+                    .body_returned
+                    .flatten()
+            });
         if let Some(change) = submit {
             self.send(Request::AdjustWheel {
                 device_id: device.id.clone(),
                 change: Adjustment::Profile(change),
             });
+        } else if let Some(change) = rename {
+            self.send(Request::WheelProfileNames {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                change: Some(change),
+            });
         } else if ready && (read.is_none() || refresh) {
             self.send(Request::WheelProfileNames {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
+                change: None,
             });
         }
+    }
+
+    fn wheel_profile_name_editor(
+        ui: &mut egui::Ui,
+        device_id: &str,
+        epoch: u64,
+        active_slot: u8,
+        ready: bool,
+        reading: &crate::devices::wheel::ProfileNames,
+        draft: &mut Option<(String, u64, crate::devices::wheel::ProfileNameChange)>,
+    ) -> Option<crate::devices::wheel::ProfileNameChange> {
+        use crate::devices::wheel::ProfileNameChange;
+        let control = reading.control?;
+        let first = reading
+            .names
+            .iter()
+            .find(|name| name.slot == active_slot)
+            .or_else(|| reading.names.first())?;
+        let selected = draft
+            .as_ref()
+            .filter(|(id, saved_epoch, prior)| {
+                id == device_id && *saved_epoch == epoch && prior.connection == control.connection
+            })
+            .and_then(|(_, _, prior)| reading.names.iter().find(|name| name.slot == prior.slot))
+            .unwrap_or(first);
+        let mut slot = selected.slot;
+        ui.add_enabled_ui(ready, |ui| {
+            egui::ComboBox::from_id_salt(("rename-wheel-slot", device_id))
+                .selected_text(format!("Slot {} · {}", selected.slot, selected.name))
+                .show_ui(ui, |ui| {
+                    for name in &reading.names {
+                        ui.selectable_value(
+                            &mut slot,
+                            name.slot,
+                            format!("Slot {} · {}", name.slot, name.name),
+                        );
+                    }
+                });
+        });
+        let selected = reading.names.iter().find(|name| name.slot == slot)?;
+        if draft.as_ref().is_none_or(|(id, saved_epoch, change)| {
+            id != device_id
+                || *saved_epoch != epoch
+                || change.connection != control.connection
+                || change.slot != slot
+                || change.expected_name != selected.name
+        }) {
+            *draft = Some((
+                device_id.into(),
+                epoch,
+                ProfileNameChange {
+                    connection: control.connection,
+                    slot,
+                    expected_name: selected.name.clone(),
+                    name: selected.name.clone(),
+                },
+            ));
+        }
+        let (_, _, change) = draft.as_mut()?;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("New slot name");
+            ui.add_enabled(
+                ready,
+                egui::TextEdit::singleline(&mut change.name)
+                    .desired_width(160.)
+                    .char_limit(usize::from(control.max_bytes)),
+            );
+        });
+        let normalized = control.normalized(&change.name);
+        ui.label(
+            RichText::new(format!(
+                "Up to {} ASCII characters. Written to the wheel immediately.",
+                control.max_bytes
+            ))
+            .small()
+            .color(MUTED),
+        );
+        if control.uppercase {
+            ui.label(
+                RichText::new("The wheel stores names in uppercase.")
+                    .small()
+                    .color(MUTED),
+            );
+        }
+        let valid_change = normalized
+            .as_ref()
+            .is_some_and(|name| name != &change.expected_name);
+        ui.add_enabled(ready && valid_change, egui::Button::new("Write slot name"))
+            .clicked()
+            .then(|| change.clone())
     }
 
     fn wheel_centering_editor(

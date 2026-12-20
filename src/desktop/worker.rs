@@ -402,6 +402,10 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::PairingStart { .. }
                     | Request::PairingRemove { .. }
                     | Request::AdjustWheel { .. }
+                    | Request::WheelProfileNames {
+                        change: Some(_),
+                        ..
+                    }
                     | Request::ApplyDevice { .. }
                     | Request::SetHostControl { .. }
                     | Request::ArmButtonMacro { .. }

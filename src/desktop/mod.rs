@@ -138,7 +138,8 @@ struct App {
     headset_mic_gain: Option<(String, u64, u8)>,
     wheel_inputs: device_controls::WheelInputs,
     wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
-    wheel_profile_names: device_controls::ConnectionRead<Vec<crate::devices::wheel::ProfileName>>,
+    wheel_profile_names: device_controls::ConnectionRead<crate::devices::wheel::ProfileNames>,
+    wheel_profile_name_draft: Option<(String, u64, crate::devices::wheel::ProfileNameChange)>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
     wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
@@ -680,6 +681,7 @@ impl App {
             if let Some(Request::WheelProfileNames {
                 device_id,
                 connection_epoch,
+                change,
             }) = &request
             {
                 if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
@@ -691,6 +693,21 @@ impl App {
                         Ok(_) => Err("The wheel profile names did not match this device".into()),
                         Err(error) => Err(error.message.clone()),
                     };
+                    if let Some(change) = change {
+                        if let Ok(reading) = &names {
+                            if let Some(name) =
+                                reading.names.iter().find(|name| name.slot == change.slot)
+                            {
+                                self.notice = Some((
+                                    format!("Wheel slot {} is named {}.", name.slot, name.name),
+                                    false,
+                                ));
+                            }
+                        } else if let Err(issue) = &names {
+                            self.wheel_profile_name_draft = None;
+                            self.notice = Some((issue.clone(), true));
+                        }
+                    }
                     self.wheel_profile_names
                         .complete(device_id, *connection_epoch, names);
                 }
