@@ -1,6 +1,7 @@
-//! ALSA kernel control interface for the PRO X 2 USB receiver.
+//! ALSA kernel control interface for USB capture mixers.
 use crate::error::{Error, Result};
-use std::{fs::File, os::fd::AsRawFd};
+use serde::{Deserialize, Serialize};
+use std::{fs::File, os::fd::AsRawFd, ptr};
 
 const MIXER: i32 = 2;
 const BOOLEAN: i32 = 1;
@@ -9,7 +10,7 @@ const READ_WRITE: u32 = 3;
 const INACTIVE_OR_USER: u32 = (1 << 8) | (1 << 29);
 
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ElementId {
     numid: u32,
     interface: i32,
@@ -19,25 +20,33 @@ pub(super) struct ElementId {
     index: u32,
 }
 
-impl ElementId {
-    fn new(name: &[u8]) -> Self {
-        let mut id = Self {
+impl Default for ElementId {
+    fn default() -> Self {
+        Self {
             numid: 0,
-            interface: MIXER,
+            interface: 0,
             device: 0,
             subdevice: 0,
             name: [0; 44],
             index: 0,
-        };
-        id.name[..name.len()].copy_from_slice(name);
-        id
+        }
     }
+}
 
-    fn matches(mut self, query: Self) -> bool {
-        let valid_number = self.numid != 0;
-        self.numid = 0;
-        valid_number && self == query
+impl ElementId {
+    fn name_matches(&self, name: &[u8]) -> bool {
+        self.name.split(|byte| *byte == 0).next() == Some(name)
     }
+}
+
+#[repr(C)]
+struct ElementList {
+    offset: u32,
+    space: u32,
+    used: u32,
+    count: u32,
+    ids: *mut ElementId,
+    reserved: [u8; 50],
 }
 
 #[repr(C)]
@@ -65,16 +74,54 @@ const fn ioctl<T>(number: u8) -> libc::c_ulong {
         | ((b'U' as libc::c_ulong) << 8)
         | number as libc::c_ulong
 }
+const LIST: libc::c_ulong = ioctl::<ElementList>(0x10);
 pub(super) const INFO: libc::c_ulong = ioctl::<ElementInfo>(0x11);
 pub(super) const READ: libc::c_ulong = ioctl::<ElementValue>(0x12);
 pub(super) const WRITE: libc::c_ulong = ioctl::<ElementValue>(0x13);
 
 pub(super) trait Control {
+    fn elements(&self) -> Result<Vec<ElementId>>;
     fn info(&self, data: &mut ElementInfo) -> Result<()>;
     fn value(&self, operation: libc::c_ulong, data: &mut ElementValue) -> Result<()>;
 }
 
 impl Control for File {
+    fn elements(&self) -> Result<Vec<ElementId>> {
+        let mut list = ElementList {
+            offset: 0,
+            space: 0,
+            used: 0,
+            count: 0,
+            ids: ptr::null_mut(),
+            reserved: [0; 50],
+        };
+        let call = |list: &mut ElementList| -> Result<()> {
+            // SAFETY: the C list is writable and its optional ID array is valid
+            // for the number of entries specified by space.
+            if unsafe { libc::ioctl(self.as_raw_fd(), LIST, list) } < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            Ok(())
+        };
+        call(&mut list)?;
+        if list.count > 4096 {
+            return Err(Error::Unavailable("USB mixer has too many controls".into()));
+        }
+        if list.count == 0 {
+            return Ok(Vec::new());
+        }
+        let mut ids = vec![ElementId::default(); list.count as usize];
+        list.space = list.count;
+        list.ids = ids.as_mut_ptr();
+        call(&mut list)?;
+        if list.used as usize != ids.len() || list.used != list.count {
+            return Err(Error::Unavailable(
+                "USB mixer controls changed during discovery".into(),
+            ));
+        }
+        Ok(ids)
+    }
+
     fn info(&self, data: &mut ElementInfo) -> Result<()> {
         // SAFETY: INFO expects a pointer to a writable snd_ctl_elem_info.
         let result = unsafe { libc::ioctl(self.as_raw_fd(), INFO, data) };
@@ -103,30 +150,72 @@ pub(super) enum Kind {
     Switch,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct Reading {
+    numid: u32,
+    count: u8,
+    min: i32,
+    max: i32,
+    step: i32,
+    raw: [i32; 2],
+}
+
+impl Reading {
+    pub fn values(&self) -> &[i32] {
+        &self.raw[..usize::from(self.count).min(self.raw.len())]
+    }
+
+    pub fn percent(self) -> u8 {
+        let span = self.max - self.min;
+        let count = i32::from(self.count);
+        let total: i32 = self.values().iter().map(|value| *value - self.min).sum();
+        ((total * 100 + span * count / 2) / (span * count)) as u8
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Element {
     id: ElementId,
+    count: u8,
     pub min: i32,
     pub max: i32,
     pub step: i32,
 }
 
 impl Element {
-    pub fn query(control: &impl Control, kind: Kind) -> Result<Self> {
-        let (name, expected_type) = match kind {
-            Kind::Gain => (b"Mic Capture Volume".as_slice(), INTEGER),
-            Kind::Switch => (b"Mic Capture Switch".as_slice(), BOOLEAN),
+    pub fn query(control: &impl Control, ids: &[ElementId], kind: Kind) -> Result<Option<Self>> {
+        let (mic, generic, expected_type) = match kind {
+            Kind::Gain => (
+                b"Mic Capture Volume".as_slice(),
+                b"Capture Volume".as_slice(),
+                INTEGER,
+            ),
+            Kind::Switch => (
+                b"Mic Capture Switch".as_slice(),
+                b"Capture Switch".as_slice(),
+                BOOLEAN,
+            ),
         };
-        let request = ElementId::new(name);
+        let mut matching = ids.iter().filter(|id| {
+            id.interface == MIXER && (id.name_matches(mic) || id.name_matches(generic))
+        });
+        let Some(&request) = matching.next() else {
+            return Ok(None);
+        };
+        if matching.next().is_some() {
+            return Err(Error::Unavailable(
+                "USB microphone has ambiguous capture controls".into(),
+            ));
+        }
         // SAFETY: the C structure contains only zero-valid integers and byte arrays.
         let mut info: ElementInfo = unsafe { std::mem::zeroed() };
         info.id = request;
         control.info(&mut info)?;
-        let invalid = || {
-            Error::Unavailable("Receiver microphone control has an unsupported ALSA layout".into())
-        };
-        if !info.id.matches(request)
-            || info.count != 1
+        let invalid =
+            || Error::Unavailable("USB microphone control has an unsupported ALSA layout".into());
+        if request.numid == 0
+            || info.id != request
+            || !matches!(info.count, 1 | 2)
             || info.kind != expected_type
             || info.access & READ_WRITE != READ_WRITE
             || info.access & INACTIVE_OR_USER != 0
@@ -138,8 +227,6 @@ impl Element {
                 let min = i32::try_from(info.range[0]).map_err(|_| invalid())?;
                 let max = i32::try_from(info.range[1]).map_err(|_| invalid())?;
                 let step = i32::try_from(info.range[2]).map_err(|_| invalid())?.max(1);
-                // The receiver exposes a small range of steps. Keep arithmetic bounded
-                // and refuse layouts that do not land on the endpoint.
                 let span = max.checked_sub(min).filter(|n| (1..=65535).contains(n));
                 if span.is_none_or(|span| span % step != 0) || info.range[2] < 0 {
                     return Err(invalid());
@@ -148,34 +235,55 @@ impl Element {
             }
             Kind::Switch => (0, 1, 1),
         };
-        Ok(Self {
+        Ok(Some(Self {
             id: info.id,
+            count: info.count as u8,
             min,
             max,
             step,
-        })
+        }))
     }
 
-    pub fn read(self, control: &impl Control) -> Result<i32> {
+    pub fn read(self, control: &impl Control) -> Result<Reading> {
         let mut data = self.data(0);
         control.value(READ, &mut data)?;
-        let value = i32::try_from(data.values[0]).ok();
-        value
-            .filter(|v| {
-                data.id == self.id
-                    && (self.min..=self.max).contains(v)
-                    && (v - self.min) % self.step == 0
-            })
-            .ok_or_else(|| {
-                Error::Protocol("Receiver microphone returned an invalid ALSA value".into())
-            })
+        let invalid = || Error::Protocol("USB microphone returned an invalid ALSA value".into());
+        if data.id != self.id {
+            return Err(invalid());
+        }
+        let mut raw = [0; 2];
+        for (target, observed) in raw
+            .iter_mut()
+            .zip(data.values)
+            .take(usize::from(self.count))
+        {
+            *target = i32::try_from(observed)
+                .ok()
+                .filter(|value| {
+                    (self.min..=self.max).contains(value) && (*value - self.min) % self.step == 0
+                })
+                .ok_or_else(invalid)?;
+        }
+        Ok(Reading {
+            numid: self.id.numid,
+            count: self.count,
+            min: self.min,
+            max: self.max,
+            step: self.step,
+            raw,
+        })
     }
 
     pub fn write(self, control: &impl Control, value: i32) -> Result<()> {
         control.value(WRITE, &mut self.data(value))?;
-        if self.read(control)? != value {
+        if self
+            .read(control)?
+            .values()
+            .iter()
+            .any(|observed| *observed != value)
+        {
             return Err(Error::Unavailable(
-                "Receiver microphone readback did not match".into(),
+                "USB microphone readback did not match".into(),
             ));
         }
         Ok(())
@@ -188,7 +296,7 @@ impl Element {
             values: [0; 128],
             reserved: [0; 128],
         };
-        data.values[0] = value.into();
+        data.values[..usize::from(self.count)].fill(value.into());
         data
     }
 }
@@ -204,19 +312,65 @@ mod tests {
 
     #[derive(Default)]
     struct Mixer {
-        gain: Cell<libc::c_long>,
-        capture_on: Cell<libc::c_long>,
-        writes: RefCell<Vec<(u32, libc::c_long)>>,
+        gain: Cell<[libc::c_long; 2]>,
+        capture_on: Cell<[libc::c_long; 2]>,
+        writes: RefCell<Vec<(u32, [libc::c_long; 2])>>,
         ignore_write: Cell<bool>,
         unsupported_gain: Cell<bool>,
+        stereo: Cell<bool>,
+        no_gain: Cell<bool>,
+        no_switch: Cell<bool>,
+        ambiguous: Cell<bool>,
+        generic: Cell<bool>,
+    }
+
+    fn element_id(name: &[u8], numid: u32) -> ElementId {
+        let mut id = ElementId {
+            numid,
+            interface: MIXER,
+            ..Default::default()
+        };
+        id.name[..name.len()].copy_from_slice(name);
+        id
     }
 
     impl Control for Mixer {
+        fn elements(&self) -> Result<Vec<ElementId>> {
+            let mut ids = Vec::new();
+            if !self.no_gain.get() {
+                ids.push(element_id(
+                    if self.generic.get() {
+                        b"Capture Volume"
+                    } else {
+                        b"Mic Capture Volume"
+                    },
+                    6,
+                ));
+            }
+            if !self.no_switch.get() {
+                ids.push(element_id(
+                    if self.generic.get() {
+                        b"Capture Switch"
+                    } else {
+                        b"Mic Capture Switch"
+                    },
+                    5,
+                ));
+            }
+            if self.ambiguous.get() {
+                let mut duplicate = element_id(b"Mic Capture Volume", 7);
+                duplicate.index = 1;
+                ids.push(duplicate);
+            }
+            Ok(ids)
+        }
+
         fn info(&self, data: &mut ElementInfo) -> Result<()> {
-            let gain = data.id == ElementId::new(b"Mic Capture Volume");
-            assert!(gain || data.id == ElementId::new(b"Mic Capture Switch"));
-            data.id.numid = if gain { 6 } else { 5 };
+            let gain = data.id.numid == 6;
+            assert!(gain || data.id.numid == 5);
             data.count = if gain && self.unsupported_gain.get() {
+                3
+            } else if self.stereo.get() {
                 2
             } else {
                 1
@@ -234,13 +388,12 @@ mod tests {
                 _ => panic!("unexpected mixer control"),
             };
             match operation {
-                READ => data.values[0] = current.get(),
+                READ => data.values[..2].copy_from_slice(&current.get()),
                 WRITE => {
-                    self.writes
-                        .borrow_mut()
-                        .push((data.id.numid, data.values[0]));
+                    let written = [data.values[0], data.values[1]];
+                    self.writes.borrow_mut().push((data.id.numid, written));
                     if !self.ignore_write.get() {
-                        current.set(data.values[0]);
+                        current.set(written);
                     }
                 }
                 _ => panic!("unexpected ioctl"),
@@ -270,6 +423,9 @@ mod tests {
             observed,
             serde_json::json!({
                 "id": size_of::<ElementId>(),
+                "list": size_of::<ElementList>(),
+                "list_pointer_offset": offset_of!(ElementList, ids),
+                "list_ioctl": LIST,
                 "info": size_of::<ElementInfo>(),
                 "value": size_of::<ElementValue>(),
                 "range_offset": offset_of!(ElementInfo, range),
@@ -285,26 +441,26 @@ mod tests {
     fn explicit_gain_and_mute_target_distinct_receiver_elements() {
         use crate::headset_mic::{Change, transaction};
         let mixer = Mixer::default();
-        mixer.gain.set(74);
-        mixer.capture_on.set(1);
+        mixer.gain.set([74, 0]);
+        mixer.capture_on.set([1, 0]);
         let identity = [2, 4, 6];
         let before = transaction(&mixer, identity, None, || true).unwrap();
-        assert_eq!((before.gain, before.muted), (100, false));
+        assert_eq!((before.gain, before.muted), (Some(100), Some(false)));
         assert!(mixer.writes.borrow().is_empty());
         let gain =
             transaction(&mixer, identity, Some((before, Change::Gain(51))), || true).unwrap();
-        assert_eq!((gain.gain, gain.muted), (51, false));
+        assert_eq!((gain.gain, gain.muted), (Some(51), Some(false)));
         let muted =
             transaction(&mixer, identity, Some((gain, Change::Mute(true))), || true).unwrap();
-        assert_eq!((muted.gain, muted.muted), (51, true));
-        assert_eq!(*mixer.writes.borrow(), [(6, 38), (5, 0)]);
+        assert_eq!((muted.gain, muted.muted), (Some(51), Some(true)));
+        assert_eq!(*mixer.writes.borrow(), [(6, [38, 0]), (5, [0, 0])]);
     }
 
     #[test]
     fn stale_values_wrong_connection_and_unsupported_layout_never_write() {
         use crate::headset_mic::{Change, transaction};
         let mixer = Mixer::default();
-        mixer.gain.set(74);
+        mixer.gain.set([74, 0]);
         let identity = [2, 4, 6];
         let before = transaction(&mixer, identity, None, || true).unwrap();
         let change = Some((before, Change::Gain(80)));
@@ -318,11 +474,74 @@ mod tests {
             })
             .is_err()
         );
-        mixer.gain.set(73);
+        mixer.gain.set([73, 0]);
         assert!(transaction(&mixer, identity, change, || true).is_err());
-        mixer.gain.set(74);
+        mixer.gain.set([74, 0]);
         mixer.unsupported_gain.set(true);
         assert!(transaction(&mixer, identity, change, || true).is_err());
+        assert!(mixer.writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn stereo_gain_and_partial_mute_are_read_and_updated_per_channel() {
+        use crate::headset_mic::{Change, transaction};
+        let mixer = Mixer::default();
+        mixer.stereo.set(true);
+        mixer.generic.set(true);
+        mixer.gain.set([37, 74]);
+        mixer.capture_on.set([0, 1]);
+        let identity = [2, 4, 6];
+        let initial = transaction(&mixer, identity, None, || true).unwrap();
+        assert_eq!(
+            (initial.gain, initial.muted, initial.partly_muted),
+            (Some(75), Some(false), true)
+        );
+        mixer.gain.set([74, 37]);
+        assert!(transaction(&mixer, identity, Some((initial, Change::Gain(50))), || true).is_err());
+        mixer.gain.set([37, 74]);
+        let gain =
+            transaction(&mixer, identity, Some((initial, Change::Gain(50))), || true).unwrap();
+        assert_eq!(gain.gain, Some(50));
+        assert!(gain.partly_muted);
+        let muted =
+            transaction(&mixer, identity, Some((gain, Change::Mute(true))), || true).unwrap();
+        assert_eq!((muted.muted, muted.partly_muted), (Some(true), false));
+        assert_eq!(*mixer.writes.borrow(), [(6, [37, 37]), (5, [0, 0])]);
+    }
+
+    #[test]
+    fn independent_controls_are_exposed_and_ambiguous_layouts_are_refused() {
+        use crate::headset_mic::{Change, transaction};
+        let mixer = Mixer::default();
+        let identity = [2, 4, 6];
+        mixer.no_switch.set(true);
+        let gain_only = transaction(&mixer, identity, None, || true).unwrap();
+        assert_eq!((gain_only.gain, gain_only.muted), (Some(0), None));
+        assert!(
+            transaction(
+                &mixer,
+                identity,
+                Some((gain_only, Change::Mute(true))),
+                || true
+            )
+            .is_err()
+        );
+        mixer.no_switch.set(false);
+        mixer.no_gain.set(true);
+        let mute_only = transaction(&mixer, identity, None, || true).unwrap();
+        assert_eq!((mute_only.gain, mute_only.muted), (None, Some(true)));
+        assert!(
+            transaction(
+                &mixer,
+                identity,
+                Some((mute_only, Change::Gain(50))),
+                || true
+            )
+            .is_err()
+        );
+        mixer.no_gain.set(false);
+        mixer.ambiguous.set(true);
+        assert!(transaction(&mixer, identity, None, || true).is_err());
         assert!(mixer.writes.borrow().is_empty());
     }
 
@@ -330,7 +549,7 @@ mod tests {
     fn a_rejected_readback_reports_failure_and_does_not_repeat_the_write() {
         use crate::headset_mic::{Change, transaction};
         let mixer = Mixer::default();
-        mixer.gain.set(74);
+        mixer.gain.set([74, 0]);
         let identity = [2, 4, 6];
         let before = transaction(&mixer, identity, None, || true).unwrap();
         mixer.ignore_write.set(true);
@@ -341,6 +560,6 @@ mod tests {
                 .to_string()
                 .contains("readback did not match")
         );
-        assert_eq!(*mixer.writes.borrow(), [(6, 37)]);
+        assert_eq!(*mixer.writes.borrow(), [(6, [37, 0])]);
     }
 }

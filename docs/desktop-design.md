@@ -280,13 +280,18 @@ a read and an offline result from **Refresh headset** after retries have stopped
 A successful read restores the controls and dismisses the status. The receiver's own microphone settings remain
 available under **Microphone** when Linux exposes them. [Device page during an automatic retry](images/headset-automatic-retry/device-offline.png).
 
-The PRO X 2 **Microphone** page shows the receiver's current input gain and
-mute status alongside voice processing. **Apply input gain** sends the selected
-level. **Mute input** and **Unmute input** apply to the receiver. A click
-can queue behind a background device read. A failure clears the
-displayed readback and offers a refresh. A reconnect invalidates readings
-and queued edits for the previous connection. The screenshot uses a synthetic
-receiver and profile. [Receiver microphone](images/headset-microphone-mixer/receiver-microphone.png)
+The **Microphone** page shows hardware input gain and capture mute when a
+unique USB capture mixer exposes the corresponding controls. The PRO X 2 uses
+**Receiver microphone**; other supported devices use **USB microphone levels**.
+**Apply input gain** sends the selected level to all exposed mono or stereo
+channels. **Mute input** and **Unmute input** update capture switches. A mixed
+stereo mute reads **Input partly muted**. An unavailable gain or mute control
+has its own status. A click can queue behind a background device read. A
+failure clears the displayed readback and offers a refresh. Reconnects and
+device switches cannot transfer readings or pending gain edits to another
+microphone. [Synthetic receiver microphone](images/headset-microphone-mixer/receiver-microphone.png) ·
+[Synthetic Yeti stereo levels](images/usb-microphone-levels/yeti-stereo-levels.png) ·
+[Synthetic G FITS gain-only controls](images/usb-microphone-levels/g-fits-gain-only.png).
 
 The microphone picker shows the input associated with the selected USB
 device when there is exactly one compatible source. It prompts for a choice

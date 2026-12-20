@@ -42,7 +42,11 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-receiver_mic={'connection':[7,42,29710],'raw_gain':74,'gain':100,'muted':False}
+def mixer_reading(numid,count,maximum,raw):
+ return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
+receiver_mic={'connection':[7,42,29710],'gain_raw':mixer_reading(6,1,74,[74,0]),'switch_raw':mixer_reading(5,1,1,[1,0]),'gain':100,'muted':False,'partly_muted':False}
+usb_mic_levels={headset['id']:receiver_mic}
+
 controls=json.loads((root/'tests/fixtures/ui-camera.json').read_text())
 if os.environ.get('QA_CAMERA_PROCESSING')=='1':
  camera['name']='Camera fixture'
@@ -140,7 +144,7 @@ if os.environ.get('QA_MODE')=='shared_usb_identity':
  uncertain=dict(device('046d:c272','UNKNOWN','Test Controller'),
   model_id='',capabilities=[],status='Shared USB ID; exact model unconfirmed')
  snapshot.update(devices=[uncertain,confirmed])
-if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope', 'audio_overview'):
+if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope', 'audio_overview', 'usb_mic_levels'):
  yeti=dict(device('b58e:9e84','MICROPHONE','Yeti'),hid_path=None,status='USB audio device detected through ALSA')
  profile['devices'][yeti['id']]=copy.deepcopy(settings)
  usb_sources=[
@@ -153,6 +157,11 @@ if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope
   snapshot['audio_sources'].extend(usb_sources)
  else:
   snapshot.update(devices=[yeti,camera],audio_sources=usb_sources)
+if os.environ.get('QA_MODE')=='usb_mic_levels':
+ fits=dict(device('046d:0a7b','EARBUDS','G FITS'),hid_path=None,status='USB audio device detected through ALSA')
+ profile['devices'][fits['id']]=copy.deepcopy(settings)
+ snapshot['devices'].append(fits)
+ snapshot['audio_sources'].append({'name':'qa_fits_input','description':'G FITS input','monitor':False,'processed':False,'target':'qa_fits_input','serial':53,'association':{'device_id':fits['id'],'serial':53}})
 if os.environ.get('QA_MODE')=='audio_overview':
  speaker=dict(device('046d:0a78','SPEAKER','G560'),hid_path=None,status='USB audio device detected through ALSA')
  profile['devices'][speaker['id']]=copy.deepcopy(settings)
@@ -443,16 +452,30 @@ def serve():
       wheel['pedal_mode']=change['mode']
      result={'WheelSettings':{'device_id':target['device_id'],'settings':wheel}}
     elif op=='HeadsetMic':
-     target=req['request']['data'];assert target['device_id']==headset['id'] and target['connection_epoch']>0
+     target=req['request']['data'];assert target['connection_epoch']>0
+     owner=next(device for device in snapshot['devices'] if device['id']==target['device_id'])
+     assert owner['kind'] in ('MICROPHONE','HEADSET','EARBUDS')
+     state=usb_mic_levels.get(owner['id'])
+     if state is None:
+      if owner['kind']=='EARBUDS':
+       state={'connection':[7,44,29712],'gain_raw':mixer_reading(6,1,74,[37,0]),'switch_raw':None,'gain':50,'muted':None,'partly_muted':False}
+      else:
+       state={'connection':[7,43,29711],'gain_raw':mixer_reading(6,2,74,[37,74]),'switch_raw':mixer_reading(5,2,1,[0,1]),'gain':75,'muted':False,'partly_muted':True}
+      usb_mic_levels[owner['id']]=state
      if target['change'] is not None:
-      expected, change=target['change'];assert expected==receiver_mic
-      if 'Mute' in change:receiver_mic['muted']=change['Mute']
+      expected, change=target['change'];assert expected==state
+      if 'Mute' in change:
+       switch=state['switch_raw'];assert switch is not None
+       muted=change['Mute'];switch['raw']=[int(not muted)]*switch['count']+[0]*(2-switch['count'])
+       state.update(muted=muted,partly_muted=False)
       elif 'Gain' in change:
        gain=change['Gain'];assert 0<=gain<=100
+       control=state['gain_raw'];assert control is not None
        raw=(gain*74+50)//100
-       receiver_mic.update(raw_gain=raw,gain=(raw*100+37)//74)
-      else:raise RuntimeError('Unknown receiver microphone change')
-     result={'HeadsetMic':{'device_id':headset['id'],'state':receiver_mic}}
+       control['raw']=[raw]*control['count']+[0]*(2-control['count'])
+       state.update(gain=(raw*100+37)//74)
+      else:raise RuntimeError('Unknown USB microphone change')
+     result={'HeadsetMic':{'device_id':owner['id'],'state':state}}
     elif op=='CameraEditing':
      edit=req['request']['data'];assert uuid.UUID(edit['session'])
      camera_editing=edit['devices'];assert set(camera_editing)<={camera['id']}
@@ -747,7 +770,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','audio_overview':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','audio_overview':'3 devices detected','usb_mic_levels':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  saved_text_targets={}
@@ -1084,8 +1107,11 @@ try:
    assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected actions and checksum'
    continue
   if action=='assert_headset_microphone':
-   assert all(receiver_mic[key]==value for key,value in command.get('values',{}).items()),receiver_mic
-   if 'gain_max' in command:assert receiver_mic['gain']<=command['gain_max'],receiver_mic
+   observed=usb_mic_levels[command.get('device_id',headset['id'])]
+   assert all(observed[key]==value for key,value in command.get('values',{}).items()),observed
+   if 'gain_max' in command:assert observed['gain']<=command['gain_max'],observed
+   if 'gain_min' in command:assert observed['gain']>=command['gain_min'],observed
+   if 'raw_gain' in command:assert observed['gain_raw']['raw']==command['raw_gain'],observed
    continue
   if action=='assert_clipboard_report':
    raw=clipboard_text();data=json.loads(raw);assert data['application']['name']=='Logilux';assert data['inventory']['profiles']==len(snapshot['profiles'])

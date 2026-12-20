@@ -169,6 +169,18 @@ impl Connections {
             && card.supports(direction)
             && super::sound::Card::read(sysfs, number).as_ref() == Some(card)
     }
+    pub(crate) fn owns_capture_mixer(
+        &self,
+        sysfs: &Path,
+        device: &Device,
+        usb: &Path,
+        number: u32,
+    ) -> bool {
+        self.owns_audio(sysfs, device, usb, number, super::sound::Direction::Capture)
+            && super::sound::Card::read(sysfs, number)
+                .is_some_and(|card| card.usb_path() == usb && card.has_single_capture())
+    }
+
     pub(crate) fn owns_usb(&self, sysfs: &Path, device: &Device, usb: &Path) -> bool {
         self.current_hid(sysfs, device)
             .is_some_and(|hid| hid.usb_path() == Some(usb))

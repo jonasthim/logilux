@@ -1,3 +1,16 @@
+## Extend USB microphone gain and capture mute
+
+The existing Linux mixer adapter now accepts uniquely associated catalogue
+USB microphone, earbud and headset capture cards. It reads mono or stereo
+control IDs and values, supports independent gain and mute availability, and
+rechecks the connection, range and individual channel values for an edit.
+Protocol 36 carries the full observed mixer state. Twelve generated desktop
+flows passed on X11 and Wayland, including independent Yeti and G FITS
+fixtures and the existing receiver workflow. The physical PRO X 2 read agreed
+with ALSA; no writes or capture were requested. Physical acceptance of other
+models remains open.
+[USB mixer verification](research/2026-12-20-usb-microphone-levels.md).
+
 ## Correct standalone audio navigation and Overview click targets
 
 The generated Yeti Overview showed headset controls and its corrected voice

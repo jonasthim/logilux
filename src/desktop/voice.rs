@@ -350,7 +350,7 @@ impl App {
             return;
         };
         let connected = self.connected && !self.topology_pending;
-        // A scheduled inventory read does not change receiver mixer settings.
+        // A scheduled inventory read does not change USB mixer settings.
         // The worker still validates the connection before a queued adjustment.
         let ready = connected && self.foreground_idle();
         let state = self
@@ -363,7 +363,14 @@ impl App {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                ui.label(title("Receiver microphone", 14.));
+                ui.label(title(
+                    if device.has_pro_x2_hid() {
+                        "Receiver microphone"
+                    } else {
+                        "USB microphone levels"
+                    },
+                    14.,
+                ));
                 refresh |= ui
                     .add_enabled(ready, egui::Button::new("Refresh microphone levels"))
                     .clicked();
@@ -371,42 +378,55 @@ impl App {
             match state {
                 Some(Ok(levels)) => {
                     ui.add_enabled_ui(ready, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label("Input gain");
-                            let mut gain = self.headset_mic_gain.unwrap_or(levels.gain);
-                            if widgets::value_slider(ui, &mut gain, 0..=100, "%", false) {
-                                self.headset_mic_gain = Some(gain);
-                            }
-                            if ui
-                                .add_enabled(
-                                    gain != levels.gain,
-                                    egui::Button::new("Apply input gain"),
-                                )
-                                .clicked()
-                            {
-                                change = Some((levels, Change::Gain(gain)));
-                            }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(if levels.muted {
-                                "Input muted"
-                            } else {
-                                "Input on"
+                        if let Some(current_gain) = levels.gain {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Input gain");
+                                let mut gain = self
+                                    .headset_mic_gain
+                                    .as_ref()
+                                    .filter(|(id, generation, _)| {
+                                        id == &device.id && *generation == epoch
+                                    })
+                                    .map(|(_, _, gain)| *gain)
+                                    .unwrap_or(current_gain);
+                                if widgets::value_slider(ui, &mut gain, 0..=100, "%", false) {
+                                    self.headset_mic_gain = Some((device.id.clone(), epoch, gain));
+                                }
+                                if ui
+                                    .add_enabled(
+                                        gain != current_gain,
+                                        egui::Button::new("Apply input gain"),
+                                    )
+                                    .clicked()
+                                {
+                                    change = Some((levels, Change::Gain(gain)));
+                                }
                             });
-                            if ui
-                                .button(if levels.muted {
-                                    "Unmute input"
+                        } else {
+                            ui.label("Hardware input gain unavailable");
+                        }
+                        if let Some(muted) = levels.muted {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(if levels.partly_muted {
+                                    "Input partly muted"
+                                } else if muted {
+                                    "Input muted"
                                 } else {
-                                    "Mute input"
-                                })
-                                .clicked()
-                            {
-                                change = Some((levels, Change::Mute(!levels.muted)));
-                            }
-                        });
+                                    "Input on"
+                                });
+                                if ui
+                                    .button(if muted { "Unmute input" } else { "Mute input" })
+                                    .clicked()
+                                {
+                                    change = Some((levels, Change::Mute(!muted)));
+                                }
+                            });
+                        } else {
+                            ui.label("Hardware capture mute unavailable");
+                        }
                     });
                     ui.label(
-                        RichText::new("Changes affect apps using this receiver.")
+                        RichText::new("Changes affect apps using this USB microphone.")
                             .small()
                             .color(MUTED),
                     );
@@ -415,7 +435,7 @@ impl App {
                     ui.colored_label(CAUTION, issue);
                 }
                 None => {
-                    ui.label("Waiting for receiver microphone levels…");
+                    ui.label("Waiting for USB microphone levels…");
                 }
             }
         });
