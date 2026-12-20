@@ -9,8 +9,9 @@ percentage gain, alias preference, unsupported and ambiguous interfaces,
 replaced attributes and the service response. Both native backends completed
 42 commands with four tuning requests, zero profile saves or physical writes,
 and preserved the separate damping draft through a queued Apply. Existing
-range, pedal and centering fixtures passed on both backends. Physical acceptance
-remains open.
+range, pedal and centering fixtures passed on both backends. The final
+workspace passed 1,192 tests (71 ignored), formatting and Clippy. Physical
+acceptance remains open.
 [Wheel tuning verification](research/2026-12-20-wheel-tuning.md).
 
 ## Follow application profiles on compatible Litra lights
