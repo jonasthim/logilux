@@ -893,7 +893,17 @@ impl App {
                                 "Driver confirmed centering spring strength".into()
                             }
                             Adjustment::Tuning(change) => {
-                                format!("Driver confirmed {}", change.kind.label().to_lowercase())
+                                if let Some(slot) = change.expected_slot {
+                                    format!(
+                                        "Selected slot {slot}. Driver accepted {}",
+                                        change.kind.label().to_lowercase()
+                                    )
+                                } else {
+                                    format!(
+                                        "Driver confirmed {}",
+                                        change.kind.label().to_lowercase()
+                                    )
+                                }
                             }
                         };
                         self.notice = Some((format!("{confirmation} on {}.", device.name), false));

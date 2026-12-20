@@ -138,3 +138,42 @@ input fixtures completed on X11 and Wayland, with 122 commands and 110 requests
 across six successful runs. Each rename fixture confirmed one explicit name
 write without changing the active mode. The temporary state was removed.
 Physical wheel verification and onboard tuning values remain open.
+
+
+## Onboard brake force
+
+The pinned direct-drive driver exposes `wheel_brake_force` as a 0–100% load-cell
+threshold. The setter is accepted only in onboard mode. Its show function
+returns the last cached value even in desktop mode. The compatibility firmware
+for product IDs `046d:c268` and `046d:c272` rejects the setter after the mode
+check. Logilux exposes this control on an identified native RS50 only.
+[Driver brake force API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_brake_force) ·
+[Driver implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
+
+The native editor identifies the driver-reported onboard slot. The driver
+can publish a new cached slot before its asynchronous settings refresh
+completes, and the refresh can fail. The guarded plan includes the exact
+attribute identity, reported slot and reported value, which is not guaranteed
+to reflect the latest stored threshold. A change to that observation invalidates
+the draft. Every explicit Apply first sends the synchronous driver slot-selection
+command for the shown slot, then sends one absolute setting value. Both operations
+are guarded by the observed driver connection; the service checks the reported
+slot and value after the write. In desktop mode the last reported threshold is visible
+with a prompt to select an onboard slot before editing. The driver has no atomic slot-indexed setting setter and its show functions
+use cached values. A simultaneous hardware-menu slot change can redirect a
+write without an immediately visible cache change. The UI explains the cached
+values and explicit selection, and the receipt reports selection and driver acceptance. Firmware persistence
+remains unverified. Refresh before retrying an uncertain operation. Physical pedal-force measurements and persistence remain
+open.
+
+Generated sysfs tests cover native and compatibility models, desktop and
+inconsistent modes, distinct slots with equal values, a slot change before the
+write, invalid ranges, replaced attributes and matching readback. The workspace
+passed 1,214 tests (71 ignored), formatting and Clippy. The brake force,
+slot selection, force-feedback tuning and filter workflows completed on both
+X11 and Wayland. Eight runs processed 248 commands and 98 service requests
+without errors, physical writes or retained fixture state. Both brake force
+flows confirmed the selected slot, verified a 75% threshold, returned to
+desktop mode and confirmed read-only cached state.
+
+![Synthetic brake force editor](../images/wheel-brake-force/wheel-brake-force.png)
