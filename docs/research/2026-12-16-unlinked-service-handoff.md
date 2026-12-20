@@ -42,6 +42,21 @@ macro and left the old process running. After explicit macro cancellation,
 it replaced the service and returned the same profile. Both boots ran
 without network access or physical devices.
 
+## Packed AppImage after actual Arch package removal
+
+A disposable Arch container built the AUR recipe from the 0.66.0 package
+preview. The recipe, portable archive and AppImage matched the preview
+checksums. While the native package was installed, the AppImage reused its
+same-version daemon. After `pacman -R` removed the executable, service file
+and device policy, the packed AppImage in extraction mode replaced the idle
+daemon as the same ordinary account. It kept the complete generated profile
+and released its socket on Stop. The same test with the public 0.64.0
+package and AppImage reproduced reuse of the unlinked native daemon.
+
+The Arch release workflow now runs both sides of this handoff around its
+actual package removal. The private container has no running systemd user
+manager. The separate booted CachyOS check covers that manager.
+
 ## Fedora package verification for the handoff change
 
 The handoff pull request's hosted Fedora job was still downloading the
