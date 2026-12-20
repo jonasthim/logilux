@@ -3781,9 +3781,14 @@ mod tests {
         let mut definition = crate::model::MacroDefinition::new("Repeat");
         definition.steps = vec![crate::model::MacroStep::Delay(100)];
         service.store.save_macro(&definition).unwrap();
-        service
-            .profile_script
-            .replace(Some((uuid::Uuid::new_v4(), "")));
+        service.profile_script.replace(Some((
+            uuid::Uuid::new_v4(),
+            &crate::model::ProfileScript {
+                source: String::new(),
+                enabled: true,
+                gaming_keyboard: None,
+            },
+        )));
         assert!(service.play_named_script_macro("repeat").is_err());
         for _ in 0..9 {
             service.play_named_script_macro("Repeat").unwrap();
