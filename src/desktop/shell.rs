@@ -18,6 +18,7 @@ impl App {
             tx: tx.into(),
             rx,
             pending: 0,
+            snapshot_pending: 0,
             connected: false,
             upgrade: None,
             notice: None,
