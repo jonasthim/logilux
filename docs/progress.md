@@ -1,3 +1,17 @@
+## Direct-drive force feedback filter
+
+The wheel Device page adds the driver's 1–15 force feedback filter level and
+an independent automatic filter toggle on the native RS50 path. Both use the
+existing connection-bound adjustment worker and verify the corresponding driver
+readback. The level remains editable while automatic mode is enabled because
+the driver preserves the automatic flag during an explicit level change.
+Compatibility firmware exposes only the level. Generated sysfs tests cover
+invalid values, independent edits, model scoping and desktop-mode restrictions.
+Both native backends completed 37 commands and four tuning requests with zero
+physical writes. The workspace passed 1,193 tests (71 ignored), formatting
+and Clippy.
+[Filter verification](research/2026-12-20-wheel-tuning.md#force-feedback-filter).
+
 ## Driver-advertised wheel tuning controls
 
 Compatible wheel drivers expose force feedback strength, damping, TRUEFORCE and

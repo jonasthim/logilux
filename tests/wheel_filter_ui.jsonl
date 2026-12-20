@@ -1,0 +1,37 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
+{"action":"assert_text","contains":["Automatic filter: Off","Force feedback filter: 7","Apply force feedback filter"]}
+{"action":"click_text","text":"Apply force feedback filter","offset":[-123,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"11"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"locate_text","text":"Apply force feedback filter"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-wheel-read-camera"}
+{"action":"connect_fixture_camera","id":"qa-wheel-read-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-wheel-read-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"release"}
+{"action":"assert_text","contains":["Force feedback filter: 11","Automatic filter: Off","Driver confirmed force feedback filter on RS50 DRIVE"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply automatic filter","offset":[-119,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Apply automatic filter","hold_before_release":0.1}
+{"action":"assert_text","contains":["filter: On","Force feedback filter: 11","Driver confirmed automatic filter on RS50 DRIVE"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply force feedback filter","offset":[-123,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"15"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply force feedback filter","hold_before_release":0.1}
+{"action":"assert_text","contains":["Force feedback filter: 15","filter: On"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-filter.png"}
+{"action":"click_text","text":"Apply automatic filter","offset":[-119,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Apply automatic filter","hold_before_release":0.1}
+{"action":"assert_text","contains":["Automatic filter: Off","Force feedback filter: 15"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":4,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"route","query":"pro racing wheel device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
+{"action":"assert_text","contains":["Force feedback filter: 11","Apply force feedback filter"],"absent":["Automatic filter:","Apply automatic filter"]}
+{"action":"capture","path":"wheel-filter-compat.png"}
+{"action":"quit"}

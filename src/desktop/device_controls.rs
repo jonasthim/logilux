@@ -898,8 +898,13 @@ impl App {
         kind: crate::devices::wheel::TuningKind,
         control: crate::devices::wheel::TuningControl,
     ) {
-        use crate::devices::wheel::{Adjustment, TuningChange};
-        let current = format!("{}: {}%", kind.label(), control.percent(control.value));
+        use crate::devices::wheel::{Adjustment, TuningChange, TuningKind};
+        let current_value = match kind {
+            TuningKind::FilterLevel => control.value.to_string(),
+            TuningKind::FilterAutomatic => if control.value == 1 { "On" } else { "Off" }.into(),
+            _ => format!("{}%", control.percent(control.value)),
+        };
+        let current = format!("{}: {current_value}", kind.label());
         let Some(connection) = control.connection else {
             self.wheel_tuning_drafts.remove(&kind);
             ui.horizontal_wrapped(|ui| {
@@ -942,7 +947,6 @@ impl App {
             );
         }
         let change = &mut draft.1;
-        let mut percent = control.percent(change.value);
         let submit = ui
             .horizontal_wrapped(|ui| {
                 ui.add_sized(
@@ -950,16 +954,36 @@ impl App {
                     egui::Label::new(&current).halign(egui::Align::Min),
                 );
                 ui.label("New");
-                if ui
-                    .add_enabled(
-                        ready,
-                        egui::DragValue::new(&mut percent)
-                            .range(0..=100)
-                            .suffix("%"),
-                    )
-                    .changed()
-                {
-                    change.value = control.value_for_percent(percent);
+                match kind {
+                    TuningKind::FilterAutomatic => {
+                        let mut enabled = change.value == 1;
+                        if ui
+                            .add_enabled(ready, egui::Checkbox::new(&mut enabled, "Automatic"))
+                            .changed()
+                        {
+                            change.value = u16::from(enabled);
+                        }
+                    }
+                    TuningKind::FilterLevel => {
+                        ui.add_enabled(
+                            ready,
+                            egui::DragValue::new(&mut change.value).range(1..=15),
+                        );
+                    }
+                    _ => {
+                        let mut percent = control.percent(change.value);
+                        if ui
+                            .add_enabled(
+                                ready,
+                                egui::DragValue::new(&mut percent)
+                                    .range(0..=100)
+                                    .suffix("%"),
+                            )
+                            .changed()
+                        {
+                            change.value = control.value_for_percent(percent);
+                        }
+                    }
                 }
                 ui.add_enabled(
                     ready && change.value != control.value,
