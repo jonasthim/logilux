@@ -225,7 +225,7 @@ def stage_hidpp_kwin(root, shell_protocol):
 def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
                     weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary,
                     hidpp_macro_service, hidpp_profile_x11, hidpp_profile_kwin,
-                    onboard_shift_write_binary, portal_test_binary, profile_lua_input):
+                    onboard_shift_write_binary, portal_test_binary, profile_lua_input, profile_gaming_keys):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -255,7 +255,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         for extension in stdlib.glob(f'lib-dynload/{name}.*.so'):
             shutil.copy2(extension, dynamic / extension.name)
             extensions.append(extension)
-    if profile_lua_input:
+    if profile_lua_input or profile_gaming_keys:
         shutil.copy2(FIXTURES / 'profile_lua_input_guest.py', root / 'profile_lua_input_guest.py')
     desktop = stage_xorg(root, xorg_modules) if xorg_modules else []
     if weston_runtime:
@@ -276,6 +276,12 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         shutil.copy2(onboard_shift_write_binary, probe)
         probe.chmod(0o755)
         desktop.append(onboard_shift_write_binary)
+    elif profile_gaming_keys:
+        modules = ['hid_generic', 'uhid', 'evdev', 'uinput']
+        shutil.copy2(FIXTURES / 'profile_gaming_keys_guest.py', root / 'profile_gaming_keys_guest.py')
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+                        FIXTURES / 'profile_gaming_keys_fixture.c',
+                        '-o', root / 'usr/bin/profile-gaming-keys-fixture'], check=True)
     elif hidpp_assignment_read:
         modules = ['hid_generic', 'uhid']
         if hidpp_macro_service:
@@ -336,6 +342,8 @@ def main():
                          help='Verify Wayland discovery and delivery using Weston installed under this directory')
     mode.add_argument('--profile-lua-input', action='store_true',
                       help='Verify profile-script keyboard and pointer output using the guest evdev devices')
+    mode.add_argument('--profile-gaming-keys', action='store_true',
+                      help='Verify saved-profile G/M callbacks and routing cleanup through emulated HID++')
     mode.add_argument('--hidpp-assignment-read', action='store_true',
                       help='Verify assignment reads and an independent event reader through guest hidraw')
     mode.add_argument('--onboard-shift-write-binary', type=Path,
@@ -393,7 +401,7 @@ def main():
                                          args.hidpp_events_binary, args.hidpp_macro_service,
                                          args.hidpp_profile_x11, args.hidpp_profile_kwin,
                                          args.onboard_shift_write_binary, args.hidpp_text_portal_test,
-                                         args.profile_lua_input)
+                                         args.profile_lua_input, args.profile_gaming_keys)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'

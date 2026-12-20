@@ -1,21 +1,28 @@
 //! HID++ gaming-key reports from explicitly selected keyboards.
 use super::{
+    Connections, Device, HidConnection,
+    assignment_controls::{original_button_interface_present, verify_before_write},
     hidpp::{Feature, Hidpp, malformed},
+    registry,
     transport::Transport,
 };
 use crate::error::{Error, Result};
-use std::time::{Duration, Instant};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const GKEY: u16 = 0x8010;
 const MKEYS: u16 = 0x8020;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum GamingKey {
     G(u8),
     M(u8),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct GamingKeyEvent {
     pub key: GamingKey,
     pub pressed: bool,
@@ -53,10 +60,18 @@ impl<T: Transport> Hidpp<T> {
     /// documented query for the preceding routing state, so callers must own
     /// the opt-in and cleanup. An acknowledgement alone does not prove that
     /// actual button notifications will be received.
-    pub fn set_gaming_key_diversion(&mut self, enabled: bool) -> Result<()> {
+    fn set_gaming_key_diversion(
+        &mut self,
+        enabled: bool,
+        mut verify: impl FnMut(&mut Self) -> Result<()>,
+        before_set: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         let feature = self.gaming_key_feature()?;
+        verify(self)?;
+        before_set()?;
+        verify(self)?;
         self.request(feature.index, 2, &[u8::from(enabled)])?;
-        Ok(())
+        verify(self)
     }
 
     /// Discover the exact feature indices, then yield the HID command lock
@@ -85,6 +100,56 @@ impl<T: Transport> Hidpp<T> {
             g_held: 0,
             m_held: 0,
         })
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct GamingKeyDiversion {
+    pub(crate) boot_id: String,
+    pub(crate) device: Device,
+    connection: HidConnection,
+}
+
+impl GamingKeyDiversion {
+    pub(crate) fn prepare(
+        device: &Device,
+        connections: &Connections,
+        boot_id: String,
+    ) -> Result<Self> {
+        let connection = connections.observed_hid(device).ok_or_else(|| {
+            Error::Unavailable("The gaming keyboard connection is unavailable".into())
+        })?;
+        Ok(Self {
+            boot_id,
+            device: device.clone(),
+            connection: connection.clone(),
+        })
+    }
+
+    pub(crate) fn original_interface_present(&self, sysfs: &Path) -> Result<bool> {
+        original_button_interface_present(sysfs, &self.device, &self.connection)
+    }
+
+    pub(crate) fn set(
+        &self,
+        sysfs: &Path,
+        connections: &Connections,
+        enabled: bool,
+        deadline: Instant,
+        before_set: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        if connections.observed_hid(&self.device) != Some(&self.connection) {
+            return Err(Error::HidDeviceChanged(
+                "Gaming keyboard connection changed",
+            ));
+        }
+        let mut client =
+            registry::open_current_verified(sysfs, connections, &self.device, deadline)?;
+        client.set_gaming_key_diversion(
+            enabled,
+            |client| verify_before_write(sysfs, connections, &self.device, client),
+            before_set,
+        )
     }
 }
 
@@ -280,8 +345,12 @@ mod tests {
     fn diversion_setters_use_the_discovered_index_and_explicit_mode() {
         let state = Rc::new(RefCell::new(State::default()));
         let mut client = connect(state.clone(), 255);
-        client.set_gaming_key_diversion(true).unwrap();
-        client.set_gaming_key_diversion(false).unwrap();
+        client
+            .set_gaming_key_diversion(true, |_| Ok(()), || Ok(()))
+            .unwrap();
+        client
+            .set_gaming_key_diversion(false, |_| Ok(()), || Ok(()))
+            .unwrap();
         let requests = &state.borrow().requests;
         assert_eq!(
             requests

@@ -924,7 +924,14 @@ multiple keys for a shortcut. Mouse buttons use 1–5 (left, middle, right,
 back, forward). Relative movement uses signed Linux pointer counts, and
 positive wheel values scroll up. Direct input requires the installed
 `/dev/uinput` permissions. The helper owns and releases its held inputs when
-leaving the profile. Hardware G-key and mouse button callbacks, hardware
+leaving the profile. Select a compatible HID++ keyboard under **Gaming-key events** to receive
+numbered `G_PRESSED`, `G_RELEASED`, `M_PRESSED` and `M_RELEASED` callbacks
+with the `kb` family. The selected keyboard's G/M keys route to Logilux while
+the enabled profile script is active. Leaving the profile returns that routing
+to the keyboard. Leave the selector on **Keyboard handles G/M keys** to keep
+its current routing. The tested HID++ feature reports an acknowledgement for
+routing changes and has no documented getter for the previous ownership state.
+Physical keyboard and receiver acceptance, mouse button callbacks, hardware
 state queries, absolute pointer APIs, and other SDK calls remain in development.
 [Lua scripting verification](docs/research/2026-12-20-profile-lua.md).
 

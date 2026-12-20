@@ -1,11 +1,15 @@
 //! Profile-scoped Lua callbacks. The interpreter runs in a dedicated child.
-use crate::error::{Error, Result};
+use crate::{
+    devices::gaming_keys::{GamingKey, GamingKeyEvent},
+    error::{Error, Result},
+};
 use mlua::{
     Function, HookTriggers, Lua, LuaOptions, MultiValue, StdLib, VmState, chunk::ChunkMode,
 };
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
+    collections::VecDeque,
     io::{BufRead, BufReader, Read, Write},
     rc::Rc,
     sync::{
@@ -22,6 +26,7 @@ const MAX_MEMORY: usize = 8 * 1024 * 1024;
 const MAX_LOG_BYTES: usize = 4096;
 const MAX_OUTPUTS: usize = 128;
 const MESSAGE_CAPACITY: usize = MAX_OUTPUTS * 3 + 2;
+const EVENT_CAPACITY: usize = 64;
 const ACTIVATION_LIMIT: Duration = Duration::from_secs(5);
 const DEACTIVATION_LIMIT: Duration = Duration::from_millis(200);
 
@@ -33,6 +38,7 @@ pub enum ScriptOutput {
     PlayMacro(String),
     AbortMacro,
     Activated,
+    EventFinished,
     Deactivated,
     Failed(String),
 }
@@ -265,6 +271,27 @@ impl Interpreter {
         let handler = self.lua.globals().get::<Function>("OnEvent")?;
         handler.call::<()>((event, mlua::Value::Nil, mlua::Value::Nil))
     }
+
+    fn gaming_event(&self, event: GamingKeyEvent) -> mlua::Result<()> {
+        let (name, number) = match (event.key, event.pressed) {
+            (GamingKey::G(n), true) => ("G_PRESSED", n),
+            (GamingKey::G(n), false) => ("G_RELEASED", n),
+            (GamingKey::M(n), true) => ("M_PRESSED", n),
+            (GamingKey::M(n), false) => ("M_RELEASED", n),
+        };
+        let valid = match event.key {
+            GamingKey::G(n) => (1..=32).contains(&n),
+            GamingKey::M(n) => (1..=3).contains(&n),
+        };
+        if !valid {
+            return Err(mlua::Error::runtime("Invalid gaming-key callback number"));
+        }
+        self.budget.callback(false);
+        self.lua
+            .globals()
+            .get::<Function>("OnEvent")?
+            .call::<()>((name, number, "kb"))
+    }
 }
 
 fn report_error(error: impl std::fmt::Display) -> ScriptOutput {
@@ -282,8 +309,8 @@ fn send(output: ScriptOutput) -> mlua::Result<()> {
     stdout.flush().map_err(mlua::Error::external)
 }
 
-/// Private helper entry point. The parent supplies one JSON source line and
-/// closes stdin to deactivate it. The helper does not open profile storage or
+/// Private helper entry point. The parent supplies a JSON source line and
+/// subsequent gaming-key events, and closes stdin to deactivate it. The helper does not open profile storage or
 /// physical devices. Explicit input calls use its owned virtual input devices.
 pub fn run_helper() -> Result<()> {
     // The parent also arms its death signal before exec. Disable core dumps in
@@ -302,26 +329,54 @@ pub fn run_helper() -> Result<()> {
     }
     let mut line = String::new();
     {
-        let mut input =
-            BufReader::new(std::io::stdin().lock()).take((MAX_SOURCE_BYTES * 6 + 4) as u64);
+        let mut input = std::io::stdin()
+            .lock()
+            .take((MAX_SOURCE_BYTES * 6 + 4) as u64);
         input.read_line(&mut line)?;
     }
     let source: String = serde_json::from_str(&line)?;
-    if !valid_source(&source) {
+    if !line.ends_with('\n') || !valid_source(&source) {
         return Err(Error::Unavailable("Invalid profile script source".into()));
     }
     let cancelled = Arc::new(AtomicBool::new(false));
     let stop = cancelled.clone();
+    let input_failed = Arc::new(AtomicBool::new(false));
+    let failed = input_failed.clone();
+    // Only one callback may be in flight. A second queued event or a malformed
+    // private frame terminates the script instead of losing button releases.
+    let (send_event, receive_event) = std::sync::mpsc::sync_channel::<GamingKeyEvent>(1);
     std::thread::spawn(move || {
-        let mut byte = [0u8; 1];
-        let _ = std::io::stdin().read(&mut byte);
+        let mut input = std::io::stdin().lock();
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match (&mut input).take(1024).read_until(b'\n', &mut line) {
+                Ok(0) => break,
+                Ok(_) if line.last() == Some(&b'\n') => {
+                    if serde_json::from_slice::<GamingKeyEvent>(&line)
+                        .is_ok_and(|event| send_event.try_send(event).is_ok())
+                    {
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            failed.store(true, Ordering::Relaxed);
+            break;
+        }
         stop.store(true, Ordering::Relaxed);
     });
     let run = || -> mlua::Result<()> {
         let interpreter = Interpreter::new(cancelled.clone(), send)?;
         if let Err(error) = interpreter.load(&source) {
             return if cancelled.load(Ordering::Relaxed) {
-                send(ScriptOutput::Deactivated)
+                if input_failed.load(Ordering::Relaxed) {
+                    Err(mlua::Error::runtime(
+                        "Profile script input event transport failed",
+                    ))
+                } else {
+                    send(ScriptOutput::Deactivated)
+                }
             } else {
                 Err(error)
             };
@@ -330,7 +385,17 @@ pub fn run_helper() -> Result<()> {
         if result.is_ok() {
             send(ScriptOutput::Activated)?;
             while !cancelled.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(10));
+                match receive_event.recv_timeout(Duration::from_millis(10)) {
+                    Ok(event) if !cancelled.load(Ordering::Relaxed) => {
+                        match interpreter.gaming_event(event) {
+                            Ok(()) => send(ScriptOutput::EventFinished)?,
+                            Err(_) if cancelled.load(Ordering::Relaxed) => break,
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                }
             }
         } else if !cancelled.load(Ordering::Relaxed) {
             return result;
@@ -343,6 +408,11 @@ pub fn run_helper() -> Result<()> {
             .map_err(mlua::Error::external);
         let deactivated = interpreter.event("PROFILE_DEACTIVATED", true);
         released.and(deactivated)?;
+        if input_failed.load(Ordering::Relaxed) {
+            return Err(mlua::Error::runtime(
+                "Profile script input event transport failed",
+            ));
+        }
         send(ScriptOutput::Deactivated)
     };
     if let Err(error) = run() {
@@ -432,7 +502,10 @@ mod tests {
 /// script stuck inside a Lua library call rather than its instruction hook.
 pub(crate) struct Process {
     child: crate::camera::control_helper::ControlChild,
-    stop: Option<std::sync::mpsc::Sender<()>>,
+    events: Option<std::sync::mpsc::SyncSender<GamingKeyEvent>>,
+    event_queue: VecDeque<GamingKeyEvent>,
+    event_deadline: Option<Instant>,
+    stopping: Arc<AtomicBool>,
     input: Option<std::thread::JoinHandle<()>>,
     output: Option<std::thread::JoinHandle<()>>,
     messages: std::sync::mpsc::Receiver<ScriptOutput>,
@@ -456,7 +529,9 @@ impl Process {
             ));
         };
         let source = serde_json::to_string(source)?;
-        let (stop, closed) = std::sync::mpsc::channel::<()>();
+        let (events, incoming) = std::sync::mpsc::sync_channel::<GamingKeyEvent>(1);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let writer_stopping = stopping.clone();
         let failed_transport = Arc::new(AtomicBool::new(false));
         let failed_send = failed_transport.clone();
         let input = std::thread::spawn(move || {
@@ -467,8 +542,18 @@ impl Process {
                 failed_send.store(true, Ordering::Relaxed);
                 return;
             }
-            // Until the controller requests deactivation, keep stdin open.
-            let _ = closed.recv();
+            // Dropping the sender closes stdin and interrupts any callback.
+            while let Ok(event) = incoming.recv() {
+                if writer_stopping.load(Ordering::Relaxed) {
+                    break;
+                }
+                if serde_json::to_writer(&mut input, &event).is_err()
+                    || input.write_all(b"\n").and_then(|_| input.flush()).is_err()
+                {
+                    failed_send.store(true, Ordering::Relaxed);
+                    break;
+                }
+            }
         });
         let (tx, messages) = std::sync::mpsc::sync_channel(MESSAGE_CAPACITY);
         let failed_read = failed_transport.clone();
@@ -501,7 +586,10 @@ impl Process {
         });
         Ok(Self {
             child,
-            stop: Some(stop),
+            events: Some(events),
+            event_queue: VecDeque::new(),
+            event_deadline: None,
+            stopping,
             input: Some(input),
             output: Some(output),
             messages,
@@ -516,14 +604,51 @@ impl Process {
         self.activated |= messages
             .iter()
             .any(|message| matches!(message, ScriptOutput::Activated));
+        if messages.contains(&ScriptOutput::EventFinished) {
+            self.event_deadline = None;
+        }
         messages
     }
+
+    fn enqueue(&mut self, events: impl IntoIterator<Item = GamingKeyEvent>) -> Result<()> {
+        for event in events {
+            if self.event_queue.len() >= EVENT_CAPACITY {
+                return Err(Error::Unavailable(
+                    "Profile script gaming-key queue is full".into(),
+                ));
+            }
+            self.event_queue.push_back(event);
+        }
+        Ok(())
+    }
+
+    fn dispatch_event(&mut self) -> Result<()> {
+        if self.activated
+            && self.event_deadline.is_none()
+            && let Some(event) = self.event_queue.pop_front()
+        {
+            self.events
+                .as_ref()
+                .ok_or_else(|| Error::Unavailable("Profile script stopped".into()))?
+                .try_send(event)
+                .map_err(|_| Error::Unavailable("Profile script event transport failed".into()))?;
+            self.event_deadline = Some(Instant::now() + ACTIVATION_LIMIT + Duration::from_secs(2));
+        }
+        Ok(())
+    }
+
     pub(crate) fn failed(&mut self) -> Option<String> {
         if self.failed_transport.load(Ordering::Relaxed) {
             return Some("Profile script helper message transport failed".into());
         }
         if !self.activated && Instant::now() >= self.activation_deadline {
             return Some("Profile script helper exceeded its activation deadline".into());
+        }
+        if self
+            .event_deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return Some("Profile script exceeded its gaming-key callback deadline".into());
         }
         match self.child.process.try_wait() {
             Ok(Some(status)) => Some(format!("Profile script helper exited ({status})")),
@@ -532,10 +657,11 @@ impl Process {
         }
     }
     pub(crate) fn finish(&mut self) -> (Vec<ScriptOutput>, bool) {
+        self.stopping.store(true, Ordering::Relaxed);
+        self.event_queue.clear();
         let mut messages = self.poll();
         let mut timed_out = false;
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
+        if self.events.take().is_some() {
             let until = Instant::now() + DEACTIVATION_LIMIT + Duration::from_millis(300);
             loop {
                 messages.extend(self.poll());
@@ -582,22 +708,26 @@ pub struct ScriptStatus {
     pub phase: ScriptPhase,
     pub log: String,
     pub error: Option<String>,
+    #[serde(default)]
+    pub gaming_keys_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaming_keys_error: Option<String>,
 }
 
 #[derive(Default)]
 pub(crate) struct Controller {
-    desired: Option<(uuid::Uuid, String)>,
+    desired: Option<(uuid::Uuid, crate::model::ProfileScript)>,
     process: Option<Process>,
     ready_at: Option<Instant>,
     pub(crate) status: Option<ScriptStatus>,
 }
 
 impl Controller {
-    pub(crate) fn matches(&self, desired: Option<(uuid::Uuid, &str)>) -> bool {
-        self.desired
-            .as_ref()
-            .map(|(id, source)| (*id, source.as_str()))
-            == desired
+    pub(crate) fn matches(
+        &self,
+        desired: Option<(uuid::Uuid, &crate::model::ProfileScript)>,
+    ) -> bool {
+        self.desired.as_ref().map(|(id, script)| (*id, script)) == desired
     }
     pub(crate) fn active(&self) -> bool {
         self.process.is_some() || self.ready_at.is_some()
@@ -605,15 +735,17 @@ impl Controller {
     pub(crate) fn starting_due(&self) -> bool {
         self.ready_at.is_some_and(|ready| Instant::now() >= ready)
     }
-    pub(crate) fn replace(&mut self, desired: Option<(uuid::Uuid, &str)>) {
+    pub(crate) fn replace(&mut self, desired: Option<(uuid::Uuid, &crate::model::ProfileScript)>) {
         self.stop();
-        self.desired = desired.map(|(id, source)| (id, source.to_owned()));
+        self.desired = desired.map(|(id, script)| (id, script.clone()));
         if let Some((id, _)) = desired {
             self.status = Some(ScriptStatus {
                 profile_id: id,
                 phase: ScriptPhase::Starting,
                 log: String::new(),
                 error: None,
+                gaming_keys_active: false,
+                gaming_keys_error: None,
             });
             self.ready_at = Some(Instant::now() + Duration::from_millis(350));
         }
@@ -631,6 +763,7 @@ impl Controller {
             }
             ScriptOutput::ClearLog => status.log.clear(),
             ScriptOutput::Activated => status.phase = ScriptPhase::Active,
+            ScriptOutput::EventFinished => {}
             ScriptOutput::Deactivated => status.phase = ScriptPhase::Stopped,
             ScriptOutput::Failed(message) => {
                 status.phase = ScriptPhase::Failed;
@@ -653,11 +786,62 @@ impl Controller {
             status.error = Some(message);
         }
     }
+    pub(crate) fn gaming_keyboard(&self) -> Option<&str> {
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.phase == ScriptPhase::Active)
+        {
+            self.desired.as_ref()?.1.gaming_keyboard.as_deref()
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn gaming_status(&mut self, active: bool, error: Option<String>) {
+        if let Some(status) = self.status.as_mut() {
+            status.gaming_keys_active = active;
+            status.gaming_keys_error = error;
+        }
+    }
+
+    pub(crate) fn restart(&mut self) {
+        let desired = self.desired.clone();
+        self.replace(desired.as_ref().map(|(id, script)| (*id, script)));
+    }
+
+    pub(crate) fn pending_events(&self) -> bool {
+        self.process
+            .as_ref()
+            .is_some_and(|process| !process.event_queue.is_empty())
+    }
+
+    pub(crate) fn enqueue_gaming_events(
+        &mut self,
+        events: impl IntoIterator<Item = GamingKeyEvent>,
+    ) {
+        if let Some(process) = self.process.as_mut()
+            && let Err(error) = process.enqueue(events)
+        {
+            self.stop();
+            self.fail(error.to_string());
+        }
+    }
+
+    pub(crate) fn dispatch_event(&mut self) {
+        if let Some(process) = self.process.as_mut()
+            && let Err(error) = process.dispatch_event()
+        {
+            self.stop();
+            self.fail(error.to_string());
+        }
+    }
+
     pub(crate) fn poll(&mut self) -> Vec<ScriptOutput> {
         if self.ready_at.is_some_and(|ready| Instant::now() >= ready) {
             self.ready_at = None;
-            if let Some((_, source)) = &self.desired {
-                match Process::start(source) {
+            if let Some((_, script)) = &self.desired {
+                match Process::start(&script.source) {
                     Ok(process) => self.process = Some(process),
                     Err(error) => self.fail(error.to_string()),
                 }

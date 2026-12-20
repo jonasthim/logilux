@@ -19,12 +19,39 @@ reported M-key count. The explicit RAM-only setter is separate from the
 reader. [Source protocol notes](https://github.com/hex-dump/perihub/blob/main/docs/protocols/logitech-keyboard-lighting.md#g-keys-m-keys-and-mr-0x8010-0x8020-0x8030) ·
 [Solaar feature reference](https://github.com/pwr-Solaar/Solaar/blob/master/docs/features.md).
 
+## Profile activation and recovery
+
 The initial two generated transport tests verify read-only reader setup,
 G1/G32 and M-key transitions, repeated masks, unrelated receiver reports,
 malformed frames, and explicit diversion requests to the resolved index.
-This worktree is still in development. Before exposing the feature, the
-profile scripting service needs to own the selected keyboard's routing,
-validate its connection on both acquisition and release, deliver events
-through bounded internal helper messages, and handle profile switches,
-service termination, and interruption. Physical keyboard acceptance remains
-open.
+The profile script can opt in to routing for one saved keyboard identity.
+The service verifies the keyboard, opens the independent reader before
+activation, and persists the recovery record before the routing request.
+The private script helper receives only numbered key events, with one
+callback in flight and bounded queues. The Lua interpreter retains its state
+between callbacks and uses the existing per-callback processing limit. A
+missing release, reader failure or connection replacement retires the
+script's owned virtual inputs before attempting a new session. Leaving the
+profile or stopping the service releases routing on the verified original
+connection. A lost acknowledgement leaves recovery work pending until the
+keyboard's response confirms the release. Earlier boots and replaced units
+cannot authorize a restoration write.
+
+The development build passed a disposable Linux guest with an emulated
+G915 HID++ interface and actual kernel hidraw and evdev nodes. It confirmed
+that a disabled script leaves routing unchanged, a saved enabled script
+receives G1 and M2 press and release transitions in order, and a repeated
+held bitmap emits no extra transition. A key held by the helper was delivered
+through evdev and retired when leaving the profile. The test also terminated
+the private daemon while a key was held and verified recovery on restart,
+then simulated a lost enable reply and verified release and retry. The
+keyboard's last routing command on graceful shutdown was a release.
+The fixture runs without attaching host disks, networks or input devices.
+
+```sh
+python3 tests/macro_uinput_acceptance.py --profile-gaming-keys \
+  --binary target/release/logilux --version 0.67.0 --ipc 39
+```
+
+Physical keyboard and receiver acceptance, M-bank selection and LED control,
+mouse callbacks and newer gaming-key transports remain open.

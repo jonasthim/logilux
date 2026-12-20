@@ -179,6 +179,7 @@ impl App {
                     p.script = Some(crate::model::ProfileScript {
                         source: "function OnEvent(event, arg, family)\n    if event == \"PROFILE_ACTIVATED\" then\n        OutputLogMessage(\"Profile active\\n\")\n    end\nend".into(),
                         enabled: false,
+                        gaming_keyboard: None,
                     });
                     changed = true;
                 }
@@ -288,7 +289,32 @@ impl App {
                 if !crate::profile_script::valid_source(&script.source) {
                     ui.colored_label(CAUTION, "Enter Lua source up to 64 KiB before saving.");
                 }
-                ui.label(RichText::new("Available: profile events, named macros, key and mouse input, logging and Sleep.").small().color(MUTED));
+                ui.label(RichText::new("Available: profile and G/M key events, named macros, key and mouse input, logging and Sleep.").small().color(MUTED));
+                let selected_keyboard = script.gaming_keyboard.as_ref().map(|id| {
+                    self.editor.snapshot.devices.iter().find(|device| &device.id == id)
+                        .map_or_else(|| "Disconnected keyboard".into(), |device| device.name.clone())
+                }).unwrap_or_else(|| "Keyboard handles G/M keys".into());
+                let mut keyboard = script.gaming_keyboard.clone();
+                ui.horizontal(|ui| {
+                    ui.label("Gaming-key events");
+                    egui::ComboBox::from_id_salt("script_gaming_keyboard")
+                        .selected_text(selected_keyboard)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut keyboard, None, "Keyboard handles G/M keys");
+                            for device in self.editor.snapshot.devices.iter().filter(|device| {
+                                device.kind == "KEYBOARD" && device.hidpp.as_ref().is_some_and(|address| address.reports.long || address.reports.very_long)
+                            }) {
+                                ui.selectable_value(&mut keyboard, Some(device.id.clone()), &device.name);
+                            }
+                        });
+                });
+                if keyboard != script.gaming_keyboard {
+                    script.gaming_keyboard = keyboard;
+                    changed = true;
+                }
+                if script.gaming_keyboard.is_some() {
+                    ui.label(RichText::new("While the script is active, G/M keys go to Logilux. Stopping the script returns control to the keyboard.").small().color(MUTED));
+                }
                 if let Some(status) = self.editor.snapshot.script_status.as_ref().filter(|status| status.profile_id == p.id) {
                     use crate::profile_script::ScriptPhase;
                     let (state, color) = match status.phase {
@@ -299,6 +325,10 @@ impl App {
                     };
                     ui.horizontal(|ui| { ui.label("Script status"); ui.colored_label(color, state); });
                     if let Some(error) = &status.error { ui.colored_label(DANGER, error); }
+                    if status.gaming_keys_active {
+                        ui.colored_label(OK, "Gaming keys listening");
+                    }
+                    if let Some(error) = &status.gaming_keys_error { ui.colored_label(CAUTION, error); }
                     ui.label(label("SCRIPT LOG"));
                     egui::ScrollArea::vertical().id_salt("profile-script-log").max_height(160.).show(ui, |ui| {
                         if status.log.is_empty() { ui.label(RichText::new("No script output").color(MUTED)); }
