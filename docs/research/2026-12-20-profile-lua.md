@@ -102,3 +102,5 @@ python3 tests/macro_uinput_acceptance.py --profile-lua-input \
 ```
 
 Named macro lookup reads at most two exact-name matches, preserving duplicate-name rejection. Queued playback checks the saved revision by ID. Unit and executable-daemon coverage checks queue saturation, sequential completion and revision invalidation.
+
+A callback output batch processes queued replay once. An abort in that batch discards earlier queued repeats before an explicit playback command can accidentally start one.
