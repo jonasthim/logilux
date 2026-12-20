@@ -6320,3 +6320,13 @@ The gate now starts a fresh private server for every existing direct-audio
 case, requires each case's exact functional inventory and binary hashes,
 and preserves every case's server receipt and logs. A failed case still
 fails the release gate. Hosted verification of the revised gate is pending.
+
+The local Arch-equivalent PipeWire 1.6.12/WirePlumber 0.5.21 run passed all
+44 fallback contracts and eleven isolated direct playback/retirement
+contracts. A microphone run with unchanged defaults and live servers failed
+its wall-clock high-pass sample-count assertion; the exact binaries passed
+the full microphone case in a fresh server on repeat. The high-pass fixture
+now waits up to four seconds for 72,000 additional recorded frames at each
+setting and retains its continuity, response and endpoint assertions.
+The revised microphone case passed all 23 rate/channel trials in 84.41
+seconds, with unchanged defaults and all four private servers still alive.
