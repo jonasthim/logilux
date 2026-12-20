@@ -368,8 +368,12 @@ Generated driver tests check model scoping, bounds, C268/C272 compatibility,
 independent brightness and effect, stale slot/attribute guards, the effect-5
 alias, exact custom slot selection and unconfirmed readback. The service test
 confirms both brightness and animation through the normal adjustment request.
-The native fixture exercises desktop brightness and a custom slot, onboard
-brightness and animation, return to desktop and the real G PRO control surface.
+The native fixture exercises desktop brightness and both Custom 1 and Custom 5,
+onboard brightness and animation, return to desktop and the real G PRO
+control surface. Together with combined-pedal and onboard-tuning regression
+fixtures, six X11 and Wayland workflows completed 290 commands and 172
+requests without errors, physical writes or retained fixture state. The full
+workspace passed 1,229 tests (71 ignored), formatting and Clippy.
 Driver acceptance and cache readback remain distinct from physical LED response
 and persistent firmware verification. No physical wheel was modified.
 

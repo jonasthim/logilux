@@ -11,6 +11,8 @@
 {"action":"assert_text","contains":["LED brightness: 45%","Driver confirmed led brightness"],"timeout_seconds":5}
 {"action":"click_text","text":"New effect","offset":[100,0],"hold_before_release":0.1}
 {"action":"click_text","text":"Custom 1","hold_before_release":0.1}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
 {"action":"assert_text","contains":["cached RGB slot configuration"]}
 {"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1}}
 {"action":"click_text","text":"Apply lighting effect","hold_before_release":0.1}
@@ -29,7 +31,7 @@
 {"action":"assert_text","contains":["Wheel profile: Onboard slot 3"],"timeout_seconds":5}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":6}
-{"action":"assert_text","contains":["LED brightness","slot 3: 60%","Lighting effect","slot 3: Inside to out","Custom RGB slots are edited in desktop mode"],"timeout_seconds":5}
+{"action":"assert_text","contains":["LED brightness","slot 3: 60%","Lighting effect","slot 3: Inside to out","Custom RGB slots can be selected in desktop mode"],"timeout_seconds":5}
 {"action":"click_text","text":"Apply led brightness to slot 3","offset":[-133,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"25"}

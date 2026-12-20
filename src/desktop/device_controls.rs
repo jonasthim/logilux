@@ -1431,11 +1431,21 @@ impl App {
             .as_mut()
             .expect("lighting draft was populated")
             .1;
+        if change.effect == 5 && change.effect != effect.effect {
+            ui.label(
+                RichText::new(
+                    "Custom 1 selection reapplies the driver's cached RGB slot configuration.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        }
         let submit = ui
             .horizontal_wrapped(|ui| {
                 ui.label("New effect");
                 ui.add_enabled_ui(ready, |ui| {
                     egui::ComboBox::from_id_salt(("wheel-lighting-effect", device_id, effect))
+                        .height(400.0)
                         .selected_text(if change.effect == effect.effect {
                             effect.label()
                         } else {
@@ -1466,18 +1476,9 @@ impl App {
                 .clicked()
             })
             .inner;
-        if change.effect == 5 && change.effect != effect.effect {
-            ui.label(
-                RichText::new(
-                    "Custom 1 selection reapplies the driver's cached RGB slot configuration.",
-                )
-                .small()
-                .color(MUTED),
-            );
-        }
         if effect.profile_slot.is_some() {
             ui.label(
-                RichText::new("Custom RGB slots are edited in desktop mode.")
+                RichText::new("Custom RGB slots can be selected in desktop mode.")
                     .small()
                     .color(MUTED),
             );
