@@ -1,0 +1,15 @@
+{"action":"route","query":"g fits headphones"}
+{"action":"assert_text","contains":["Headphones","G FITS playback","Start EQ"],"absent":["Headset output","Choose output","Onboard EQ","Playback format"]}
+{"action":"capture","path":"g-fits-playback.png"}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","target":"qa_fits_output","revision":1}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"route","query":"g fits microphone"}
+{"action":"assert_text","contains":["G FITS input","Start microphone"],"absent":["PRO X 2 LIGHTSPEED input"]}
+{"action":"capture","path":"g-fits-microphone.png"}
+{"action":"click_text","text":"Start microphone"}
+{"action":"assert_ops","sequence":["StartMicrophone"],"counts":{"StartMicrophone":1,"ProbeDevice":0,"ApplyDevice":0},"voice_start_source":{"device_source":"qa_fits_input","serial":53},"voice_input":"qa_fits_input"}
+{"action":"click_text","text":"Stop"}
+{"action":"assert_ops","sequence":["StartMicrophone","StopMicrophone"],"counts":{"StopMicrophone":1,"StartPlaybackEq":1,"StopPlaybackEq":1}}
+{"action":"quit"}

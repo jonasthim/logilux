@@ -1,3 +1,14 @@
+## Connect G FITS to the stereo and microphone workspaces
+
+The catalogue's earbuds classification now participates in USB ALSA
+recognition and the shared playback and capture eligibility checks. G FITS
+has its existing software audio pages, with matching route selection and
+stereo-only playback. Two generated desktop flows verify the precise device
+association for both audio workflows. A private service graph confirms direct
+stereo EQ Start and Stop on the original output, without creating an audio
+device, and rejects surround. Physical G FITS acceptance remains open.
+[G FITS verification](research/2026-12-20-g-fits-audio.md).
+
 ## Keep camera Discard available during a live write
 
 The camera dock now uses the same Discard readiness check as the restoration

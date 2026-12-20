@@ -501,6 +501,88 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
 }
 
 #[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn earbuds_can_start_and_stop_stereo_eq_on_their_original_output() {
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
+        Ok("1")
+    );
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    let platform = Platform::new();
+    // Replace the test headset's fake sysfs metadata with an audio-only G FITS.
+    let usb = platform.sysfs().join("devices/usb-test/1-1");
+    fs::write(usb.join("idProduct"), "0a7b\n").unwrap();
+    fs::remove_dir_all(platform.sysfs().join("class/hidraw")).unwrap();
+    let interface = usb.join("1-1:1.0");
+    let card = interface.join("sound/card0");
+    fs::remove_dir_all(platform.sysfs().join("class/sound/card0")).unwrap();
+    fs::create_dir_all(card.join("pcmC0D0p")).unwrap();
+    std::os::unix::fs::symlink(&interface, card.join("device")).unwrap();
+    std::os::unix::fs::symlink(&card, platform.sysfs().join("class/sound/card0")).unwrap();
+
+    let state = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let mut daemon = Daemon::spawn(state.path(), platform.sysfs());
+    let client = Client::new(state.path());
+    let initial = daemon.ready(&client);
+    let device = initial
+        .devices
+        .iter()
+        .find(|d| d.model_id == "g_fits")
+        .unwrap();
+    assert_eq!(device.kind, "EARBUDS");
+    let id = device.id.as_str();
+    assert_eq!(
+        initial
+            .audio
+            .iter()
+            .find(|row| row.name == platform.sink)
+            .unwrap()
+            .device_id
+            .as_deref(),
+        Some(id)
+    );
+    let mut profile = Profile::new("G FITS stereo").unwrap();
+    profile.devices.insert(id.into(), DeviceSettings::default());
+    let mut profile = save(&client, profile);
+    let names = || {
+        let mut names: Vec<_> = logilux::audio::sinks()
+            .unwrap()
+            .into_iter()
+            .map(|sink| sink.name)
+            .collect();
+        names.sort();
+        names
+    };
+    let before = names();
+    let active = playback(start(&client, &profile, id, &platform.sink).unwrap());
+    assert_eq!(active.phase, "Running");
+    assert!(active.in_place);
+    assert_eq!(active.output, platform.sink);
+    assert_eq!(active.owner.unwrap().device_id, id);
+    assert_eq!(names(), before);
+    wait_for_sink_suspend(&platform.sink);
+    assert_eq!(
+        playback(client.request(Request::StopPlaybackEq).unwrap()).phase,
+        "Stopped"
+    );
+    assert_eq!(names(), before);
+    profile.devices.get_mut(id).unwrap().playback_layout = PlaybackLayout::Surround51;
+    profile = save(&client, profile);
+    assert!(
+        start(&client, &profile, id, &platform.sink)
+            .unwrap_err()
+            .to_string()
+            .contains("Surround playback requires a headset")
+    );
+    assert_eq!(names(), before);
+    client.request(Request::Shutdown).unwrap();
+}
+
+#[test]
 #[ignore = "requires an owned private WirePlumber restart"]
 fn direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart() {
     use std::{

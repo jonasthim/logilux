@@ -166,6 +166,46 @@ mod tests {
     }
 
     #[test]
+    fn earbuds_use_only_their_observed_usb_playback_and_capture_cards() {
+        let temp = tempfile::tempdir().unwrap();
+        let sysfs = temp.path();
+        usb_card(sysfs, 0, "1-1", "046d", "0a7b", &["pcmC0D0p", "pcmC0D0c"]);
+        usb_card(sysfs, 1, "1-2", "046d", "0a7b", &["pcmC1D0p"]);
+        usb_card(sysfs, 2, "1-3", "046d", "0a7b", &["controlC2"]);
+        let (devices, connections) = super::super::discover_with_connections(sysfs);
+        assert_eq!(devices.len(), 2);
+        assert!(
+            devices
+                .iter()
+                .all(|d| d.name == "G FITS" && d.kind == "EARBUDS" && d.hid_path.is_none())
+        );
+        let sink = |card| json!({"properties": {"media.class":"Audio/Sink", "device.api":"alsa", "alsa.card":card}});
+        let source = |card| json!({"properties": {"media.class":"Audio/Source", "device.api":"alsa", "alsa.card":card}});
+        let left =
+            crate::audio_device::sink_owner(sysfs, &devices, &connections, &sink(0)).unwrap();
+        let right =
+            crate::audio_device::sink_owner(sysfs, &devices, &connections, &sink(1)).unwrap();
+        assert_ne!(left, right);
+        assert_eq!(
+            crate::audio_device::source_owner(sysfs, &devices, &connections, &source(0)),
+            Some(left)
+        );
+        assert_eq!(
+            crate::audio_device::source_owner(sysfs, &devices, &connections, &source(1)),
+            None
+        );
+        assert_eq!(
+            crate::audio_device::sink_owner(sysfs, &devices, &connections, &sink(2)),
+            None
+        );
+        fs::remove_file(sysfs.join("class/sound/card1")).unwrap();
+        assert_eq!(
+            crate::audio_device::sink_owner(sysfs, &devices, &connections, &sink(1)),
+            None
+        );
+    }
+
+    #[test]
     fn card_numbers_and_duplicate_serials_do_not_change_physical_profile_keys() {
         let temp = tempfile::tempdir().unwrap();
         let sysfs = temp.path();

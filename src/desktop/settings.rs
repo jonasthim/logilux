@@ -20,7 +20,7 @@ impl App {
             .iter()
             .filter(|d| {
                 if self.presets_voice {
-                    matches!(d.kind.as_str(), "HEADSET" | "MICROPHONE")
+                    crate::audio_device::capture_kind(&d.kind)
                 } else {
                     playback::playback_owner(&d.kind)
                 }

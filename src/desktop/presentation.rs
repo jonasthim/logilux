@@ -215,7 +215,7 @@ impl Section {
 }
 pub(super) fn sections(d: &Device, s: &Snapshot) -> Vec<Section> {
     let mut tabs = match d.kind.as_str() {
-        "HEADSET" => vec![
+        "HEADSET" | "EARBUDS" => vec![
             Section::Overview,
             Section::Headphones,
             Section::Microphone,
@@ -314,7 +314,7 @@ pub(super) fn search_commands(s: &Snapshot, query: &str) -> Vec<Command> {
                 },
             });
         }
-        if matches!(d.kind.as_str(), "HEADSET" | "MICROPHONE") {
+        if crate::audio_device::capture_kind(&d.kind) {
             for preset in crate::dsp::bluevoice::presets() {
                 list.push(Command {
                     label: preset.name.clone(),
@@ -609,6 +609,40 @@ mod tests {
                 .all(|c| matches!(c.destination, Destination::VoicePreset { .. }))
         );
     }
+    #[test]
+    fn earbuds_have_software_audio_pages_and_search_destinations() {
+        let mut snapshot = Snapshot::default();
+        let mut device = mouse();
+        device.kind = "EARBUDS".into();
+        device.name = "G FITS".into();
+        snapshot.devices.push(device.clone());
+        assert_eq!(
+            sections(&device, &snapshot),
+            vec![
+                Section::Overview,
+                Section::Headphones,
+                Section::Microphone,
+                Section::Identity
+            ]
+        );
+        assert!(
+            search_commands(&snapshot, "g fits playback equalizer")
+                .iter()
+                .any(|command| matches!(
+                    command.destination,
+                    Destination::Device {
+                        section: Section::SoftwareEq,
+                        ..
+                    }
+                ))
+        );
+        assert!(
+            search_commands(&snapshot, "g fits broadcaster")
+                .iter()
+                .any(|command| matches!(command.destination, Destination::VoicePreset { .. }))
+        );
+    }
+
     #[test]
     fn tile_list_preference_roundtrips_with_private_file_permissions() {
         use std::os::unix::fs::PermissionsExt;

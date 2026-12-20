@@ -56,7 +56,7 @@ impl App {
         changed: &mut bool,
     ) {
         if !playback::playback_owner(&d.kind) {
-            ui.label("Playback EQ requires a headset or speaker.");
+            ui.label("Playback EQ requires a headset, earbuds or speaker.");
             return;
         }
         ui.spacing_mut().item_spacing.y = 6.;
@@ -73,14 +73,18 @@ impl App {
                 self.read_device(d);
             }
         });
-        widgets::segmented(
-            ui,
-            &mut self.headphone_mode,
-            &[
-                (Mode::Playback, "Playback EQ"),
-                (Mode::Onboard, "Onboard EQ"),
-            ],
-        );
+        if d.kind == "EARBUDS" {
+            self.headphone_mode = Mode::Playback;
+        } else {
+            widgets::segmented(
+                ui,
+                &mut self.headphone_mode,
+                &[
+                    (Mode::Playback, "Playback EQ"),
+                    (Mode::Onboard, "Onboard EQ"),
+                ],
+            );
+        }
         ui.add_space(12.);
         let width = ui.available_width();
         if d.kind != "HEADSET" {
@@ -426,6 +430,12 @@ impl App {
                         }
                     });
                 *changed |= previous != s.playback_layout;
+            } else if s.playback_layout != crate::model::PlaybackLayout::Stereo {
+                ui.label("This device uses stereo playback.");
+                if ui.button("Use stereo").clicked() {
+                    s.playback_layout = crate::model::PlaybackLayout::Stereo;
+                    *changed = true;
+                }
             }
         });
     }

@@ -303,12 +303,8 @@ fn discover_observed(
         };
         let capture = card.supports(sound::Direction::Capture);
         let playback = card.supports(sound::Direction::Playback);
-        let supported = match model.kind.as_str() {
-            "MICROPHONE" => capture,
-            "SPEAKER" => playback,
-            "HEADSET" => capture || playback,
-            _ => false,
-        };
+        let supported = (capture && crate::audio_device::capture_kind(&model.kind))
+            || (playback && crate::audio_device::playback_kind(&model.kind));
         if !supported {
             continue;
         }
