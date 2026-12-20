@@ -121,13 +121,23 @@ impl App {
         let mut items: Vec<(&str, String, Section, Feature)> = Vec::new();
         if !catalogue_only {
             match d.kind.as_str() {
-                "EARBUDS" => {
+                "EARBUDS" | "SPEAKER" => {
                     items.push((
                         "PLAYBACK EQ",
                         "Stereo software EQ".into(),
                         Section::Headphones,
                         Feature::SoftwareEq,
                     ));
+                    if crate::audio_device::capture_kind(&d.kind) {
+                        items.push((
+                            "MICROPHONE",
+                            "Voice processing".into(),
+                            Section::Microphone,
+                            Feature::Voice,
+                        ));
+                    }
+                }
+                "MICROPHONE" => {
                     items.push((
                         "MICROPHONE",
                         "Voice processing".into(),
@@ -135,7 +145,7 @@ impl App {
                         Feature::Voice,
                     ));
                 }
-                "HEADSET" | "SPEAKER" | "MICROPHONE" => {
+                "HEADSET" => {
                     items.push((
                         "SIDETONE",
                         headset
@@ -317,14 +327,35 @@ impl App {
             ui.painter().rect_stroke(
                 rect,
                 10,
-                egui::Stroke::new(1., LINE_STRONG),
+                egui::Stroke::new(
+                    1.,
+                    if response.has_focus() {
+                        ACCENT
+                    } else {
+                        LINE_STRONG
+                    },
+                ),
                 egui::StrokeKind::Inside,
             );
-            let mut chip =
-                ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(12., 7.))));
-            chip.spacing_mut().item_spacing.y = 2.;
-            chip.label(label(name));
-            chip.add(egui::Label::new(title(value, 13.)).truncate());
+            // The hotspot owns the entire rectangle. Child label widgets can
+            // cover its click target, so paint both text lines directly.
+            let content = rect.shrink2(egui::vec2(12., 7.));
+            let painter = ui.painter().with_clip_rect(content);
+            painter.text(
+                content.min,
+                egui::Align2::LEFT_TOP,
+                name,
+                egui::FontId::monospace(10.5),
+                FAINT,
+            );
+            let mut value_layout = egui::text::LayoutJob::simple_singleline(
+                value,
+                egui::FontId::new(13., egui::FontFamily::Name("Inter SemiBold".into())),
+                TEXT,
+            );
+            value_layout.wrap = egui::text::TextWrapping::truncate_at_width(content.width());
+            let value_galley = painter.layout_job(value_layout);
+            painter.galley(content.min + egui::vec2(0., 18.), value_galley, TEXT);
             if response
                 .on_hover_text(
                     presentation::feature_support(

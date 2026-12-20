@@ -201,9 +201,10 @@ pub(super) enum Section {
     ReportRate,
 }
 impl Section {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, kind: &str) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::Headphones if kind == "SPEAKER" => "Speakers",
             Self::Headphones => "Headphones",
             Self::SoftwareEq => "Software equalizer",
             Self::Microphone => "Microphone",
@@ -300,7 +301,7 @@ pub(super) fn search_commands(s: &Snapshot, query: &str) -> Vec<Command> {
     for d in &s.devices {
         for section in sections(d, s) {
             list.push(Command {
-                label: section.label().into(),
+                label: section.label(&d.kind).into(),
                 path: d.name.clone(),
                 destination: Destination::Device {
                     device_id: d.id.clone(),
@@ -311,7 +312,11 @@ pub(super) fn search_commands(s: &Snapshot, query: &str) -> Vec<Command> {
         if super::playback::playback_owner(&d.kind) {
             list.push(Command {
                 label: "Playback equalizer".into(),
-                path: format!("{} / Headphones / Software equalizer", d.name),
+                path: format!(
+                    "{} / {} / Software equalizer",
+                    d.name,
+                    Section::Headphones.label(&d.kind)
+                ),
                 destination: Destination::Device {
                     device_id: d.id.clone(),
                     section: Section::SoftwareEq,

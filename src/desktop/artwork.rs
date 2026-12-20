@@ -12,9 +12,9 @@ fn svg(kind: &str) -> &'static str {
         "STEERING_WHEEL" | "WHEEL" | "RACING_WHEEL" | "PEDALS" | "SHIFTER" | "H_SHIFTER" => {
             include_str!("../../assets/design/devices/wheel.svg")
         }
-        "HEADSET" | "SPEAKER" | "MICROPHONE" | "EARBUDS" => {
-            include_str!("../../assets/design/devices/headset.svg")
-        }
+        "HEADSET" | "EARBUDS" => include_str!("../../assets/design/devices/headset.svg"),
+        "SPEAKER" => include_str!("../../assets/design/devices/speaker.svg"),
+        "MICROPHONE" => include_str!("../../assets/design/devices/microphone.svg"),
         _ => include_str!("../../assets/design/icons/catalogue.svg"),
     }
 }
@@ -253,7 +253,7 @@ mod tests {
     use super::*;
     #[test]
     fn lighting_mask_includes_device_accents_and_generic_panels() {
-        for kind in ["MOUSE", "KEYBOARD", "HID_DEVICE"] {
+        for kind in ["MOUSE", "KEYBOARD", "HID_DEVICE", "SPEAKER", "MICROPHONE"] {
             let lit = raster(kind, Some("#D2F65A"));
             let base = raster(kind, Some("none"));
             let mask = accent_mask(kind);
