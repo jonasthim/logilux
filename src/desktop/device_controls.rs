@@ -1893,7 +1893,7 @@ impl App {
                     && input.viewport().visible() != Some(false)
                     && !input.viewport().close_requested()
             });
-        if !visible || self.wheel_inputs.pending {
+        if !visible || self.wheel_inputs.pending || self.wheel_pedal_curve_read_pending {
             return;
         }
         if self.pending == 0
@@ -2353,6 +2353,7 @@ impl App {
             ui.label("Pedal response curves are unavailable from the driver.");
         }
         if ready && let Some((axis, connection, change)) = action {
+            self.wheel_pedal_notice = None;
             self.notice = None;
             self.notice_since = None;
             self.notice_key = None;
@@ -3430,6 +3431,92 @@ mod tests {
             |(message, error)| *error && message.contains("pedal curve may have changed")
         ));
         assert!(app.wheel_pedal_curves.readings.is_empty());
+    }
+
+    #[test]
+    fn matching_pedal_read_clears_only_its_failed_apply_notice() {
+        use crate::devices::wheel::{PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit};
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let id = String::from("fixture-wheel");
+        let throttle = [1, 2, 3, 4, 5, 6];
+        let brake = [7, 8, 9, 10, 11, 12];
+        let mut snapshot = crate::protocol::Snapshot::default();
+        snapshot.devices.push(crate::devices::Device {
+            id: id.clone(),
+            model_id: "rs50_base_drive".into(),
+            name: "Fixture wheel".into(),
+            kind: "STEERING_WHEEL".into(),
+            usb_id: "046d:c276".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        snapshot.wheels.insert(id.clone(), serde_json::from_value(serde_json::json!({
+            "range_degrees": 540, "pedal_mode": null, "pedal_curve_access": [throttle, brake, null]
+        })).unwrap());
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        let epoch = app.readings.connection_epoch(&id).unwrap();
+        let curve = |connection| PedalCurve {
+            connection,
+            loaded_points: 0,
+            maximum_points: 64,
+            sensitivity: None,
+            deadzone: None,
+        };
+        let request = |axis, connection, change| Request::WheelPedalCurve {
+            device_id: id.clone(),
+            connection_epoch: epoch,
+            axis,
+            connection,
+            change,
+        };
+        let apply = request(
+            PedalAxis::Throttle,
+            throttle,
+            Some(Box::new(PedalCurveChange {
+                expected: curve(throttle),
+                edit: PedalCurveEdit::Sensitivity(65),
+            })),
+        );
+        let failure = || worker::Event::Reply {
+            request: Some(apply.clone()),
+            result: Err("The pedal curve may have changed. Refresh pedal response.".into()),
+        };
+        let read = |axis, connection| worker::Event::Reply {
+            request: Some(request(axis, connection, None)),
+            result: Ok(Response::WheelPedalCurve {
+                device_id: id.clone(),
+                axis,
+                state: Some(Box::new(curve(connection))),
+            }),
+        };
+        events.send(failure()).unwrap();
+        app.receive();
+        let warning = app.notice.clone().unwrap();
+        events.send(read(PedalAxis::Brake, brake)).unwrap();
+        app.receive();
+        assert_eq!(app.notice, Some(warning));
+        events.send(read(PedalAxis::Throttle, throttle)).unwrap();
+        app.receive();
+        assert!(app.notice.is_none());
+
+        events.send(failure()).unwrap();
+        app.receive();
+        app.notice = Some(("Unrelated warning".into(), true));
+        events.send(read(PedalAxis::Throttle, throttle)).unwrap();
+        app.receive();
+        assert_eq!(app.notice, Some(("Unrelated warning".into(), true)));
     }
 
     #[test]

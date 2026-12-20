@@ -309,7 +309,7 @@ Values stay in the draft until Apply. Refresh and mode changes invalidate
 stale reads; an unconfirmed update requires a refresh. When another wheel
 operation owns the worker, automatic axis reads retry with bounded backoff.
 Read-only cached values remain visible alongside a writable generator.
-Clicking the selected generator keeps its draft. Each pedal has a stable widget scope, and the Apply action’s accessible name includes the pedal. Automatic reads allow one user action to queue behind the current read, before querying the remaining axes. Refresh wheel and Refresh pedal response wait for an in-flight pedal read so a fresh request cannot be replaced by an old reply.
+Clicking the selected generator keeps its draft. Each pedal has a stable widget scope, and the Apply action’s accessible name includes the pedal. Automatic reads allow one user action to queue behind the current read, before querying the remaining axes. Input sampling and combined-pedal mode polling wait for the in-flight response. A successful matching axis read dismisses that axis’s earlier uncertain-write notice. Apply reports the driver’s point count and cached values; the active generator and individual curve points are unavailable. Refresh wheel and Refresh pedal response wait for an in-flight pedal read so a fresh request cannot be replaced by an old reply.
 [Synthetic pedal response editor](images/wheel-pedal-curve/wheel-pedal-curve.png).
 
 **Wheel lighting** shows the driver's global brightness and, on recognized
