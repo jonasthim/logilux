@@ -231,9 +231,8 @@ jobs:
                   if [[ "$audio_status" != 0 && -f /results/legacy-microphone/receipt.json ]]; then cat /results/legacy-microphone/receipt.json; fi
                 fi
                 if [[ "$LOGILUX_QA_TEST_STACK" == arch && "$audio_status" == 0 ]]; then
-                  LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/in-place --wireplumber-eq-leases -- python3 tests/compiled_audio.py --in-place --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/in-place/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
+                  LADSPA_PATH=/source/target/release python3 tests/compiled_audio.py --isolated-in-place --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt /results/in-place/compiled-inputs.json --compare-receipt /qa/results/compiled-inputs.json
                   audio_status=$?
-                  cat /results/in-place/tests.log
                   for layout in stereo surround-51 surround-71; do
                     if [[ "$audio_status" != 0 ]]; then break; fi
                     result_dir="/results/$layout-recovery"
