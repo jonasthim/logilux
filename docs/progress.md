@@ -400,6 +400,15 @@ seconds made the previous service report Failed. The development build
 reported Stopped and returned the same recorder and input to dry capture.
 [Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
 
+## Keep microphone Stop pending until the service replies
+
+The title bar and Microphone page now share one pending Stop request. A
+late Restart reply leaves the Stop feedback visible. Cleanup failure makes
+Stop available again. The earlier build queued a second Stop during a
+pending Restart. Private X11 and Wayland runs held the Stop response,
+clicked both controls again and verified exactly one request per run.
+[Pending Stop screenshot](images/microphone-stop-pending.png).
+
 ## Verify microphone Stop after a lost PipeWire notification
 
 On stock Ubuntu 26.04, the helper can reread WirePlumber's retirement receipt

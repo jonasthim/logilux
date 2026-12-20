@@ -307,7 +307,12 @@ times a second and yields to queued device and profile actions.
 restores the effects graph, including between recordings and after a
 WirePlumber restart. Once the replacement policy is visible, Logilux begins
 recovery on the same input. It can retry for up to four seconds. Stop stays
-available in all three states and cancels recovery.
+available in all three states and cancels recovery. While a Stop is pending,
+the title bar shows **Mic stopping** and the page shows **Stopping**. Both
+Stop controls wait for the same reply. A failed reply makes Stop available
+again when cleanup is still needed.
+
+![Microphone page and title bar during a pending Stop](images/microphone-stop-pending.png)
 The title bar shows **Virtual mic** when the Microphone page points to
 **Logilux Microphone** as the input to select in the other app. Automatic routing
 prioritizes the regular microphone. The virtual route reports its capture
