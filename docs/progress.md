@@ -25,7 +25,7 @@ four ordered callbacks and the matching evdev key press/release, unchanged
 mask suppression, abrupt daemon exit and same-connection journal recovery,
 and a setter whose reply was lost after the device changed. Both kernels also
 verified callback-timeout release, receiver-slot replacement protection and
-rearming the original keyboard. The X11 and Wayland editor fixtures each
+rearming the original keyboard. Both kernels additionally verified bounded receiver-lock deferral and restoration of the original keyboard after profile exit. The X11 and Wayland editor fixtures each
 completed 21 commands and three saves with zero errors. The full workspace
 passed 1,201 tests (71 ignored), as did Clippy. Keyboard hardware
 and receiver acceptance remain open. Profile schema 14 and service protocol
