@@ -483,7 +483,10 @@ private session must report zero hardware devices and retain its audio defaults.
 microphone and playback tests measure the processing change and restoration
 while retaining the audio endpoints. The guarded daemon child runs as part
 of its parent case. The in-place audio suite also replaces a synthetic
-playback output with another object of the same name. The old EQ stops and
+playback output with another object of the same name. Each Arch direct-audio
+case runs in a fresh private server with a 240-second deadline, a separate
+server receipt and the same baseline binary hashes. All cases remain required;
+a crash, timeout or changed default fails the release gate. The old EQ stops and
 an explicit Start verifies the replacement. A separate direct stereo test
 pauses the private WirePlumber process and ends the EQ helper. Start
 and service replacement wait for detachment, even if a replacement helper
