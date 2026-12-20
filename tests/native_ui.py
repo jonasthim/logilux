@@ -160,12 +160,13 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   pedal_curve_busy=['brake']
  if os.environ.get('QA_MODE')=='wheel_accessory':
   accessory_access=[1,2,3,4,5,81]
-  snapshot['wheels'][g29['id']].update(pedal_mode=None,accessory_access=accessory_access)
+  snapshot['wheels'][g29['id']].update(pedal_mode=None,accessory_access=accessory_access,range_control={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':1080})
   def accessory_state(mode,value,proof,curve=None):
    return {'connection':accessory_access,'connected':'RS Shifter & Handbrake, RS H-Shifter','mode':{'mode':mode,'connection':[1,2,3,4,5,82]},'desktop':True,'control':{'value':value,'connection':proof,'curve':curve}}
   accessory_modes={'shifter':accessory_state('shifter',40,[1,2,3,4,5,83]),'digital-handbrake':accessory_state('digital-handbrake',45,[1,2,3,4,5,84]),'analog-handbrake':accessory_state('analog-handbrake',50,[1,2,3,4,5,85],{'connection':[1,2,3,4,5,86],'loaded_points':0,'maximum_points':64}),'none':{'connection':accessory_access,'connected':None,'mode':None,'desktop':True,'control':None}}
   snapshot['wheel_accessory_fixture']=accessory_modes['shifter']
   accessory_edits=[]
+  accessory_busy=[True]
  if os.environ.get('QA_MODE')=='wheel_combined_pedals':
   snapshot['wheels'][g29['id']].update(pedal_mode=None,combined_pedal_access=[1,2,3,4,5,51])
   snapshot['combined_pedal_fixture']={'mode':'separate'}
@@ -531,6 +532,9 @@ def serve():
      assert os.environ.get('QA_MODE')=='wheel_accessory'
      target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0 and target['connection']==accessory_access
      state=snapshot['wheel_accessory_fixture'];change=target['change']
+     if change is None and accessory_busy:
+      accessory_busy.pop()
+      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':{'WheelAccessoryBusy':{'device_id':target['device_id'],'connection':target['connection']}}}}).encode()+b'\n');continue
      if change is not None:
       assert change['expected']==state
       edit=[state['mode']['mode'],change['value']];assert edit==[['shifter',55],['digital-handbrake',75],['analog-handbrake',70],['analog-handbrake',50]][len(accessory_edits)]

@@ -315,7 +315,7 @@ Clicking the selected generator keeps its draft. Each pedal has a stable widget 
 **Racing accessories** appears when the direct-drive driver exposes accessory
 inventory. The Device page automatically reads it and the RS Shifter &
 Handbrake's active switch position. The visible editor refreshes periodically
-while idle and pauses periodic reads during a changed draft. Sequential and
+while idle and pauses periodic reads during a changed draft. Automatic polls use deferred replies and let a foreground action queue before the next wheel read. A busy read retries after one second. Sequential and
 digital modes show the appropriate actuation value. Analog mode displays the
 handbrake sensitivity and live curve point count. Apply uses the exact mode and
 connection observed by the editor; changing modes replaces the draft with the

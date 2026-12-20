@@ -139,6 +139,7 @@ struct App {
     wheel_inputs: device_controls::WheelInputs,
     wheel_pedal_curves: device_controls::WheelPedalCurves,
     wheel_accessory: device_controls::WheelAccessory,
+    wheel_accessory_read_pending: bool,
     wheel_pedal_curve_read_pending: bool,
     wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
     wheel_calibration_confirmation: Option<(String, u64, [u64; 6])>,
@@ -525,6 +526,8 @@ impl App {
                 self.camera_editing.pending = false;
             } else if matches!(request, Some(Request::FirmwareUpdates { .. })) {
                 self.firmware_check_pending = None;
+            } else if matches!(request, Some(Request::WheelAccessory { change: None, .. })) {
+                self.wheel_accessory_read_pending = false;
             } else if matches!(request, Some(Request::WheelPedalCurve { change: None, .. })) {
                 self.wheel_pedal_curve_read_pending = false;
             } else if matches!(request, Some(Request::WheelAxes { .. })) {
@@ -757,6 +760,14 @@ impl App {
                         .get(device_id)
                         .is_some_and(|settings| settings.accessory_access == Some(*connection))
                 {
+                    if change.is_none()
+                        && matches!(&result, Ok(Response::WheelAccessoryBusy { device_id: returned, connection: reported }) if returned == device_id && reported == connection)
+                    {
+                        self.wheel_accessory.retry_at =
+                            Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+                        continue;
+                    }
+                    self.wheel_accessory.retry_at = None;
                     let state = match &result {
                         Ok(Response::WheelAccessory {
                             device_id: returned,
@@ -771,6 +782,14 @@ impl App {
                         }
                         Ok(_) => {
                             Err("The accessory reply did not match this wheel or mode.".into())
+                        }
+                        Err(error)
+                            if change.is_some() && error.adjustment_dispatched == Some(true) =>
+                        {
+                            Err(format!(
+                                "The accessory setting may have changed. Refresh accessory settings before retrying. {}",
+                                error.message
+                            ))
                         }
                         Err(error) => Err(error.message.clone()),
                     };
@@ -791,12 +810,27 @@ impl App {
                             Err(issue) => (issue.clone(), true),
                         });
                     }
+                    if change.is_none()
+                        && state.as_ref().is_ok_and(|state| {
+                            self.wheel_accessory.changed_while_editing(
+                                device_id,
+                                *connection_epoch,
+                                state,
+                            )
+                        })
+                    {
+                        self.notice = Some(("The accessory mode or setting changed. Review the current value before applying.".into(), true));
+                    }
                     self.wheel_accessory.read_at = Some(std::time::Instant::now());
                     self.wheel_accessory
                         .reading
                         .complete(device_id, *connection_epoch, state);
                 } else if change.is_some() {
-                    self.notice = Some(("The accessory setting may have changed. Refresh accessory settings before retrying.".into(), true));
+                    let message = match &result {
+                        Err(error) if error.adjustment_dispatched == Some(false) => error.message.clone(),
+                        _ => "The accessory setting may have changed. Refresh accessory settings before retrying.".into(),
+                    };
+                    self.notice = Some((message, true));
                     self.notice_since = Some(std::time::Instant::now());
                     self.notice_key = None;
                 }
@@ -1468,6 +1502,7 @@ impl App {
                         | Response::WheelCombinedPedals { .. }
                         | Response::WheelPedalCurve { .. }
                         | Response::WheelAccessory { .. }
+                        | Response::WheelAccessoryBusy { .. }
                         | Response::WheelPedalCurveBusy { .. }
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }

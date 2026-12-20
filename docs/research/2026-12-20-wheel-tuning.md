@@ -505,7 +505,7 @@ visible idle controls refresh every two seconds to follow the physical switch.
 Periodic reads pause for a changed draft and Apply still rereads mode. The
 worker allows a 16-second read window for up to three live mode/setting queries
 and a bounded 24-second change window, retaining the operation owner if a
-driver call outlasts the caller’s deadline.
+driver call outlasts the caller’s deadline. The service delivers read-only accessory replies asynchronously through the same wheel worker used by pedal response, while the desktop permits one foreground action before the next automatic read. Busy reads retry after one second. A driver mode or value change during an edit retires that stale draft and displays a review notice.
 
 The synthetic tests cover all three mode-specific actions, repeated actuation,
 analog curve reset, mode changes, replaced attributes, invalid bounds, partial

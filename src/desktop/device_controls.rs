@@ -265,7 +265,27 @@ pub(super) struct WheelAccessory {
     scope: Option<([u64; 6], Option<crate::devices::wheel::WheelProfile>)>,
     pub reading: ConnectionRead<crate::devices::wheel::AccessoryState>,
     pub read_at: Option<std::time::Instant>,
+    pub retry_at: Option<std::time::Instant>,
     draft: Option<(String, u64, crate::devices::wheel::AccessoryChange)>,
+}
+
+impl WheelAccessory {
+    pub fn changed_while_editing(
+        &self,
+        device_id: &str,
+        epoch: u64,
+        state: &crate::devices::wheel::AccessoryState,
+    ) -> bool {
+        self.draft.as_ref().is_some_and(|(id, draft_epoch, draft)| {
+            id == device_id
+                && *draft_epoch == epoch
+                && draft.expected != *state
+                && draft
+                    .expected
+                    .control
+                    .is_some_and(|control| control.value != draft.value)
+        })
+    }
 }
 
 #[derive(Default)]
@@ -2149,6 +2169,9 @@ impl App {
             return;
         };
         let ready = self.foreground_idle();
+        let read_ready = self.pending == 0
+            && !self.wheel_accessory_read_pending
+            && !self.wheel_pedal_curve_read_pending;
         let scope = (connection, profile);
         if self.wheel_accessory.scope != Some(scope) {
             self.wheel_accessory = WheelAccessory {
@@ -2162,7 +2185,7 @@ impl App {
         let region = ui.scope(|ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(title("Racing accessories", 16.));
-                refresh = ui.add_enabled(ready, egui::Button::new("Refresh accessory settings")).clicked();
+                refresh = ui.add_enabled(read_ready, egui::Button::new("Refresh accessory settings")).clicked();
             });
             match result {
                 Some(Ok(state)) if state.connection == connection => {
@@ -2189,7 +2212,7 @@ impl App {
                                 }
                                 ui.horizontal_wrapped(|ui| {
                                     let value_label = ui.label(format!("{label}: {}%", control.value));
-                                    ui.label("New");
+                                    ui.label("New value");
                                     ui.add_enabled(ready, egui::DragValue::new(&mut draft.2.value).range(mode.mode.minimum()..=100).suffix("%")).labelled_by(value_label.id);
                                     if ui.add_enabled(ready, egui::Button::new(format!("Apply {}", label.to_lowercase()))).clicked() {
                                         change = Some(Box::new(draft.2.clone()));
@@ -2236,23 +2259,36 @@ impl App {
             .read_at
             .map(|at| now.saturating_duration_since(at));
         let initial = result.is_none();
-        if ready
-            && (change.is_some()
-                || refresh
-                || initial
-                || (visible && !editing && age.is_none_or(|age| age >= interval)))
-        {
-            if change.is_some() {
-                self.notice = None;
-                self.notice_since = None;
-                self.notice_key = None;
-            }
+        let retry_at = self.wheel_accessory.retry_at.filter(|at| *at > now);
+        if ready && let Some(change) = change {
+            self.notice = None;
+            self.notice_since = None;
+            self.notice_key = None;
             self.send(Request::WheelAccessory {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
                 connection,
-                change,
+                change: Some(change),
             });
+        } else if read_ready
+            && (refresh
+                || (retry_at.is_none()
+                    && (initial || (visible && !editing && age.is_none_or(|age| age >= interval)))))
+            && self
+                .tx
+                .send(Request::WheelAccessory {
+                    device_id: device.id.clone(),
+                    connection_epoch: epoch,
+                    connection,
+                    change: None,
+                })
+                .is_ok()
+        {
+            self.wheel_accessory_read_pending = true;
+        }
+        if let Some(at) = retry_at {
+            ui.ctx()
+                .request_repaint_after(at.saturating_duration_since(now));
         }
         if visible && !editing {
             ui.ctx().request_repaint_after(
@@ -2506,6 +2542,7 @@ impl App {
             });
         } else if self.pending == 0
             && !self.wheel_pedal_curve_read_pending
+            && !self.wheel_accessory_read_pending
             && let Some((axis, connection)) = initial
             && self
                 .tx
