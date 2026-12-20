@@ -79,3 +79,7 @@ changed recorded broadband RMS from 0.01085 to 0.02164 and from 0.01165 to
 0.02333 respectively. Both recordings kept the same service lease and had
 continuous PCM throughout the edit. The existing noise, EQ and high-pass
 checks also passed. All private audio sessions retained system defaults.
+
+The live microphone integration check uses 64-frame RMS windows across the
+edit boundary, short enough to detect the measured 160-frame startup delay
+of a reset limiter at 48 kHz.
