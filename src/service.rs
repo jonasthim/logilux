@@ -3041,6 +3041,12 @@ impl Service {
                         }
                         result => result?,
                     }
+                } else if matches!(change, Adjustment::FilterPair(_)) {
+                    let deadline = Instant::now() + Duration::from_secs(6);
+                    let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+                    self.wheel_adjustment
+                        .request_until(self.sysfs.clone(), device_id.clone(), change, deadline)
+                        .0?
                 } else {
                     self.wheel_adjustment
                         .request(self.sysfs.clone(), device_id.clone(), change)?

@@ -277,8 +277,7 @@ can lag a hardware slot change; the receipt reports selection and driver accepta
 Native RS50 onboard range, strength, damping and TRUEFORCE editors identify
 the reported slot. Apply explicitly selects that slot and writes its value.
 The page explains that onboard values persist immediately and driver reports
-can lag a slot change. The two onboard filter values remain read-only pending
-a paired write operation. The application-range draft
+can lag a slot change. The onboard filter editor displays level and automatic mode together. It requires both writable attributes and a writable slot selector. **Apply filter pair to slot N** sends both selected values and checks the driver cache. Refresh after a failed update because the two driver writes may complete partially. The application-range draft
 remains independent, and copying an onboard range into it is disabled. Steering
 sensitivity remains desktop-only. [Synthetic onboard tuning](images/wheel-onboard-tuning/wheel-onboard-tuning.png)
 
