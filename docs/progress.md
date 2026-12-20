@@ -1,3 +1,13 @@
+## Publish 0.69.0 and verify the delivered AppImage
+
+All six hosted package targets, staging, publication and public download
+verification passed. Independently downloaded all nine public files and
+checked their bytes and eight payload hashes. The product page links select
+0.69.0. Its exact AppImage completed six private native desktop workflows
+(250 commands and 158 requests) for wheel RGB, onboard and combined pedal
+controls. Physical wheel acceptance remains open.
+[0.69.0 release acceptance](research/2026-12-20-0.69.0-release-acceptance.md).
+
 ## Merge the verified wheel and CI improvements for 0.69.0
 
 The native onboard filter, steering centre calibration, combined pedal mode,
