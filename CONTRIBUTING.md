@@ -1114,7 +1114,10 @@ Unlike screenshot-layout resizing, these checks drag real edges/corners, enforce
 940×640, verify maximized suppression, and use the actual Restore/Close buttons.
 Wayland evidence includes four native xdg_toplevel resize requests and committed
 client geometry. The private desktop shell disables startup animation so input
-is ready before testing. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can select
+is ready before testing. On Xvfb versions that advertise `-crtcs`, the fixture
+sets the active display output to match its framebuffer. The camera title-bar
+fixture also verifies that the pointer reaches the intended button before
+clicking. LOGILUX_OPENBOX_BINARY / LOGILUX_WESTON_BINARY can select
 private runtimes. An extracted Openbox launcher should include its `usr/share`
 in `XDG_DATA_DIRS` so it can load the Clearlooks theme. An extracted Weston can
 set `LOGILUX_WESTON_DESKTOP_CLIENT` to its desktop-shell helper. No host install

@@ -2,6 +2,14 @@
 
 User target: a full Linux G HUB equivalent, implemented in Rust. This ledger records the current increment without declaring that target complete. Vendor reference: public Windows G HUB2026.8.1032159, build894860. A Windows 11 reference VM now runs G HUB2026.8; its installed app.asar matches the previously analyzed artifact by SHA-256. Guest Additions7.2.22 and resolution changes are verified. The PRO X2 receiver was temporarily passed through with explicit authorization: G HUB recognized it, microphone controls were inspected, Blue VO!CE was restored off, and the receiver returned to Linux.
 
+The public 0.66.0 release passed all six package targets and nine downloaded
+asset checks. Its AppImage automatically read 18 physical StreamCam controls
+and five onboard PRO X 2 EQ bands on both X11 and Wayland. Eleven generated
+camera flows passed, including visibility and Discard. Arch verified a
+regular-source audio upgrade with a retained recorder. The current Dilla
+rerun stopped before audio measurement.
+[0.66.0 release acceptance](research/2026-12-20-0.66.0-release-acceptance.md).
+
 The public 0.65.0 release passed all six package targets and verified all
 nine public downloads. The stable AppImage automatically read physical
 StreamCam controls on X11 and Wayland. The preview also read the PRO X 2
