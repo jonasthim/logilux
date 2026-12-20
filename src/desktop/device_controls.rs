@@ -811,15 +811,14 @@ impl App {
             .map(|wheel| wheel.tuning);
         if ready && let Some(tuning) = tuning {
             use crate::devices::wheel::TuningKind;
-            if TuningKind::ALL
-                .into_iter()
-                .any(|kind| kind != TuningKind::BrakeForce && tuning.get(kind).is_some())
-            {
+            if TuningKind::ALL.into_iter().any(|kind| {
+                !matches!(kind, TuningKind::BrakeForce | TuningKind::LedBrightness)
+                    && tuning.get(kind).is_some()
+            }) {
                 ui.label(title("Force feedback and steering", 16.));
-                for kind in TuningKind::ALL
-                    .into_iter()
-                    .filter(|kind| *kind != TuningKind::BrakeForce)
-                {
+                for kind in TuningKind::ALL.into_iter().filter(|kind| {
+                    !matches!(kind, TuningKind::BrakeForce | TuningKind::LedBrightness)
+                }) {
                     if tuning.onboard_filter.is_some()
                         && matches!(kind, TuningKind::FilterLevel | TuningKind::FilterAutomatic)
                     {
@@ -838,8 +837,9 @@ impl App {
                 ui.separator();
             } else {
                 self.wheel_filter_draft = None;
-                self.wheel_tuning_drafts
-                    .retain(|kind, _| *kind == TuningKind::BrakeForce);
+                self.wheel_tuning_drafts.retain(|kind, _| {
+                    matches!(kind, TuningKind::BrakeForce | TuningKind::LedBrightness)
+                });
             }
             if let Some(control) = tuning.brake_force {
                 ui.label(title("Pedal tuning", 16.));
@@ -848,9 +848,33 @@ impl App {
             } else {
                 self.wheel_tuning_drafts.remove(&TuningKind::BrakeForce);
             }
+            let effect = self
+                .editor
+                .snapshot
+                .wheels
+                .get(&device.id)
+                .and_then(|wheel| wheel.lighting_effect);
+            if tuning.led_brightness.is_some() || effect.is_some() {
+                ui.label(title("Wheel lighting", 16.));
+                if let Some(control) = tuning.led_brightness {
+                    self.wheel_tuning_editor(ui, &device.id, TuningKind::LedBrightness, control);
+                } else {
+                    self.wheel_tuning_drafts.remove(&TuningKind::LedBrightness);
+                }
+                if let Some(effect) = effect {
+                    self.wheel_lighting_editor(ui, &device.id, effect);
+                } else {
+                    self.wheel_lighting_draft = None;
+                }
+                ui.separator();
+            } else {
+                self.wheel_tuning_drafts.remove(&TuningKind::LedBrightness);
+                self.wheel_lighting_draft = None;
+            }
         } else {
             self.wheel_tuning_drafts.clear();
             self.wheel_filter_draft = None;
+            self.wheel_lighting_draft = None;
         }
         egui::CollapsingHeader::new("Wheel inputs")
             .id_salt(&device.id)
@@ -1362,6 +1386,107 @@ impl App {
             self.send(Request::AdjustWheel {
                 device_id: device_id.into(),
                 change: Adjustment::Tuning(change),
+            });
+        }
+    }
+
+    fn wheel_lighting_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        effect: crate::devices::wheel::LightingEffect,
+    ) {
+        use crate::devices::wheel::{Adjustment, LightingEffect, LightingEffectChange};
+        let current = if let Some(slot) = effect.profile_slot {
+            format!("Lighting effect · slot {slot}: {}", effect.label())
+        } else {
+            format!("Lighting effect: {}", effect.label())
+        };
+        ui.label(current);
+        if effect.effect_connection.is_none() && effect.slot_connection.is_none() {
+            self.wheel_lighting_draft = None;
+            ui.label(
+                RichText::new("Read-only driver access.")
+                    .small()
+                    .color(MUTED),
+            );
+            return;
+        }
+        let ready = self.foreground_idle();
+        if self
+            .wheel_lighting_draft
+            .as_ref()
+            .is_none_or(|(id, change)| id != device_id || change.expected != effect)
+        {
+            self.wheel_lighting_draft = Some((
+                device_id.into(),
+                LightingEffectChange {
+                    expected: effect,
+                    effect: effect.effect,
+                },
+            ));
+        }
+        let change = &mut self
+            .wheel_lighting_draft
+            .as_mut()
+            .expect("lighting draft was populated")
+            .1;
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.label("New effect");
+                ui.add_enabled_ui(ready, |ui| {
+                    egui::ComboBox::from_id_salt(("wheel-lighting-effect", device_id, effect))
+                        .selected_text(if change.effect == effect.effect {
+                            effect.label()
+                        } else {
+                            LightingEffect::effect_label(change.effect)
+                        })
+                        .show_ui(ui, |ui| {
+                            for value in
+                                (1..=9).filter(|value| effect.connection_for(*value).is_some())
+                            {
+                                ui.selectable_value(
+                                    &mut change.effect,
+                                    value,
+                                    LightingEffect::effect_label(value),
+                                );
+                            }
+                        });
+                });
+                ui.add_enabled(
+                    ready
+                        && change.effect != effect.effect
+                        && effect.connection_for(change.effect).is_some(),
+                    egui::Button::new(if let Some(slot) = effect.profile_slot {
+                        format!("Apply lighting effect to slot {slot}")
+                    } else {
+                        "Apply lighting effect".into()
+                    }),
+                )
+                .clicked()
+            })
+            .inner;
+        if change.effect == 5 && change.effect != effect.effect {
+            ui.label(
+                RichText::new(
+                    "Custom 1 selection reapplies the driver's cached RGB slot configuration.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        }
+        if effect.profile_slot.is_some() {
+            ui.label(
+                RichText::new("Custom RGB slots are edited in desktop mode.")
+                    .small()
+                    .color(MUTED),
+            );
+        }
+        if submit {
+            let change = *change;
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::LightingEffect(change),
             });
         }
     }
@@ -2700,6 +2825,7 @@ mod tests {
             tuning: Default::default(),
             calibration: None,
             combined_pedal_access: None,
+            lighting_effect: None,
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),

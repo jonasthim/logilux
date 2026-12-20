@@ -298,6 +298,16 @@ When the input panel is visible, the app refreshes the state periodically and
 withholds separate pedal meters if the setting is combined or unknown. [Synthetic pedal editor](images/wheel-combined-pedals/wheel-combined-pedals-draft.png) ·
 [Combined mode input panel](images/wheel-combined-pedals/wheel-combined-pedals-live.png)
 
+**Wheel lighting** shows the driver's global brightness and, on recognized
+RGB-equipped RS50 devices, the current effect. Desktop choices include four
+animations and five stored custom slots. Native onboard profile choices include
+the four built-in animations and global brightness. Apply is explicit, and the
+reported profile is shown beside onboard values. Selecting Custom 2–5 uses the direct effect command. Custom 1 uses the driver
+slot action and explicitly identifies its cached RGB reapply. Both check the
+reported effect and slot.
+[Synthetic desktop lighting](images/wheel-lighting/wheel-lighting-desktop.png) ·
+[Synthetic onboard lighting](images/wheel-lighting/wheel-lighting-onboard.png)
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live
 reading stays visible while you edit and

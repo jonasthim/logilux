@@ -118,12 +118,12 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
- if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals'):
+ if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting'):
   g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
- if os.environ.get('QA_MODE')=='wheel_filter':
+ if os.environ.get('QA_MODE') in ('wheel_filter','wheel_lighting'):
   g920=dict(device('046d:c272','STEERING_WHEEL','PRO Racing Wheel'),id='qa-g920',model_id='pro_racing_wheel',capabilities=[])
  if os.environ.get('QA_MODE')=='wheel_brake_force':
   g920=dict(device('046d:c272','STEERING_WHEEL','RS50 compatibility'),id='qa-g920',model_id='rs50_base_drive',capabilities=[])
@@ -135,6 +135,14 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
+ if os.environ.get('QA_MODE')=='wheel_lighting':
+  desktop_lighting={'effect':3,'active_slot':2,'profile_slot':None,'effect_connection':[1,2,3,4,5,61],'slot_connection':[1,2,3,4,5,62]}
+  onboard_lighting={'effect':1,'active_slot':2,'profile_slot':3,'effect_connection':[1,2,3,4,5,61],'slot_connection':None}
+  desktop_brightness={'led_brightness':{'connection':[1,2,3,4,5,60],'value':70,'maximum':100}}
+  onboard_brightness={'led_brightness':{'connection':[1,2,3,4,5,60],'value':60,'maximum':100,'profile_slot':3}}
+  snapshot['wheels'][g29['id']].update(pedal_mode=None,profile={'slot':0,'connection':[1,2,3,4,5,20]},range_control={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':1080},tuning=desktop_brightness,lighting_effect=desktop_lighting)
+  snapshot['wheels'][g920['id']]['tuning']={'led_brightness':{'connection':[1,2,3,4,6,60],'value':55,'maximum':100}}
+  wheel_profile_names={'names':[{'slot':1,'name':'Road'},{'slot':3,'name':'Race'},{'slot':4,'name':'Rally'}],'control':None}
  if os.environ.get('QA_MODE')=='wheel_combined_pedals':
   snapshot['wheels'][g29['id']].update(pedal_mode=None,combined_pedal_access=[1,2,3,4,5,51])
   snapshot['combined_pedal_fixture']={'mode':'separate'}
@@ -494,7 +502,7 @@ def serve():
      snapshot['wheel_input_fixture'][g29['id']]={'pedals':'Separate' if separate else 'Combined','axes':axes,'buttons':[]}
      result={'WheelCombinedPedals':{'device_id':g29['id'],'state':{'connection':proof,'mode':state['mode'],'writable':True}}}
     elif op=='WheelProfileNames':
-     assert os.environ.get('QA_MODE') in ('wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning')
+     assert os.environ.get('QA_MODE') in ('wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_lighting')
      target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0
      change=target['change']
      if change is not None:
@@ -525,13 +533,18 @@ def serve():
       assert change['strength']=={16384:32768,32768:0}[spring['strength']]
       spring['strength']=change['strength']
      elif kind=='Profile':
-      assert os.environ.get('QA_MODE') in ('wheel_profiles','wheel_brake_force','wheel_onboard_tuning')
+      assert os.environ.get('QA_MODE') in ('wheel_profiles','wheel_brake_force','wheel_onboard_tuning','wheel_lighting')
       profile=wheel['profile'];assert change['connection']==profile['connection'] and change['expected_slot']==profile['slot']
       assert change['slot']=={0:3,3:0}[profile['slot']]
       profile['slot']=change['slot'];desktop=profile['slot']==0
       wheel['range_degrees']=540 if desktop else 900
       wheel['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':1080} if desktop else None
-      wheel['tuning']['force_feedback']['connection']=[1,2,3,4,5,10] if desktop else None
+      if os.environ.get('QA_MODE')=='wheel_lighting':
+       wheel['tuning']=desktop_brightness if desktop else onboard_brightness
+       wheel['lighting_effect']=desktop_lighting if desktop else onboard_lighting
+       wheel['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':1080}
+       if not desktop:wheel['range_control']['profile_slot']=3
+      else:wheel['tuning']['force_feedback']['connection']=[1,2,3,4,5,10] if desktop else None
       if os.environ.get('QA_MODE')=='wheel_onboard_tuning':
        wheel['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':1080}
        if not desktop:wheel['range_control']['profile_slot']=3
@@ -540,6 +553,14 @@ def serve():
       if os.environ.get('QA_MODE')=='wheel_brake_force':
        brake=wheel['tuning']['brake_force'];brake['connection']=None if desktop else [1,2,3,4,5,40]
        brake['profile_slot']=None if desktop else profile['slot']
+     elif kind=='LightingEffect':
+      assert os.environ.get('QA_MODE')=='wheel_lighting'
+      effect=wheel['lighting_effect'];assert change['expected']==effect
+      if wheel['profile']['slot']==0:
+       assert (effect['effect'],change['effect']) in ((3,5),(5,9)) and effect['slot_connection'] is not None
+       effect['active_slot']=change['effect']-5
+      else:assert change['effect']==3 and effect['profile_slot']==wheel['profile']['slot']==3
+      effect['effect']=change['effect']
      elif kind=='FilterPair':
       assert os.environ.get('QA_MODE')=='wheel_onboard_tuning'
       pair=wheel['tuning']['onboard_filter'];assert change['expected']==pair and pair['slot']==wheel['profile']['slot']==3
@@ -547,13 +568,17 @@ def serve():
       pair.update(level=change['level'],automatic=change['automatic'])
       wheel['tuning']['filter_level']['value']=change['level'];wheel['tuning']['filter_automatic']['value']=int(change['automatic'])
      elif kind=='Tuning':
-      mode=os.environ.get('QA_MODE');assert mode in ('wheel_tuning','wheel_filter','wheel_brake_force','wheel_onboard_tuning')
+      mode=os.environ.get('QA_MODE');assert mode in ('wheel_tuning','wheel_filter','wheel_brake_force','wheel_onboard_tuning','wheel_lighting')
       control=wheel['tuning'][change['kind']]
       assert change['connection']==control['connection'] and change['expected_value']==control['value']
       if mode=='wheel_tuning':
        assert change['value']=={'force_feedback':75,'damping':35,'true_force':45,'sensitivity':65}[change['kind']]
       elif mode=='wheel_brake_force':
        assert change['kind']=='brake_force' and change['expected_slot']==wheel['profile']['slot']==3 and change['value']==75
+      elif mode=='wheel_lighting':
+       assert change['kind']=='led_brightness'
+       if wheel['profile']['slot']==0:assert change.get('expected_slot') is None and change['value']==45
+       else:assert change['expected_slot']==wheel['profile']['slot']==3 and change['value']==25
       elif mode=='wheel_onboard_tuning':
        assert change['expected_slot']==wheel['profile']['slot']==3 and change['value']=={'force_feedback':75,'damping':35,'true_force':45,'filter_level':11,'filter_automatic':1}[change['kind']]
       else:

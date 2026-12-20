@@ -3086,7 +3086,10 @@ impl Service {
                         }
                         result => result?,
                     }
-                } else if matches!(change, Adjustment::FilterPair(_)) {
+                } else if matches!(
+                    change,
+                    Adjustment::FilterPair(_) | Adjustment::LightingEffect(_)
+                ) {
                     let deadline = Instant::now() + Duration::from_secs(6);
                     let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
                     self.wheel_adjustment
@@ -6090,6 +6093,82 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         service.decorate_headset_batteries(&connections, &mut devices);
         assert_eq!(devices[0].battery, None);
         assert!(service.headset_batteries.is_empty());
+    }
+
+    #[test]
+    fn wheel_lighting_requests_confirm_brightness_and_animation_independently() {
+        use crate::devices::wheel::{
+            Adjustment, LightingEffectChange, TuningChange, TuningKind, tests::interface,
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        for (file, value) in [
+            ("wheel_range", "540"),
+            ("wheel_mode", "desktop"),
+            ("wheel_led_brightness", "70"),
+            ("wheel_led_effect", "3"),
+            ("wheel_led_slot", "0"),
+        ] {
+            fs::write(wheel.join(file), format!("{value}\n")).unwrap();
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let before = service.snapshot().unwrap().wheels[&id];
+        let brightness = before.tuning.led_brightness.unwrap();
+        let adjust = |change| Request::AdjustWheel {
+            device_id: id.clone(),
+            change,
+        };
+        let brightness_request = adjust(Adjustment::Tuning(TuningChange {
+            kind: TuningKind::LedBrightness,
+            connection: brightness.connection.unwrap(),
+            expected_slot: None,
+            expected_value: 70,
+            value: 45,
+        }));
+        let Response::WheelSettings {
+            device_id,
+            settings: after,
+        } = service.dispatch(brightness_request).unwrap()
+        else {
+            panic!("expected lighting response")
+        };
+        assert_eq!(device_id, id);
+        assert_eq!(after.tuning.led_brightness.unwrap().value, 45);
+        assert_eq!(after.lighting_effect, before.lighting_effect);
+        let effect_request = adjust(Adjustment::LightingEffect(LightingEffectChange {
+            expected: after.lighting_effect.unwrap(),
+            effect: 2,
+        }));
+        let Response::WheelSettings {
+            settings: after, ..
+        } = service.dispatch(effect_request).unwrap()
+        else {
+            panic!("expected lighting response")
+        };
+        assert_eq!(after.lighting_effect.unwrap().effect, 2);
+        assert_eq!(after.tuning.led_brightness.unwrap().value, 45);
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_led_brightness")).unwrap(),
+            "45\n"
+        );
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_led_effect")).unwrap(),
+            "2\n"
+        );
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_led_slot")).unwrap(),
+            "0\n"
+        );
     }
 
     #[test]

@@ -83,6 +83,7 @@ impl App {
             wheel_centering_draft: None,
             wheel_tuning_drafts: Default::default(),
             wheel_filter_draft: None,
+            wheel_lighting_draft: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),
