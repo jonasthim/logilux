@@ -26,6 +26,11 @@ schema 12 and service protocol 37 carry the zone settings. Physical LED
 acceptance remains open.
 [Zone verification](research/2026-12-20-lighting-zones.md).
 
+The hosted minimum-window Wayland screenshot showed the Off menu entry, but
+whole-window OCR missed it. The fixture now targets the visible popup region.
+The corrected 21-command lighting flow passed on X11 and Wayland using the
+checksummed hosted native executable, with two saves, no Apply and zero errors.
+
 ## Extend USB microphone gain and capture mute
 
 The existing Linux mixer adapter now accepts uniquely associated catalogue
