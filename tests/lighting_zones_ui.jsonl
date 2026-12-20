@@ -1,0 +1,61 @@
+{"action":"route","query":"g502 x lighting"}
+{"action":"assert_text","contains":["2 zones read","Shared settings","Static"],"timeout_seconds":4}
+{"action":"click_text","text":"Shared settings","hold_before_release":0.08}
+{"action":"click_text","text":"Primary","ignore_case":true,"hold_before_release":0.08}
+{"action":"assert_text","contains":["This zone uses shared settings","Customize zone"]}
+{"action":"click_text","text":"Customize zone","hold_before_release":0.08}
+{"action":"click_text","text":"Static","hold_before_release":0.08}
+{"action":"assert_text","contains":["Cycle","Wave"],"absent":["Breathing"]}
+{"action":"click_text","text":"Cycle","hold_before_release":0.08}
+{"action":"assert_text","contains":["Cycle","PERIOD","Use shared settings"]}
+{"action":"capture","path":"zone-1-cycle.png"}
+{"action":"click_text","text":"Primary","ignore_case":true,"hold_before_release":0.08}
+{"action":"click_text","text":"Logo","ignore_case":true,"hold_before_release":0.08}
+{"action":"click_text","text":"Customize zone","hold_before_release":0.08}
+{"action":"click_text","text":"Static","hold_before_release":0.08}
+{"action":"assert_text","contains":["Breathing"],"absent":["Cycle","Wave"]}
+{"action":"click_text","text":"Breathing","hold_before_release":0.08}
+{"action":"assert_text","contains":["Breathing","COLOUR","PERIOD"]}
+{"action":"capture","path":"zone-2-breathing.png"}
+{"action":"resize","width":940,"height":640}
+{"action":"assert_text","contains":["Logo","Breathing","Use shared settings"]}
+{"action":"capture","path":"zone-2-compact.png"}
+{"action":"move","x":850,"y":475}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["PERIOD","20000 ms"]}
+{"action":"scroll","count":3,"down":false}
+{"action":"resize","width":1280,"height":800}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_lighting_zones","overrides":{"0":"Cycle","1":"Breathing"}}
+{"action":"locate_text","text":"Apply to device"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-lighting-apply-camera"}
+{"action":"connect_fixture_camera","id":"qa-lighting-apply-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-lighting-apply-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.08}
+{"action":"click_last_text_target","hold_before_release":0.08}
+{"action":"release"}
+{"action":"assert_lighting_zones","overrides":{"0":"Cycle","1":"Breathing"},"applied":true}
+{"action":"click_text","text":"Use shared settings","hold_before_release":0.08}
+{"action":"assert_text","contains":["Customize zone","This zone uses shared settings","Static"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_lighting_zones","overrides":{"0":"Cycle"}}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.08}
+{"action":"assert_lighting_zones","overrides":{"0":"Cycle"},"applied":true}
+{"action":"lighting_zone_layout","index":0,"location":4}
+{"action":"route","query":"g502 x overview"}
+{"action":"assert_text","contains":["zone override"]}
+{"action":"capture","path":"zone-overview.png"}
+{"action":"click_text","text":"Refresh device","hold_before_release":0.08}
+{"action":"route","query":"g502 x lighting"}
+{"action":"assert_text","contains":["Saved zone settings do not match","Remove unavailable overrides"]}
+{"action":"assert_lighting_zones","overrides":{"0":"Cycle"}}
+{"action":"click_text","text":"Remove unavailable overrides","hold_before_release":0.08}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_lighting_zones","overrides":{}}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.08}
+{"action":"assert_lighting_zones","overrides":{},"applied":true}
+{"action":"click_text","text":"Logo","ignore_case":true,"hold_before_release":0.08}
+{"action":"click_text","text":"Shared settings","hold_before_release":0.08}
+{"action":"assert_text","contains":["Shared settings apply to 2 of 2 zones"]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","SaveProfile","ApplyDevice","ProbeDevice","SaveProfile","ApplyDevice"],"counts":{"SaveProfile":3,"ApplyDevice":3,"ProbeDevice":1,"SetHostControl":0}}
+{"action":"quit"}

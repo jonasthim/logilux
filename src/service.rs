@@ -1691,8 +1691,8 @@ impl Service {
                     |client, info| permit(client, LiveValue::ReportRate(info.current), requested),
                 )
             }
-            Value::Lighting(lighting) => client
-                .set_lighting_guarded(lighting, &mut verify)
+            Value::Lighting(lighting, zones) => client
+                .set_lighting_guarded(lighting, zones, &mut verify)
                 .map(|_| true),
             Value::WheelRange(_) => unreachable!("wheel adjustments use the wheel driver"),
         };

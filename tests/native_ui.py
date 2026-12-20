@@ -95,19 +95,20 @@ if os.environ.get('QA_MODE')=='litra_light':
  if os.environ.get('QA_LITRA_LIMITED')=='1':light_state['illumination']['brightness']['maximum']=30
  profile['devices'][light['id']]=copy.deepcopy(settings)
  snapshot.update(devices=[light,camera])
-if os.environ.get('QA_MODE')=='lighting_effects':
+if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=copy.deepcopy(settings)
  wave_available=os.environ.get('QA_LIGHTING_WAVE')=='1'
- profile['devices'][mouse['id']]['lighting'].update(effect='Static' if wave_available else 'Wave',brightness=50,period_ms=20000)
+ profile['devices'][mouse['id']]['lighting'].update(effect='Static' if wave_available or os.environ.get('QA_MODE')=='lighting_zones' else 'Wave',brightness=50,period_ms=20000)
  second_zone_effects=[0,1,10]
  if wave_available:
   second_zone_effects.extend([0x16,0x15])
  else:
   second_zone_effects.append(0x04)
  lighting_state={'lighting':{'feature_id':0x8070,'readable':True,'zones':[
-  {'index':index,'location':index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
+  {'index':index,'location':index+1 if os.environ.get('QA_MODE')=='lighting_zones' else index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
+ lighting_applies=[]
  snapshot.update(devices=[mouse])
 if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
@@ -303,13 +304,16 @@ def serve():
      elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
       state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
-       lighting_state if os.environ.get('QA_MODE')=='lighting_effects' else {})
+       lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     if os.environ.get('QA_MODE')=='litra_light':
+     if os.environ.get('QA_MODE')=='lighting_zones':
+      assert req['request']['data']['device_id']==mouse['id']
+      result={'HidppStates':[{'device':mouse,'state':lighting_state}]}
+     elif os.environ.get('QA_MODE')=='litra_light':
       assert req['request']['data']['device_id']==light['id']
       result={'HidppStates':[{'device':light,'state':light_state}]}
      else:
@@ -543,6 +547,11 @@ def serve():
       assert data['device_id']==light['id']
       light_state['illumination']['current']=copy.deepcopy(saved['devices'][light['id']]['illumination'])
       applied='Illumination (readback verified)'
+     if os.environ.get('QA_MODE')=='lighting_zones':
+      assert data['device_id']==mouse['id']
+      device_settings=saved['devices'][mouse['id']]
+      lighting_applies.append(copy.deepcopy(device_settings.get('lighting_zones',{})))
+      applied='Lighting (RAM only, readback verified)'
      if os.environ.get('QA_MODE')=='wheel_range_profile':
       assert data['device_id']==g29['id']
       degrees=saved['devices'][g29['id']]['wheel_range']
@@ -771,7 +780,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','audio_overview':'3 devices detected','usb_mic_levels':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','audio_overview':'3 devices detected','usb_mic_levels':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','lighting_zones':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  saved_text_targets={}
@@ -1027,6 +1036,17 @@ try:
    actual=snapshot['profiles'][0]['devices'][light['id']].get('illumination')
    assert actual==command['saved'],(actual,command['saved'])
    assert light_state['illumination']['current']==command['live'],light_state
+   continue
+  if action=='assert_lighting_zones':
+   actual=snapshot['profiles'][0]['devices'][mouse['id']]
+   expected={index:{'location':int(index)+1,'lighting':dict(settings['lighting'],effect=effect,brightness=50,period_ms=20000)} for index,effect in command['overrides'].items()}
+   assert actual['lighting']==dict(settings['lighting'],effect='Static',brightness=50,period_ms=20000),actual['lighting']
+   assert actual.get('lighting_zones',{})==expected,(actual.get('lighting_zones',{}),expected)
+   if command.get('applied'):assert lighting_applies and lighting_applies[-1]==expected,lighting_applies
+   continue
+  if action=='lighting_zone_layout':
+   assert os.environ.get('QA_MODE')=='lighting_zones'
+   lighting_state['lighting']['zones'][command['index']]['location']=command['location']
    continue
   if action=='assert_lighting_effect':
    lighting=snapshot['profiles'][0]['devices'][mouse['id']]['lighting']

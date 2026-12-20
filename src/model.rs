@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 11;
+pub const PROFILE_SCHEMA: u32 = 12;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -191,6 +191,8 @@ pub struct DeviceSettings {
     pub active_dpi: usize,
     pub report_rate: u16,
     pub lighting: Lighting,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lighting_zones: BTreeMap<u8, ZoneLighting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub illumination: Option<IlluminationSettings>,
     pub headset: HeadsetSettings,
@@ -213,6 +215,7 @@ impl Default for DeviceSettings {
             active_dpi: 1,
             report_rate: 1000,
             lighting: Lighting::default(),
+            lighting_zones: BTreeMap::new(),
             illumination: None,
             headset: HeadsetSettings::default(),
             eq: [0.0; 10],
@@ -263,8 +266,12 @@ impl DeviceSettings {
             "Headset setting is out of range",
         )?;
         require(
-            self.lighting.brightness <= 100 && (100..=60000).contains(&self.lighting.period_ms),
-            "Lighting brightness or period is out of range",
+            self.lighting.parameters_valid()
+                && self
+                    .lighting_zones
+                    .iter()
+                    .all(|(index, zone)| *index < 16 && zone.lighting.parameters_valid()),
+            "Lighting zone, brightness or period is out of range",
         )?;
         require(
             self.onboard_eq
@@ -285,6 +292,12 @@ pub struct IlluminationSettings {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ZoneLighting {
+    pub location: u16,
+    pub lighting: Lighting,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Lighting {
     pub effect: LightingEffect,
     pub color: [u8; 3],
@@ -292,6 +305,10 @@ pub struct Lighting {
     pub period_ms: u32,
 }
 impl Lighting {
+    pub(crate) fn parameters_valid(&self) -> bool {
+        self.brightness <= 100 && (100..=60000).contains(&self.period_ms)
+    }
+
     pub(crate) fn dimmed_color(&self) -> [u8; 3] {
         let brightness = u16::from(self.brightness.min(100));
         self.color

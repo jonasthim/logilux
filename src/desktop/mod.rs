@@ -232,7 +232,7 @@ impl App {
                                         .is_some_and(|rgb| !rgb.zones.is_empty())
                             })
                     } else {
-                        self.pending == 0
+                        self.foreground_idle()
                     }
                 })
     }
@@ -1147,6 +1147,7 @@ impl App {
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)
                                             || old.lighting != after.lighting
+                                            || old.lighting_zones != after.lighting_zones
                                             || old.illumination != after.illumination;
                                         let camera_current = self
                                             .editor

@@ -12,7 +12,7 @@
 {"action":"assert_text","contains":["Lighting","Static","2 zones read"],"timeout_seconds":3}
 {"action":"capture","path":"lighting-static-940.png"}
 {"action":"click_text","text":"Static"}
-{"action":"click_text","text":"Off","ignore_case":true}
+{"action":"click_text","text":"Off","ignore_case":true,"region":[676,368,98,38]}
 {"action":"assert_text","contains":["Off"],"absent":["BRIGHTNESS","PERIOD"]}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_lighting_effect","value":"Off"}

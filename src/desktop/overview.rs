@@ -1,5 +1,13 @@
 use super::*;
 use presentation::{Feature, Section, Support};
+
+fn lighting_summary(settings: &DeviceSettings) -> String {
+    match settings.lighting_zones.len() {
+        0 => format!("Saved {:?}", settings.lighting.effect),
+        1 => "1 zone override".into(),
+        count => format!("{count} zone overrides"),
+    }
+}
 impl App {
     pub(super) fn can_refresh_device(&self) -> bool {
         self.connected && !self.topology_pending && self.foreground_idle()
@@ -233,7 +241,7 @@ impl App {
                     items.push((
                         "LIGHTING",
                         config
-                            .map(|c| format!("Saved {:?}", c.lighting.effect))
+                            .map(lighting_summary)
                             .unwrap_or_else(|| "Choose an effect".into()),
                         Section::Lighting,
                         Feature::Lighting,
@@ -256,7 +264,7 @@ impl App {
                     items.push((
                         "LIGHTING",
                         config
-                            .map(|c| format!("Saved {:?}", c.lighting.effect))
+                            .map(lighting_summary)
                             .unwrap_or_else(|| "Choose an effect".into()),
                         Section::Lighting,
                         Feature::Lighting,
