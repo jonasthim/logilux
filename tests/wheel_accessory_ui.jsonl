@@ -37,20 +37,20 @@
 {"action":"click_text","text":"Apply handbrake actuation","hold_before_release":0.1}
 {"action":"assert_text","contains":["Handbrake actuation: 75%","Driver accepted handbrake actuation"],"timeout_seconds":5}
 {"action":"wheel_accessory_mode","mode":"analog-handbrake"}
-{"action":"assert_text","contains":["Analog handbrake","Built-in handbrake curve","Handbrake sensitivity: 50%"],"absent":["Apply shift actuation","Apply handbrake actuation"],"timeout_seconds":7}
+{"action":"assert_text","contains":["Analog handbrake","Built-in handbrake curve"],"absent":["Apply shift actuation","Apply handbrake actuation"],"timeout_seconds":7,"contains_any":[["Handbrake sensitivity: 50%","Handbrake sensitivity:50%"]]}
 {"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"70"}
 {"action":"key","keys":["Return"]}
 {"action":"click_text","text":"Apply handbrake sensitivity","hold_before_release":0.1}
-{"action":"assert_text","contains":["Handbrake sensitivity: 70%","Driver accepted handbrake sensitivity"],"timeout_seconds":5,"contains_any":[["64 / 64 curve points loaded","64 [/ 64 curve points loaded","6464 curve points loaded"]]}
+{"action":"assert_text","contains":["Driver accepted handbrake sensitivity"],"timeout_seconds":5,"contains_any":[["64 / 64 curve points loaded","64 [/ 64 curve points loaded","6464 curve points loaded"],["Handbrake sensitivity: 70%","Handbrake sensitivity:70%"]]}
 {"action":"capture","path":"wheel-accessory-handbrake.png"}
 {"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"50"}
 {"action":"key","keys":["Return"]}
 {"action":"click_text","text":"Apply handbrake sensitivity","hold_before_release":0.1}
-{"action":"assert_text","contains":["Built-in handbrake curve","Handbrake sensitivity: 50%"],"timeout_seconds":5}
+{"action":"assert_text","contains":["Built-in handbrake curve"],"timeout_seconds":5,"contains_any":[["Handbrake sensitivity: 50%","Handbrake sensitivity:50%"]]}
 {"action":"wheel_accessory_mode","mode":"none"}
 {"action":"assert_text","contains":["No connected racing accessory reported"],"absent":["Apply handbrake sensitivity","Apply shift actuation"],"timeout_seconds":7}
 {"action":"route","query":"pro racing wheel device"}
