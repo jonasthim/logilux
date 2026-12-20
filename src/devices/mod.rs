@@ -4,6 +4,7 @@ pub(crate) use observation::Hid as HidConnection;
 pub mod assignment_controls;
 pub mod centurion;
 pub mod firmware;
+pub mod gaming_keys;
 pub mod hidpp;
 pub mod hidpp_controls;
 pub mod illumination;
