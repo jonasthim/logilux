@@ -215,6 +215,22 @@ impl App {
                     if device.kind == "CAMERA" {
                         self.foreground_idle()
                             && self.readings.camera_apply_connection(device_id).is_some()
+                    } else if device.kind == "ILLUMINATION_LIGHT" {
+                        self.foreground_idle()
+                            && self.readings.hidpp.get(device_id).is_some_and(|state| {
+                                (state.illumination.is_some()
+                                    && self
+                                        .editor
+                                        .draft
+                                        .as_ref()
+                                        .and_then(|profile| profile.devices.get(device_id))
+                                        .and_then(|settings| settings.illumination)
+                                        .is_some())
+                                    || state
+                                        .lighting
+                                        .as_ref()
+                                        .is_some_and(|rgb| !rgb.zones.is_empty())
+                            })
                     } else {
                         self.pending == 0
                     }
@@ -1124,7 +1140,8 @@ impl App {
                                             || old.report_rate != after.report_rate
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)
-                                            || old.lighting != after.lighting;
+                                            || old.lighting != after.lighting
+                                            || old.illumination != after.illumination;
                                         let camera_current = self
                                             .editor
                                             .snapshot

@@ -2387,25 +2387,37 @@ impl Service {
                         )
                     };
                     let client = open()?;
-                    report = client.apply_settings_guarded(
-                        &device_id,
-                        settings,
-                        device.kind == "MOUSE",
-                        open,
-                        |client| {
-                            let check = || {
-                                connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(|| {
-                                    Error::Unavailable("HID interface changed. Refresh the device before applying.".into())
-                                })
-                            };
+                    let verify = |client: &mut crate::devices::hidpp::Hidpp<
+                        crate::devices::transport::Hidraw,
+                    >| {
+                        let check = || {
+                            connections.owns_hid(&self.sysfs, &device).then_some(()).ok_or_else(|| {
+                                Error::Unavailable("HID interface changed. Refresh the device before applying.".into())
+                            })
+                        };
+                        check()?;
+                        if address.parent_id.is_some() {
+                            crate::devices::registry::verify_identity(client, address)?;
                             check()?;
-                            if address.parent_id.is_some() {
-                                crate::devices::registry::verify_identity(client, address)?;
-                                check()?;
-                            }
-                            Ok(())
-                        },
-                    )?;
+                        }
+                        Ok(())
+                    };
+                    if device.kind == "ILLUMINATION_LIGHT" {
+                        let mut client = client;
+                        if let Err(error) =
+                            client.apply_light_guarded(settings, &mut report, verify)
+                        {
+                            report.errors.push(format!("Illumination: {error}"));
+                        }
+                    } else {
+                        report = client.apply_settings_guarded(
+                            &device_id,
+                            settings,
+                            device.kind == "MOUSE",
+                            open,
+                            verify,
+                        )?;
+                    }
                     if connections.owns_hid(&self.sysfs, &device)
                         && let Ok(entries) = self.read_hidpp_current(
                             &connections,

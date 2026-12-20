@@ -169,6 +169,8 @@ pub struct HidppState {
     pub dpi: Option<DpiState>,
     pub report_rate: Option<RateState>,
     pub lighting: Option<LightingState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub illumination: Option<super::illumination::IlluminationState>,
     pub onboard_mode: Option<u8>,
 }
 
@@ -641,24 +643,58 @@ impl<T: Transport> Hidpp<T> {
     pub(crate) fn set_lighting_guarded(
         &mut self,
         lighting: &Lighting,
-        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+        verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<bool> {
+        self.set_lighting_inner(lighting, verify_connection, false)?
+            .ok_or_else(|| unavailable("Zone lighting is not advertised"))
+    }
+
+    pub(crate) fn set_lighting_if_advertised(
+        &mut self,
+        lighting: &Lighting,
+        verify_connection: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<Option<bool>> {
+        self.set_lighting_inner(lighting, verify_connection, true)
+    }
+
+    fn set_lighting_inner(
+        &mut self,
+        lighting: &Lighting,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+        allow_missing: bool,
+    ) -> Result<Option<bool>> {
         let effect = if lighting.brightness == 0 {
             LightingEffect::Off
         } else {
             lighting.effect
         };
-        let preferred = *effect.hidpp_ids().first().ok_or_else(|| {
-            unavailable("This lighting effect has no implemented hardware encoder")
-        })?;
+        let preferred = effect.hidpp_ids().first().copied();
+        if preferred.is_none() && !allow_missing {
+            return Err(unavailable(
+                "This lighting effect has no implemented hardware encoder",
+            ));
+        }
         if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
             return Err(malformed("Invalid lighting parameters"));
         }
-        let (f, info) = self
-            .lighting_info(Some(preferred))?
-            .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
+        let Some((f, info)) = self.lighting_info(preferred)? else {
+            return if allow_missing {
+                Ok(None)
+            } else {
+                Err(unavailable("Zone lighting is not advertised"))
+            };
+        };
         if info.zones.is_empty() {
-            return Err(unavailable("Device advertises no lighting zones"));
+            return if allow_missing {
+                Ok(None)
+            } else {
+                Err(unavailable("Device advertises no lighting zones"))
+            };
+        }
+        if preferred.is_none() {
+            return Err(unavailable(
+                "This lighting effect has no implemented hardware encoder",
+            ));
         }
         // Preflight every zone before the first write; an absent effect must not partially apply.
         let mut commands = Vec::new();
@@ -709,7 +745,7 @@ impl<T: Transport> Hidpp<T> {
                 }
             }
         }
-        Ok(info.readable)
+        Ok(Some(info.readable))
     }
     pub fn onboard_mode(&mut self) -> Result<Option<u8>> {
         let Some(f) = self.feature(0x8100)? else {
@@ -1042,7 +1078,18 @@ impl<T: Transport> Hidpp<T> {
     /// A failed transaction gets a new handle before another independent feature is queried.
     pub fn state_with_reconnect(self, reopen: impl FnMut() -> Result<Self>) -> HidppState {
         let mut state = HidppState::default();
-        if let Err(error) = self.read_state(&mut state, reopen) {
+        if let Err(error) = self.read_state(&mut state, false, reopen) {
+            state.diagnostics.push(format!("Reconnect: {error}"));
+        }
+        state
+    }
+
+    pub(crate) fn light_state_with_reconnect(
+        self,
+        reopen: impl FnMut() -> Result<Self>,
+    ) -> HidppState {
+        let mut state = HidppState::default();
+        if let Err(error) = self.read_state(&mut state, true, reopen) {
             state.diagnostics.push(format!("Reconnect: {error}"));
         }
         state
@@ -1076,7 +1123,7 @@ impl<T: Transport> Hidpp<T> {
         // Profile activation needs the paired unit's type, not every setting.
         // Keep both forms of the observation on the verified session.
         let mut client = if full_settings {
-            self.read_state(&mut state, || Err(unconfirmed()))
+            self.read_state(&mut state, false, || Err(unconfirmed()))
                 .map_err(|error| (error, true))?
         } else {
             state.kind = self
@@ -1097,6 +1144,7 @@ impl<T: Transport> Hidpp<T> {
     fn read_state(
         mut self,
         state: &mut HidppState,
+        light: bool,
         mut reopen: impl FnMut() -> Result<Self>,
     ) -> Result<Self> {
         macro_rules! read {
@@ -1111,6 +1159,15 @@ impl<T: Transport> Hidpp<T> {
                     Err(e) => state.diagnostics.push(format!("{}: {e}", $label)),
                 }
             };
+        }
+        if light {
+            read!(illumination, illumination, "Illumination");
+            if state.identity.is_none() {
+                read!(identity, identity, "Identity");
+            }
+            read!(name, device_name, "Name");
+            read!(lighting, lighting, "RGB lighting");
+            return Ok(self);
         }
         if state.identity.is_none() {
             read!(identity, identity, "Identity");

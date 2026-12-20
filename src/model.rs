@@ -191,6 +191,8 @@ pub struct DeviceSettings {
     pub active_dpi: usize,
     pub report_rate: u16,
     pub lighting: Lighting,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub illumination: Option<IlluminationSettings>,
     pub headset: HeadsetSettings,
     pub eq: [f32; 10],
     #[serde(default, skip_serializing_if = "PlaybackLayout::is_stereo")]
@@ -211,6 +213,7 @@ impl Default for DeviceSettings {
             active_dpi: 1,
             report_rate: 1000,
             lighting: Lighting::default(),
+            illumination: None,
             headset: HeadsetSettings::default(),
             eq: [0.0; 10],
             playback_layout: PlaybackLayout::Stereo,
@@ -274,6 +277,13 @@ impl DeviceSettings {
         )
     }
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IlluminationSettings {
+    pub enabled: bool,
+    pub brightness_lm: u16,
+    pub temperature_kelvin: u16,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Lighting {
     pub effect: LightingEffect,

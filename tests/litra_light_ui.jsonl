@@ -1,0 +1,22 @@
+{"action": "route", "query": "litra glow lighting"}
+{"action": "assert_text", "contains": ["White light", "Read live settings", "Power", "45", "3500 K"], "absent": ["DRAFT PREVIEW", "EFFECT"]}
+{"action": "assert_illumination", "saved": null, "live": {"enabled": false, "brightness_lm": 45, "temperature_kelvin": 3500}}
+{"action": "capture", "path": "litra-white-light.png"}
+{"action": "click_text", "text": "Power", "hold_before_release": 0.08}
+{"action": "click", "x": 745, "y": 346}
+{"action": "key", "keys": ["Control_L", "a"]}
+{"action": "text", "text": "120"}
+{"action": "key", "keys": ["Return"]}
+{"action": "click", "x": 750, "y": 413}
+{"action": "key", "keys": ["Control_L", "a"]}
+{"action": "text", "text": "4600"}
+{"action": "key", "keys": ["Return"]}
+{"action": "key", "keys": ["Control_L", "s"]}
+{"action": "assert_illumination", "saved": {"enabled": true, "brightness_lm": 120, "temperature_kelvin": 4600}, "live": {"enabled": false, "brightness_lm": 45, "temperature_kelvin": 3500}}
+{"action": "click_text", "text": "Apply to device", "hold_before_release": 0.08}
+{"action": "assert_illumination", "saved": {"enabled": true, "brightness_lm": 120, "temperature_kelvin": 4600}, "live": {"enabled": true, "brightness_lm": 120, "temperature_kelvin": 4600}}
+{"action": "assert_ops", "sequence": ["SaveProfile", "ApplyDevice"], "counts": {"SaveProfile": 1, "ApplyDevice": 1, "SetHostControl": 0}, "device_requests": {"ApplyDevice": ["qa-illumination_light"]}}
+{"action": "resize", "width": 940, "height": 640}
+{"action": "assert_text", "contains": ["White light", "Power", "COLOR TEMPERATURE"]}
+{"action": "capture", "path": "litra-white-light-compact.png"}
+{"action": "quit"}

@@ -6,6 +6,7 @@ use std::{borrow::Cow, time::Duration};
 fn svg(kind: &str) -> &'static str {
     match kind {
         "CAMERA" => include_str!("../../assets/design/devices/camera.svg"),
+        "ILLUMINATION_LIGHT" => include_str!("../../assets/design/devices/light.svg"),
         "MOUSE" => include_str!("../../assets/design/devices/mouse.svg"),
         "KEYBOARD" => include_str!("../../assets/design/devices/keyboard.svg"),
         "STEERING_WHEEL" | "WHEEL" | "RACING_WHEEL" | "PEDALS" | "SHIFTER" | "H_SHIFTER" => {

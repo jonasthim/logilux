@@ -32,6 +32,7 @@ pub fn endpoint_device(parent: &Device, index: u8, state: &HidppState) -> Device
     let reports = parent.hidpp.as_ref().map(|a| a.reports).unwrap_or_default();
     if let Some(kind) = &state.kind
         && kind != "UNKNOWN"
+        && parent.kind != "ILLUMINATION_LIGHT"
     {
         device.kind = kind.clone();
     }
@@ -43,7 +44,7 @@ pub fn endpoint_device(parent: &Device, index: u8, state: &HidppState) -> Device
             state.name.as_deref().unwrap_or(&parent.name)
         );
     }
-    if state.dpi.is_some() {
+    if state.dpi.is_some() && parent.kind != "ILLUMINATION_LIGHT" {
         device.kind = "MOUSE".into();
     }
     device.battery = state.battery.as_ref().and_then(|b| b.percent);
@@ -86,12 +87,18 @@ pub fn probe_with<T: Transport>(
     let mut receiver = None;
     match open(255, reports) {
         Ok(client) => {
-            let state = client.state_with_reconnect(|| open(255, reports));
+            let state = if parent.kind == "ILLUMINATION_LIGHT" {
+                client.light_state_with_reconnect(|| open(255, reports))
+            } else {
+                client.state_with_reconnect(|| open(255, reports))
+            };
             let entry = ProbedDevice {
                 device: endpoint_device(parent, 255, &state),
                 state,
             };
-            if entry.state.kind.as_deref() != Some("RECEIVER") {
+            if parent.kind == "ILLUMINATION_LIGHT"
+                || entry.state.kind.as_deref() != Some("RECEIVER")
+            {
                 return Ok(vec![entry]);
             }
             receiver = Some(entry);

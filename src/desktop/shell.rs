@@ -780,7 +780,12 @@ impl App {
             return true;
         }
         // Keep camera controls stationary when a drag first makes the draft dirty.
-        if self.tab == DeviceTab::Image {
+        if self.tab == DeviceTab::Image
+            || self.tab == DeviceTab::Lighting
+                && self
+                    .current_device()
+                    .is_some_and(|device| device.kind == "ILLUMINATION_LIGHT")
+        {
             return true;
         }
         if self.tab == DeviceTab::Assignments {

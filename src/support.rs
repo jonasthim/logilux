@@ -83,7 +83,7 @@ fn usb_id(raw: &str) -> Option<String> {
 fn kind(raw: &str) -> &str {
     match raw {
         "MOUSE" | "KEYBOARD" | "HEADSET" | "EARBUDS" | "MICROPHONE" | "SPEAKER" | "CAMERA"
-        | "WHEEL" | "MOUSEPAD" => raw,
+        | "WHEEL" | "MOUSEPAD" | "ILLUMINATION_LIGHT" => raw,
         _ => "UNKNOWN",
     }
 }
@@ -109,7 +109,8 @@ pub fn render_report(snapshot: &Snapshot, connected: bool) -> String {
                     battery: state.is_some_and(|s| s.battery.is_some()),
                     dpi: state.is_some_and(|s| s.dpi.is_some()),
                     report_rate: state.is_some_and(|s| s.report_rate.is_some()),
-                    lighting: state.is_some_and(|s| s.lighting.is_some()),
+                    lighting: state
+                        .is_some_and(|s| s.lighting.is_some() || s.illumination.is_some()),
                     onboard_mode: state.is_some_and(|s| s.onboard_mode.is_some()),
                 },
             }

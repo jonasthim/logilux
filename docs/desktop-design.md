@@ -125,6 +125,17 @@ view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) 
 [Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
 [Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
 
+The Litra Lighting page shows white-light power, brightness and color
+temperature after an automatic or explicit device read. Each slider uses the
+reported range, step and effective brightness maximum where available. If a
+stored value is above the available range, choose **Use available values** to
+stage a valid value. Save and Apply work through the same fixed footer,
+which stays visible while adjusting a light. The live reading stays separate
+from the saved draft. Devices that expose RGB zones also show their existing
+RGB controls.
+[Full-size synthetic Litra Lighting](images/litra-light/litra-white-light.png) ·
+[Compact Litra Lighting](images/litra-light/litra-white-light-compact.png).
+
 Catalogue keeps search and the result count visible while the model list fills
 the available height. Tab and Shift+Tab bring the focused model into view.
 Enter opens its details. Search and device-type changes start at the first
