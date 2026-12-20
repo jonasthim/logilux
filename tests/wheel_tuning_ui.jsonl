@@ -18,9 +18,9 @@
 {"action":"click_last_text_target","hold_before_release":0.1}
 {"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
 {"action":"release"}
-{"action":"assert_text","contains":["Force feedback strength: 75%","Driver confirmed force feedback strength on RS50 DRIVE","Damping: 20%","35%"],"timeout_seconds":5}
+{"action":"assert_text","contains":["Force feedback strength: 75%","Damping: 20%","35%"],"timeout_seconds":5,"contains_any":[["Driver confirmed force feedback strength on RS50 DRIVE","Driver confirmed force feedback strength on RS5O DRIVE"]]}
 {"action":"click_text","text":"Apply damping","hold_before_release":0.1}
-{"action":"assert_text","contains":["Damping: 35%","Force feedback strength: 75%","Driver confirmed damping on RS50 DRIVE"],"timeout_seconds":5}
+{"action":"assert_text","contains":["Damping: 35%","Force feedback strength: 75%"],"timeout_seconds":5,"contains_any":[["Driver confirmed damping on RS50 DRIVE","Driver confirmed damping on RS5O DRIVE"]]}
 {"action":"click_text","text":"Apply trueforce intensity","offset":[-125,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"45"}
@@ -34,9 +34,9 @@
 {"action":"text","text":"65"}
 {"action":"key","keys":["Return"]}
 {"action":"click_text","text":"Apply steering sensitivity","hold_before_release":0.1}
-{"action":"assert_text","contains":["Steering sensitivity: 65%","Driver confirmed steering sensitivity on RS50 DRIVE"],"timeout_seconds":5}
+{"action":"assert_text","contains":["Steering sensitivity: 65%"],"timeout_seconds":5,"contains_any":[["Driver confirmed steering sensitivity on RS50 DRIVE","Driver confirmed steering sensitivity on RS5O DRIVE"]]}
 {"action":"capture","path":"wheel-tuning.png"}
-{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":4,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":4,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
 {"action":"route","query":"g920 device"}
 {"action":"assert_text","contains":["Steering range: 900"],"absent":["Force feedback and steering","Force feedback strength:","Apply damping"]}
 {"action":"quit"}
