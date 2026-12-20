@@ -475,6 +475,13 @@ from pathlib import Path
 import sys
 
 command = sys.argv[1:]
+if os.environ.get('LOGILUX_QA_APT_HOSTED') == '1':
+    assert command[:4] == ['-o', 'Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources',
+                           '-o', 'Dir::Etc::sourceparts=-']
+    command = command[4:]
+assert command[:6] == ['-o', 'Acquire::http::Timeout=30', '-o', 'Acquire::https::Timeout=30',
+                       '-o', 'Acquire::Retries=2']
+command = command[6:]
 if command == ['-o', 'APT::Update::Error-Mode=any',
                '-o', 'Acquire::http::No-Cache=true', 'update', '-qq']:
     stage = 'update'
@@ -490,7 +497,9 @@ sys.exit(int(os.environ['LOGILUX_QA_APT_CODES'].split(',')[attempt]))
 """)
             delay = root / 'sleep'
             delay.write_text('#!/bin/sh\nexit 0\n')
-            for path in apt, delay:
+            sudo = root / 'sudo'
+            sudo.write_text('#!/bin/sh\nexec "$@"\n')
+            for path in apt, delay, sudo:
                 path.chmod(0o755)
             log = root / 'apt.log'
             refresh = ['refresh_ubuntu_package_index']
@@ -520,6 +529,18 @@ sys.exit(int(os.environ['LOGILUX_QA_APT_CODES'].split(',')[attempt]))
                                             env=env, capture_output=True, timeout=10)
                     self.assertEqual(result.returncode, codes[-1], result.stderr)
                     self.assertEqual(log.read_text().splitlines(), expected)
+            log.write_text('')
+            env.update(LOGILUX_QA_APT_HOSTED='1', LOGILUX_QA_APT_CODES='0,100,0,0,0')
+            result = subprocess.run([
+                'bash', '-ec',
+                'source "$1"; ubuntu_apt_command=(sudo apt-get '
+                '-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources '
+                '-o Dir::Etc::sourceparts=-); '
+                'refresh_ubuntu_package_index; shift; install_ubuntu_packages "$@"',
+                'qa', ROOT / 'scripts/ubuntu-qa-packages.sh', *install[1:],
+            ], env=env, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(log.read_text().splitlines(), ['update', 'download', 'update', 'download', 'install'])
 
     def test_container_validation_retries_only_missing_image_downloads(self):
         with tempfile.TemporaryDirectory() as name:

@@ -130,13 +130,17 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Install build and package tools
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev libclang-dev \
+          source scripts/ubuntu-qa-packages.sh
+          ubuntu_apt_command=(sudo apt-get)
+          refresh_ubuntu_package_index
+          install_ubuntu_packages build-essential cmake nasm pkg-config libudev-dev libpipewire-0.3-dev libclang-dev \
             libgl-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev python3 rpm desktop-file-utils \
             zsync squashfs-tools libfuse2 librsvg2-bin file appstream
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Identify toolchain
         id: rust
         run: echo "version=$(rustc +stable --version | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
