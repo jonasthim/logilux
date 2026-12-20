@@ -153,9 +153,7 @@ pub(super) fn layout_label(layout: PlaybackLayout) -> &'static str {
     }
 }
 
-pub(super) fn playback_owner(kind: &str) -> bool {
-    matches!(kind, "HEADSET" | "SPEAKER")
-}
+pub(super) use crate::audio_device::playback_kind as playback_owner;
 fn is_request(request: Option<&Request>) -> bool {
     matches!(
         request,
@@ -508,7 +506,7 @@ impl App {
                     .iter()
                     .find(|d| d.id == *id && playback_owner(&d.kind))
             })
-            .ok_or("Choose a connected headset or speaker.")?;
+            .ok_or("Choose a connected headset, earbuds or speaker.")?;
         let profile = self
             .editor
             .draft
@@ -532,6 +530,9 @@ impl App {
             .get(&device.id)
             .map(|settings| (settings.eq, settings.playback_layout))
             .unwrap_or(([0.; 10], PlaybackLayout::Stereo));
+        if layout != PlaybackLayout::Stereo && device.kind != "HEADSET" {
+            return Err("Choose stereo playback for this audio device.".into());
+        }
         let active = &self.editor.snapshot.playback;
         if active.phase == "Running" {
             if active.followed_profile.is_some() {

@@ -66,7 +66,7 @@ impl App {
         let catalogue_only = matches!(adapter, Support::Recognised | Support::Detected)
             && !matches!(
                 d.kind.as_str(),
-                "HEADSET" | "MICROPHONE" | "SPEAKER" | "MOUSE" | "KEYBOARD" | "CAMERA"
+                "HEADSET" | "MICROPHONE" | "SPEAKER" | "EARBUDS" | "MOUSE" | "KEYBOARD" | "CAMERA"
             );
         if catalogue_only {
             card().show(ui, |ui| {
@@ -114,6 +114,20 @@ impl App {
         let mut items: Vec<(&str, String, Section, Feature)> = Vec::new();
         if !catalogue_only {
             match d.kind.as_str() {
+                "EARBUDS" => {
+                    items.push((
+                        "PLAYBACK EQ",
+                        "Stereo software EQ".into(),
+                        Section::Headphones,
+                        Feature::SoftwareEq,
+                    ));
+                    items.push((
+                        "MICROPHONE",
+                        "Voice processing".into(),
+                        Section::Microphone,
+                        Feature::Voice,
+                    ));
+                }
                 "HEADSET" | "SPEAKER" | "MICROPHONE" => {
                     items.push((
                         "SIDETONE",

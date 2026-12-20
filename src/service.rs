@@ -3005,14 +3005,14 @@ impl Service {
                     crate::devices::discover_with_connections(&self.sysfs);
                 let devices = self.device_registry.devices(&physical);
                 let mut candidates = devices.iter().filter(|device| {
-                    device.id == device_id && matches!(device.kind.as_str(), "HEADSET" | "SPEAKER")
+                    device.id == device_id && crate::audio_device::playback_kind(&device.kind)
                 });
                 let device = candidates
                     .next()
                     .filter(|_| candidates.next().is_none())
                     .ok_or_else(|| {
                         Error::Unavailable(
-                            "Selected headset or speaker is disconnected or ambiguous".into(),
+                            "Selected audio output device is disconnected or ambiguous".into(),
                         )
                     })?;
                 if config.layout != crate::model::PlaybackLayout::Stereo && device.kind != "HEADSET"
