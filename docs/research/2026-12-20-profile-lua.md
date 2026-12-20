@@ -72,3 +72,5 @@ Physical G-key and mouse scripting remains unverified.
 ![Synthetic active Lua script](../images/profile-scripting/active-lua.png)
 
 Named macro lookup reads at most two exact-name matches, preserving duplicate-name rejection. Queued playback checks the saved revision by ID. Unit and executable-daemon coverage checks queue saturation, sequential completion and revision invalidation.
+
+A callback output batch processes queued replay once. An abort in that batch discards earlier queued repeats before an explicit playback command can accidentally start one.
