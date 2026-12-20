@@ -6300,3 +6300,16 @@ The gate now starts a fresh private server for every existing direct-audio
 case, requires each case's exact functional inventory and binary hashes,
 and preserves every case's server receipt and logs. A failed case still
 fails the release gate. Hosted verification of the revised gate is pending.
+
+### 2026-12-21 — Keep playback actions available during inventory refresh
+
+A hosted Wayland surround-room run saved the correct 7.1 room profile and
+showed Start EQ, but a concurrent read-only inventory refresh could block
+the button before the click reached the service. The audio intent now
+accounts for explicit pending snapshots along with background device reads.
+The service still validates the selected output and saved revision when it
+executes the queued request. Foreground operations and topology changes
+continue to gate playback starts and updates. The corrected build passed
+1,275 workspace tests, strict Clippy and the desktop build. The surround-room
+scenario completed all 37 commands and 20 requests on each of X11 and
+Wayland without fixture errors.
