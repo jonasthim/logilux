@@ -14,6 +14,17 @@ workspace passed 1,192 tests (71 ignored), formatting and Clippy. Physical
 acceptance remains open.
 [Wheel tuning verification](research/2026-12-20-wheel-tuning.md).
 
+## Publish and verify Logilux 0.68.0
+
+The stable release workflow completed all six package checks, staging,
+publication and public-download verification. Independent downloads matched all
+checksums and receipt bytes. The live product page resolved every package link
+to the new stable release. Ten generated native AppImage flows completed 268
+commands and 145 service requests on X11 and Wayland without errors or leftover
+fixture state. The AUR recipe is downloadable; registry publication remains
+pending.
+[0.68.0 release acceptance](research/2026-12-20-0.68.0-release-acceptance.md).
+
 ## Query live mouse-button state in Lua
 
 The interpreter now implements `IsMouseButtonPressed` for buttons 1 through 5.
