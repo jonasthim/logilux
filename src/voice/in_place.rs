@@ -789,7 +789,10 @@ impl Job {
                     }
                 };
                 let recovery_cleanup_pending = !cleanup.is_empty();
-                let released = route.lease.release(Instant::now() + Duration::from_secs(1));
+                // Leave time for the helper to connect and confirm retirement before reaping it.
+                let released = route.lease.release(
+                    Instant::now() + super::MICROPHONE_RETIREMENT_WINDOW + Duration::from_millis(300),
+                );
                 if route.detach_unverified || released.is_err() {
                     let _ = route.lease.stop();
                     cleanup.push(route.cleanup());

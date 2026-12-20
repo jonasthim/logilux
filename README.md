@@ -491,7 +491,9 @@ restart leaves the running microphone session active.
 If the service reports a different input, **Restart microphone** retries
 the originally requested input. You can also choose another input.
 **Stop microphone** removes the effects or virtual source and keeps
-your default input. Reopening the window uses the active input. To switch
+your default input. Direct processing waits for WirePlumber to confirm
+that the effects have been removed from the original input. Reopening
+the window uses the active input. To switch
 to another compatible microphone, select it and choose Restart. Logilux can
 finish switching direct inputs after it stops a helper that stalls while
 releasing the previous input. If Restart fails after releasing that input,

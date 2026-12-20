@@ -869,7 +869,12 @@ fn verify_detached(
     let microphone = matches!(effect.kind, Kind::Microphone(_));
     let graph = effect.graph;
     let mut detached = connect_effect(effect, false, microphone.then(Uuid::new_v4), socket)?;
-    detached.deadline = Instant::now() + Duration::from_millis(650);
+    let budget = if microphone {
+        logilux::voice::MICROPHONE_RETIREMENT_WINDOW
+    } else {
+        Duration::from_millis(650)
+    };
+    detached.deadline = Instant::now() + budget;
     detached.sync()?;
     if let Some(expected) = server_cookie {
         let actual = detached
