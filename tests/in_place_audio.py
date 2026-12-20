@@ -23,18 +23,33 @@ PLAYBACK_SINK = "logilux_dsp_test_sink"
 OTHER_SINK = "logilux_dsp_other_sink"
 OUTPUT_DISCONNECTED = "Selected PipeWire audio output disconnected"
 TONE_WRITER = """
-import array, math, sys
+import array, math, sys, time
 
 frames, channels = map(int, sys.argv[1:3])
+fifo = len(sys.argv) > 3
 period = array.array('h', (
     int(8000 * math.sin(2 * math.pi * i / frames))
     for i in range(frames) for _ in range(channels)
-)).tobytes() * 32
-destination = open(sys.argv[3], 'wb', buffering=0) if len(sys.argv) > 3 else sys.stdout.buffer
-with destination:
+)).tobytes()
+# paplay provides its own flow control, but PipeWire's FIFO source can consume
+# an unpaced writer faster than its audio clock and overrun the capture ring.
+chunk = period * (4 if fifo else 32)
+interval = frames * 4 / 48000
+with (open(sys.argv[3], 'wb', buffering=0) if fifo else sys.stdout.buffer) as destination:
     try:
+        if fifo:
+            # Prime a small buffer, then deliver data at the source's 48 kHz
+            # clock. Never replay a large backlog after a delayed write.
+            destination.write(chunk)
+            next_write = time.monotonic()
         while True:
-            destination.write(period)
+            destination.write(chunk)
+            if fifo:
+                next_write += interval
+                now = time.monotonic()
+                if next_write < now:
+                    next_write = now
+                time.sleep(next_write - now)
     except BrokenPipeError:
         pass
 """

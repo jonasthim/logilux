@@ -26,6 +26,9 @@ installation executes once after successful acquisition. The workflow stages the
 six checks pass. The first 0.51.0 publication attempt reached the old combined
 job limit during Ubuntu dependency downloads, after compiled audio checks
 had passed. [0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
+The Arch package audio fixture paces its synthetic microphone FIFO at 48 kHz
+to avoid input overruns during processing and preserves all signal-ratio
+thresholds.
 The Arch package check also runs the foreground-profile fixture against the
 installed executable. A private D-Bus session and virtual KWin compositor
 exercise executable and Steam profile selection, persistent override,
