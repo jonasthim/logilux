@@ -140,6 +140,10 @@ struct App {
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
     wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
+    wheel_tuning_drafts: std::collections::BTreeMap<
+        crate::devices::wheel::TuningKind,
+        (String, crate::devices::wheel::TuningChange),
+    >,
     topology_pending: bool,
     device_access: device_access::Setup,
     portable_audio: portable_audio::Setup,
@@ -786,6 +790,9 @@ impl App {
                     Adjustment::Range(_) => self.wheel_range_draft = None,
                     Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
                     Adjustment::CenteringSpring(_) => self.wheel_centering_draft = None,
+                    Adjustment::Tuning(change) => {
+                        self.wheel_tuning_drafts.remove(&change.kind);
+                    }
                 }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
@@ -796,7 +803,7 @@ impl App {
                         && returned == device_id
                         && !self.topology_pending
                         && previous.is_some_and(|settings| change.matches_before(settings))
-                        && change.matches_after(*settings)
+                        && change.matches_after(**settings)
                         && let Some(device) = self
                             .editor
                             .snapshot
@@ -807,7 +814,7 @@ impl App {
                         self.editor
                             .snapshot
                             .wheels
-                            .insert(device_id.clone(), *settings);
+                            .insert(device_id.clone(), **settings);
                         let confirmation = match change {
                             Adjustment::Range(_) => {
                                 format!("Driver reported {}°", settings.range_degrees)
@@ -815,6 +822,9 @@ impl App {
                             Adjustment::Pedals(_) => "Driver confirmed pedal mode".into(),
                             Adjustment::CenteringSpring(_) => {
                                 "Driver confirmed centering spring strength".into()
+                            }
+                            Adjustment::Tuning(change) => {
+                                format!("Driver confirmed {}", change.kind.label().to_lowercase())
                             }
                         };
                         self.notice = Some((format!("{confirmation} on {}.", device.name), false));

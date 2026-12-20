@@ -110,8 +110,10 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
+ if os.environ.get('QA_MODE')=='wheel_tuning':
+  g29=dict(device('046d:c272','STEERING_WHEEL','PRO Racing Wheel'),model_id='pro_racing_wheel',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
   g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
@@ -123,6 +125,10 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
  if os.environ.get('QA_MODE')=='wheel_centering':
   snapshot['wheels'][g29['id']]['centering_spring']={'connection':[1,2,3,4,5,8],'strength':16384}
+ if os.environ.get('QA_MODE')=='wheel_tuning':
+  wheel=snapshot['wheels'][g29['id']]
+  wheel['pedal_mode']=None
+  wheel['tuning']={kind:{'connection':[1,2,3,4,5,10+i] if kind!='sensitivity' else None,'value':value,'maximum':100} for i,(kind,value) in enumerate([('force_feedback',60),('damping',20),('true_force',30),('sensitivity',50)])}
  if os.environ.get('QA_MODE')=='wheel_inputs':
   snapshot['wheels'][g29['id']]['pedal_mode']='separate'
   snapshot['wheel_input_fixture']={
@@ -448,6 +454,12 @@ def serve():
       assert change['expected_strength']==spring['strength']
       assert change['strength']=={16384:32768,32768:0}[spring['strength']]
       spring['strength']=change['strength']
+     elif kind=='Tuning':
+      assert os.environ.get('QA_MODE')=='wheel_tuning'
+      control=wheel['tuning'][change['kind']]
+      assert change['connection']==control['connection'] and change['expected_value']==control['value']
+      assert change['value']=={'force_feedback':75,'damping':35,'true_force':45,'sensitivity':65}[change['kind']]
+      control['value']=change['value']
      else:
       assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']
       assert change['expected_mode']==wheel['pedal_mode']

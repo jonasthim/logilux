@@ -233,6 +233,15 @@ it. Wheel confirmations name the device whose setting changed. A driver that
 allows reads only shows the value without an editor.
 [Synthetic centering spring](images/wheel-centering-spring/wheel-centering-spring.png)
 
+When the bound driver advertises force feedback or steering tuning, the Device
+page adds **Force feedback and steering**. Each visible value uses its own
+percentage editor and Apply action. The service verifies the underlying
+attribute, connection and baseline before applying, and returns the readback.
+Editing one adjustment does not clear unrelated drafts whose readings still
+match. Read-only values remain visible without editable fields. The app uses
+the wheel’s existing desktop mode.
+[Synthetic wheel tuning](images/wheel-tuning/wheel-tuning.png)
+
 
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live
