@@ -237,6 +237,16 @@ pub struct BlueVoiceStream {
 impl BlueVoiceStream {
     pub const MAX_LATENCY_MS: usize =
         (noise::BUFFERED_LATENCY + 288 + multiband::BUFFERED_LATENCY + 160).div_ceil(48);
+    pub(super) fn set_noise_attenuation(&mut self, maximum_db: f32) -> bool {
+        if !(-60. ..=0.).contains(&maximum_db) || self.noise.iter().any(Option::is_none) {
+            return false;
+        }
+        for reducer in self.noise.iter_mut().flatten() {
+            reducer.set_attenuation(maximum_db);
+        }
+        true
+    }
+
     pub fn new(rate: f32, settings: &BlueVoiceSettings) -> Result<Self> {
         Self::for_channels(rate, 1, settings)
     }

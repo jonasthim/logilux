@@ -7,7 +7,7 @@ use logilux::{
         Equalizer, SmoothEqualizer, VoiceStream, direct_meter,
         pipewire::{
             EQ_C_NAMES, RECEIPT_CONTROL_VERSION, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
-            supports_direct_microphone_rate, voice_config,
+            noise_attenuation_edit, supports_direct_microphone_rate, voice_config,
         },
     },
     model::{PlaybackLayout, StereoPresentation, SurroundLevels, SurroundRoom},
@@ -308,6 +308,7 @@ struct Instance {
     ports: [*mut f32; STEREO_VOICE_PORTS],
     processor: Option<Processor>,
     meter: Option<direct_meter::Meter>,
+    voice_controls: Option<[f32; VOICE_CONTROL_COUNT]>,
 }
 
 unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -> Handle {
@@ -334,6 +335,7 @@ unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -
         ports: [ptr::null_mut(); STEREO_VOICE_PORTS],
         processor: None,
         meter: None,
+        voice_controls: None,
     }))
     .cast()
 }
@@ -349,6 +351,7 @@ unsafe extern "C" fn connect_port(handle: Handle, port: c_ulong, data: *mut f32)
 unsafe extern "C" fn activate(handle: Handle) {
     // Audio state is built during graph activation, before the first run.
     let instance = unsafe { &mut *handle.cast::<Instance>() };
+    instance.voice_controls = None;
     instance.processor = if matches!(instance.id, VOICE_ID | STEREO_VOICE_ID) {
         let channels = if instance.id == STEREO_VOICE_ID { 2 } else { 1 };
         let start = 2 * channels;
@@ -389,6 +392,9 @@ unsafe extern "C" fn activate(handle: Handle) {
             // receipt. An orphaned request stays dry if it reactivates.
             if values[0] == RECEIPT_CONTROL_VERSION && !confirmed {
                 return None;
+            }
+            if processor.is_some() {
+                instance.voice_controls = Some(values);
             }
             processor
         })
@@ -431,11 +437,49 @@ unsafe fn read_controls<const N: usize>(ports: &[*mut f32]) -> Option<[f32; N]> 
     Some(values)
 }
 
+fn update_voice_controls(instance: &mut Instance) {
+    let Some(previous) = instance.voice_controls else {
+        return;
+    };
+    let start = if instance.id == STEREO_VOICE_ID { 4 } else { 2 };
+    let Some(values) = (unsafe {
+        read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..start + VOICE_CONTROL_COUNT])
+    }) else {
+        return;
+    };
+    let Some(depth) = noise_attenuation_edit(&previous, &values) else {
+        return;
+    };
+    let apply = |processor: &mut Option<Processor>, depth| match processor {
+        Some(Processor::Voice(voice)) => voice.set_noise_attenuation(depth),
+        Some(Processor::ResampledVoice(voice)) => voice.set_noise_attenuation(depth),
+        _ => false,
+    };
+    if !apply(&mut instance.processor, depth) {
+        return;
+    }
+    let confirmed = instance
+        .meter
+        .as_mut()
+        .is_some_and(|meter| meter.record_live_controls(&values));
+    if values[0] == RECEIPT_CONTROL_VERSION && !confirmed {
+        // A superseded or unconfirmed graph must not acknowledge a change.
+        if let Some(old_depth) = noise_attenuation_edit(&values, &previous) {
+            apply(&mut instance.processor, old_depth);
+        }
+        return;
+    }
+    instance.voice_controls = Some(values);
+}
+
 unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     let instance = unsafe { &mut *handle.cast::<Instance>() };
     let count = samples as usize;
     if count == 0 || count > isize::MAX as usize / size_of::<f32>() {
         return;
+    }
+    if matches!(instance.id, VOICE_ID | STEREO_VOICE_ID) {
+        update_voice_controls(instance);
     }
     if instance.id == STEREO_VOICE_ID {
         unsafe { run_stereo_voice(instance, count) };
@@ -672,6 +716,94 @@ mod tests {
                 (descriptor.run)(handle, samples.len() as c_ulong);
             }
             (descriptor.cleanup)(handle);
+        }
+    }
+
+    #[test]
+    fn live_noise_depth_preserves_mono_stereo_and_resampler_state() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.noise_reduction.enabled = true;
+        settings.noise_reduction.max_attenuation = -10.;
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        let depth = logilux::dsp::pipewire::VOICE_CONTROL_NAMES
+            .iter()
+            .position(|&name| name == "bv_noise_attenuation")
+            .unwrap();
+        for (descriptor, channels) in [(&VOICE, 1), (&STEREO_VOICE, 2)] {
+            for rate in [44100, 48000] {
+                let mut controls = voice_controls(&config);
+                let mut reference = voice_rate::ResampledVoice::new(
+                    VoiceStream::for_channels(&config, channels).unwrap(),
+                    channels,
+                    rate,
+                );
+                let mut native_reference = VoiceStream::for_channels(&config, channels).unwrap();
+                unsafe {
+                    let handle = (descriptor.instantiate)(descriptor, rate as c_ulong);
+                    for (index, control) in controls.iter_mut().enumerate() {
+                        (descriptor.connect_port)(
+                            handle,
+                            (2 * channels + index) as c_ulong,
+                            control,
+                        );
+                    }
+                    descriptor.activate.unwrap()(handle);
+                    for block in 0..128 {
+                        if block == 64 {
+                            controls[depth] = -20.;
+                            assert!(reference.set_noise_attenuation(-20.));
+                            assert!(native_reference.set_noise_attenuation(-20.));
+                        }
+                        if block == 96 {
+                            controls[depth] = -30.;
+                            controls[1] = 3.; // Structural edits require a fresh graph.
+                        }
+                        let mut pcm: Vec<Vec<f32>> = (0..channels)
+                            .map(|channel| {
+                                (0..256)
+                                    .map(|frame| {
+                                        let time = (block * 256 + frame) as f32;
+                                        0.04 * (time * (0.051 + channel as f32 * 0.011)).sin()
+                                            + 0.01 * (time * 1.33).sin()
+                                    })
+                                    .collect()
+                            })
+                            .collect();
+                        let mut expected = (0..256)
+                            .flat_map(|frame| pcm.iter().map(move |channel| channel[frame]))
+                            .collect::<Vec<_>>();
+                        if rate == 48000 {
+                            native_reference.process_samples(&mut expected).unwrap();
+                        } else {
+                            reference.process(&mut expected).unwrap();
+                        }
+                        for (channel, samples) in pcm.iter_mut().enumerate() {
+                            (descriptor.connect_port)(
+                                handle,
+                                channel as c_ulong,
+                                samples.as_mut_ptr(),
+                            );
+                            (descriptor.connect_port)(
+                                handle,
+                                (channel + channels) as c_ulong,
+                                samples.as_mut_ptr(),
+                            );
+                        }
+                        (descriptor.run)(handle, 256);
+                        let actual = (0..256)
+                            .flat_map(|frame| pcm.iter().map(move |channel| channel[frame]))
+                            .collect::<Vec<_>>();
+                        assert_eq!(
+                            actual, expected,
+                            "{channels} channels at {rate} Hz, block {block}"
+                        );
+                    }
+                    (descriptor.cleanup)(handle);
+                }
+            }
         }
     }
 

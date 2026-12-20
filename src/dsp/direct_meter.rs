@@ -178,29 +178,26 @@ impl Meter {
             return false;
         };
         let generation = reading.generation.load(Ordering::Acquire);
-        let Some(next) = generation.checked_add(2) else {
+        let Some(next) = write_controls(reading, generation, values) else {
             return false;
         };
-        if !generation.is_multiple_of(2)
-            || reading
-                .generation
-                .compare_exchange(
-                    generation,
-                    generation + 1,
-                    Ordering::AcqRel,
-                    Ordering::Relaxed,
-                )
-                .is_err()
-        {
-            return false;
-        }
-        for (slot, value) in reading.controls.iter().zip(values) {
-            slot.store(value.to_bits(), Ordering::Relaxed);
-        }
-        reading.active.store(true, Ordering::Relaxed);
-        reading.generation.store(next, Ordering::Release);
         self.activation = Some(next);
         self.activity = Some(activity);
+        true
+    }
+
+    /// Publish accepted live controls without acquiring locks or opening mappings.
+    pub fn record_live_controls(&mut self, values: &[f32; VOICE_CONTROL_COUNT]) -> bool {
+        let Some(reading) = self.receipt.as_ref().map(Mapping::record) else {
+            return false;
+        };
+        let Some(generation) = self.activation else {
+            return false;
+        };
+        let Some(next) = write_controls(reading, generation, values) else {
+            return false;
+        };
+        self.activation = Some(next);
         true
     }
 
@@ -254,6 +251,33 @@ impl Meter {
         }
         reading.frames.fetch_add(frames as u64, Ordering::Release);
     }
+}
+
+fn write_controls(
+    reading: &Receipt,
+    generation: u64,
+    values: &[f32; VOICE_CONTROL_COUNT],
+) -> Option<u64> {
+    let next = generation.checked_add(2)?;
+    if !generation.is_multiple_of(2)
+        || reading
+            .generation
+            .compare_exchange(
+                generation,
+                generation + 1,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
+            .is_err()
+    {
+        return None;
+    }
+    for (slot, value) in reading.controls.iter().zip(values) {
+        slot.store(value.to_bits(), Ordering::Relaxed);
+    }
+    reading.active.store(true, Ordering::Relaxed);
+    reading.generation.store(next, Ordering::Release);
+    Some(next)
 }
 
 impl Drop for Meter {
@@ -548,10 +572,20 @@ mod tests {
             }
         ));
 
+        let mut edited = before;
+        edited[1] = 2.0;
+        assert!(first.record_live_controls(&edited));
+        assert!(matches!(
+            receipt.activation(&edited),
+            Activation::Active {
+                matches_expected: true
+            }
+        ));
         let mut replacement = Meter::connect(graph).unwrap();
         let mut after = before;
         after[1] = 3.0;
         assert!(replacement.record_activation(&after));
+        assert!(!first.record_live_controls(&edited));
         drop(first);
         assert!(matches!(
             receipt.activation(&before),

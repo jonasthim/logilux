@@ -272,12 +272,34 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
         },
         "source_properties=priority.session=-200 media.class=Audio/Source",
     ]);
+    let verify_live = direct && matches!((rate, channels), (44100, 1) | (48000, 2));
+    let mut writer = if verify_live {
+        let mut command = Command::new("python3");
+        command.args([
+            "-c",
+            r#"
+import random, struct, sys
+rate, channels = map(int, sys.argv[2:])
+noise = random.Random(21)
+block = b''.join(struct.pack('<h', noise.randint(-650, 650)) * channels for _ in range(rate * 2))
+with open(sys.argv[1], 'wb', buffering=0) as out:
+    while True:
+        out.write(block)
+"#,
+            &fifo,
+            &rate.to_string(),
+            &channels.to_string(),
+        ]);
+        command
+    } else {
+        let mut command = Command::new("dd");
+        command.arg("if=/dev/zero").arg(format!("of={fifo}"));
+        command
+    };
     let _audio = Resources {
         module: Some(module),
         children: vec![
-            Command::new("dd")
-                .arg("if=/dev/zero")
-                .arg(format!("of={fifo}"))
+            writer
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -496,6 +518,9 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
     assert_eq!(current.output, source);
     assert!(!current.effects_bypassed);
     assert_eq!(current.applied_character, updated.applied_character);
+    if verify_live {
+        verify_noise_depth_edit(&client, source, device_id, &lease, daemon.child.id());
+    }
     let mut profile = Profile::new("Microphone effects off").unwrap();
     let mut cleanup = logilux::dsp::bluevoice::presets()[0].settings.clone();
     cleanup.high_pass_filter.enabled = false;
@@ -543,6 +568,149 @@ fn verify_microphone_service_route(route: MicrophoneRoute, rate: u32, channels: 
     assert!(stopped.applied_character.is_none());
     assert!(!std::path::Path::new(&format!("/proc/{lease}")).exists());
     assert_eq!(source_names(), before);
+}
+
+fn verify_noise_depth_edit(
+    client: &logilux::client::Client,
+    source: &str,
+    device_id: &str,
+    lease: &str,
+    daemon: u32,
+) {
+    use logilux::{
+        model::{DeviceSettings, Profile},
+        protocol::{Request, Response},
+    };
+    let mut profile = Profile::new("Noise attenuation live").unwrap();
+    let mut cleanup = logilux::dsp::bluevoice::presets()[0].settings.clone();
+    cleanup.high_pass_filter.enabled = false;
+    cleanup.multi_band_eq.enabled = false;
+    cleanup.noise_reduction.enabled = true;
+    cleanup.noise_reduction.max_attenuation = -10.;
+    cleanup.noise_reduction.sensitivity = 15.;
+    cleanup.gating_compressor.noise_gate_enabled = false;
+    cleanup.gating_compressor.compressor_enabled = false;
+    cleanup.de_popper.enabled = false;
+    cleanup.de_esser.enabled = false;
+    cleanup.hard_limiter.enabled = false;
+    let mut settings = DeviceSettings::default();
+    settings.voice.blue_voice = Some(cleanup);
+    profile.devices.insert(device_id.into(), settings);
+    let save = |profile: &Profile, revision| {
+        client
+            .request(Request::SaveProfile {
+                profile: profile.clone(),
+                expected_revision: revision,
+            })
+            .unwrap();
+    };
+    let restart = |revision| {
+        let Response::MicrophoneRestarted(status) = client
+            .request(Request::RestartMicrophone {
+                source: source.into(),
+                profile_id: profile.id,
+                device_id: device_id.into(),
+                expected_revision: revision,
+            })
+            .unwrap()
+        else {
+            panic!("expected microphone restart")
+        };
+        assert!(status.in_place && status.error.is_none(), "{status:?}");
+        assert_eq!(native_child(daemon, "start-mic"), lease);
+    };
+    save(&profile, 0);
+    restart(1);
+    let recording = tempfile::NamedTempFile::new().unwrap();
+    let mut capture = raw_recorder(source);
+    let mut recorder = Resources {
+        module: None,
+        children: vec![capture.stdout(recording.reopen().unwrap()).spawn().unwrap()],
+    };
+    std::thread::sleep(Duration::from_secs(2));
+    let before = recording.as_file().metadata().unwrap().len() as usize / 4;
+    assert!(before > 48000, "recording did not receive enough audio");
+    profile.revision = 1;
+    profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap()
+        .noise_reduction
+        .max_attenuation = -20.;
+    save(&profile, 1);
+    restart(2);
+    let after = recording.as_file().metadata().unwrap().len() as usize / 4;
+    std::thread::sleep(Duration::from_secs(1));
+    recorder.children[0].kill().unwrap();
+    recorder.children[0].wait().unwrap();
+    let bytes = std::fs::read(recording.path()).unwrap();
+    let pcm = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|sample| f32::from_le_bytes(*sample))
+        .collect::<Vec<_>>();
+    let rms = |samples: &[f32]| {
+        (samples.iter().map(|x| x * x).sum::<f32>() / samples.len() as f32).sqrt()
+    };
+    assert!(pcm.len() > after + 24000);
+    let baseline = rms(&pcm[before - 24000..before - 4800]);
+    let updated = rms(&pcm[after + 4800..after + 24000]);
+    let window = &pcm[before - 4800..after + 4800];
+    let silence = window.windows(720).any(|samples| rms(samples) < 0.00001);
+    eprintln!(
+        "live noise attenuation PCM: before={baseline}, after={updated}, update_frames={}, silent_window={silence}",
+        after - before
+    );
+    assert!(baseline > 0.0005 && updated > 0.0001 && updated < baseline * 0.90);
+    assert!(!silence, "live noise attenuation discarded buffered audio");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let Response::Snapshot(snapshot) = client.request(Request::Snapshot).unwrap() else {
+            panic!("expected microphone snapshot");
+        };
+        assert_eq!(snapshot.voice.output, source);
+        assert!(snapshot.voice.error.is_none());
+        if snapshot.voice.phase == "Waiting for audio" {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let next_recording = tempfile::NamedTempFile::new().unwrap();
+    let mut capture = raw_recorder(source);
+    let mut next = Resources {
+        module: None,
+        children: vec![
+            capture
+                .stdout(next_recording.reopen().unwrap())
+                .spawn()
+                .unwrap(),
+        ],
+    };
+    std::thread::sleep(Duration::from_secs(2));
+    next.children[0].kill().unwrap();
+    next.children[0].wait().unwrap();
+    let bytes = std::fs::read(next_recording.path()).unwrap();
+    let pcm = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|sample| f32::from_le_bytes(*sample))
+        .collect::<Vec<_>>();
+    assert!(pcm.len() > 24000);
+    let reopened = rms(&pcm[pcm.len() - 24000..]);
+    eprintln!("reattached microphone RMS: {reopened}");
+    assert!(
+        reopened > 0.0001 && reopened < baseline * 0.95,
+        "live attenuation was lost when the input reopened"
+    );
+    assert_eq!(native_child(daemon, "start-mic"), lease);
 }
 
 impl Drop for Daemon {

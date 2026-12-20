@@ -208,6 +208,17 @@ room noise is louder in the isolated stage test, and two backgrounds
 move closer to the guarded native reference with factory presets.
 [Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
 
+Guarded native live parameter measurements showed that recreating the noise
+reduction processor loses the buffered microphone history for the first
+1,280 frames. The native no-op update left the complete capture unchanged. The
+development implementation updates the enabled noise reduction’s attenuation
+in the live mono and stereo LADSPA processors, retaining the estimator and
+resampler state, with verified graph replacement available if a control
+update cannot be confirmed. Compatible linked profile switches retain the
+existing processor. EQ and other changed cleanup-stage parameters still
+follow the graph-replacement path.
+[Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md).
+
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without
 interrupting the original input. The helper still checks the identity of the

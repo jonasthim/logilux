@@ -63,6 +63,7 @@ impl VoiceConfig {
     }
 }
 pub struct VoiceStream {
+    config: VoiceConfig,
     applied_character: character::CharacterVoice,
     characters: Vec<character::CharacterProcessor>,
     blue_voice: Option<bluevoice::BlueVoiceStream>,
@@ -83,6 +84,7 @@ impl VoiceStream {
             ));
         }
         Ok(Self {
+            config: config.clone(),
             applied_character: config.applied_character(),
             characters: (0..channels)
                 .map(|_| character::CharacterProcessor::new(config.character))
@@ -108,6 +110,39 @@ impl VoiceStream {
                 .collect::<Result<_>>()?,
             bypass: config.effects_bypassed(),
         })
+    }
+
+    /// Update the reduction depth without discarding the learned noise floor,
+    /// the transform overlap, or any of the other cleanup stages.
+    pub fn set_noise_attenuation(&mut self, maximum_db: f32) -> bool {
+        if self.bypass
+            || !self
+                .blue_voice
+                .as_mut()
+                .is_some_and(|blue| blue.set_noise_attenuation(maximum_db))
+        {
+            return false;
+        }
+        if let Some(settings) = &mut self.config.blue_voice {
+            settings.noise_reduction.max_attenuation = maximum_db;
+        }
+        true
+    }
+
+    pub(crate) fn update_compatible(&mut self, other: &Self) -> bool {
+        if self.config == other.config {
+            return true;
+        }
+        let Some(settings) = &other.config.blue_voice else {
+            return false;
+        };
+        let maximum_db = settings.noise_reduction.max_attenuation;
+        let mut expected = self.config.clone();
+        let Some(previous) = &mut expected.blue_voice else {
+            return false;
+        };
+        previous.noise_reduction.max_attenuation = maximum_db;
+        expected == other.config && self.set_noise_attenuation(maximum_db)
     }
 
     pub(crate) fn effects_bypassed(&self) -> bool {

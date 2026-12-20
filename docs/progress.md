@@ -1,3 +1,27 @@
+## Preserve the live microphone noise-reduction history
+
+Two independent guarded native runs produced matching 3,584-call receipts.
+An attenuation-only update retained the buffered signal, while reconstructing
+the processor produced an approximately 27 ms history difference. Logilux
+now changes the reduction depth in the running processor and reports the
+accepted controls through the existing graph receipt. The regular-input
+helper verifies the scalar update and retains the graph-replacement and
+rollback path for incompatible or unconfirmed updates. Compatible linked
+profile switches also retain the existing processor.
+
+The workspace passed 1,261 tests (73 ignored), formatting and strict Clippy.
+Private service recordings at 44.1 kHz mono and 48 kHz stereo showed reduced
+noise without a silent interval across the edit, and retained the setting
+when the same input was reopened. A private DSP receipt fixture confirmed a
+live edit after its mapping server closed and rejected ownerless reactivation.
+The late-loading policy fixture retained the recorder, source and defaults
+and rejected duplicate owners. The DSP receipt and native helper also
+verified a live update on Ubuntu PipeWire 1.6.2 through the existing input
+with no additional processor activation. Native audio policy now advertises microphone
+version 2 so older loaded components are detected. Full live equivalence for
+other effects and physical speech remain open.
+[Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md).
+
 ## Implement measured stereo presentation modes
 
 Stereo profiles store Off, Super Stereo Front, Super Stereo Wide and Traditional. Two independent 80-case tone measurements established steady-state reference balances. Front and Wide use SADIE-II speaker-position convolution with near/far gain fits, and Traditional uses independent octave EQ voicing without cross-channel mixing. The regular headset output has a two-channel LADSPA graph with mode readback; the fallback route uses the same Rust renderer. Mode changes fade smoothly and preserve the running output. The private direct fixture reads PCM from an associated pipe sink after the output filter, and the fallback fixture also verifies PCM at the sink. The final workspace passed 1,259 tests (73 ignored), formatting and strict Clippy. Five private sessions verified live stereo selection, stereo policy recovery with the last acknowledged mode, and unchanged 5.1/7.1 live surround controls and 5.1 policy recovery. The multichannel helper retains its surround-only control frame. Every session passed with unchanged defaults and zero hardware devices. X11 and Wayland workflows completed 76 commands and 43 requests with no errors, physical writes or retained fixture state. Physical listening and complete vendor processing equivalence remain open.

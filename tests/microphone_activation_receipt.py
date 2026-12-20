@@ -57,6 +57,7 @@ class ActivationProbe:
         self.socket.bind('\0logilux-microphone-level-v2-' + graph_id.hex)
         self.socket.listen(3)
         self.socket.settimeout(0.1)
+        self.connections = 0
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self.share, daemon=True)
         self.thread.start()
@@ -73,6 +74,7 @@ class ActivationProbe:
             with peer:
                 _, uid, _ = struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
                 assert uid == os.geteuid(), uid
+                self.connections += 1
                 peer.sendmsg([b'\x02'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [self.fd]))])
 
     def read(self):
@@ -185,6 +187,22 @@ def verify_helper_lease(helper):
                         raise AssertionError(('boosted update did not reach recorder', robot, boosted))
                     revised, active, _ = probe.read()
                     assert revised > initial and active
+                    noise_spec = copy.deepcopy(updated)
+                    noise = noise_spec['config']['blue_voice']['noise_reduction']
+                    noise.update(enabled=True, max_attenuation=-10.)
+                    assert command(helper, 'set-mic', json.dumps(noise_spec)) == 'Verified'
+                    noise_generation, active, payload = probe.read()
+                    assert active and noise_generation > revised
+                    expected = dict(zip(probe.names, struct.unpack(f'={len(probe.names)}f', payload)))
+                    assert expected['bv_noise_attenuation'] == -10.
+                    connections = probe.connections
+                    noise['max_attenuation'] = -20.
+                    assert command(helper, 'set-mic', json.dumps(noise_spec)) == 'Verified'
+                    expected['bv_noise_attenuation'] = -20.
+                    revised = probe.verify(expected, noise_generation)
+                    assert revised == noise_generation + 2
+                    assert probe.connections == connections + 1, 'The edit activated another processor'
+                    measure(recording, 'robot', base['375.00'])
                     lease_cookie = lease.server_cookie
                 probe.verify_removed(revised)
                 assert command(helper, 'verify-mic-detached',
@@ -195,6 +213,7 @@ def verify_helper_lease(helper):
             assert node_record(source)['info']['props']['object.serial'] == selected
             assert endpoints() == original_endpoints and defaults() == original_defaults
             print(json.dumps(dict(dry=base, robot=robot, boosted=boosted, restored=restored,
+                                  live_noise_generation=revised, live_noise_mapping_connections=1,
                                   same_recorder=True, same_source=True,
                                   endpoints_and_defaults_unchanged=True)), flush=True)
 
@@ -234,10 +253,22 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                 updated_activation = probe.verify(boosted_graph['nodes'][0]['control'], initial_activation) if probe else None
                 assert enumerated(target, 'PropInfo') == controls
                 assert enumerated(target, 'Props') == props
+                live_noise_activation = None
                 if probe:
                     assert dsp_is_active()
+                    noise_graph = copy.deepcopy(boosted_graph)
+                    noise_controls = noise_graph['nodes'][0]['control']
+                    noise_controls.update(blue_voice=1, bv_noise_reduction=1, bv_noise_attenuation=-10.)
+                    set_graph(target, json.dumps(noise_graph, separators=(',', ':')))
+                    noise_activation = probe.verify(noise_controls, updated_activation)
                     probe.close_server()
                     assert dsp_is_active(), 'Stopping the meter server hid the working DSP'
+                    command('pw-cli', 'set-param', str(target), 'Props', json.dumps({
+                        'params': [f'{instance}:bv_noise_attenuation', -20.]}))
+                    noise_controls['bv_noise_attenuation'] = -20.
+                    live_noise_activation = probe.verify(noise_controls, noise_activation)
+                    assert live_noise_activation == noise_activation + 2, 'The edit replaced its DSP instance'
+                    assert dsp_is_active(), 'Live attenuation lost its existing graph'
                     measure(recording, 'robot', base['375.00'])
                     orphaned = copy.deepcopy(boosted_graph)
                     orphaned['nodes'][0]['control']['bv_limiter_boost'] = 3
@@ -260,6 +291,7 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                                 dry=base, robot=robot, boosted=boosted, restored=restored,
                                 activations=[initial_activation, updated_activation, cleared_activation],
                                 visible_without_meter_server=probe is not None,
+                                live_noise_activation=live_noise_activation,
                                 reactivation_without_owner_is_dry=probe is not None,
                                 same_recorder=True, same_source=True, endpoints_and_defaults_unchanged=True)),
                   flush=True)
