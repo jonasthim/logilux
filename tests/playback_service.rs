@@ -1802,6 +1802,7 @@ exec "$folder/real-helper" "$@"
         }
         settings.playback_layout = layout;
         let test_levels = matches!(mode, SurroundStart::Direct | SurroundStart::Export);
+        let test_center = test_levels || restart.is_some() || clock.is_some();
         let port = positions.split(',').count() - 1;
         settings.surround_levels = Default::default();
         settings.surround_room = SurroundRoom::Gaming;
@@ -1911,7 +1912,7 @@ exec "$folder/real-helper" "$@"
         let frames: Vec<_> = (0..source_rate * duration)
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
-                    let sample = if test_levels && channel == 2 {
+                    let sample = if test_center && channel == 2 {
                         0.07 * (std::f64::consts::TAU * frame as f64 * 400.
                             / f64::from(source_rate))
                         .sin()
@@ -2025,7 +2026,7 @@ exec "$folder/real-helper" "$@"
                             }
                             2. * real.hypot(imag) / steady.len() as f64
                         };
-                        last_center = if test_levels {
+                        last_center = if test_center {
                             (level(0, 400.) + level(1, 400.)) / 2.
                         } else {
                             0.
@@ -2048,7 +2049,7 @@ exec "$folder/real-helper" "$@"
                             && expected_ratio.as_ref().is_none_or(|(before, ratio)| {
                                 ratio.contains(&(last_levels[0].1 / before))
                             })
-                            && (!test_levels || last_center > 0.002)
+                            && (!test_center || last_center > 0.002)
                             && expected_center.as_ref().is_none_or(|(before, ratio)| {
                                 ratio.contains(&(last_center / before))
                             })
@@ -2163,9 +2164,23 @@ exec "$folder/real-helper" "$@"
             assert_default_output();
         }
         if direct {
-            profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
             if restart.is_some() || clock.is_some() {
                 profile.devices.get_mut(DEVICE_ID).unwrap().surround_room = SurroundRoom::Sports;
+                profile = save(&client, profile);
+                let sports = playback(update(&client, &profile, DEVICE_ID).unwrap());
+                assert_eq!(sports.room, SurroundRoom::Sports);
+                assert_eq!(sports.gains, active.gains);
+                assert_eq!(sports.levels, active.levels);
+                let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+                measure(
+                    after,
+                    Some((initial_level, 0.9..=1.1)),
+                    None,
+                    Some((initial_center, 1.37..=1.68)),
+                );
+            }
+            profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
+            if restart.is_some() || clock.is_some() {
                 profile
                     .devices
                     .get_mut(DEVICE_ID)
@@ -2180,7 +2195,10 @@ exec "$folder/real-helper" "$@"
             assert_eq!(applied.levels, profile.devices[DEVICE_ID].surround_levels);
             assert_eq!(applied.room, profile.devices[DEVICE_ID].surround_room);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-            measure(after, Some((initial_level, 1.8..=2.2)), None, None);
+            let (_, _, applied_center) =
+                measure(after, Some((initial_level, 1.8..=2.2)), None, None);
+            let recovered_center =
+                || (restart.is_some() || clock.is_some()).then_some((applied_center, 0.9..=1.1));
             assert_eq!(Some(wait_for_stream()), original_stream);
             assert_eq!(outputs(), before);
 
@@ -2234,7 +2252,12 @@ exec "$folder/real-helper" "$@"
                 assert_eq!(Some(wait_for_stream()), original_stream);
                 assert_eq!(outputs(), before);
                 let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-                measure(after, Some((initial_level, 1.8..=2.2)), None, None);
+                measure(
+                    after,
+                    Some((initial_level, 1.8..=2.2)),
+                    None,
+                    recovered_center(),
+                );
             }
 
             let stream_index = original_stream.as_ref().unwrap().0.to_string();
@@ -2335,7 +2358,12 @@ exec "$folder/real-helper" "$@"
                         std::thread::sleep(Duration::from_millis(25));
                     }
                     let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-                    measure(after, Some((initial_level, 1.8..=2.2)), None, None);
+                    measure(
+                        after,
+                        Some((initial_level, 1.8..=2.2)),
+                        None,
+                        recovered_center(),
+                    );
                     wait_for_activity(SurroundActivity::Attached);
                     let current = snapshot(&client).playback;
                     assert_eq!(current.owner, applied.owner, "{current:?}");
@@ -2402,7 +2430,12 @@ exec "$folder/real-helper" "$@"
             wait_for_activity(SurroundActivity::Attached);
             assert_eq!(Some(wait_for_stream()), original_stream);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-            measure(after, Some((initial_level, 1.8..=2.2)), None, None);
+            measure(
+                after,
+                Some((initial_level, 1.8..=2.2)),
+                None,
+                recovered_center(),
+            );
             if layout == PlaybackLayout::Surround51 {
                 let marker = status_helper
                     .as_ref()
@@ -2434,7 +2467,12 @@ exec "$folder/real-helper" "$@"
                 assert_eq!(previous.levels, applied.levels);
                 assert_eq!(previous.room, applied.room);
                 let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-                measure(after, Some((initial_level, 1.8..=2.2)), None, None);
+                measure(
+                    after,
+                    Some((initial_level, 1.8..=2.2)),
+                    None,
+                    recovered_center(),
+                );
             }
             if layout == PlaybackLayout::Surround51 || clock.is_some() || restart.is_some() {
                 let accepted = playback(update(&client, &profile, DEVICE_ID).unwrap());

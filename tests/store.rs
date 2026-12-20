@@ -122,6 +122,7 @@ fn surround_levels_roundtrip_validate_and_default_for_previous_profiles() {
         .insert("headset".into(), DeviceSettings::default());
     let json = serde_json::to_value(&profile).unwrap();
     assert!(json["devices"]["headset"].get("surround_levels").is_none());
+    assert!(json["devices"]["headset"].get("surround_room").is_none());
     let mut saved = store
         .import_profile(&serde_json::to_vec(&json).unwrap())
         .unwrap();

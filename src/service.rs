@@ -6108,33 +6108,71 @@ print(json.dumps(dict(command=request, outcome=outcome)))
     #[test]
     #[ignore = "requires tests/private_audio.py and the matching LOGILUX_QA_PLAYBACK_HELPER"]
     fn linked_playback_switches_live_audio_without_recreating_route_and_restores() {
-        use crate::model::{DeviceSettings, PlaybackLayout, Profile};
+        linked_playback_case(crate::model::PlaybackLayout::Stereo);
+        linked_playback_case(crate::model::PlaybackLayout::Surround51);
+    }
+
+    fn linked_playback_case(layout: crate::model::PlaybackLayout) {
+        use crate::model::{DeviceSettings, PlaybackLayout, Profile, SurroundRoom};
+        let room_test = layout == PlaybackLayout::Surround51;
         let root = private_sound_server();
         let helper = PathBuf::from(std::env::var_os("LOGILUX_QA_PLAYBACK_HELPER").unwrap());
         let mut service = Service::bind_with_audio_helper(root.path(), &helper).unwrap();
         let device_id = "fixture-headset";
         let mut desktop = Profile::new("Playback baseline").unwrap();
-        desktop
-            .devices
-            .insert(device_id.into(), DeviceSettings::default());
+        desktop.devices.insert(
+            device_id.into(),
+            DeviceSettings {
+                playback_layout: layout,
+                ..Default::default()
+            },
+        );
         let desktop = service.store.save_profile(&desktop, 0).unwrap();
         let mut game = Profile::new("Playback linked app").unwrap();
         game.application = Some("steam:730".into());
         game.follow_playback_eq = true;
         game.devices = desktop.devices.clone();
-        game.devices.get_mut(device_id).unwrap().eq[5] = 6.;
+        let settings = game.devices.get_mut(device_id).unwrap();
+        if room_test {
+            settings.surround_room = SurroundRoom::Sports;
+        } else {
+            settings.eq[5] = 6.;
+        }
         let game = service.store.save_profile(&game, 0).unwrap();
         let mut surround = Profile::new("Different format").unwrap();
         surround.application = Some("steam:440".into());
         surround.follow_playback_eq = true;
         surround.devices = desktop.devices.clone();
-        surround.devices.get_mut(device_id).unwrap().playback_layout = PlaybackLayout::Surround51;
+        surround.devices.get_mut(device_id).unwrap().playback_layout = if room_test {
+            PlaybackLayout::Stereo
+        } else {
+            PlaybackLayout::Surround51
+        };
         let surround = service.store.save_profile(&surround, 0).unwrap();
         service.refresh_application_focus().unwrap();
         let (baseline, owner) = service
             .playback_settings(desktop.id, device_id, desktop.revision)
             .unwrap();
-        service.playback_job = Some(
+        service.playback_job = Some(if room_test {
+            let target = crate::playback::target::OutputTarget::from_pactl(
+                &crate::audio::pactl(&["--format=json", "list", "sinks"]).unwrap(),
+                "logilux_qa_baseline",
+            )
+            .unwrap();
+            crate::playback::PlaybackJob::start_with_target_until(
+                root.path(),
+                target,
+                crate::playback::PlaybackConfig {
+                    surround_output: crate::playback::SurroundOutput::LogiluxHeadphones,
+                    ..baseline
+                },
+                owner.clone(),
+                &helper,
+                Instant::now() + Duration::from_secs(5),
+                &mut None,
+            )
+            .unwrap()
+        } else {
             crate::playback::PlaybackJob::start_with_helper(
                 root.path(),
                 "logilux_qa_baseline",
@@ -6142,8 +6180,8 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 owner.clone(),
                 &helper,
             )
-            .unwrap(),
-        );
+            .unwrap()
+        });
         let first = service.playback_status();
         let endpoint = || {
             let rows: Vec<serde_json::Value> = serde_json::from_slice(
@@ -6159,12 +6197,36 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let sink_identity = endpoint();
 
         let tone = root.path().join("tone.f32");
+        let tone_sample =
+            |frame: usize| 0.08 * (std::f32::consts::TAU * 1000. * frame as f32 / 48000.).sin();
+        let channels = if room_test { 6 } else { 2 };
         let samples: Vec<u8> = (0..48000 * 10)
             .flat_map(|frame| {
-                let value = 0.08 * (std::f32::consts::TAU * 1000. * frame as f32 / 48000.).sin();
-                [value, value].into_iter().flat_map(f32::to_le_bytes)
+                let value = tone_sample(frame);
+                (0..channels).flat_map(move |channel| {
+                    if !room_test || channel == 2 {
+                        value
+                    } else {
+                        0.
+                    }
+                    .to_le_bytes()
+                })
             })
             .collect();
+        let baseline_rms = if room_test {
+            let mut renderer = crate::playback::SurroundStream::for_layout(layout).unwrap();
+            let energy: f32 = (0..12000)
+                .map(|frame| {
+                    let mut input = [0.; 8];
+                    input[2] = tone_sample(frame);
+                    renderer.render_frame(&input)[0].powi(2)
+                })
+                .skip(6000)
+                .sum();
+            (energy / 6000.).sqrt()
+        } else {
+            0.08 * std::f32::consts::FRAC_1_SQRT_2
+        };
         fs::write(&tone, samples).unwrap();
         let captured = root.path().join("capture.f32");
         let consumer = Command::new("parec")
@@ -6188,8 +6250,12 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 "--raw",
                 "--format=float32le",
                 "--rate=48000",
-                "--channels=2",
-                "--channel-map=front-left,front-right",
+                &format!("--channels={channels}"),
+                if room_test {
+                    "--channel-map=front-left,front-right,front-center,lfe,rear-left,rear-right"
+                } else {
+                    "--channel-map=front-left,front-right"
+                },
                 "--latency-msec=10",
                 "--device",
             ])
@@ -6227,8 +6293,19 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                         .sum::<f32>()
                         / 6000.)
                         .sqrt();
-                    let reference = expected * std::f32::consts::FRAC_1_SQRT_2;
-                    if (rms - reference).abs() < 0.008 {
+                    if (rms / expected - 1.).abs() < 0.1 {
+                        if room_test {
+                            assert_eq!(
+                                status.room,
+                                if expected_profile.is_some() {
+                                    SurroundRoom::Sports
+                                } else {
+                                    SurroundRoom::Gaming
+                                }
+                            );
+                            assert_eq!(status.gains, baseline.gains);
+                            assert_eq!(status.levels, baseline.levels);
+                        }
                         assert_eq!(status.owner.as_ref(), Some(&owner));
                         assert_eq!(status.output, first.output);
                         assert_eq!(status.target, first.target);
@@ -6243,11 +6320,17 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 std::thread::sleep(Duration::from_millis(40));
             }
         };
-        let before = wait_gain(None, 0.08, 0);
-        let following = wait_gain(Some(game.id), 0.16, capture_len());
+        let before = wait_gain(None, baseline_rms, 0);
+        let following = wait_gain(
+            Some(game.id),
+            baseline_rms * if room_test { 1.526 } else { 2. },
+            capture_len(),
+        );
         assert!(following > before);
-        let fallback = wait_gain(Some(surround.id), 0.08, capture_len());
-        assert!(fallback > following);
+        let restored = wait_gain(None, baseline_rms, capture_len());
+        assert!(restored > following);
+        let fallback = wait_gain(Some(surround.id), baseline_rms, capture_len());
+        assert!(fallback > restored);
         assert!(service.playback_follow_notice.is_some());
         service.stop_playback();
         assert_eq!(service.playback_status().phase, "Stopped");
