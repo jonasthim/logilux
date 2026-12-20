@@ -12,10 +12,10 @@ pub(crate) enum Direction {
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) struct Card {
+pub(crate) struct Card {
     directory: Directory,
     usb: Directory,
-    capture: bool,
+    capture: u32,
     playback: bool,
 }
 
@@ -37,7 +37,7 @@ impl Card {
         let usb = Directory::read(usb)?;
 
         let prefix = format!("pcmC{number}D");
-        let mut capture = false;
+        let mut capture = 0;
         let mut playback = false;
         for entry in fs::read_dir(&path).ok()?.flatten() {
             if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
@@ -52,7 +52,7 @@ impl Card {
                 continue;
             };
             if !device.is_empty() && device.bytes().all(|byte| byte.is_ascii_digit()) {
-                capture |= direction == "c";
+                capture += u32::from(direction == "c");
                 playback |= direction == "p";
             }
         }
@@ -75,9 +75,13 @@ impl Card {
         self.usb.path()
     }
 
+    pub fn has_single_capture(&self) -> bool {
+        self.capture == 1
+    }
+
     pub fn supports(&self, direction: Direction) -> bool {
         match direction {
-            Direction::Capture => self.capture,
+            Direction::Capture => self.capture != 0,
             Direction::Playback => self.playback,
         }
     }

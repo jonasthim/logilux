@@ -34,7 +34,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. Writing G-SHIFT changes to the mouse remains open. The loaded backup remains editable during a background device read.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
-- PRO X 2 receiver microphone gain and capture mute from the Linux USB mixer, with explicit controls on the Microphone page.
+- USB microphone gain and capture mute from the Linux mixer, including the PRO X 2 receiver and supported standalone USB microphones, earbuds and headsets.
 - Character voices in the same microphone workflow: Giant, Chipmunk, Robot and Radio, with explicit Off, persisted settings and restart control.
 - Headphones playback EQ with automatic output selection, draggable bands, saved revisions and an optional 5.1 or 7.1 binaural path. Stereo playback EQ keeps the bands the running sample rate can represent. Higher bands keep their saved values and take effect when the rate supports them. In the development build, playback EQ shows the reason for a route failure while it stops and releases the route.
 - Webcam image controls using the actual V4L2 ranges and modes, with explicit live preview Start/Stop/Retry in0.10.0.
@@ -392,15 +392,18 @@ If a receiver refuses a request, Logilux checks whether the headset is
 connected. A confirmed disconnect shows a power or connection message.
 When the connection state is unclear, the report includes the receiver error.
 
-On the PRO X 2 **Microphone** page, **Receiver microphone** shows the USB
-receiver's input gain and mute status. Set **Input gain** and choose
-**Apply input gain**, or use **Mute input** and **Unmute input**. These changes
-take effect across apps using that receiver and work without a profile.
-If a background device read is running, the adjustment waits for that read
-before Logilux checks the receiver and applies the change.
-If another app changes the level or the receiver reconnects, use
-**Refresh microphone levels** before applying a change.
-[Receiver mixer verification](docs/research/2026-12-11-headset-microphone-mixer.md)
+On the **Microphone** page, **Receiver microphone** (PRO X 2) or **USB
+microphone levels** shows available hardware input gain and capture mute.
+Supported catalogue USB microphones, earbuds and headsets require a unique
+associated ALSA capture card and compatible mixer controls. Set **Input gain**
+and choose **Apply input gain**, or use **Mute input** and **Unmute input**.
+Stereo gain shows the average level; an explicit change sets both channels.
+Gain or mute can remain available independently. These changes affect apps
+using that microphone and work without a profile. If a background device
+read is running, the adjustment waits for that read before checking the
+connection. After an external level change or a reconnect, use **Refresh
+microphone levels** before retrying.
+[USB mixer verification](docs/research/2026-12-20-usb-microphone-levels.md)
 
 On the **Microphone** page, turn on **Processing**, choose your effects, and
 save. Choose the input and press **Start microphone**. With the Logilux

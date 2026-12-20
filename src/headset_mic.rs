@@ -1,4 +1,4 @@
-//! Gain and capture mute on the selected PRO X 2 USB receiver.
+//! Gain and capture mute on the selected USB microphone or headset.
 mod alsa;
 
 use crate::{
@@ -6,7 +6,7 @@ use crate::{
     devices::{Connections, Device},
     error::{Error, Result},
 };
-use alsa::{Control, Element, Kind};
+use alsa::{Control, Element, Kind, Reading};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -18,9 +18,18 @@ use std::{
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct State {
     connection: [u64; 3],
-    raw_gain: i32,
-    pub gain: u8,
-    pub muted: bool,
+    gain_raw: Option<Reading>,
+    switch_raw: Option<Reading>,
+    pub gain: Option<u8>,
+    pub muted: Option<bool>,
+    pub partly_muted: bool,
+}
+
+impl State {
+    pub(crate) fn gain_needs_apply(self, percent: u8) -> bool {
+        self.gain_raw
+            .is_some_and(|reading| reading.differs_from(reading.raw_for_percent(percent)))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -30,12 +39,18 @@ pub enum Change {
 }
 
 pub fn supported(device: &Device) -> bool {
-    device.has_pro_x2_hid() && device.kind == "HEADSET"
+    !device.model_id.is_empty()
+        && crate::audio_device::capture_kind(&device.kind)
+        && device
+            .hidpp
+            .as_ref()
+            .is_none_or(|address| !address.bluetooth && address.parent_id.is_none())
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Card {
     name: String,
+    number: u32,
     path: PathBuf,
     usb: PathBuf,
     identity: [u64; 3],
@@ -44,11 +59,19 @@ struct Card {
 impl Card {
     fn observe(root: &Path, name: &str) -> Option<Self> {
         let number = name.strip_prefix("controlC")?;
-        number
-            .parse::<u16>()
+        let number = number
+            .parse::<u32>()
             .ok()
             .filter(|n| n.to_string() == number)?;
         let path = root.join("class/sound").join(name).canonicalize().ok()?;
+        let card = root
+            .join("class/sound")
+            .join(format!("card{number}"))
+            .canonicalize()
+            .ok()?;
+        if path.parent() != Some(card.as_path()) || path.file_name()?.to_str()? != name {
+            return None;
+        }
         let usb = usb_parent(root, &path)?;
         let metadata = path.metadata().ok()?;
         let numbers = fs::read_to_string(path.join("dev")).ok()?;
@@ -56,6 +79,7 @@ impl Card {
         let device = libc::makedev(major.parse().ok()?, minor.parse().ok()?);
         Some(Self {
             name: name.into(),
+            number,
             path,
             usb,
             identity: [metadata.dev(), metadata.ino(), device],
@@ -64,22 +88,31 @@ impl Card {
 
     fn find(root: &Path, connections: &Connections, device: &Device) -> Result<Self> {
         let usb = connections
-            .observed_hid(device)
-            .and_then(|hid| hid.usb_path());
-        let Some(usb) = usb else {
-            return Err(missing());
-        };
-        if !connections.owns_usb(root, device, usb) {
-            return Err(missing());
-        }
+            .current_usb_path(root, device)
+            .ok_or_else(missing)?;
         let mut cards = fs::read_dir(root.join("class/sound"))?
             .filter_map(std::result::Result::ok)
             .filter_map(|entry| Self::observe(root, entry.file_name().to_str()?))
-            .filter(|card| card.usb == usb);
-        let card = cards.next().ok_or_else(missing)?;
+            .filter(|card| {
+                card.usb == usb
+                    && crate::devices::sound::Card::read(root, card.number).is_some_and(
+                        |observed| {
+                            observed.usb_path() == usb
+                                && observed.supports(crate::devices::sound::Direction::Capture)
+                        },
+                    )
+            });
+        let card = cards.next().ok_or_else(|| {
+            Error::Unavailable("No associated USB capture mixer was found".into())
+        })?;
         if cards.next().is_some() {
             return Err(Error::Unavailable(
-                "Receiver has more than one ALSA control device".into(),
+                "Device has more than one ALSA control device".into(),
+            ));
+        }
+        if !connections.owns_capture_mixer(root, device, &card.usb, card.number) {
+            return Err(Error::Unavailable(
+                "A unique USB capture mixer could not be verified for this microphone".into(),
             ));
         }
         Ok(card)
@@ -101,29 +134,33 @@ impl Card {
     }
 
     fn current(&self, root: &Path, connections: &Connections, device: &Device) -> bool {
-        connections.owns_usb(root, device, &self.usb)
-            && Self::observe(root, &self.name).as_ref() == Some(self)
+        Self::find(root, connections, device).is_ok_and(|observed| &observed == self)
     }
 }
 
 fn missing() -> Error {
-    Error::Unavailable("Receiver microphone connection changed or is unavailable".into())
+    Error::Unavailable("USB microphone connection changed or is unavailable".into())
 }
 
 fn state(
     control: &impl Control,
     identity: [u64; 3],
-    gain: Element,
-    switch: Element,
+    gain: Option<Element>,
+    switch: Option<Element>,
 ) -> Result<State> {
-    let raw_gain = gain.read(control)?;
-    let span = gain.max - gain.min;
-    let percent = ((raw_gain - gain.min) * 100 + span / 2) / span;
+    let gain_raw = gain.map(|element| element.read(control)).transpose()?;
+    let switch_raw = switch.map(|element| element.read(control)).transpose()?;
+    let gain = gain_raw.map(|reading| reading.percent());
+    let muted = switch_raw.map(|reading| reading.values().iter().all(|value| *value == 0));
+    let partly_muted = switch_raw
+        .is_some_and(|reading| reading.values().contains(&0) && reading.values().contains(&1));
     Ok(State {
         connection: identity,
-        raw_gain,
-        gain: percent as u8,
-        muted: switch.read(control)? == 0,
+        gain_raw,
+        switch_raw,
+        gain,
+        muted,
+        partly_muted,
     })
 }
 
@@ -136,8 +173,14 @@ fn transaction(
     if !current() {
         return Err(missing());
     }
-    let gain = Element::query(control, Kind::Gain)?;
-    let switch = Element::query(control, Kind::Switch)?;
+    let elements = control.elements()?;
+    let gain = Element::query(control, &elements, Kind::Gain)?;
+    let switch = Element::query(control, &elements, Kind::Switch)?;
+    if gain.is_none() && switch.is_none() {
+        return Err(Error::Unavailable(
+            "This USB microphone does not expose a compatible capture gain or mute control".into(),
+        ));
+    }
     let before = state(control, identity, gain, switch)?;
     if let Some((expected, change)) = change {
         if before != expected {
@@ -150,9 +193,13 @@ fn transaction(
         }
         match change {
             Change::Gain(percent) if percent <= 100 => {
-                let steps = (gain.max - gain.min) / gain.step;
-                let raw = gain.min + gain.step * ((steps * i32::from(percent) + 50) / 100);
-                if raw != before.raw_gain {
+                let gain =
+                    gain.ok_or_else(|| Error::Unavailable("Input gain is unavailable".into()))?;
+                let reading = before
+                    .gain_raw
+                    .ok_or_else(|| Error::Unavailable("Input gain is unavailable".into()))?;
+                let raw = reading.raw_for_percent(percent);
+                if before.gain_needs_apply(percent) {
                     gain.write(control, raw)?;
                 }
             }
@@ -162,8 +209,14 @@ fn transaction(
                 ));
             }
             Change::Mute(muted) => {
-                if muted != before.muted {
-                    switch.write(control, i32::from(!muted))?;
+                let switch = switch
+                    .ok_or_else(|| Error::Unavailable("Capture mute is unavailable".into()))?;
+                let value = i32::from(!muted);
+                if before
+                    .switch_raw
+                    .is_some_and(|reading| reading.values().iter().any(|raw| *raw != value))
+                {
+                    switch.write(control, value)?;
                 }
             }
         }
@@ -236,30 +289,53 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
-    fn receiver(root: &Path, port: &str, number: u8, card: u8, serial: &str) -> PathBuf {
-        let usb = root.join("devices").join(port);
-        let hid = usb.join("hid");
-        let ctl = usb.join("sound").join(format!("controlC{card}"));
-        let hidraw = root.join("class/hidraw").join(format!("hidraw{number}"));
-        for path in [&hid, &ctl, &hidraw, &root.join("class/sound")] {
-            fs::create_dir_all(path).unwrap();
-        }
-        fs::write(usb.join("idVendor"), "046d\n").unwrap();
-        fs::write(usb.join("idProduct"), "0af7\n").unwrap();
-        fs::write(usb.join("serial"), serial).unwrap();
-        fs::write(
-            hid.join("uevent"),
-            format!("HID_ID=0003:0000046D:00000AF7\nHID_UNIQ={serial}\n"),
+    fn capture_card(usb: &Path, root: &Path, card: u8, capture_streams: u8) -> PathBuf {
+        let interface = usb.join("audio-interface");
+        let directory = interface.join("sound").join(format!("card{card}"));
+        let ctl = directory.join(format!("controlC{card}"));
+        fs::create_dir_all(&ctl).unwrap();
+        fs::create_dir_all(root.join("class/sound")).unwrap();
+        symlink(&interface, directory.join("device")).unwrap();
+        symlink(
+            &directory,
+            root.join("class/sound").join(format!("card{card}")),
         )
         .unwrap();
         fs::write(ctl.join("dev"), format!("116:{}\n", card + 14)).unwrap();
-        symlink(hid, hidraw.join("device")).unwrap();
         symlink(
             &ctl,
             root.join("class/sound").join(format!("controlC{card}")),
         )
         .unwrap();
+        for stream in 0..capture_streams {
+            fs::create_dir_all(directory.join(format!("pcmC{card}D{stream}c"))).unwrap();
+        }
         ctl
+    }
+
+    fn usb_device(root: &Path, port: &str, vid: &str, pid: &str, serial: &str) -> PathBuf {
+        let usb = root.join("devices").join(port);
+        fs::create_dir_all(&usb).unwrap();
+        fs::write(usb.join("idVendor"), format!("{vid}\n")).unwrap();
+        fs::write(usb.join("idProduct"), format!("{pid}\n")).unwrap();
+        fs::write(usb.join("serial"), serial).unwrap();
+        usb
+    }
+
+    fn receiver(root: &Path, port: &str, number: u8, card: u8, serial: &str) -> PathBuf {
+        let usb = usb_device(root, port, "046d", "0af7", serial);
+        let hid = usb.join("hid");
+        let hidraw = root.join("class/hidraw").join(format!("hidraw{number}"));
+        for path in [&hid, &hidraw] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(
+            hid.join("uevent"),
+            format!("HID_ID=0003:0000046D:00000AF7\nHID_UNIQ={serial}\n"),
+        )
+        .unwrap();
+        symlink(hid, hidraw.join("device")).unwrap();
+        capture_card(&usb, root, card, 1)
     }
 
     #[test]
@@ -281,6 +357,39 @@ mod tests {
     }
 
     #[test]
+    fn audio_only_microphone_uses_its_own_capture_card() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let yeti = usb_device(root, "1-1", "b58e", "9e84", "same");
+        let first = capture_card(&yeti, root, 6, 1);
+        let playback = capture_card(&yeti, root, 7, 0);
+        fs::create_dir(playback.parent().unwrap().join("pcmC7D0p")).unwrap();
+        let other = usb_device(root, "1-2", "b58e", "9e84", "same");
+        capture_card(&other, root, 8, 2);
+        let (devices, connections) = crate::devices::discover_with_connections(root);
+        let selected = devices
+            .iter()
+            .find(|device| device.id.contains("1-1"))
+            .unwrap();
+        assert!(selected.hid_path.is_none() && supported(selected));
+        let card = Card::find(root, &connections, selected).unwrap();
+        assert_eq!(card.path, first);
+        assert!(card.current(root, &connections, selected));
+        let ambiguous = devices
+            .iter()
+            .find(|device| device.id.contains("1-2"))
+            .unwrap();
+        assert!(Card::find(root, &connections, ambiguous).is_err());
+        capture_card(&yeti, root, 9, 1);
+        assert!(!card.current(root, &connections, selected));
+        fs::remove_file(root.join("class/sound/controlC9")).unwrap();
+        fs::remove_file(root.join("class/sound/card9")).unwrap();
+        assert!(card.current(root, &connections, selected));
+        fs::rename(&first, first.with_extension("old")).unwrap();
+        assert!(!card.current(root, &connections, selected));
+    }
+
+    #[test]
     fn card_observation_rejects_reuse_and_ambiguous_endpoints() {
         let directory = tempfile::tempdir().unwrap();
         let sysfs = directory.path();
@@ -292,10 +401,7 @@ mod tests {
         fs::create_dir(&ctl).unwrap();
         fs::write(ctl.join("dev"), "116:14\n").unwrap();
         assert!(!first.current(sysfs, &connections, device));
-        let other = ctl.with_file_name("controlC1");
-        fs::create_dir(&other).unwrap();
-        fs::write(other.join("dev"), "116:15\n").unwrap();
-        symlink(other, sysfs.join("class/sound/controlC1")).unwrap();
+        capture_card(&sysfs.join("devices/1-1"), sysfs, 1, 1);
         let error = Card::find(sysfs, &connections, device).unwrap_err();
         assert!(
             error
