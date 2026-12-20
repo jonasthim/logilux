@@ -2,8 +2,9 @@
 
 The Device page displays the last driver-reported brake threshold in desktop
 mode and edits the active onboard slot when supported by the native RS50
-firmware. Each adjustment binds the writable attribute, slot and observed value
-and confirms the driver state. A slot switch invalidates an existing draft even
+firmware. Each adjustment binds the writable attribute, reported slot and cached value,
+explicitly reselects the requested slot, and confirms the driver cache. The
+driver cannot guarantee atomic targeting after a concurrent hardware-menu change. A slot switch invalidates an existing draft even
 when the new slot reports the same value. Compatibility firmware does not expose
 a functional setter. The workspace passed 1,214 tests (71 ignored), formatting
 and Clippy. Eight native fixture runs completed 248 commands and 98 requests

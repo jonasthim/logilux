@@ -150,15 +150,20 @@ check. Logilux exposes this control on an identified native RS50 only.
 [Driver brake force API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_brake_force) ·
 [Driver implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
 
-The native editor identifies the active onboard slot. Its guarded plan includes
-the exact attribute identity, observed slot and prior value. A slot change,
-including a new slot with the same prior value, invalidates the plan. The
-service checks the slot again before the write and confirms the driver value
-and slot afterwards. In desktop mode the last reported threshold is visible
-with a prompt to select an onboard slot before editing. The driver targets the
-currently selected slot, so a simultaneous hardware-menu slot change can make
-a write uncertain. Refresh and verify the selected slot before retrying an
-uncertain operation. Physical pedal-force measurements and persistence remain
+The native editor identifies the driver-reported onboard slot. The driver
+can publish a new cached slot before its asynchronous settings refresh
+completes, and the refresh can fail. The guarded plan includes the exact
+attribute identity, reported slot and reported value, which is not guaranteed
+to reflect the latest stored threshold. A change to that observation invalidates
+the draft. Every explicit Apply first sends the synchronous driver slot-selection
+command for the shown slot, then sends one absolute setting value. Both operations
+are guarded by the observed driver connection; the service checks the reported
+slot and value after the write. In desktop mode the last reported threshold is visible
+with a prompt to select an onboard slot before editing. The driver has no atomic slot-indexed setting setter and its show functions
+use cached values. A simultaneous hardware-menu slot change can redirect a
+write without an immediately visible cache change. The UI explains the cached
+values and explicit selection, and the receipt reports selection and driver acceptance. Firmware persistence
+remains unverified. Refresh before retrying an uncertain operation. Physical pedal-force measurements and persistence remain
 open.
 
 Generated sysfs tests cover native and compatibility models, desktop and

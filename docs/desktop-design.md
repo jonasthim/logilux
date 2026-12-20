@@ -267,9 +267,10 @@ stored name. The editor stays on the selected slot after a successful rename.
 
 On a native RS50, **Pedal tuning** shows the last reported brake force when the
 wheel is in desktop mode. Select an onboard slot to edit the 0–100% threshold.
-The row identifies the active slot and **Apply brake force** writes the setting
-immediately. A slot change invalidates the previous draft. The driver readback
-confirms its reported value for the same slot.
+The row identifies the driver-reported slot and **Apply brake force to slot**
+selects that slot explicitly and writes the new setting immediately. A slot or
+baseline change invalidates the old draft and widget drag state. Driver values
+can lag a hardware slot change; the receipt reports selection and driver acceptance.
 [Synthetic brake force editor](images/wheel-brake-force/wheel-brake-force.png)
 
 

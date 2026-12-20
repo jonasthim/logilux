@@ -812,6 +812,9 @@ impl App {
             }
             if let Some(control) = tuning.brake_force {
                 ui.label(title("Pedal tuning", 16.));
+                if control.profile_slot.is_some() {
+                    ui.label(RichText::new("Last reported values may lag after a slot change. Apply selects the shown slot and writes the new value.").small().color(MUTED));
+                }
                 self.wheel_tuning_editor(ui, &device.id, TuningKind::BrakeForce, control);
                 ui.separator();
             } else {
@@ -1198,49 +1201,68 @@ impl App {
         }
         let change = &mut draft.1;
         let submit = ui
-            .horizontal_wrapped(|ui| {
-                ui.add_sized(
-                    [210.0, 0.0],
-                    egui::Label::new(&current).halign(egui::Align::Min),
-                );
-                ui.label("New");
-                match kind {
-                    TuningKind::FilterAutomatic => {
-                        let mut enabled = change.value == 1;
-                        if ui
-                            .add_enabled(ready, egui::Checkbox::new(&mut enabled, "Automatic"))
-                            .changed()
-                        {
-                            change.value = u16::from(enabled);
-                        }
-                    }
-                    TuningKind::FilterLevel => {
-                        ui.add_enabled(
-                            ready,
-                            egui::DragValue::new(&mut change.value).range(1..=15),
+            .push_id(
+                (
+                    device_id,
+                    kind,
+                    connection,
+                    control.profile_slot,
+                    control.value,
+                ),
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_sized(
+                            [210.0, 0.0],
+                            egui::Label::new(&current).halign(egui::Align::Min),
                         );
-                    }
-                    _ => {
-                        let mut percent = control.percent(change.value);
-                        if ui
-                            .add_enabled(
-                                ready,
-                                egui::DragValue::new(&mut percent)
-                                    .range(0..=100)
-                                    .suffix("%"),
-                            )
-                            .changed()
-                        {
-                            change.value = control.value_for_percent(percent);
+                        ui.label("New");
+                        match kind {
+                            TuningKind::FilterAutomatic => {
+                                let mut enabled = change.value == 1;
+                                if ui
+                                    .add_enabled(
+                                        ready,
+                                        egui::Checkbox::new(&mut enabled, "Automatic"),
+                                    )
+                                    .changed()
+                                {
+                                    change.value = u16::from(enabled);
+                                }
+                            }
+                            TuningKind::FilterLevel => {
+                                ui.add_enabled(
+                                    ready,
+                                    egui::DragValue::new(&mut change.value).range(1..=15),
+                                );
+                            }
+                            _ => {
+                                let mut percent = control.percent(change.value);
+                                if ui
+                                    .add_enabled(
+                                        ready,
+                                        egui::DragValue::new(&mut percent)
+                                            .range(0..=100)
+                                            .suffix("%"),
+                                    )
+                                    .changed()
+                                {
+                                    change.value = control.value_for_percent(percent);
+                                }
+                            }
                         }
-                    }
-                }
-                ui.add_enabled(
-                    ready && change.value != control.value,
-                    egui::Button::new(format!("Apply {}", kind.label().to_lowercase())),
-                )
-                .clicked()
-            })
+                        ui.add_enabled(
+                            ready && change.value != control.value,
+                            egui::Button::new(if let Some(slot) = control.profile_slot {
+                                format!("Apply {} to slot {slot}", kind.label().to_lowercase())
+                            } else {
+                                format!("Apply {}", kind.label().to_lowercase())
+                            }),
+                        )
+                        .clicked()
+                    })
+                    .inner
+                },
+            )
             .inner;
         if submit {
             let change = *change;

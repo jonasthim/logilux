@@ -131,7 +131,7 @@ pub struct CenteringSpringChange {
     pub strength: u16,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Ord, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Hash, Deserialize, Eq, PartialEq, Ord, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TuningKind {
     ForceFeedback,
@@ -746,7 +746,9 @@ impl<'a> BoundWheel<'a> {
         // Brake force is the native RS50's onboard-only setting. Other tuning
         // retains the existing desktop-mode write restriction.
         let writable = if kind == TuningKind::BrakeForce {
-            profile_slot.is_some() && self.profile() == profile
+            profile_slot.is_some()
+                && profile.is_some_and(|profile| profile.connection.is_some())
+                && self.profile() == profile
         } else {
             desktop_allowed
                 && (maximum == u16::MAX
@@ -783,6 +785,32 @@ impl<'a> BoundWheel<'a> {
             slot,
             connection: self.writable_connection(&path, &reader),
         })
+    }
+
+    fn select_onboard_slot(&self, profile: WheelProfile, deadline: Instant) -> Result<()> {
+        // Profile-dependent sysfs values are cached by the driver. Its
+        // setters target the active slot, so explicitly select the intended
+        // slot for every onboard adjustment even if the cached slot matches.
+        let connection = profile.connection.ok_or_else(stale_wheel)?;
+        let mut writer = attribute(&self.observed.path().join(PROFILE_ATTRIBUTE), true)?;
+        if self.connection(&writer) != Some(connection)
+            || self.profile() != Some(profile)
+            || !self.current()
+            || Instant::now() >= deadline
+        {
+            return Err(stale_wheel());
+        }
+        let value = format!("{}\n", profile.slot);
+        if writer.write(value.as_bytes())? != value.len()
+            || self.profile() != Some(profile)
+            || !self.current()
+        {
+            return Err(Error::Unavailable(
+                "The driver did not confirm the requested slot. Refresh wheel before retrying."
+                    .into(),
+            ));
+        }
+        Ok(())
     }
 
     fn read(&self) -> Option<Settings> {
@@ -939,10 +967,16 @@ fn apply_with_progress(
     // caller can distinguish a rejected plan from a possibly started write.
     writing();
     if let Adjustment::Tuning(change) = change
-        && change.expected_slot.is_some()
-        && wheel.profile() != before.profile
+        && let Some(slot) = change.expected_slot
     {
-        return Err(stale_wheel());
+        let profile = before
+            .profile
+            .filter(|profile| profile.slot == slot)
+            .ok_or_else(stale_wheel)?;
+        wheel.select_onboard_slot(profile, deadline)?;
+        if wheel.connection(&file) != Some(change.connection) || wheel.profile() != Some(profile) {
+            return Err(stale_wheel());
+        }
     }
     if Instant::now() >= deadline {
         return Err(Error::Timeout);
@@ -1459,7 +1493,18 @@ pub(crate) mod tests {
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "60\n");
         fs::write(native.join("wheel_profile"), "3\n").unwrap();
+        let profile_path = native.join("wheel_profile");
+        File::options()
+            .write(true)
+            .open(&profile_path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
         let after = apply_now(change).unwrap().tuning.brake_force.unwrap();
+        assert_ne!(
+            fs::metadata(profile_path).unwrap().modified().unwrap(),
+            std::time::UNIX_EPOCH
+        );
         assert_eq!((after.value, after.profile_slot), (75, Some(3)));
         fs::write(native.join("wheel_profile"), "4\n").unwrap();
         assert!(!Adjustment::Tuning(change).matches_after(discover(sysfs).1[id]));
