@@ -27,7 +27,13 @@
 {"action":"resize","width":1280,"height":800}
 {"action":"key","keys":["Control_L","s"]}
 {"action":"assert_lighting_zones","overrides":{"0":"Cycle","1":"Breathing"}}
-{"action":"click_text","text":"Apply to device","hold_before_release":0.08}
+{"action":"locate_text","text":"Apply to device"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-lighting-apply-camera"}
+{"action":"connect_fixture_camera","id":"qa-lighting-apply-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-lighting-apply-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.08}
+{"action":"click_last_text_target","hold_before_release":0.08}
+{"action":"release"}
 {"action":"assert_lighting_zones","overrides":{"0":"Cycle","1":"Breathing"},"applied":true}
 {"action":"click_text","text":"Use shared settings","hold_before_release":0.08}
 {"action":"assert_text","contains":["Customize zone","This zone uses shared settings","Static"]}

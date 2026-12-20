@@ -232,7 +232,7 @@ impl App {
                                         .is_some_and(|rgb| !rgb.zones.is_empty())
                             })
                     } else {
-                        self.pending == 0
+                        self.foreground_idle()
                     }
                 })
     }
