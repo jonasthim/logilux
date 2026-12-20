@@ -25,7 +25,7 @@ MARKERS = {
     'logilux-in-place-mic-activation-v1',
     'logilux-in-place-surround-v3',
 } | {f'logilux-in-place-{layout}mic-v{generation}'
-     for generation in range(1, 7) for layout in ('', 'stereo-')}
+     for generation in range(1, 8) for layout in ('', 'stereo-')}
 CONFIG = '''
 context.spa-libs = { support.* = support/libspa-support }
 context.modules = [

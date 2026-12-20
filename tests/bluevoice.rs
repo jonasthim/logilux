@@ -1389,6 +1389,101 @@ fn limiter_nondefault_controls_map_exactly_to_the_source_based_adapter() {
 }
 
 #[test]
+fn live_gate_and_compressor_controls_preserve_delayed_pcm() {
+    use logilux::dsp::bluevoice::GatingCompressorSettings;
+    type Edit = (&'static str, fn(&mut GatingCompressorSettings));
+    let gate_edits: [Edit; 5] = [
+        ("threshold", |s| s.noise_gate_threshold = -45.),
+        ("attenuation", |s| s.noise_gate_max_attenuation = -35.),
+        ("attack", |s| s.noise_gate_attack = 1.),
+        ("release", |s| s.noise_gate_release = 60.),
+        ("hold", |s| s.noise_gate_hold_time = 100.),
+    ];
+    let compressor_edits: [Edit; 6] = [
+        ("threshold", |s| s.compressor_threshold = -30.),
+        ("ratio", |s| s.compressor_ratio = 8.),
+        ("pre gain", |s| s.compressor_pre_gain = 6.),
+        ("post gain", |s| s.compressor_post_gain = 6.),
+        ("attack", |s| s.compressor_attack = 1.),
+        ("release", |s| s.compressor_release = 60.),
+    ];
+    let update_frame = 24_577;
+    for (gate_enabled, edits) in [
+        (true, gate_edits.as_slice()),
+        (false, compressor_edits.as_slice()),
+    ] {
+        let mut settings = disabled();
+        settings.gating_compressor = GatingCompressorSettings {
+            noise_gate_enabled: gate_enabled,
+            noise_gate_threshold: -35.,
+            noise_gate_max_attenuation: -20.,
+            noise_gate_attack: 5.,
+            noise_gate_release: 200.,
+            noise_gate_hold_time: 50.,
+            compressor_enabled: !gate_enabled,
+            compressor_threshold: -18.,
+            compressor_ratio: 4.,
+            compressor_pre_gain: 0.,
+            compressor_post_gain: 0.,
+            compressor_attack: 5.,
+            compressor_release: 130.,
+        };
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        for channels in [1, 2] {
+            let input = (0..49_152)
+                .flat_map(|frame| {
+                    let amplitude = match frame % 12_000 {
+                        0..2000 => 0.003,
+                        2000..5000 => 0.08,
+                        5000..7000 => 0.012,
+                        7000..10000 => 0.5,
+                        _ => 0.004,
+                    };
+                    let left = amplitude * (frame as f32 * 0.13).sin();
+                    let right = amplitude * 0.25 * (frame as f32 * 0.098).sin();
+                    [left, right].into_iter().take(channels)
+                })
+                .collect::<Vec<_>>();
+            let mut baseline = input.clone();
+            VoiceStream::for_channels(&config, channels)
+                .unwrap()
+                .process_samples(&mut baseline)
+                .unwrap();
+            for (field, edit) in edits {
+                let mut next = config.clone();
+                edit(&mut next.blue_voice.as_mut().unwrap().gating_compressor);
+                let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+                let mut actual = input.clone();
+                let offset = update_frame * channels;
+                stream.process_samples(&mut actual[..offset]).unwrap();
+                assert!(stream.update_live(&next));
+                stream.process_samples(&mut actual[offset..]).unwrap();
+                let buffered = offset + 31 * channels;
+                assert_eq!(actual[..buffered], baseline[..buffered]);
+                assert!(rms(&actual[offset..offset + 128 * channels]) > 0.0001);
+                let difference = actual[offset..]
+                    .iter()
+                    .zip(&baseline[offset..])
+                    .map(|(a, b)| a - b)
+                    .collect::<Vec<_>>();
+                assert!(
+                    rms(&difference) > 0.00001,
+                    "gate={gate_enabled}, {field}, {channels} channels"
+                );
+                assert!(
+                    actual
+                        .iter()
+                        .all(|sample| sample.is_finite() && sample.abs() <= 1.)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn live_limiter_controls_change_gain_without_discarding_delayed_pcm() {
     let mut settings = disabled();
     settings.hard_limiter.enabled = true;

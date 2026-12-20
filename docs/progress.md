@@ -1,3 +1,22 @@
+## Preserve the live microphone gate and compressor history
+
+Repeated guarded mono and stereo reference runs verified all eleven scalar
+controls individually and in combined edits. The independent Rust stages
+retain the held gate gain, hold counter, peak history, gain envelopes and
+buffered PCM across compatible updates. The aligned Rust LADSPA replay
+measured RMS errors below 7.06e-9 for isolated gate, 6.05e-9 for isolated
+compressor and 1.51e-9 for the combined-stage edit. Changes to stage enable
+flags continue to use verified graph replacement.
+The workspace passed 1,274 tests (73 ignored), formatting and strict Clippy.
+Private native helper and explicit graph receipt tests passed on PipeWire
+1.6.12 and 1.6.2. Each scalar change advanced the active receipt without
+reactivation on the same input and recorder. The regular-input service
+fixture measured the expected gain increase with continuous PCM at 44.1 kHz
+mono and 48 kHz stereo. The version 7 policy passed late loading and the
+0.68.0 service replacement. All seven private sessions retained system
+defaults and disabled hardware monitors.
+[Live gate and compressor evidence](research/2026-12-20-live-gating.md).
+
 ## Preserve the live microphone limiter history
 
 Repeated guarded mono and stereo reference runs verified attack, release,

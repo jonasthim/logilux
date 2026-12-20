@@ -229,14 +229,18 @@ resampled direct graphs use verified replacement at that boundary. Enabled
 limiter attack, release and boost edits retain the shared peak history,
 gain envelopes, delayed signal and stream buffer. The isolated aligned Rust
 LADSPA replay closely matches the measured native updates for all three
-controls and their combined edit. Enabling or disabling the limiter changes
-signal latency and follows the verified graph-replacement path, as do
-other incompatible cleanup-stage edits.
+controls and their combined edit. Enabled gate and compressor scalar edits
+retain the shared level history, held gate gain and counter, envelope values
+and delay buffers. The isolated aligned Rust replay closely matches each
+measured scalar and combined update. Enabling or disabling any of these
+stages changes signal latency and follows the verified graph-replacement
+path, as do other incompatible cleanup-stage edits.
 [Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md) ·
 [Live noise controls evidence](research/2026-12-20-live-noise-controls.md) ·
 [Live EQ evidence](research/2026-12-20-live-voice-eq.md) ·
 [Live high-pass evidence](research/2026-12-20-live-highpass.md) ·
-[Live limiter evidence](research/2026-12-20-live-limiter.md).
+[Live limiter evidence](research/2026-12-20-live-limiter.md) ·
+[Live gate and compressor evidence](research/2026-12-20-live-gating.md).
 
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without

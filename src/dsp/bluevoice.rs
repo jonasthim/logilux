@@ -198,10 +198,9 @@ fn range(name: &str, value: f32, min: f32, max: f32) -> Result<()> {
 }
 
 impl GatingCompressorSettings {
-    /// Validate existing recovered UI ranges, including disabled stages.
-    pub fn validate(&self) -> Result<()> {
+    fn gate_ranges(&self) -> [(&'static str, f32, f32, f32); 5] {
         let g = self;
-        for (name, value, low, high) in [
+        [
             ("noise_gate_threshold", g.noise_gate_threshold, -80., -6.),
             (
                 "noise_gate_max_attenuation",
@@ -212,13 +211,40 @@ impl GatingCompressorSettings {
             ("noise_gate_attack", g.noise_gate_attack, 0., 200.),
             ("noise_gate_release", g.noise_gate_release, 50., 1000.),
             ("noise_gate_hold_time", g.noise_gate_hold_time, 0., 200.),
+        ]
+    }
+
+    fn compressor_ranges(&self) -> [(&'static str, f32, f32, f32); 6] {
+        let g = self;
+        [
             ("compressor_threshold", g.compressor_threshold, -40., 0.),
             ("compressor_ratio", g.compressor_ratio, 1., 20.),
             ("compressor_pre_gain", g.compressor_pre_gain, -12., 12.),
             ("compressor_post_gain", g.compressor_post_gain, -12., 12.),
             ("compressor_attack", g.compressor_attack, 0., 200.),
             ("compressor_release", g.compressor_release, 50., 1000.),
-        ] {
+        ]
+    }
+
+    pub(super) fn can_update_live(&self, next: &Self) -> bool {
+        self.noise_gate_enabled == next.noise_gate_enabled
+            && self.compressor_enabled == next.compressor_enabled
+            && (self.noise_gate_enabled || self.gate_ranges() == next.gate_ranges())
+            && (self.compressor_enabled || self.compressor_ranges() == next.compressor_ranges())
+            && next
+                .gate_ranges()
+                .into_iter()
+                .chain(next.compressor_ranges())
+                .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+
+    /// Validate existing recovered UI ranges, including disabled stages.
+    pub fn validate(&self) -> Result<()> {
+        for (name, value, low, high) in self
+            .gate_ranges()
+            .into_iter()
+            .chain(self.compressor_ranges())
+        {
             range(name, value, low, high)?;
         }
         Ok(())
@@ -316,6 +342,10 @@ impl BlueVoiceStream {
         if noise_changed && self.noise.iter().any(Option::is_none) {
             return false;
         }
+        let gating_changed = current.gating_compressor != next.gating_compressor;
+        if gating_changed && self.gating.is_none() {
+            return false;
+        }
         let limiter_changed = current.hard_limiter != next.hard_limiter;
         if limiter_changed && self.limiter.is_none() {
             return false;
@@ -332,6 +362,12 @@ impl BlueVoiceStream {
             for reducer in self.noise.iter_mut().flatten() {
                 reducer.update(&next.noise_reduction);
             }
+        }
+        if gating_changed {
+            self.gating
+                .as_mut()
+                .expect("enabled dynamics checked above")
+                .update_parameters(&next.gating_compressor);
         }
         if limiter_changed {
             self.limiter

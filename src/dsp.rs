@@ -63,6 +63,12 @@ impl VoiceConfig {
                 {
                     previous.noise_reduction = desired.noise_reduction.clone();
                 }
+                if previous
+                    .gating_compressor
+                    .can_update_live(&desired.gating_compressor)
+                {
+                    previous.gating_compressor = desired.gating_compressor.clone();
+                }
                 if previous.hard_limiter.enabled
                     && desired.hard_limiter.enabled
                     && desired.hard_limiter.valid_live_ranges()

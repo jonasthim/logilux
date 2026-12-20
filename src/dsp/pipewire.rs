@@ -332,6 +332,8 @@ mod tests {
         settings.noise_reduction.enabled = true;
         settings.multi_band_eq.enabled = true;
         settings.hard_limiter.enabled = true;
+        settings.gating_compressor.noise_gate_enabled = true;
+        settings.gating_compressor.compressor_enabled = true;
         let base = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -351,6 +353,18 @@ mod tests {
         settings.hard_limiter.attack = 1.;
         settings.hard_limiter.release = 60.;
         settings.hard_limiter.boost = 12.;
+        let dynamics = &mut settings.gating_compressor;
+        dynamics.noise_gate_threshold = -45.;
+        dynamics.noise_gate_max_attenuation = -35.;
+        dynamics.noise_gate_attack = 1.;
+        dynamics.noise_gate_release = 60.;
+        dynamics.noise_gate_hold_time = 100.;
+        dynamics.compressor_threshold = -30.;
+        dynamics.compressor_ratio = 8.;
+        dynamics.compressor_pre_gain = 6.;
+        dynamics.compressor_post_gain = 6.;
+        dynamics.compressor_attack = 1.;
+        dynamics.compressor_release = 60.;
         let controls = voice_controls(&next);
         assert_eq!(live_voice_edit(&previous, &controls, false), Some(next));
         assert!(live_voice_edit(&previous, &previous, false).is_none());
@@ -371,7 +385,19 @@ mod tests {
             ("bv_eq", 0.),
             ("bypass", 1.),
             ("character", 3.),
-            ("bv_gate_threshold", -40.),
+            ("bv_gate_threshold", -81.),
+            ("bv_gate_attenuation", -61.),
+            ("bv_gate_attack", 201.),
+            ("bv_gate_release", 49.),
+            ("bv_gate_hold", 201.),
+            ("bv_gate", 0.),
+            ("bv_compressor_threshold", -41.),
+            ("bv_compressor_ratio", 0.9),
+            ("bv_compressor_pre_gain", -13.),
+            ("bv_compressor_post_gain", 13.),
+            ("bv_compressor_attack", 201.),
+            ("bv_compressor_release", 49.),
+            ("bv_compressor", 0.),
             ("control_version", RECEIPT_CONTROL_VERSION),
         ] {
             let index = VOICE_CONTROL_NAMES
@@ -415,6 +441,33 @@ mod tests {
             )
             .is_none()
         );
+        for gate_enabled in [true, false] {
+            let mut isolated = base.clone();
+            let dynamics = &mut isolated.blue_voice.as_mut().unwrap().gating_compressor;
+            dynamics.noise_gate_enabled = gate_enabled;
+            dynamics.compressor_enabled = !gate_enabled;
+            let mut changed = isolated.clone();
+            let dynamics = &mut changed.blue_voice.as_mut().unwrap().gating_compressor;
+            if gate_enabled {
+                dynamics.noise_gate_threshold = -44.;
+            } else {
+                dynamics.compressor_ratio = 7.;
+            }
+            assert_eq!(
+                live_voice_edit(&voice_controls(&isolated), &voice_controls(&changed), false),
+                Some(changed.clone())
+            );
+            let dynamics = &mut changed.blue_voice.as_mut().unwrap().gating_compressor;
+            if gate_enabled {
+                dynamics.compressor_pre_gain = 5.;
+            } else {
+                dynamics.noise_gate_hold_time = 41.;
+            }
+            assert!(
+                live_voice_edit(&voice_controls(&isolated), &voice_controls(&changed), false)
+                    .is_none()
+            );
+        }
         let legacy = VoiceConfig::default();
         let next_legacy = VoiceConfig {
             high_pass: crate::dsp::HighPassConfig {
