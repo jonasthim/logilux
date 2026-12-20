@@ -1809,6 +1809,15 @@ Dilla's private loopback passed all four voices and Off at 96 kHz through
 the original input and playback output.
 [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
 
+## Probe an explicitly selected receiver from the CLI
+
+`logilux probe RECEIVER_ID` now reaches the existing selected-device read.
+The earlier command parser rejected the ID before contacting the service.
+A private two-receiver fixture verifies that a missing or incomplete ID
+queues no read and that the exact ID probes only the selected receiver.
+A read-only check on a physical PRO X 2 USB receiver reached the headset
+adapter and reported that the wireless headset was offline.
+
 ## Read receiver pairings when the Device page opens
 
 The Device page reads stored pairings on supported legacy LIGHTSPEED
