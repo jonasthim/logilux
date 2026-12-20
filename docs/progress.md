@@ -1,3 +1,13 @@
+## Publish and verify the stable 0.67.0 release
+
+All six GitHub package checks passed. The hosted publishing step received
+HTTP 403, so the exact staged artifact was published using the authenticated
+maintainer session and the checked release script. All nine unauthenticated
+public downloads matched the staged files, and the product page resolver
+selected all four package links. Ten generated desktop runs using the public
+AppImage passed with 256 commands, zero fixture errors and state cleanup.
+[Public release acceptance](research/2026-12-20-0.67.0-release-acceptance.md).
+
 ## Correct standalone audio navigation and Overview click targets
 
 The generated Yeti Overview showed headset controls and its corrected voice
