@@ -900,6 +900,56 @@ not repeatedly probed.
 Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
 `systemd-libs` on Arch/Fedora); source builds also need its development headers.
 
+## Profile Lua scripts
+
+In **Profiles**, choose a profile and open **Add Lua script** or **Edit Lua
+script** next to its name field. The saved source belongs to that profile. Enable **Run script when
+this profile is active** and save. The script starts after the active profile
+settles and receives `PROFILE_ACTIVATED` and `PROFILE_DEACTIVATED` callbacks
+through `OnEvent(event, arg, family)`. The default template writes the current
+event to the local script log. Imported and copied scripts start disabled.
+
+The Lua integration supports `OutputLogMessage`, `OutputDebugMessage`,
+`ClearLog`, `Sleep`, `GetRunningTime`, `PlayMacro` and `AbortMacro`. For
+`PlayMacro`, use the exact unique name of an existing saved macro. The script
+uses the same playback and permission checks as the Macro editor. A script
+can repeat its own playing macro through a bounded queue and abort its own
+playback. Leaving the profile cancels that playback and releases pressed keys.
+The script does not interrupt a manually started macro. The interpreter runs
+in an isolated helper with bounded source, memory, output and callback time.
+Scripts can also use `PressKey`, `ReleaseKey`, `PressAndReleaseKey`,
+`PressMouseButton`, `ReleaseMouseButton`, `PressAndReleaseMouseButton`,
+`MoveMouseRelative` and `MoveMouseWheel` from the active profile callback.
+Keyboard functions accept documented G-series key names or scan codes and
+multiple keys for a shortcut. Mouse buttons use 1–5 (left, middle, right,
+back, forward). Relative movement uses signed Linux pointer counts, and
+positive wheel values scroll up. Direct input requires the installed
+`/dev/uinput` permissions. The helper owns and releases its held inputs when
+leaving the profile. Select a compatible HID++ keyboard under **Gaming-key events** to receive
+numbered `G_PRESSED`, `G_RELEASED`, `M_PRESSED` and `M_RELEASED` callbacks
+with the `kb` family. The selected keyboard's G/M keys route to Logilux while
+the enabled profile script is active. Leaving the profile returns that routing
+to the keyboard. Leave the selector on **Keyboard handles G/M keys** to keep
+its current routing. The tested HID++ feature reports an acknowledgement for
+routing changes and has no documented getter for the previous ownership state.
+Select a compatible HID++ mouse under **Mouse-button events** to receive
+`MOUSE_BUTTON_PRESSED` and `MOUSE_BUTTON_RELEASED` with the `mouse` family.
+The script observes physical buttons while their saved native behavior continues.
+Left, middle and right use Lua numbers 1, 2 and 3. Other buttons use their
+reported physical slot number. Primary button callbacks are disabled by default;
+call `EnablePrimaryMouseButtonEvents(true)` to receive them. A reported primary
+press always gets its matching release. `IsMouseButtonPressed(1–5)` reads the
+latest reported state of the selected mouse and buttons held by the script's
+virtual mouse. It can observe a primary-button release during a running
+callback even when primary events are disabled. The selected mouse begins
+with an empty state until its first report. Existing callback time limits
+still apply. Leaving the profile automatically stops the selected mouse's
+event subscription. Physical keyboard, mouse and receiver acceptance, other
+hardware state queries, absolute pointer APIs and other SDK calls remain in
+development.
+[Mouse-button verification](docs/research/2026-12-20-mouse-button-events.md).
+[Lua scripting verification](docs/research/2026-12-20-profile-lua.md).
+
 ## Profiles, upgrades and diagnostics
 
 When opening an upgraded app, Logilux replaces a proven older **idle** background
@@ -948,7 +998,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current source uses database and profile schema 12 and service protocol 38. Protocol 38 includes driver-exposed wheel tuning controls. Schema 12 stores independent RGB zone settings. Verified headset settings remain available when the battery reading is unavailable. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–12. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 15 and service protocol 41. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse. Protocol 41 includes driver-advertised wheel tuning controls and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–15. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

@@ -22,6 +22,8 @@ pub mod model;
 pub mod playback;
 pub mod portable_audio;
 mod profile_device_settings;
+#[doc(hidden)]
+pub mod profile_script;
 pub mod protocol;
 pub mod recovery;
 pub mod service;

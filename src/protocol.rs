@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 38;
+pub const VERSION: u32 = 41;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -70,6 +70,8 @@ pub struct Snapshot {
     pub diagnostics: Vec<String>,
     #[serde(default)]
     pub macro_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_status: Option<crate::profile_script::ScriptStatus>,
     #[serde(default)]
     pub macro_text_access: MacroTextAccess,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

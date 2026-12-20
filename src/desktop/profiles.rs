@@ -1,4 +1,5 @@
 use super::*;
+use crate::devices::script_inputs::ScriptInputKind;
 
 fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
     profile
@@ -6,8 +7,71 @@ fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
         .keys()
         .chain(profile.button_macros.keys())
         .chain(profile.button_mappings.keys())
+        .chain(
+            profile
+                .script
+                .as_ref()
+                .and_then(|script| script.gaming_keyboard.as_ref()),
+        )
+        .chain(
+            profile
+                .script
+                .as_ref()
+                .and_then(|script| script.gaming_mouse.as_ref()),
+        )
         .map(String::as_str)
         .collect()
+}
+
+fn script_input_picker(
+    ui: &mut egui::Ui,
+    devices: &[crate::devices::Device],
+    kind: ScriptInputKind,
+    selected: &mut Option<String>,
+) -> bool {
+    let (label, none, disconnected) = match kind {
+        ScriptInputKind::Keyboard => (
+            "Gaming-key events",
+            "Keyboard handles G/M keys",
+            "Disconnected keyboard",
+        ),
+        ScriptInputKind::Mouse => (
+            "Mouse-button events",
+            "No mouse selected",
+            "Disconnected mouse",
+        ),
+    };
+    let text = selected
+        .as_ref()
+        .map(|id| {
+            devices
+                .iter()
+                .find(|device| &device.id == id)
+                .map_or(disconnected, |device| device.name.as_str())
+        })
+        .unwrap_or(none);
+    let mut choice = selected.clone();
+    ui.horizontal(|ui| {
+        ui.label(label);
+        egui::ComboBox::from_id_salt(("script_input", kind.device_kind()))
+            .selected_text(text)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut choice, None, none);
+                for device in devices.iter().filter(|device| {
+                    device.kind == kind.device_kind()
+                        && device.hidpp.as_ref().is_some_and(|address| {
+                            address.reports.long || address.reports.very_long
+                        })
+                }) {
+                    ui.selectable_value(&mut choice, Some(device.id.clone()), &device.name);
+                }
+            });
+    });
+    if choice == *selected {
+        return false;
+    }
+    *selected = choice;
+    true
 }
 
 fn profile_assignment_count(profile: &Profile) -> usize {
@@ -126,6 +190,8 @@ impl App {
             }
             return;
         };
+        let mut changed = false;
+        let mut show_script = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(title(&p.name, 24.));
             if self.editor.snapshot.active_profile() == Some(p.id) {
@@ -177,11 +243,26 @@ impl App {
             }
         });
         ui.add_space(12.);
-        let mut changed = false;
         card().show(ui, |ui| {
             use crate::protocol::ApplicationDetection;
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Profile name").small().color(MUTED));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Profile name").small().color(MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.link(if p.script.is_some() { "Edit Lua script" } else { "Add Lua script" }).clicked() {
+                        if p.script.is_none() {
+                            p.script = Some(Box::new(crate::model::ProfileScript {
+                                source: "function OnEvent(event, arg, family)\n    if event == \"PROFILE_ACTIVATED\" then\n        OutputLogMessage(\"Profile active\\n\")\n    end\nend".into(),
+                                enabled: false,
+                                gaming_keyboard: None,
+                                gaming_mouse: None,
+                            }));
+                            changed = true;
+                        }
+                        show_script = true;
+                    }
+                });
+            });
             changed |= ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();
             ui.label(RichText::new("Application executable or Steam App ID").small().color(MUTED));
             let mut application = p.application.clone().unwrap_or_default();
@@ -260,6 +341,63 @@ impl App {
                     .changed();
             }
         });
+        if let Some(script) = p.script.as_mut() {
+            ui.add_space(16.);
+            let mut remove = false;
+            let panel = card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(title("Lua script", 19.));
+                    if ui.button("Remove script").clicked() { remove = true; }
+                });
+                changed |= ui.checkbox(&mut script.enabled, "Run script when this profile is active").changed();
+                ui.label(RichText::new("Scripts run only after Save profile. Review imported scripts before enabling them.").small().color(MUTED));
+                changed |= ui.add(egui::TextEdit::multiline(&mut script.source)
+                    .code_editor().desired_rows(12).desired_width(f32::INFINITY)
+                    .char_limit(crate::profile_script::MAX_SOURCE_BYTES)).changed();
+                if !crate::profile_script::valid_source(&script.source) {
+                    ui.colored_label(CAUTION, "Enter Lua source up to 64 KiB before saving.");
+                }
+                ui.label(RichText::new("Available: profile and button events, named macros, key and mouse input, mouse-button state, logging and Sleep.").small().color(MUTED));
+                changed |= script_input_picker(ui, &self.editor.snapshot.devices, ScriptInputKind::Keyboard, &mut script.gaming_keyboard);
+                if script.gaming_keyboard.is_some() {
+                    ui.label(RichText::new("While the script is active, G/M keys go to Logilux. Stopping the script returns control to the keyboard.").small().color(MUTED));
+                }
+                changed |= script_input_picker(ui, &self.editor.snapshot.devices, ScriptInputKind::Mouse, &mut script.gaming_mouse);
+                if script.gaming_mouse.is_some() {
+                    ui.label(RichText::new("Mouse buttons keep their saved behavior. Primary button events require EnablePrimaryMouseButtonEvents(true).").small().color(MUTED));
+                }
+                if let Some(status) = self.editor.snapshot.script_status.as_ref().filter(|status| status.profile_id == p.id) {
+                    use crate::profile_script::ScriptPhase;
+                    let (state, color) = match status.phase {
+                        ScriptPhase::Starting => ("Starting", CAUTION),
+                        ScriptPhase::Active => ("Active", OK),
+                        ScriptPhase::Stopped => ("Stopped", MUTED),
+                        ScriptPhase::Failed => ("Failed", DANGER),
+                    };
+                    ui.horizontal(|ui| { ui.label("Script status"); ui.colored_label(color, state); });
+                    if let Some(error) = &status.error { ui.colored_label(DANGER, error); }
+                    if status.gaming_keys_active {
+                        ui.colored_label(OK, "Gaming keys listening");
+                    }
+                    if let Some(error) = &status.gaming_keys_error { ui.colored_label(CAUTION, error); }
+                    if status.mouse_buttons_active { ui.colored_label(OK, "Mouse buttons listening"); }
+                    if let Some(error) = &status.mouse_buttons_error { ui.colored_label(CAUTION, error); }
+                    ui.label(label("SCRIPT LOG"));
+                    egui::ScrollArea::vertical().id_salt("profile-script-log").max_height(160.).show(ui, |ui| {
+                        if status.log.is_empty() { ui.label(RichText::new("No script output").color(MUTED)); }
+                        else { ui.add(egui::Label::new(mono(&status.log, 11.5)).wrap()); }
+                    });
+                }
+            });
+            if show_script {
+                panel.response.scroll_to_me(Some(egui::Align::Min));
+            }
+            if remove {
+                p.script = None;
+                changed = true;
+            }
+        }
         ui.add_space(16.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());

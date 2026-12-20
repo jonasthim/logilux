@@ -15,6 +15,7 @@ pub use keyboard::layout_helper as keyboard_layout_helper;
 
 const UI_SET_EVBIT: libc::c_ulong = 0x40045564;
 const UI_SET_KEYBIT: libc::c_ulong = 0x40045565;
+const UI_SET_RELBIT: libc::c_ulong = 0x40045566;
 const UI_DEV_SETUP: libc::c_ulong = 0x405c5503;
 const UI_DEV_CREATE: libc::c_ulong = 0x5501;
 const UI_DEV_DESTROY: libc::c_ulong = 0x5502;
@@ -46,6 +47,23 @@ pub struct LinuxInputSink {
 }
 impl LinuxInputSink {
     pub fn open(codes: &[u16]) -> Result<Self> {
+        Self::open_device(codes, &[], b"Logilux macro output", 1)
+    }
+
+    pub(crate) fn open_script_keyboard(codes: &[u16]) -> Result<Self> {
+        Self::open_device(codes, &[], b"Logilux script keyboard", 2)
+    }
+
+    pub(crate) fn open_script_mouse() -> Result<Self> {
+        Self::open_device(
+            &[0x110, 0x111, 0x112, 0x113, 0x114],
+            &[0, 1, 8],
+            b"Logilux script mouse",
+            3,
+        )
+    }
+
+    fn open_device(codes: &[u16], relative: &[u16], name: &[u8], product: u16) -> Result<Self> {
         let file = OpenOptions::new()
             .write(true)
             .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
@@ -69,17 +87,30 @@ impl LinuxInputSink {
                 return Err(std::io::Error::last_os_error().into());
             }
         }
+        if !relative.is_empty() {
+            // EV_REL and its axis bits advertise a normal relative pointer.
+            if unsafe { libc::ioctl(sink.file.as_raw_fd(), UI_SET_EVBIT, 2 as libc::c_ulong) } < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            for code in relative {
+                if unsafe {
+                    libc::ioctl(sink.file.as_raw_fd(), UI_SET_RELBIT, *code as libc::c_ulong)
+                } < 0
+                {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+            }
+        }
         let mut setup = Setup {
             id: InputId {
                 bus: 0x03,
                 vendor: 0x1209,
-                product: 1,
+                product,
                 version: 1,
             },
             name: [0; 80],
             ff_effects_max: 0,
         };
-        let name = b"Logilux macro output";
         setup.name[..name.len()].copy_from_slice(name);
         if unsafe { libc::ioctl(sink.file.as_raw_fd(), UI_DEV_SETUP, &setup) } < 0 {
             return Err(std::io::Error::last_os_error().into());
@@ -118,6 +149,21 @@ impl LinuxInputSink {
                 Error::Unavailable("Could not identify the Logilux input event node".into())
             })?;
         Ok(Path::new("/dev/input").join(event))
+    }
+
+    pub(crate) fn relative(&mut self, x: i32, y: i32) -> Result<()> {
+        if x != 0 {
+            self.event(2, 0, x)?;
+        }
+        if y != 0 {
+            self.event(2, 1, y)?;
+        }
+        self.event(0, 0, 0)
+    }
+
+    pub(crate) fn wheel(&mut self, clicks: i32) -> Result<()> {
+        self.event(2, 8, clicks)?;
+        self.event(0, 0, 0)
     }
 
     fn event(&mut self, event_type: u16, code: u16, value: i32) -> Result<()> {

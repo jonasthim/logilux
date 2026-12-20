@@ -14,6 +14,92 @@ workspace passed 1,192 tests (71 ignored), formatting and Clippy. Physical
 acceptance remains open.
 [Wheel tuning verification](research/2026-12-20-wheel-tuning.md).
 
+## Query live mouse-button state in Lua
+
+The interpreter now implements `IsMouseButtonPressed` for buttons 1 through 5.
+State frames reach the helper while an event callback is running and update the
+selected mouse’s physical bitmap independently of primary callback suppression.
+Queries also include the script’s held virtual mouse buttons. Both CachyOS
+kernel guests verified primary press/release and side-button release in a running
+callback, followed by ordered delivery of the queued release event. Direct-input
+and G/M regression guest flows passed. The full combined workspace passed 1,206
+tests (71 ignored), formatting and Clippy. X11 and Wayland each passed 23 mouse
+editor commands, 21 keyboard commands and 18 script commands with no errors
+or physical writes. The existing callback deadline and route cleanup remain
+enforced. [Mouse-state verification](research/2026-12-20-mouse-button-events.md#live-button-state-queries).
+
+## Route selected mouse buttons to profile Lua
+
+The mouse selector and `EnablePrimaryMouseButtonEvents` support physical HID++
+button callbacks in active profiles. Mouse and keyboard subscriptions have
+separate persistent recovery journals using common identity checks and guarded
+setup and cleanup. Both CachyOS kernel guests verified ten ordered callbacks,
+primary-button opt-in with matched release, profile switching, abrupt daemon
+exit, independent recovery after a lost mouse acknowledgement, and preservation
+of a replacement receiver slot's external state. Both kernels also verified
+release of held mouse and keyboard output during receiver command-lock
+contention and original-unit restoration after leaving the script. Both
+subscriptions stop on profile exit. Native X11 and Wayland each passed 23 mouse editor commands,
+three saves and zero physical writes, plus keyboard and script editor regression
+fixtures. The final combined workspace passed 1,205 tests (71 ignored) and Clippy. Physical hardware and vendor-specific button ordering still need
+acceptance. Profile schema 15 and service protocol 40 carry mouse selection and
+status. [Mouse-button verification](research/2026-12-20-mouse-button-events.md).
+
+## Route selected keyboard G/M events to profile Lua
+
+The profile editor can explicitly select a compatible keyboard for G/M-key
+callbacks. The daemon owns temporary HID++ routing and persists an intent
+before the setter. The passive reader verifies the keyboard connection and
+paired endpoint, deduplicates held masks and supplies numbered Lua events
+through a bounded, single-flight callback exchange. Profile changes and
+service shutdown release routing. A disposable CachyOS kernel guest verified
+four ordered callbacks and the matching evdev key press/release, unchanged
+mask suppression, abrupt daemon exit and same-connection journal recovery,
+and a setter whose reply was lost after the device changed. Both kernels also
+verified callback-timeout release, receiver-slot replacement protection and
+rearming the original keyboard. Both kernels additionally verified bounded receiver-lock deferral and restoration of the original keyboard after profile exit. The X11 and Wayland editor fixtures each
+completed 21 commands and three saves with zero errors. The full workspace
+passed 1,201 tests (71 ignored), as did Clippy. Keyboard hardware
+and receiver acceptance remain open. Profile schema 14 and service protocol
+39 carry the selected keyboard and runtime status.
+[Gaming-key verification](research/2026-12-20-gaming-key-events.md).
+
+## Extend profile Lua with keyboard and mouse input
+
+The profile script helper now supports documented keyboard names and scan
+codes, mouse buttons, relative pointer movement and scrolling. Script-owned
+virtual input devices are created lazily and retired on profile exit, including
+partial-write failure cleanup. Synthetic interpreter tests cover exact event
+ordering and mappings, invalid arguments and callback limits. The private
+CachyOS kernel guest verified 21 raw keyboard and mouse reports via an enabled
+saved profile and both devices retired on profile switch. Both native editor
+fixtures completed all 18 commands, and all 1,198 workspace tests passed
+(71 ignored), as did Clippy.
+[Lua verification](research/2026-12-20-profile-lua.md#direct-keyboard-and-mouse-input).
+
+## Add profile Lua lifecycle and saved macro playback
+
+Named script playback queries only exact-name matches (up to two) and checks queued revisions by ID. Eight repeats can queue behind a running macro. Changed saved revisions invalidate queued copies.
+
+A profile can save and explicitly enable Lua source. The isolated Rust-hosted
+Lua 5.4 helper follows active profiles, preserves state for the activation and
+deactivation callbacks, and integrates with the existing named macro player.
+The helper and output queues are bounded. Imported and copied profile scripts
+start disabled. The private daemon test verifies script-owned cancellation and
+manual macro independence with delay-only macros. Private X11 verifies real
+foreground and persistent-profile transitions. Both native desktop backends
+verify the edited source, saved script status and removal. The combined
+workspace passed 1,194 tests (71 ignored), Clippy and the dedicated daemon
+timeout test. Additional review checks verified all three output allowances,
+80-character Unicode macro names, separate phase deadlines and skipping a queued repeat when an abort
+is pending. The helper remains available while the profile is active.
+A hosted profile-switch run found the added Lua action could wrap the title
+row when a profile name grew. The link now sits beside the name field, and
+the revised native profile-switch fixture locates the actual name label and
+passed all 101 commands with zero errors. Both 18-command script editor flows
+also passed again. Hardware button events and other SDK APIs remain open.
+[Lua verification](research/2026-12-20-profile-lua.md).
+
 ## Follow application profiles on compatible Litra lights
 
 A linked profile can now apply saved white light power, brightness and color
