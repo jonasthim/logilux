@@ -14,12 +14,16 @@ loader and a restricted Lua environment. File, OS, debug, package and coroutine
 libraries are not loaded. The source limit is 64 KiB, Lua allocator limit is
 8 MiB, and the parent enforces an activation deadline and a short deactivation
 cleanup deadline even if a Lua library call is blocked. Output and pending
-macro requests are bounded. The local script log retains at most 32 KiB.
+macro requests are bounded. The helper stays available while a profile is
+active, with deadlines applied to callbacks and no cumulative CPU-time
+expiration while idle. The local script log retains at most 32 KiB.
 [mlua runtime API](https://docs.rs/mlua/0.12.3/mlua/struct.Lua.html).
 
 `PlayMacro` locates an existing saved macro by an exact unique name in the
 local library. It uses the normal revision, permission and macro cleanup path.
 Calling it for the same running script macro can queue up to eight repeats.
+Saved names use the shared 80-character validation. A received AbortMacro
+prevents starting an earlier queued repeat.
 An unrelated active playback is not interrupted. `AbortMacro` or leaving the
 profile cancels only the script-owned playback and queued repeats. The helper
 rejects new macro starts during loading or profile deactivation. Delay-only
@@ -47,7 +51,10 @@ activation and deactivation log, and cancels a script-owned delay-only macro.
 A manually started delay macro continues after a script calls AbortMacro.
 The test emits no input events and needs no virtual keyboard. It also checks
 that an infinite deactivation callback reports its time limit and the daemon
-remains available.
+remains available. The integration also verifies the full loading, activation
+and deactivation message allowances and playback of an 80-character Unicode
+macro name. A service unit test checks that a pending abort cannot start a
+queued repeat.
 
 The private X11 application profile test uses genuine foreground windows and
 verifies the script activates, deactivates, restarts on re-entry, follows a
