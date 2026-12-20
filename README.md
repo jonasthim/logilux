@@ -1085,7 +1085,7 @@ ID from `logilux devices`. Run `logilux pairing-receiver RECEIVER_ID` for JSON
 containing the feature version, capability byte, receiver information bytes
 and reported pairing capacity (`pairing_slots`, null when unspecified). The
 Device page displays the same capacity after an automatic HID++ receiver
-read. The reported capacity does not establish which slots are occupied.
+read. Occupied slot identification for this protocol remains open.
 Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
 name and information for one paired slot. Both commands work without the
 background service. For a supported register-based LIGHTSPEED receiver,

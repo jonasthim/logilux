@@ -6337,5 +6337,8 @@ The feature `0x1894` information parser, transceiver consumer and generated
 protobuf field identify the reported pairing capacity at byte 2. Add the
 nullable capacity to the CLI and the Device page's automatic HID++ read.
 Keep the observed root receiver when children also respond. Preserve the raw
-record and the legacy pairing workflows.
+record and the legacy pairing workflows. REA decoded the relevant
+instructions from three bounded slices at the original addresses. The
+workspace passed 1,278 tests and strict Clippy; the synthetic X11 and
+Wayland Device pages showed, retired and reread the capacity.
 [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md).

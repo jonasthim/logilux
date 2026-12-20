@@ -36,7 +36,19 @@ the original byte order.
 Logilux reads this capacity in `pairing-receiver` and in ordinary HID++
 receiver reads when the root USB endpoint identifies as a receiver and
 advertises feature `0x1894`. The desktop keeps that observed receiver
-selectable alongside its children and displays the returned capacity. No
-new pairing writes are introduced. The slot range, empty-slot response,
+selectable alongside its children and displays the returned capacity.
+The slot range, empty-slot response,
 compatibility and modern pairing transactions still require corroboration.
 The local PRO X 2 receiver does not supply a physical `0x1894` reply.
+
+## Verification
+
+The Rust transport fixtures verify the feature request, two getter replies,
+nonzero and unspecified capacities, and absence of the feature. The registry
+fixture verifies that capacity remains on the root when a child responds
+and that changing the HID path retires the reading. The workspace passed
+1,278 tests, and strict Clippy and the desktop build passed. Synthetic X11
+and Wayland runs displayed the two-slot capacity, cleared it on disconnect
+and reread it on reconnect without issuing a pairing or profile mutation.
+The existing legacy pairing-inventory scenario passed on both backends as well.
+[Device page screenshot](../images/modern-receiver-capacity.png).
