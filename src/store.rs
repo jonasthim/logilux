@@ -1,5 +1,8 @@
 use crate::{
-    devices::assignment_controls::{DiversionRecovery, MappingRecovery},
+    devices::{
+        assignment_controls::{DiversionRecovery, MappingRecovery},
+        gaming_keys::GamingKeyDiversion,
+    },
     model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
 use std::path::Path;
@@ -121,6 +124,33 @@ impl Store {
     pub(crate) fn clear_button_diversion(&self, key: &str) -> Result<()> {
         self.connection
             .execute("DELETE FROM metadata WHERE key=?1", [key])?;
+        Ok(())
+    }
+
+    pub(crate) fn gaming_key_diversion(&self) -> Result<Option<GamingKeyDiversion>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT value FROM metadata WHERE key='gaming_key_diversion'")?;
+        let mut rows = query.query([])?;
+        rows.next()?
+            .map(|row| {
+                let body: String = row.get(0)?;
+                Ok(serde_json::from_str(&body)?)
+            })
+            .transpose()
+    }
+
+    pub(crate) fn record_gaming_key_diversion(&self, recovery: &GamingKeyDiversion) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES('gaming_key_diversion',?1)",
+            [serde_json::to_string(recovery)?],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_gaming_key_diversion(&self) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM metadata WHERE key='gaming_key_diversion'", [])?;
         Ok(())
     }
 

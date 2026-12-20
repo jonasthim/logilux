@@ -1435,5 +1435,10 @@ Only saving the profile changes the active script. The status and bounded log
 show the service's running state for that profile. Imported or copied scripts
 retain their source and require explicit enabling. The editor lists the supported
 profile events, named macros, keyboard and mouse input, logging and timing functions.
+The **Gaming-key events** selector assigns a connected gaming keyboard to the
+script, or leaves G/M key routing with the keyboard. The saved script status
+shows when the G/M key reader is listening and reports routing failures.
 
 ![Lua editor and active script log with synthetic data](images/profile-scripting/active-lua.png)
+
+![Gaming-key routing and active script status using a synthetic G915](images/profile-scripting/active-gaming-keys.png)

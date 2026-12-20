@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 13;
+pub const PROFILE_SCHEMA: u32 = 14;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -42,13 +42,15 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub button_mappings: BTreeMap<String, BTreeMap<u16, u16>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<ProfileScript>,
+    pub script: Option<Box<ProfileScript>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProfileScript {
     pub source: String,
     #[serde(default)]
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaming_keyboard: Option<String>,
 }
 impl Profile {
     pub(crate) fn disable_automatic_activation(&mut self) {
@@ -99,6 +101,14 @@ impl Profile {
                 crate::profile_script::valid_source(&script.source),
                 "Profile script must contain Lua source of at most 64 KiB",
             )?;
+            if let Some(keyboard) = &script.gaming_keyboard {
+                require(
+                    !keyboard.trim().is_empty()
+                        && keyboard.len() <= 4096
+                        && !keyboard.chars().any(char::is_control),
+                    "Invalid script keyboard identity",
+                )?;
+            }
         }
         if let Some(app) = &self.application {
             require(

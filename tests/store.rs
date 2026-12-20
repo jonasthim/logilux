@@ -657,18 +657,19 @@ fn profile_scripts_roundtrip_but_import_and_copy_require_opt_in() {
     let script = ProfileScript {
         source: "function OnEvent(event) end".into(),
         enabled: true,
+        gaming_keyboard: Some("fixture-keyboard".into()),
     };
-    profile.script = Some(script.clone());
+    profile.script = Some(Box::new(script.clone()));
     let saved = store.save_profile(&profile, 0).unwrap();
     assert_eq!(
         store.profile(saved.id).unwrap().script,
-        Some(script.clone())
+        Some(Box::new(script.clone()))
     );
     let copied = store.duplicate_profile(saved.id, "Copy").unwrap();
-    let disabled = Some(ProfileScript {
+    let disabled = Some(Box::new(ProfileScript {
         enabled: false,
         ..script
-    });
+    }));
     assert_eq!(copied.script, disabled);
     let mut other = Store::open(std::path::Path::new(":memory:")).unwrap();
     let imported = other

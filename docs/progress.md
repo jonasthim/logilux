@@ -1,3 +1,22 @@
+## Route selected keyboard G/M events to profile Lua
+
+The profile editor can explicitly select a compatible keyboard for G/M-key
+callbacks. The daemon owns temporary HID++ routing and persists an intent
+before the setter. The passive reader verifies the keyboard connection and
+paired endpoint, deduplicates held masks and supplies numbered Lua events
+through a bounded, single-flight callback exchange. Profile changes and
+service shutdown release routing. A disposable CachyOS kernel guest verified
+four ordered callbacks and the matching evdev key press/release, unchanged
+mask suppression, abrupt daemon exit and same-connection journal recovery,
+and a setter whose reply was lost after the device changed. Both kernels also
+verified callback-timeout release, receiver-slot replacement protection and
+rearming the original keyboard. Both kernels additionally verified bounded receiver-lock deferral and restoration of the original keyboard after profile exit. The X11 and Wayland editor fixtures each
+completed 21 commands and three saves with zero errors. The full workspace
+passed 1,201 tests (71 ignored), as did Clippy. Keyboard hardware
+and receiver acceptance remain open. Profile schema 14 and service protocol
+39 carry the selected keyboard and runtime status.
+[Gaming-key verification](research/2026-12-20-gaming-key-events.md).
+
 ## Extend profile Lua with keyboard and mouse input
 
 The profile script helper now supports documented keyboard names and scan

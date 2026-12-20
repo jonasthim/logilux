@@ -25,6 +25,7 @@ mod firmware;
 mod lighting_journal;
 mod pairing;
 mod profile_buttons;
+mod profile_gaming_keys;
 mod profile_mappings;
 mod reply_frame;
 mod request_frame;
@@ -236,6 +237,7 @@ pub struct Service {
     profile_mappings: profile_mappings::ProfileMappings,
     macro_job: Option<MacroJob>,
     profile_script: crate::profile_script::Controller,
+    profile_gaming_keys: profile_gaming_keys::ProfileGamingKeys,
     script_macro: bool,
     script_queue: VecDeque<crate::model::MacroDefinition>,
     macro_uses_portal: bool,
@@ -375,6 +377,7 @@ impl Service {
             profile_mappings,
             macro_job: None,
             profile_script: Default::default(),
+            profile_gaming_keys: Default::default(),
             script_macro: false,
             script_queue: VecDeque::new(),
             macro_uses_portal: false,
@@ -420,6 +423,10 @@ impl Service {
     pub fn run_until(mut self, stop: Arc<AtomicBool>) -> Result<()> {
         if let Err(error) = self.restore_button_diversions(|_| true) {
             self.macro_error = Some(error.to_string());
+        }
+        if let Err(error) = self.restore_gaming_key_diversion() {
+            eprintln!("Gaming key recovery: {error}");
+            self.stop_profile_gaming_keys();
         }
         if let Err(error) = self.refresh_application_focus() {
             eprintln!("Application profiles: {error}");
@@ -500,6 +507,7 @@ impl Service {
         self.restore_profile_devices();
         self.profile_script.replace(None);
         self.stop_script_macro();
+        self.stop_profile_gaming_keys();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
         }
@@ -692,6 +700,15 @@ impl Service {
         {
             return Err(Error::Unavailable(
                 "Choose Restore button before removing this pairing".into(),
+            ));
+        }
+        if self
+            .store
+            .gaming_key_diversion()?
+            .is_some_and(|record| matches_slot(&record.device.id))
+        {
+            return Err(Error::Unavailable(
+                "Stop the profile's gaming-key routing before removing this pairing".into(),
             ));
         }
         if self.profile_mappings.has_pending_device(matches_slot) {
@@ -1085,12 +1102,13 @@ impl Service {
                     .script
                     .as_ref()
                     .filter(|script| script.enabled)
-                    .map(|script| (profile.id, script.source.clone()))
+                    .map(|script| (profile.id, script.clone()))
             });
-        let desired = desired.as_ref().map(|(id, source)| (*id, source.as_str()));
+        let desired = desired.as_ref().map(|(id, script)| (*id, script.as_ref()));
         if !self.profile_script.matches(desired) {
             self.stop_script_macro();
             self.profile_script.replace(desired);
+            self.stop_profile_gaming_keys();
             return true;
         }
         false
@@ -1151,6 +1169,7 @@ impl Service {
             Err(error) => {
                 self.profile_script.replace(None);
                 self.stop_script_macro();
+                self.stop_profile_gaming_keys();
                 self.profile_script.command_error(error.to_string());
                 false
             }
@@ -1163,15 +1182,23 @@ impl Service {
         }
         let commands = self.profile_script.poll();
         if !self.profile_script.active() {
+            self.poll_profile_gaming_keys();
             self.stop_script_macro();
             return;
         }
-        if (!commands.is_empty() || !self.script_queue.is_empty())
+        if (!commands.is_empty()
+            || !self.script_queue.is_empty()
+            || (self.profile_script.gaming_keyboard().is_some()
+                && self.profile_gaming_keys.starting_due()))
             && !self.script_profile_still_current()
         {
             return;
         }
         self.dispatch_script_commands(commands);
+        self.poll_profile_gaming_keys();
+        if self.profile_script.pending_events() && self.script_profile_still_current() {
+            self.profile_script.dispatch_event();
+        }
     }
 
     fn dispatch_script_commands(&mut self, commands: Vec<crate::profile_script::ScriptOutput>) {
@@ -2118,6 +2145,18 @@ impl Service {
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
         }
+        if self.store.gaming_key_diversion()?.is_some()
+            && self
+                .profile_script
+                .status
+                .as_ref()
+                .is_none_or(|status| !status.gaming_keys_active)
+        {
+            diagnostics.push(
+                "Gaming-key routing release is pending. Reconnect the original keyboard if needed."
+                    .into(),
+            );
+        }
         let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
         let mut devices = self.device_registry.devices(&physical);
         let audio = match crate::audio::sinks_for_devices(&self.sysfs, &devices, &connections) {
@@ -2245,6 +2284,7 @@ impl Service {
             voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
             playback_active: self.playback_job.is_some() || self.playback_stereo_cleanup.is_some(),
             macro_active: self.profile_script.active()
+                || self.gaming_key_work()
                 || !self.button_macros.is_empty()
                 || matches!(
                     self.keyboard_portal.status(),
@@ -2445,6 +2485,7 @@ impl Service {
                     }
                 }
                 self.store.set_persistent_profile(id)?;
+                self.script_profile_still_current();
             }
             Request::SelectProfile { id } => {
                 self.store.profile(id)?;
@@ -2453,6 +2494,7 @@ impl Service {
                     self.stop_voice();
                 }
                 self.store.select_profile(id)?;
+                self.script_profile_still_current();
             }
             Request::ImportProfile { json } => {
                 self.store.import_profile(json.as_bytes())?;
@@ -2836,6 +2878,19 @@ impl Service {
                 approval,
                 ..
             } => {
+                if self.store.gaming_key_diversion()?.is_some_and(|record| {
+                    record
+                        .device
+                        .hidpp
+                        .as_ref()
+                        .and_then(|address| address.parent_id.as_ref())
+                        == Some(&device_id)
+                }) {
+                    return Err(Error::Unavailable(
+                        "Stop the profile's gaming-key routing before pairing on this receiver"
+                            .into(),
+                    ));
+                }
                 return Ok(Response::PairingProgress(
                     self.pairing.start(device_id, approval)?,
                 ));
@@ -3684,6 +3739,7 @@ impl Drop for Service {
         self.pairing.stop();
         self.profile_script.replace(None);
         self.stop_script_macro();
+        self.stop_profile_gaming_keys();
         let _ = self.stop_button_macro();
         self.keyboard_portal.revoke();
         self.release_profile_mappings(Instant::now() + Duration::from_secs(2));
@@ -3737,9 +3793,14 @@ mod tests {
         let mut definition = crate::model::MacroDefinition::new("Repeat");
         definition.steps = vec![crate::model::MacroStep::Delay(100)];
         service.store.save_macro(&definition).unwrap();
-        service
-            .profile_script
-            .replace(Some((uuid::Uuid::new_v4(), "")));
+        service.profile_script.replace(Some((
+            uuid::Uuid::new_v4(),
+            &crate::model::ProfileScript {
+                source: String::new(),
+                enabled: true,
+                gaming_keyboard: None,
+            },
+        )));
         assert!(service.play_named_script_macro("repeat").is_err());
         for _ in 0..9 {
             service.play_named_script_macro("Repeat").unwrap();

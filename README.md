@@ -924,7 +924,14 @@ multiple keys for a shortcut. Mouse buttons use 1–5 (left, middle, right,
 back, forward). Relative movement uses signed Linux pointer counts, and
 positive wheel values scroll up. Direct input requires the installed
 `/dev/uinput` permissions. The helper owns and releases its held inputs when
-leaving the profile. Hardware G-key and mouse button callbacks, hardware
+leaving the profile. Select a compatible HID++ keyboard under **Gaming-key events** to receive
+numbered `G_PRESSED`, `G_RELEASED`, `M_PRESSED` and `M_RELEASED` callbacks
+with the `kb` family. The selected keyboard's G/M keys route to Logilux while
+the enabled profile script is active. Leaving the profile returns that routing
+to the keyboard. Leave the selector on **Keyboard handles G/M keys** to keep
+its current routing. The tested HID++ feature reports an acknowledgement for
+routing changes and has no documented getter for the previous ownership state.
+Physical keyboard and receiver acceptance, mouse button callbacks, hardware
 state queries, absolute pointer APIs, and other SDK calls remain in development.
 [Lua scripting verification](docs/research/2026-12-20-profile-lua.md).
 
@@ -976,7 +983,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current development source uses database and profile schema 13 and service protocol 38. Schema 12 stores independent RGB zone settings and schema 13 stores optional profile Lua scripts. Protocol 38 includes script status. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–13. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 14 and service protocol 39. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts and schema 14 stores the selected gaming keyboard. Protocol 39 includes gaming-key runtime status. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–14. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

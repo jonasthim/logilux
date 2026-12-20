@@ -94,6 +94,7 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
         .unwrap();
     let script = ProfileScript {
         enabled: false,
+        gaming_keyboard: None,
         source: r#"
         local count = 0
         function OnEvent(event)
@@ -109,7 +110,7 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
         .into(),
     };
     let mut first = Profile::new("Script").unwrap();
-    first.script = Some(script);
+    first.script = Some(Box::new(script));
     first = save(&client, first);
     let second = save(&client, Profile::new("Plain").unwrap());
     client
