@@ -1,5 +1,7 @@
 ## Implement measured surround room balances
 
+The full integrated workspace passed 1,254 tests (71 ignored), formatting and Clippy. Four additional private audio sessions measured linked Gaming → Sports → Gaming with identical EQ and speaker levels on the same export, and verified the applied Sports center level after 5.1 and 7.1 policy restarts and all six supported graph rates on the regular output. The schema-16 fixture explicitly omits the room field. All four sessions retained system defaults and used zero hardware devices.
+
 Profiles store Gaming, Entertainment and Sports room choices. Gaming
 preserves the existing renderer and the other choices apply symmetric
 input-balance ratios from the measured PRO X 2 room matrix. The direct

@@ -99,6 +99,16 @@ update or policy restart. The direct and export tests measure PCM on the
 same owned output through the saved revision flow. All six sessions passed
 with zero hardware devices, unchanged defaults and owned runtime cleanup.
 
+The follow-up integrated build passed 1,254 workspace tests (71 ignored),
+formatting and strict Clippy. The linked-playback fixture measures the center
+channel in Gaming, switches to Sports with identical EQ and speaker levels,
+and restores Gaming after focus leaves without replacing the export or target.
+The 5.1 and 7.1 direct policy-restart fixtures and the graph-rate fixture
+measure the Sports center boost with EQ held constant, then verify the applied
+center amplitude after recovery. Four isolated sessions passed, including all
+six supported graph rates, with unchanged defaults and zero hardware devices.
+The previous-profile fixture explicitly checks the room field is absent.
+
 Four native X11 and Weston Wayland room and speaker-level workflows
 completed 164 commands and 93 service requests, including profile Save,
 Update, and switching to a new format after Stop. All completed without
