@@ -450,6 +450,9 @@ impl Service {
             if stopping && !installing {
                 break;
             }
+            if let Err(error) = self.poll_pedal_curve_read() {
+                eprintln!("Pedal response reply: {error}");
+            }
             let now = Instant::now();
             self.wheel_inputs.expire(now);
             if !installing && now >= next_connection_scan {
@@ -468,9 +471,6 @@ impl Service {
             self.poll_button_macro();
             if let Err(error) = self.poll_firmware_check() {
                 eprintln!("Firmware check reply: {error}");
-            }
-            if let Err(error) = self.poll_pedal_curve_read() {
-                eprintln!("Pedal response reply: {error}");
             }
             let mut progressed = self.flush_replies();
             let firmware_reader = self
@@ -516,7 +516,6 @@ impl Service {
         drop(incoming);
         self.replies.clear();
         self.firmware_check.take();
-        self.pedal_curve_read.take();
         self.pairing.stop();
         self.restore_profile_cameras();
         self.restore_profile_devices();
@@ -2069,6 +2068,7 @@ impl Service {
     }
 
     fn restore_profile_devices(&mut self) {
+        self.finish_pending_pedal_read();
         if !self.profile_devices.has_work() {
             return;
         }
@@ -2083,6 +2083,14 @@ impl Service {
             let result =
                 self.apply_profile_control(&action, deadline.min(now + PROFILE_DEVICE_BUDGET));
             self.profile_devices.record(action, result, Instant::now());
+        }
+        if self.profile_devices.has_work() {
+            for issue in self.profile_devices.diagnostics() {
+                eprintln!("Application profile restoration: {issue}");
+            }
+            eprintln!(
+                "Some application-controlled device settings could not be restored before shutdown."
+            );
         }
     }
 
@@ -3759,11 +3767,18 @@ impl Service {
             return Ok(());
         };
         let result = match pending.result.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Disconnected) => Err(Error::Unavailable(
-                "The pedal response read ended early.".into(),
-            )),
+            Ok(result) => {
+                self.wheel_adjustment.finish_read();
+                result
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.wheel_adjustment.abandon_read();
+                Err(Error::Unavailable(
+                    "The pedal response read ended early.".into(),
+                ))
+            }
             Err(mpsc::TryRecvError::Empty) if Instant::now() >= pending.expires => {
+                self.wheel_adjustment.abandon_read();
                 Err(Error::Timeout)
             }
             Err(mpsc::TryRecvError::Empty) => return Ok(()),
@@ -3776,6 +3791,18 @@ impl Service {
             state: state.map(Box::new),
         });
         self.send_reply(stream, id, version, response)
+    }
+
+    fn finish_pending_pedal_read(&mut self) {
+        if let Some(pending) = self.pedal_curve_read.take() {
+            match pending
+                .result
+                .recv_timeout(pending.expires.saturating_duration_since(Instant::now()))
+            {
+                Ok(_) => self.wheel_adjustment.finish_read(),
+                Err(_) => self.wheel_adjustment.abandon_read(),
+            }
+        }
     }
 
     fn handle_request(&mut self, stream: UnixStream, message: Result<Vec<u8>>) -> Result<()> {
@@ -6517,6 +6544,62 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert_eq!(brake.loaded_points, 0);
         assert_eq!(brake.sensitivity.unwrap().value, 50);
         assert!(brake.deadzone.is_none());
+
+        // A shutdown while an automatic read owns the wheel must restore the
+        // application profile's fallback once that read has delivered its result.
+        let mut desktop = crate::model::Profile::new("Desktop").unwrap();
+        desktop.devices.insert(
+            id.clone(),
+            crate::model::DeviceSettings {
+                wheel_range: Some(540),
+                ..Default::default()
+            },
+        );
+        let desktop = service.store.save_profile(&desktop, 0).unwrap();
+        service.store.select_profile(desktop.id).unwrap();
+        let mut game = crate::model::Profile::new("Game").unwrap();
+        game.application = Some("steam:730".into());
+        game.follow_wheel_range = true;
+        game.devices.insert(
+            id.clone(),
+            crate::model::DeviceSettings {
+                wheel_range: Some(720),
+                ..Default::default()
+            },
+        );
+        let game = service.store.save_profile(&game, 0).unwrap();
+        service.application_profiles = vec![desktop, game.clone()];
+        let now = Instant::now();
+        for at in [now, now + Duration::from_millis(400)] {
+            service
+                .reconcile_profile_devices(at, Some(game.id), Service::apply_profile_control)
+                .unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_range")).unwrap(),
+            "720\n"
+        );
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        serde_json::to_writer(
+            &mut client,
+            &WireRequest {
+                client_version: Some(BUILD_VERSION.into()),
+                deadline_monotonic_ns: None,
+                version: VERSION,
+                id: 3,
+                request: request(PedalAxis::Brake, None),
+            },
+        )
+        .unwrap();
+        client.write_all(b"\n").unwrap();
+        dispatch_preloaded(&mut service, stream);
+        assert!(service.wheel_adjustment.active());
+        service.restore_profile_devices();
+        assert!(!service.wheel_adjustment.active());
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_range")).unwrap(),
+            "540\n"
+        );
     }
 
     #[test]

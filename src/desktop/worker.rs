@@ -86,6 +86,7 @@ pub struct Failure {
     pub reachable: bool,
     pub headset_offline: bool,
     pub adjustment_dispatched: Option<bool>,
+    pub topology_invalidated: bool,
 }
 impl std::ops::Deref for Failure {
     type Target = str;
@@ -101,6 +102,7 @@ impl From<String> for Failure {
             reachable: true,
             headset_offline: false,
             adjustment_dispatched: None,
+            topology_invalidated: false,
         }
     }
 }
@@ -131,6 +133,7 @@ impl From<Error> for Failure {
             reachable,
             headset_offline,
             adjustment_dispatched: None,
+            topology_invalidated: false,
         }
     }
 }
@@ -466,6 +469,7 @@ fn run_worker<M: DeviceMonitor>(
             let mut failure: Failure =
                 "Refreshing device inventory. Try again when the device is ready.".into();
             failure.adjustment_dispatched = mutation.then_some(false);
+            failure.topology_invalidated = true;
             Err(failure)
         } else {
             execute(WorkerCommand::Request(
@@ -503,6 +507,7 @@ fn run_worker<M: DeviceMonitor>(
                 "Device topology changed during this read; refreshing inventory before retry."
             }.into();
             failure.adjustment_dispatched = mutation.then_some(dispatched);
+            failure.topology_invalidated = true;
             result = Err(failure);
         }
         publish(pending, result)
@@ -1140,6 +1145,17 @@ mod tests {
     }
 
     #[test]
+    fn hotplug_during_pedal_curve_read_marks_the_reply_retryable() {
+        blocked_device_operation_is_fenced(Request::WheelPedalCurve {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            axis: crate::devices::wheel::PedalAxis::Throttle,
+            connection: [1, 2, 3, 4, 5, 6],
+            change: None,
+        });
+    }
+
+    #[test]
     fn hotplug_during_pedal_curve_adjustment_invalidates_before_its_reply() {
         use crate::devices::wheel::{PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit};
         blocked_device_operation_is_fenced(Request::WheelPedalCurve {
@@ -1213,8 +1229,17 @@ mod tests {
             "old getter reply beat its queued topology invalidation"
         );
         assert!(
-            matches!(second, Event::Reply { result: Err(_), .. }),
-            "read from an old unit was published"
+            matches!(
+                second,
+                Event::Reply {
+                    result: Err(Failure {
+                        topology_invalidated: true,
+                        ..
+                    }),
+                    ..
+                }
+            ),
+            "read from an old unit was published or lost its topology marker"
         );
         assert!(matches!(
             fresh,

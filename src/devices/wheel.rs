@@ -2055,6 +2055,14 @@ impl AdjustmentWorker {
         )
     }
 
+    pub fn finish_read(&mut self) {
+        self.0.finish_result();
+    }
+
+    pub fn abandon_read(&mut self) {
+        self.0.abandon_result();
+    }
+
     pub fn active(&self) -> bool {
         self.0.active()
     }
