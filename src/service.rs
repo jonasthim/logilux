@@ -3787,6 +3787,7 @@ mod tests {
                 source: String::new(),
                 enabled: true,
                 gaming_keyboard: None,
+                gaming_mouse: None,
             },
         )));
         assert!(service.play_named_script_macro("repeat").is_err());
