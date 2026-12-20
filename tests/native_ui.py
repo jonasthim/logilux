@@ -1168,7 +1168,10 @@ try:
     time.sleep(.15)
    continue
   if action=='click':
-   motion(command['x'],command['y']);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   motion(command['x'],command['y']);xtst.XTestFakeButtonEvent(display,1,1,0)
+   hold_seconds=float(command.get('hold_before_release',0));assert 0<=hold_seconds<=1
+   if hold_seconds:x11.XFlush(display);time.sleep(hold_seconds)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='click_last_text_target':
    # Reuse an actually OCR-located button without another slow OCR roundtrip.
    # The caller proves the action by its resulting state and exact RPC counts.

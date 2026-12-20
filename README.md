@@ -902,7 +902,7 @@ Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
 ## Profile Lua scripts
 
 In **Profiles**, choose a profile and open **Add Lua script** or **Edit Lua
-script**. The saved source belongs to that profile. Enable **Run script when
+script** next to its name field. The saved source belongs to that profile. Enable **Run script when
 this profile is active** and save. The script starts after the active profile
 settles and receives `PROFILE_ACTIVATED` and `PROFILE_DEACTIVATED` callbacks
 through `OnEvent(event, arg, family)`. The default template writes the current

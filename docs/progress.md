@@ -12,8 +12,11 @@ workspace passed 1,194 tests (71 ignored), Clippy and the dedicated daemon
 timeout test. Additional review checks verified all three output allowances,
 80-character Unicode macro names and skipping a queued repeat when an abort
 is pending. The helper remains available while the profile is active.
-Hardware button events and
-other SDK APIs remain open.
+A hosted profile-switch run found the added Lua action could wrap the title
+row when a profile name grew. The link now sits beside the name field, and
+the revised native profile-switch fixture locates the actual name label and
+passed all 101 commands with zero errors. Both 18-command script editor flows
+also passed again. Hardware button events and other SDK APIs remain open.
 [Lua verification](research/2026-12-20-profile-lua.md).
 
 ## Follow application profiles on compatible Litra lights

@@ -62,6 +62,10 @@ persistent fallback override and stops after disabling the saved script.
 Native X11 and Weston Wayland fixtures each edit the source, enable, save, confirm the
 synthetic status, remove and save the script without running a hardware macro.
 The fixtures exercise the UI separately from the actual daemon helper test.
+The script link sits beside the name field to avoid adding width to the profile
+toolbar. A native 101-command profile switch regression test locates the name
+label, exercises multiple renamed drafts and confirms the existing save and
+switch behavior with zero errors.
 Physical G-key and mouse scripting remains unverified.
 
 ![Synthetic active Lua script](../images/profile-scripting/active-lua.png)
