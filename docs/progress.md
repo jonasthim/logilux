@@ -6288,3 +6288,15 @@ terminals. The service ran unprivileged and discovered a generated BRIO.
 Uninstall preserved the profile and Arch's stock camera access. The
 existing HID node retained its ACL until it was reconnected.
 [Live seat verification](research/2026-12-16-device-access-live-seat.md).
+
+### 2026-12-21 — Isolate direct-audio release cases
+
+Hosted Arch runs for live microphone control changes exposed a private
+`pipewire-pulse` SIGSEGV (run 50688519340, attempt 1) and two shared-session
+timeouts (runs 50689762506 and 50690759545). Both timed-out runs completed
+all nine direct playback service cases in about 107 seconds before the
+23 microphone rate/channel trials exhausted the 180-second shared deadline.
+The gate now starts a fresh private server for every existing direct-audio
+case, requires each case's exact functional inventory and binary hashes,
+and preserves every case's server receipt and logs. A failed case still
+fails the release gate. Hosted verification of the revised gate is pending.

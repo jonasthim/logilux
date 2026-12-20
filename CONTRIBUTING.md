@@ -1254,10 +1254,12 @@ disabled. All three stacks must pass every functional case named by the test
 driver, with their original defaults and zero hardware devices. The base suite
 includes the virtual microphone fallback when the direct component is absent.
 Compare `compiled-inputs.json` before claiming the same-input result.
-Stacks with the installed in-place policy also run three service cases for
-stereo EQ, microphone effects and direct 5.1/7.1 playback. The surround
-case verifies live EQ on the existing sink. The base suite exercises the
-multichannel export.
+The Arch stack runs every direct-audio contract with the installed in-place
+policy in a fresh private server using `--isolated-in-place`. Each case has a
+240-second deadline, its own logs and server receipt, and must pass with the
+matching baseline hashes. These cases cover stereo EQ, microphone effects,
+direct 5.1/7.1 playback and endpoint recovery. The fallback suite exercises
+the multichannel export.
 The [release workflow](.github/workflows/release.yml) records the exact mounts
 and commands. Never substitute host audio or install QA packages on the host.
 
