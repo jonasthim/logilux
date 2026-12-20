@@ -1,5 +1,7 @@
 ## Add profile Lua lifecycle and saved macro playback
 
+Named script playback queries only exact-name matches (up to two) and checks queued revisions by ID. Eight repeats can queue behind a running macro. Changed saved revisions invalidate queued copies.
+
 A profile can save and explicitly enable Lua source. The isolated Rust-hosted
 Lua 5.4 helper follows active profiles, preserves state for the activation and
 deactivation callbacks, and integrates with the existing named macro player.
