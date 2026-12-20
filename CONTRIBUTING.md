@@ -394,7 +394,10 @@ Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
 job installs the compiler, CMake, NASM and development headers. The desktop,
 device, audio, settings and camera jobs install the runtime libraries and
 fixture tools, then verify the source revision and both executable checksums
-after downloading the build artifact. Audio and profile editing run in
+after downloading the build artifact. Hosted APT setup has a 15-minute step
+limit, 30-second HTTP/HTTPS acquisition timeouts and bounded retries. Failed
+downloads refresh the signed Ubuntu indexes before retrying. Package
+installation itself runs once after successful acquisition. Audio and profile editing run in
 parallel with device settings and application profiles. The `linux` check
 requires both jobs to pass.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
@@ -461,7 +464,10 @@ separate WirePlumber component as the native packages, using private data
 and configuration directories. It checks Start, Stop, duplicate Start,
 forced helper termination and removal of the selected sink.
 The fixture feeds each playback sink continuously until shutdown so the
-selected stream stays available through clock changes on slower runners.
+selected stream stays available through clock changes on slower runners. The
+synthetic microphone writes 32 ms chunks at its declared 48 kHz rate, with a
+small initial buffer. This avoids flooding the PipeWire FIFO source before
+measuring the existing signal tolerances.
 
 ```sh
 cargo build --release --locked --no-default-features --example pipewire_policy_client

@@ -115,6 +115,30 @@ writes or retained fixture state. Physical acceptance,
 firmware persistence and onboard lighting remain open.
 [Native onboard tuning verification](research/2026-12-20-wheel-tuning.md#native-onboard-range-and-tuning).
 
+## Bound hosted Ubuntu dependency acquisition
+
+A hosted wheel-filter CI job remained in dependency installation for over 29
+minutes without available live logs. The Rust and release workflows now share
+the Ubuntu package acquisition helper, with a 15-minute APT step limit,
+30-second HTTP/HTTPS timeouts and bounded retries. The helper refreshes signed
+indexes when acquisition fails and performs final installation once. The
+original job eventually completed the Rust build and tests after 40 minutes;
+the precise reason for the dependency delay remains unconfirmed. The packaging suite
+passed 15 tests (one skipped), including simulated hosted download failure and
+recovery. All seven hosted dependency steps passed YAML and shell syntax checks.
+
+## Pace the private microphone fixture at its advertised rate
+
+An Arch package check reported a microphone effect ratio of 2.171, exceeding
+its 1.85–2.10 bounds. Five unpaced local runs produced 3,032 FIFO overrun or
+resynchronization warnings and one separate clock-switch failure. Pacing the
+synthetic source at 48 kHz eliminated those warnings in five repeat policy runs,
+all of which passed the original tolerances. The measured microphone baseline
+was 5656.40 RMS in each run, and the gain ratios were 1.99516–1.99519. The
+private direct-graph test also passed. All sessions preserved host defaults and
+removed their owned servers. This verifies improved fixture behavior; the
+original hosted failure's exact cause remains unconfirmed.
+
 ## Adjust native RS50 onboard brake force
 
 The Device page displays the last driver-reported brake threshold in desktop

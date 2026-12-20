@@ -20,10 +20,15 @@ A failed first attempt clears the partial files and downloads the same
 artifact once more before the checksum checks. A failing target leaves the
 others running so CI reports each result. APT refreshes the signed indexes
 before retrying a failed package download, so a stale package URL can be
-resolved again. The workflow stages the final release artifact after all
+resolved again. Hosted APT setup uses the same acquisition helper, 30-second
+HTTP/HTTPS timeouts, limited retries and a 15-minute setup step limit. The
+installation executes once after successful acquisition. The workflow stages the final release artifact after all
 six checks pass. The first 0.51.0 publication attempt reached the old combined
 job limit during Ubuntu dependency downloads, after compiled audio checks
 had passed. [0.51.0 publication attempts](https://github.com/jonasthim/logilux/actions/runs/49519631063).
+The Arch package audio fixture paces its synthetic microphone FIFO at 48 kHz
+to avoid input overruns during processing and preserves all signal-ratio
+thresholds.
 The Arch package check also runs the foreground-profile fixture against the
 installed executable. A private D-Bus session and virtual KWin compositor
 exercise executable and Steam profile selection, persistent override,
