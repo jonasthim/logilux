@@ -506,6 +506,11 @@ pub enum Response {
         device_id: String,
         state: Box<crate::devices::wheel::AccessoryState>,
     },
+    WheelPedalCurveBusy {
+        device_id: String,
+        axis: crate::devices::wheel::PedalAxis,
+        connection: [u64; 6],
+    },
     WheelCalibrated {
         device_id: String,
         connection: [u64; 6],

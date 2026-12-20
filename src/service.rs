@@ -3022,6 +3022,13 @@ impl Service {
                 change,
                 ..
             } => {
+                if change.is_none() && self.wheel_adjustment.active() {
+                    return Ok(Response::WheelPedalCurveBusy {
+                        device_id,
+                        axis,
+                        connection,
+                    });
+                }
                 let state = self.wheel_adjustment.pedal_curve(
                     self.sysfs.clone(),
                     device_id.clone(),

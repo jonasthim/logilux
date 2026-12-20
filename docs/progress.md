@@ -15,11 +15,16 @@ The sensitivity and deadzone generators are alternative actions on the same
 reported device curve. Apply validates the exact axis, attribute and baseline,
 replaces that curve even if its requested slider matches the driver's cache,
 and verifies the reported slider and live point count. The tests cover the
-built-in reset, invalid bounds, stale selection and per-axis isolation. The
-full workspace passed 1,236 tests (71 ignored), formatting and Clippy. Four
-X11 and Wayland pedal curve and combined-pedal workflows completed 118
-commands and 103 requests without errors, physical writes or retained fixture
-state. Physical travel and stored-curve equivalence remain open. [Pedal response evidence](research/2026-12-20-wheel-tuning.md#desktop-pedal-response-curves).
+built-in reset, invalid bounds, stale selection and per-axis isolation. Review
+fixes preserve selected-tab drafts and individual read-only values, clear old
+confirmations before Apply, report topology-invalidated writes and retry busy
+automatic reads with capped backoff. The controls have accessible labels. The
+full workspace passed 1,238 tests (71 ignored), formatting and Clippy. The
+initial four native workflows completed 118 commands and 103 requests. The
+reviewed X11 and Wayland pedal-curve fixtures additionally completed 80
+commands and 33 requests, including a busy-axis retry, unchanged selected-tab
+drafts and a held write without a stale confirmation. All completed without
+errors, physical writes or retained fixture state. Physical travel and stored-curve equivalence remain open. [Pedal response evidence](research/2026-12-20-wheel-tuning.md#desktop-pedal-response-curves).
 
 ## Edit the RS50 custom RGB slot configuration
 

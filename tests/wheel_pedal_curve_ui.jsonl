@@ -1,13 +1,15 @@
 {"action":"route","query":"rs50 drive device"}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":12}
-{"action":"assert_text","contains":["Pedal response","Accelerator","Built-in curve","Apply sensitivity curve","Brake","Read-only pedal response"],"absent":["Clutch"],"timeout_seconds":8}
-{"action":"assert_ops","sequence":["WheelPedalCurve","WheelPedalCurve","WheelPedalCurve"],"counts":{"WheelPedalCurve":3},"pedal_curve_edits":[]}
+{"action":"assert_text","contains":["Pedal response","Accelerator","Built-in curve","Apply sensitivity curve","Brake","Cached sensitivity: 50"],"absent":["Clutch"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":["WheelPedalCurve","WheelPedalCurve","WheelPedalCurve"],"counts":{"WheelPedalCurve":4},"pedal_curve_edits":[]}
 {"action":"click_text","text":"50","hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"65"}
 {"action":"key","keys":["Return"]}
-{"action":"assert_ops","sequence":[],"counts":{"WheelPedalCurve":3},"pedal_curve_edits":[]}
+{"action":"assert_ops","sequence":[],"counts":{"WheelPedalCurve":4},"pedal_curve_edits":[]}
+{"action":"click_text","text":"Sensitivity","hold_before_release":0.1}
+{"action":"assert_text","contains":["65","Apply sensitivity curve"]}
 {"action":"click_text","text":"Apply sensitivity curve","hold_before_release":0.1}
 {"action":"assert_text","contains":["64 / 64 curve points loaded","Driver accepted accelerator curve"],"timeout_seconds":5}
 {"action":"click_text","text":"Deadzone","hold_before_release":0.1}
@@ -19,15 +21,20 @@
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"10"}
 {"action":"key","keys":["Return"]}
-{"action":"assert_ops","sequence":["WheelPedalCurve"],"counts":{"WheelPedalCurve":4},"pedal_curve_edits":[{"Sensitivity":65}]}
+{"action":"assert_ops","sequence":["WheelPedalCurve"],"counts":{"WheelPedalCurve":5},"pedal_curve_edits":[{"Sensitivity":65}]}
+{"action":"click_text","text":"Deadzone","hold_before_release":0.1}
+{"action":"assert_text","contains":["5%","10%"]}
+{"action":"hold","ops":["WheelPedalCurve"]}
 {"action":"click_text","text":"Apply deadzone curve","hold_before_release":0.1}
+{"action":"assert_text","contains":["Lower deadzone","Upper deadzone"],"absent":["Driver accepted accelerator curve"],"timeout_seconds":5}
+{"action":"release"}
 {"action":"assert_text","contains":["Lower deadzone","Upper deadzone","5%","10%","Driver accepted accelerator curve"],"timeout_seconds":5}
 {"action":"capture","path":"wheel-pedal-curve.png"}
 {"action":"click_text","text":"Sensitivity","hold_before_release":0.1}
 {"action":"assert_text","contains":["65","Apply sensitivity curve"],"timeout_seconds":5}
 {"action":"click_text","text":"Apply sensitivity curve","hold_before_release":0.1}
 {"action":"assert_text","contains":["Driver accepted accelerator curve"],"timeout_seconds":5}
-{"action":"assert_ops","sequence":["WheelPedalCurve","WheelPedalCurve","WheelPedalCurve","WheelPedalCurve","WheelPedalCurve","WheelPedalCurve"],"counts":{"WheelPedalCurve":6,"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0},"pedal_curve_edits":[{"Sensitivity":65},{"Deadzone":{"lower":5,"upper":10}},{"Sensitivity":65}],"device_requests":{"WheelPedalCurve":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
+{"action":"assert_ops","sequence":["WheelPedalCurve","WheelPedalCurve","WheelPedalCurve","WheelPedalCurve","WheelPedalCurve","WheelPedalCurve"],"counts":{"WheelPedalCurve":7,"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0},"pedal_curve_edits":[{"Sensitivity":65},{"Deadzone":{"lower":5,"upper":10}},{"Sensitivity":65}],"device_requests":{"WheelPedalCurve":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
 {"action":"route","query":"pro racing wheel device"}
 {"action":"assert_text","contains":["Steering range: 900"],"absent":["Pedal response","Apply sensitivity curve","Apply deadzone curve"],"timeout_seconds":5}
 {"action":"quit"}
