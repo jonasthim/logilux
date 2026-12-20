@@ -1137,7 +1137,7 @@ impl App {
         {
             return;
         }
-        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let ready = self.connected && !self.topology_pending && self.foreground_idle();
         let mut read = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Onboard memory", 14.));
