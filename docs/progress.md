@@ -16,6 +16,17 @@ commands and 33 requests, including a busy-axis retry, unchanged selected-tab
 drafts and a held write without a stale confirmation. All completed without
 errors, physical writes or retained fixture state. A subsequent review separated automatic reads from foreground actions, deferred socket replies while the shared wheel worker executes, distinguished pre-dispatch topology rejection from uncertain writes, and scoped the pedal widgets by connection and axis. The socket fixture verifies that a snapshot can be served and another axis receives a busy reply while the initial read awaits delivery. The subsequent workspace passed 1,239 tests (71 ignored), and two native fixtures completed 80 commands and 33 requests without errors. Final Clippy passed after explicitly naming the accessible Apply actions. A further review now retains read ownership through result delivery, releases it before the socket reply, waits for pending reads before restoring application-controlled steering ranges, retries topology-invalidated reads and prevents refresh from repopulating a cleared cache with an older reply. RGB color-only edits skip the redundant direction setter, and both RGB actions have fresh confirmations and labelled controls. The exact workspace passed 1,241 tests (71 ignored), including a shutdown restoration fixture and stale topology reply regression, formatting and Clippy. Four further native pedal and RGB workflows completed 178 commands and 68 requests, including a held automatic read with Refresh wheel disabled and a held RGB Apply without a previous confirmation. All completed without errors, physical writes or retained fixture state. Physical travel and stored-curve equivalence remain open. [Pedal response evidence](research/2026-12-20-wheel-tuning.md#desktop-pedal-response-curves).
 
+## Merge the verified wheel and CI improvements for 0.69.0
+
+The native onboard filter, steering centre calibration, combined pedal mode,
+wheel lighting selection, custom RGB slot editor and both CI reliability
+changes (#435–#441) merged after their exact hosted Rust, desktop and all six
+package checks passed. The paced microphone fixture also passed the hosted
+Arch package check. Version 0.69.0 contains the merged Lua scripting, racing
+wheel and CI work and uses IPC 51 with profile schema 15. The following pedal
+curve and accessory controls are being validated in separate changes.
+Physical wheel, keyboard and mouse acceptance remains open.
+
 ## Edit the RS50 custom RGB slot configuration
 
 The active desktop RS50 custom slot exposes its name, direction and ten LED
@@ -101,6 +112,30 @@ runs completed 326 commands and 115 service requests without errors, physical
 writes or retained fixture state. Physical acceptance,
 firmware persistence and onboard lighting remain open.
 [Native onboard tuning verification](research/2026-12-20-wheel-tuning.md#native-onboard-range-and-tuning).
+
+## Bound hosted Ubuntu dependency acquisition
+
+A hosted wheel-filter CI job remained in dependency installation for over 29
+minutes without available live logs. The Rust and release workflows now share
+the Ubuntu package acquisition helper, with a 15-minute APT step limit,
+30-second HTTP/HTTPS timeouts and bounded retries. The helper refreshes signed
+indexes when acquisition fails and performs final installation once. The
+original job eventually completed the Rust build and tests after 40 minutes;
+the precise reason for the dependency delay remains unconfirmed. The packaging suite
+passed 15 tests (one skipped), including simulated hosted download failure and
+recovery. All seven hosted dependency steps passed YAML and shell syntax checks.
+
+## Pace the private microphone fixture at its advertised rate
+
+An Arch package check reported a microphone effect ratio of 2.171, exceeding
+its 1.85–2.10 bounds. Five unpaced local runs produced 3,032 FIFO overrun or
+resynchronization warnings and one separate clock-switch failure. Pacing the
+synthetic source at 48 kHz eliminated those warnings in five repeat policy runs,
+all of which passed the original tolerances. The measured microphone baseline
+was 5656.40 RMS in each run, and the gain ratios were 1.99516–1.99519. The
+private direct-graph test also passed. All sessions preserved host defaults and
+removed their owned servers. This verifies improved fixture behavior; the
+original hosted failure's exact cause remains unconfirmed.
 
 ## Adjust native RS50 onboard brake force
 

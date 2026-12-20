@@ -1,5 +1,13 @@
 #!/bin/bash
-# Sourced by the Ubuntu package checks inside disposable containers.
+# Sourced by Ubuntu CI jobs and disposable package-check containers.
+# Hosted runners override this command with sudo and their archive options.
+ubuntu_apt_command=(apt-get)
+
+ubuntu_apt_get() {
+  "${ubuntu_apt_command[@]}" \
+    -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+    -o Acquire::Retries=2 "$@"
+}
 
 retry_apt_acquisition() {
   local description=$1 before_retry=$2 delay status
@@ -22,13 +30,13 @@ retry_apt_acquisition() {
 
 refresh_ubuntu_package_index() {
   retry_apt_acquisition 'APT index refresh' : \
-    apt-get -o APT::Update::Error-Mode=any -o Acquire::http::No-Cache=true update -qq
+    ubuntu_apt_get -o APT::Update::Error-Mode=any -o Acquire::http::No-Cache=true update -qq
 }
 
 install_ubuntu_packages() {
   # A mirror may have replaced a package since the previous index refresh.
   retry_apt_acquisition 'APT package download' refresh_ubuntu_package_index \
-    apt-get --download-only install -y --no-install-recommends "$@" || return
+    ubuntu_apt_get --download-only install -y --no-install-recommends "$@" || return
   # APT can reuse the cached dependencies and resolve the local .deb normally.
-  apt-get install -y --no-install-recommends "$@"
+  ubuntu_apt_get install -y --no-install-recommends "$@"
 }

@@ -31,8 +31,11 @@ jobs:
           persist-credentials: false
       - &linux_dependencies
         name: Install Linux workflow dependencies
+        timeout-minutes: 15
         run: |
-          ubuntu_archive=(
+          source scripts/ubuntu-qa-packages.sh
+          ubuntu_apt_command=(
+            sudo apt-get
             -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
             -o Dir::Etc::sourceparts=-
           )
@@ -50,8 +53,8 @@ jobs:
               libxcb-shape0-dev libxcb-xfixes0-dev
             )
           fi
-          sudo apt-get "${ubuntu_archive[@]}" update
-          sudo apt-get "${ubuntu_archive[@]}" install -y --no-install-recommends "${dependencies[@]}"
+          refresh_ubuntu_package_index
+          install_ubuntu_packages "${dependencies[@]}"
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Identify toolchain for build cache
