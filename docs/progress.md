@@ -9,8 +9,8 @@ approximately 5–13% of the reset error for gain-only and combined frequency,
 gain and Q changes. Compatible edits keep the other cleanup stages and
 resampler state, including combined EQ and attenuation changes.
 
-The full workspace passed 1,263 tests (73 ignored), formatting and strict
-Clippy. Regular-input service recordings at 44.1 kHz mono and 48 kHz stereo
+The integrated workspace passed 1,264 tests (73 ignored), formatting and strict
+Clippy, including the stereo overload regression. Regular-input service recordings at 44.1 kHz mono and 48 kHz stereo
 showed the saved EQ changes without a silent interval across the update.
 Five further private sessions verified live receipt controls, the native
 helper without graph reactivation on PipeWire 1.6.2 and 1.6.12, and late
