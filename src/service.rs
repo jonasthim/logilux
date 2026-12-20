@@ -2832,7 +2832,9 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                if !crate::devices::firmware::supported(&device) {
+                if !crate::devices::firmware::supported(&device)
+                    && !crate::devices::wheel::firmware_candidate(&device)
+                {
                     return Err(Error::Unavailable(
                         "Firmware versions are unavailable for this connection".into(),
                     ));
@@ -6460,6 +6462,100 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             fs::read_to_string(wheel.join("wheel_led_slot")).unwrap(),
             "1\n"
         );
+    }
+
+    #[test]
+    fn wheel_firmware_versions_use_the_bound_driver_and_selected_wheel() {
+        use crate::devices::{firmware::Component, wheel::tests::interface};
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let rs50 = interface(&sysfs, "hidraw1", "3-1", "C276", "logitech-dd");
+        let pro = interface(&sysfs, "hidraw2", "3-2", "C272", "logitech-dd");
+        for (wheel, product, versions) in [
+            (
+                &rs50,
+                "RS50 Base for PlayStation/PC",
+                "base: U1 65.03.B0038\nmotor: SC 02.01.B0042\n",
+            ),
+            (
+                &pro,
+                "Logitech PRO Racing Wheel",
+                "base: U2 10.02.B0009\nmotor: ?\n",
+            ),
+        ] {
+            fs::write(wheel.parent().unwrap().join("product"), product).unwrap();
+            fs::write(wheel.join("wheel_range"), "540\n").unwrap();
+            fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
+            fs::write(wheel.join("wheel_profile"), "0\n").unwrap();
+            fs::write(wheel.join("wheel_firmware"), versions).unwrap();
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let devices = crate::devices::discover(&sysfs);
+        let rs50_id = &devices
+            .iter()
+            .find(|device| device.usb_id == "046d:c276")
+            .unwrap()
+            .id;
+        let pro_id = &devices
+            .iter()
+            .find(|device| device.usb_id == "046d:c272")
+            .unwrap()
+            .id;
+        let snapshot = service.snapshot().unwrap();
+        assert!(snapshot.wheels[rs50_id].firmware_access.is_some());
+        assert!(snapshot.wheels[pro_id].firmware_access.is_some());
+        let request = |id: &str| Request::FirmwareVersions {
+            device_id: id.into(),
+            connection_epoch: 1,
+        };
+        let Response::FirmwareVersions {
+            device_id,
+            versions,
+        } = service.dispatch(request(rs50_id)).unwrap()
+        else {
+            panic!("expected wheel firmware versions");
+        };
+        assert_eq!(&device_id, rs50_id);
+        assert_eq!(versions[0].component, Component::WheelBase);
+        assert_eq!(versions[0].entities[0].version, "U1 65.03.B0038");
+        assert_eq!(versions[1].component, Component::WheelMotor);
+        assert_eq!(versions[1].entities[0].version, "SC 02.01.B0042");
+        let Response::FirmwareVersions {
+            device_id,
+            versions,
+        } = service.dispatch(request(pro_id)).unwrap()
+        else {
+            panic!("expected wheel firmware versions");
+        };
+        assert_eq!(&device_id, pro_id);
+        assert_eq!(versions[0].entities[0].version, "U2 10.02.B0009");
+        assert!(versions[1].entities.is_empty());
+        assert!(versions[1].issue.is_some());
+        fs::write(rs50.join("wheel_firmware"), "base: invalid\n").unwrap();
+        assert!(service.dispatch(request(rs50_id)).is_err());
+        // A second candidate on the same physical wheel must not supply an arbitrary version.
+        let other = interface(&sysfs, "hidraw3", "3-2", "C272", "logitech-dd");
+        // The extra firmware interface does not expose a range. It still
+        // makes the firmware identity ambiguous.
+        assert!(
+            service.snapshot().unwrap().wheels[pro_id]
+                .firmware_access
+                .is_some()
+        );
+        fs::write(
+            other.join("wheel_firmware"),
+            "base: U3 11.02.B0009\nmotor: ?\n",
+        )
+        .unwrap();
+        assert!(
+            service.snapshot().unwrap().wheels[pro_id]
+                .firmware_access
+                .is_none()
+        );
+        assert!(service.dispatch(request(pro_id)).is_err());
     }
 
     #[test]

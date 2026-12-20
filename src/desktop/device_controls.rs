@@ -374,7 +374,13 @@ impl App {
         );
     }
     fn firmware_versions(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        if !crate::devices::firmware::supported(device) {
+        let driver_versions = self
+            .editor
+            .snapshot
+            .wheels
+            .get(&device.id)
+            .is_some_and(|wheel| wheel.firmware_access.is_some());
+        if !crate::devices::firmware::supported(device) && !driver_versions {
             return;
         }
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
@@ -394,6 +400,19 @@ impl App {
             .inner;
         match result {
             Some(Ok(components)) => {
+                use crate::devices::firmware::Component;
+                if components.iter().any(|versions| {
+                    matches!(
+                        versions.component,
+                        Component::WheelBase | Component::WheelMotor
+                    )
+                }) {
+                    ui.label(
+                        RichText::new("Driver versions are cached when the wheel connects.")
+                            .small()
+                            .color(MUTED),
+                    );
+                }
                 for versions in components {
                     ui.label(title(versions.component.label(), 13.));
                     for entity in &versions.entities {
@@ -3704,6 +3723,79 @@ mod tests {
     }
 
     #[test]
+    fn firmware_snapshot_retires_access_proof_without_replacing_device() {
+        use crate::devices::firmware::{Component, Entity, Versions};
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let id = "fixture-wheel".to_owned();
+        let connection = [1, 2, 3, 4, 5, 6];
+        let mut snapshot = crate::protocol::Snapshot::default();
+        snapshot.devices.push(crate::devices::Device {
+            id: id.clone(),
+            model_id: "rs50_base_drive".into(),
+            name: "Fixture wheel".into(),
+            kind: "STEERING_WHEEL".into(),
+            usb_id: "046d:c276".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        snapshot.wheels.insert(id.clone(), serde_json::from_value(serde_json::json!({"range_degrees": 540,"pedal_mode": null,"firmware_access": connection})).unwrap());
+        let receive_snapshot = |app: &mut App, snapshot: &crate::protocol::Snapshot| {
+            events
+                .send(worker::Event::Reply {
+                    request: None,
+                    result: Ok(Response::Snapshot(Box::new(snapshot.clone()))),
+                })
+                .unwrap();
+            app.receive();
+        };
+        receive_snapshot(&mut app, &snapshot);
+        let epoch = app.readings.connection_epoch(&id).unwrap();
+        let receive_versions = |app: &mut App| {
+            events
+                .send(worker::Event::Reply {
+                    request: Some(Request::FirmwareVersions {
+                        device_id: id.clone(),
+                        connection_epoch: epoch,
+                    }),
+                    result: Ok(Response::FirmwareVersions {
+                        device_id: id.clone(),
+                        versions: vec![Versions {
+                            component: Component::WheelBase,
+                            entities: vec![Entity {
+                                name: String::new(),
+                                kind: 0,
+                                version: "U1 65.03.B0038".into(),
+                            }],
+                            issue: None,
+                        }],
+                    }),
+                })
+                .unwrap();
+            app.receive();
+            assert!(matches!(app.firmware.result(&id, epoch), Some(Ok(_))));
+        };
+        receive_versions(&mut app);
+        receive_snapshot(&mut app, &snapshot);
+        assert_eq!(app.readings.connection_epoch(&id), Some(epoch));
+        assert!(matches!(app.firmware.result(&id, epoch), Some(Ok(_))));
+        for access in [Some([1, 2, 3, 4, 5, 7]), None] {
+            snapshot.wheels.get_mut(&id).unwrap().firmware_access = access;
+            receive_snapshot(&mut app, &snapshot);
+            assert_eq!(app.readings.connection_epoch(&id), Some(epoch));
+            assert!(app.firmware.result(&id, epoch).is_none());
+            if access.is_some() {
+                receive_versions(&mut app);
+            }
+        }
+    }
+
+    #[test]
     fn stale_pedal_curve_apply_reports_uncertain_write() {
         use crate::devices::wheel::{PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit};
         let directory = tempfile::tempdir().unwrap();
@@ -3835,6 +3927,7 @@ mod tests {
             lighting_slot: None,
             pedal_curve_access: [None; 3],
             accessory_access: None,
+            firmware_access: None,
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),

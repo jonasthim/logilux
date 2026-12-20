@@ -1215,6 +1215,11 @@ impl App {
                             .iter()
                             .find(|device| &device.id == device_id)
                     {
+                        if previous.and_then(|wheel| wheel.firmware_access)
+                            != settings.firmware_access
+                        {
+                            self.firmware.clear(device_id);
+                        }
                         self.editor
                             .snapshot
                             .wheels
@@ -1588,6 +1593,27 @@ impl App {
                         Response::Snapshot(snapshot) => {
                             self.topology_pending = false;
                             let snapshot = *snapshot;
+                            for id in self
+                                .editor
+                                .snapshot
+                                .wheels
+                                .keys()
+                                .chain(snapshot.wheels.keys())
+                            {
+                                let before = self
+                                    .editor
+                                    .snapshot
+                                    .wheels
+                                    .get(id)
+                                    .and_then(|wheel| wheel.firmware_access);
+                                let after = snapshot
+                                    .wheels
+                                    .get(id)
+                                    .and_then(|wheel| wheel.firmware_access);
+                                if before != after {
+                                    self.firmware.clear(id);
+                                }
+                            }
                             if let Some((target, edited)) = self.audio_volume {
                                 let applied = matches!(
                                     &request,

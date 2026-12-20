@@ -5,8 +5,10 @@ pub use accessory::{
     AccessoryChange, AccessoryControl, AccessoryMode, AccessoryState, HandbrakeCurve, ModeReading,
 };
 pub mod axes;
+mod firmware;
 mod lighting;
 mod pedal_curve;
+pub(crate) use firmware::{firmware_candidate, firmware_versions};
 pub use lighting::{LightingSlot, LightingSlotChange, SlotEdit, SlotName, SlotPattern};
 pub use pedal_curve::{
     Deadzone, PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit, Sensitivity,
@@ -54,6 +56,8 @@ pub struct Settings {
     pub pedal_curve_access: [Option<[u64; 6]>; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accessory_access: Option<[u64; 6]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware_access: Option<[u64; 6]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -788,6 +792,7 @@ pub(crate) fn readbacks(
                     settings.tuning.set(kind, control);
                 }
             }
+            settings.firmware_access = firmware::firmware_access(sysfs, device, connections);
             Some((device.id.clone(), settings))
         })
         .collect()
@@ -1216,6 +1221,7 @@ impl<'a> BoundWheel<'a> {
             lighting_slot,
             pedal_curve_access: self.pedal_curve_access(profile),
             accessory_access: self.accessory_access(),
+            firmware_access: self.firmware_access(),
         })
     }
 }
@@ -1263,7 +1269,20 @@ fn apply_with_progress(
         .iter()
         .find(|device| device.id == device_id)
         .ok_or_else(stale_wheel)?;
-    let mut candidates = observations(sysfs, device, &connections);
+    let mut settings = apply_current_wheel(sysfs, device, &connections, change, deadline, writing)?;
+    settings.firmware_access = firmware::firmware_access(sysfs, device, &connections);
+    Ok(settings)
+}
+
+fn apply_current_wheel(
+    sysfs: &Path,
+    device: &Device,
+    connections: &Connections,
+    change: Adjustment,
+    deadline: Instant,
+    writing: impl FnOnce(),
+) -> Result<Settings> {
+    let mut candidates = observations(sysfs, device, connections);
     let (wheel, before) = candidates.next().ok_or_else(stale_wheel)?;
     if candidates.next().is_some() {
         return Err(Error::Unavailable(

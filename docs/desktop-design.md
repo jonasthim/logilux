@@ -964,14 +964,15 @@ exact saved values, explicit request counts and the separate audio evidence.
 
 ## Installed firmware versions
 
-The Device tab reads installed versions on first visit for StreamCam and
-eligible HID connections. **Refresh versions** queues one retry for the
+The Device tab reads installed versions on first visit for StreamCam,
+eligible HID connections and direct-drive wheels whose Linux driver exposes
+firmware identity. A wheel shows **Wheel base** and **Motor unit** independently, using the driver’s cached versions from its initialization. An unavailable component has an individual message. **Refresh versions** queues one retry for the
 selected connection if an automatic device read is in progress. StreamCam
 reports its camera application version. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
 contact. **Hardware revision · Device code** displays the raw hexadecimal
 value from Device Information when available. A connection change
-invalidates the displayed result.
+invalidates the displayed result. Wheel driver attribute identity changes also retire the displayed version. A second firmware-reporting interface invalidates the displayed version even if that interface has no range control. [Synthetic wheel firmware versions](images/wheel-firmware/wheel-firmware.png).
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
 inventory and upgrade metadata. The button for that device shows
