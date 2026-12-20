@@ -1108,7 +1108,7 @@ impl Service {
                     .filter(|script| script.enabled)
                     .map(|script| (profile.id, script.clone()))
             });
-        let desired = desired.as_ref().map(|(id, script)| (*id, script));
+        let desired = desired.as_ref().map(|(id, script)| (*id, script.as_ref()));
         if !self.profile_script.matches(desired) {
             self.stop_script_macro();
             self.profile_script.replace(desired);
@@ -1198,8 +1198,8 @@ impl Service {
         }
         if (!commands.is_empty()
             || !self.script_queue.is_empty()
-            || self.profile_script.pending_events()
-            || self.profile_script.gaming_keyboard().is_some())
+            || (self.profile_script.gaming_keyboard().is_some()
+                && self.profile_gaming_keys.starting_due()))
             && !self.script_profile_still_current()
         {
             return;
@@ -1209,7 +1209,9 @@ impl Service {
         }
         self.dispatch_script_commands(commands);
         self.poll_profile_gaming_keys();
-        self.profile_script.dispatch_event();
+        if self.profile_script.pending_events() && self.script_profile_still_current() {
+            self.profile_script.dispatch_event();
+        }
     }
 
     fn dispatch_script_commands(&mut self, commands: Vec<crate::profile_script::ScriptOutput>) {
@@ -2490,6 +2492,7 @@ impl Service {
                     }
                 }
                 self.store.set_persistent_profile(id)?;
+                self.script_profile_still_current();
             }
             Request::SelectProfile { id } => {
                 self.store.profile(id)?;
@@ -2498,6 +2501,7 @@ impl Service {
                     self.stop_voice();
                 }
                 self.store.select_profile(id)?;
+                self.script_profile_still_current();
             }
             Request::ImportProfile { json } => {
                 self.store.import_profile(json.as_bytes())?;

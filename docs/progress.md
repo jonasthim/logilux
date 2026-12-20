@@ -8,7 +8,11 @@ through a bounded, single-flight callback exchange. Profile changes and
 service shutdown release routing. A disposable CachyOS kernel guest verified
 four ordered callbacks and the matching evdev key press/release, unchanged
 mask suppression, abrupt daemon exit and same-connection journal recovery,
-and a setter whose reply was lost after the device changed. Keyboard hardware
+and a setter whose reply was lost after the device changed. Both kernels also
+verified callback-timeout release, receiver-slot replacement protection and
+rearming the original keyboard. The X11 and Wayland editor fixtures each
+completed 21 commands and three saves with zero errors. The full workspace
+passed 1,201 tests (71 ignored), as did Clippy. Keyboard hardware
 and receiver acceptance remain open. Profile schema 14 and service protocol
 39 carry the selected keyboard and runtime status.
 [Gaming-key verification](research/2026-12-20-gaming-key-events.md).

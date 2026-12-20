@@ -42,7 +42,7 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub button_mappings: BTreeMap<String, BTreeMap<u16, u16>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<ProfileScript>,
+    pub script: Option<Box<ProfileScript>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProfileScript {

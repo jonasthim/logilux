@@ -44,8 +44,17 @@ receives G1 and M2 press and release transitions in order, and a repeated
 held bitmap emits no extra transition. A key held by the helper was delivered
 through evdev and retired when leaving the profile. The test also terminated
 the private daemon while a key was held and verified recovery on restart,
-then simulated a lost enable reply and verified release and retry. The
-keyboard's last routing command on graceful shutdown was a release.
+then simulated a lost enable reply and verified release and retry. A hardware
+callback that exceeded its deadline retired the held input and released the
+keyboard's routing. The keyboard's last routing command on graceful shutdown
+was a release. In a separate emulated receiver session, a replacement unit
+kept its externally selected routing and the original unit was rearmed only
+when it returned. These checks passed on CachyOS kernels 7.3.9-2 and 6.18.68-1.
+Native X11 and Weston Wayland fixtures each complete 21 commands, selecting and
+clearing the G915, saving the opt-in, then removing the script. Each session
+made exactly three saves and reported no errors. The direct Lua input guest
+also passed at service protocol 39. The full workspace passed 1,201 tests
+(71 ignored), and Clippy passed.
 The fixture runs without attaching host disks, networks or input devices.
 
 ```sh
@@ -55,3 +64,5 @@ python3 tests/macro_uinput_acceptance.py --profile-gaming-keys \
 
 Physical keyboard and receiver acceptance, M-bank selection and LED control,
 mouse callbacks and newer gaming-key transports remain open.
+
+![Synthetic gaming-key script selection](../images/profile-scripting/active-gaming-keys.png)

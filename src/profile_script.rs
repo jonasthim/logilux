@@ -352,12 +352,12 @@ pub fn run_helper() -> Result<()> {
             line.clear();
             match (&mut input).take(1024).read_until(b'\n', &mut line) {
                 Ok(0) => break,
-                Ok(_) if line.last() == Some(&b'\n') => {
-                    if serde_json::from_slice::<GamingKeyEvent>(&line)
-                        .is_ok_and(|event| send_event.try_send(event).is_ok())
-                    {
-                        continue;
-                    }
+                Ok(_)
+                    if line.last() == Some(&b'\n')
+                        && serde_json::from_slice::<GamingKeyEvent>(&line)
+                            .is_ok_and(|event| send_event.try_send(event).is_ok()) =>
+                {
+                    continue;
                 }
                 _ => {}
             }

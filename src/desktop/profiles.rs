@@ -6,6 +6,12 @@ fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
         .keys()
         .chain(profile.button_macros.keys())
         .chain(profile.button_mappings.keys())
+        .chain(
+            profile
+                .script
+                .as_ref()
+                .and_then(|script| script.gaming_keyboard.as_ref()),
+        )
         .map(String::as_str)
         .collect()
 }
@@ -185,17 +191,17 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Profile name").small().color(MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.link(if p.script.is_some() { "Edit Lua script" } else { "Add Lua script" }).clicked() {
-                if p.script.is_none() {
-                    p.script = Some(crate::model::ProfileScript {
-                        source: "function OnEvent(event, arg, family)\n    if event == \"PROFILE_ACTIVATED\" then\n        OutputLogMessage(\"Profile active\\n\")\n    end\nend".into(),
-                        enabled: false,
-                        gaming_keyboard: None,
-                    });
-                    changed = true;
-                }
-                show_script = true;
-            }
+                    if ui.link(if p.script.is_some() { "Edit Lua script" } else { "Add Lua script" }).clicked() {
+                        if p.script.is_none() {
+                            p.script = Some(Box::new(crate::model::ProfileScript {
+                                source: "function OnEvent(event, arg, family)\n    if event == \"PROFILE_ACTIVATED\" then\n        OutputLogMessage(\"Profile active\\n\")\n    end\nend".into(),
+                                enabled: false,
+                                gaming_keyboard: None,
+                            }));
+                            changed = true;
+                        }
+                        show_script = true;
+                    }
                 });
             });
             changed |= ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();

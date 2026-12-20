@@ -52,6 +52,57 @@ def selectable_keyboard():
                 if row['model_id'] == 'g915')
 
 
+def test_receiver(source):
+    with subprocess.Popen(['/usr/bin/profile-gaming-keys-fixture', '--receiver'],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as emulator:
+        daemon = None
+        keyboard_fd = None
+        try:
+            raw = until(find_hidraw, 'emulated LIGHTSPEED receiver')
+            os.chown(raw, USER, USER)
+            os.chmod(raw, 0o600)
+            daemon = start_daemon()
+            parent = next(row for row in request('Snapshot')['Ok']['Snapshot']['devices']
+                          if row['usb_id'] == '046d:c539')
+            scripted = profile(3, 'Receiver gaming keys', source)
+            scripted['script']['enabled'] = True
+            scripted['script']['gaming_keyboard'] = f"{parent['id']}:hidpp:1:00000001000100020003"
+            scripted = save(scripted)
+            assert 'Ok' in request('SelectProfile', {'id': scripted['id']})
+            until(lambda: script_status().get('gaming_keys_active'), 'paired gaming keyboard activation', timeout=8)
+            assert routing(emulator) == (1, 1, 0)
+            assert command(emulator, 'g 1') == 'ok'
+            keyboard = until(lambda: device('Logilux script keyboard'), 'receiver script keyboard')
+            keyboard_fd = os.open(keyboard, os.O_RDONLY | os.O_NONBLOCK)
+            assert read_events(keyboard_fd, 2) == pair(29, True)
+            # The replacement slot reports input while already routed externally.
+            # It must never be treated as the original keyboard or undiverted.
+            assert command(emulator, 'replace') == 'ok'
+            assert command(emulator, 'g 3') == 'ok'
+            until(lambda: not keyboard.exists(), 'slot replacement retired held input', timeout=5)
+            os.close(keyboard_fd)
+            keyboard_fd = None
+            until(lambda: bool(script_status().get('gaming_keys_error')), 'replacement rejection')
+            assert routing(emulator) == (1, 1, 0)
+            assert 'G_PRESSED 2' not in script_status().get('log', '')
+            assert command(emulator, 'original') == 'ok'
+            until(lambda: script_status().get('gaming_keys_active'), 'original paired keyboard rearmed', timeout=8)
+            assert routing(emulator) == (1, 2, 0)
+            assert 'Ok' in request('Shutdown')
+            assert daemon.wait(timeout=5) == 0
+            assert routing(emulator) == (0, 2, 1)
+            print(json.dumps(dict(receiver_slot_replacement_rejected=True, original_slot_rearmed=True,
+                                  replacement_routing_preserved=True)))
+        finally:
+            if keyboard_fd is not None:
+                os.close(keyboard_fd)
+            if daemon is not None and daemon.poll() is None:
+                daemon.kill()
+                daemon.wait(timeout=4)
+            emulator.stdin.close()
+            emulator.wait(timeout=4)
+
+
 def main():
     prepare_uinput()
     source = '''
@@ -165,6 +216,8 @@ end
                 daemon.wait(timeout=4)
             emulator.stdin.close()
             emulator.wait(timeout=4)
+    until(lambda: find_hidraw() is None, 'direct keyboard removed')
+    test_receiver(source)
 
 
 if __name__ == '__main__':

@@ -1440,3 +1440,5 @@ script, or leaves G/M key routing with the keyboard. The saved script status
 shows when the G/M key reader is listening and reports routing failures.
 
 ![Lua editor and active script log with synthetic data](images/profile-scripting/active-lua.png)
+
+![Gaming-key routing and active script status using a synthetic G915](images/profile-scripting/active-gaming-keys.png)

@@ -29,6 +29,12 @@ pub(super) struct ProfileGamingKeys {
     retry_at: Option<Instant>,
 }
 
+impl ProfileGamingKeys {
+    pub(super) fn starting_due(&self) -> bool {
+        self.listener.is_none() && self.retry_at.is_none_or(|retry| Instant::now() >= retry)
+    }
+}
+
 struct Listener {
     device: Device,
     connections: Connections,
