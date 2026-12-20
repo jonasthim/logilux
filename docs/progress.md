@@ -1,3 +1,14 @@
+## Query live mouse-button state in Lua
+
+The interpreter now implements `IsMouseButtonPressed` for buttons 1 through 5.
+State frames reach the helper while an event callback is running and update the
+selected mouse’s physical bitmap independently of primary callback suppression.
+Queries also include the script’s held virtual mouse buttons. Both CachyOS
+kernel guests verified primary press/release and side-button release in a running
+callback, followed by ordered delivery of the queued release event. Direct-input
+and G/M regression guest flows passed. The existing callback deadline and route
+cleanup remain enforced. [Mouse-state verification](research/2026-12-20-mouse-button-events.md#live-button-state-queries).
+
 ## Route selected mouse buttons to profile Lua
 
 The mouse selector and `EnablePrimaryMouseButtonEvents` support physical HID++

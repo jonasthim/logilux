@@ -113,6 +113,16 @@ function OnEvent(event, arg, family)
         EnablePrimaryMouseButtonEvents(false)
     elseif event == 'MOUSE_BUTTON_RELEASED' and arg == 1 then
         ReleaseKey('lctrl')
+    elseif event == 'MOUSE_BUTTON_PRESSED' and arg == 4 then
+        assert(IsMouseButtonPressed(4))
+        assert(not IsMouseButtonPressed(1))
+        OutputLogMessage('poll started\\n')
+        while not IsMouseButtonPressed(1) do Sleep(5) end
+        OutputLogMessage('primary down\\n')
+        while IsMouseButtonPressed(1) do Sleep(5) end
+        OutputLogMessage('primary up\\n')
+        while IsMouseButtonPressed(4) do Sleep(5) end
+        OutputLogMessage('poll finished\\n')
     end
 end
 '''
@@ -166,6 +176,21 @@ end
             assert command(keyboard, 'g 0') == 'ok'
             expected += 'G_PRESSED 1 kb\nG_RELEASED 1 kb\n'
             until(lambda: script_status().get('log') == expected, 'keyboard callbacks alongside mouse')
+            # State updates must reach the running callback without waiting for
+            # its completion or turning on primary-button callbacks.
+            assert command(mouse, 'b 8') == 'ok'
+            expected += 'MOUSE_BUTTON_PRESSED 4 mouse\npoll started\n'
+            until(lambda: script_status().get('log') == expected, 'running mouse-state query')
+            assert command(mouse, 'b 9') == 'ok'
+            expected += 'primary down\n'
+            until(lambda: script_status().get('log') == expected, 'suppressed primary state pressed')
+            assert command(mouse, 'b 8') == 'ok'
+            expected += 'primary up\n'
+            until(lambda: script_status().get('log') == expected, 'suppressed primary state released')
+            assert command(mouse, 'b 0') == 'ok'
+            expected += 'poll finished\nMOUSE_BUTTON_RELEASED 4 mouse\n'
+            until(lambda: script_status().get('log') == expected, 'mouse state loop completed before release callback')
+            assert script_status().get('error') is None
             assert 'Ok' in request('SelectProfile', {'id': plain['id']})
             until(lambda: routing(keyboard) == routing(mouse) == (0, 1, 1), 'both subscriptions restored on switch')
             until(lambda: not output.exists(), 'script-owned output retired')
@@ -196,7 +221,8 @@ end
             assert routing(keyboard) == (0, 4, 4)
             assert routing(mouse) == (0, 5, 5)
             print(json.dumps(dict(build=BUILD, protocol=PROTOCOL, kernel=os.uname().release,
-                                  callback_edges=10, primary_default_suppressed=True, primary_release_preserved=True,
+                                  callback_edges=12, primary_default_suppressed=True, primary_release_preserved=True,
+                                  live_mouse_state_queries=True, suppressed_primary_state_visible=True,
                                   both_devices_recovered=True, independent_mouse_retry=True,
                                   both_subscriptions_stopped=True)))
         finally:

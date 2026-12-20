@@ -57,3 +57,25 @@ Physical acceptance of wired and receiver mice and verification of button
 numbering on other models remain open.
 
 The shared receiver listener bounds command-lock verification deferral. It retains the original unit’s journal while a replacement occupies its slot and resumes cleanup when the original returns, even if the script was disabled meanwhile.
+
+## Live button-state queries
+
+The G-series Lua API documents `IsMouseButtonPressed` for buttons 1 through 5.
+The interpreter checks the latest HID++ bitmap of the selected mouse (with the
+same left, middle and right numbering as callbacks) and the script’s own held
+virtual mouse buttons. The daemon sends bounded state frames independently of
+single-flight callback frames. The helper's reader updates an atomic mask while
+the interpreter is inside an event handler. It clears that state when the
+transport closes. Primary callback filtering does not affect the state mask.
+The hardware mask begins empty until a report arrives. No extra physical input
+interfaces are opened and the existing callback deadlines remain in force.
+[Lua API](https://douile.com/logitech-toggle-keys/APIDocs.pdf#page=21).
+
+The extended UHID fixture held a side-button callback in flight, then changed
+the primary button twice with primary callbacks disabled. The callback observed
+both state changes and the side-button release before its queued release event
+was delivered. The fixture passed on both CachyOS kernels along with the prior
+G/M and direct-input regression flows. Generated interpreter checks cover
+middle/right numbering, invalid button numbers and the synthetic pressed state.
+Physical mouse acceptance and native remapping semantics on other models remain
+open.
