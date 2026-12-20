@@ -286,7 +286,14 @@ if [[ "$check" == all || "$check" == archlinux:base ]]; then
     test "$upgrade_status" -eq 0
   fi
   runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
+  handoff_dir=$(mktemp -d)
+  chown qa "$handoff_dir"
+  appimage=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)
+  runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 python3 /source/tests/arch_package_appimage_handoff.py \
+    before-remove "$handoff_dir/state" /usr/bin/logilux "$appimage"
   pacman -R --noconfirm logilux-bin
+  runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 python3 /source/tests/arch_package_appimage_handoff.py \
+    after-remove "$handoff_dir/state" /usr/bin/logilux "$appimage"
   test ! -f /usr/bin/logilux
   test ! -f /usr/bin/logilux-audio
   test ! -f /usr/lib/udev/rules.d/60-logilux.rules
