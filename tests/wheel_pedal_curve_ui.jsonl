@@ -1,7 +1,7 @@
 {"action":"route","query":"rs50 drive device"}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":12}
-{"action":"assert_text","contains":["Pedal response","Accelerator","Built-in curve","Apply sensitivity curve","Brake","Cached sensitivity: 50"],"absent":["Clutch"],"timeout_seconds":8}
+{"action":"assert_text","contains":["Pedal response","Accelerator","Built-in curve","Apply sensitivity curve","Brake","Cached sensitivity: 50"],"absent":["Clutch","Reading pedal response"],"timeout_seconds":8}
 {"action":"assert_ops","sequence":["WheelPedalCurve","WheelPedalCurve","WheelPedalCurve"],"counts":{"WheelPedalCurve":4},"pedal_curve_edits":[]}
 {"action":"click_text","text":"50","hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}

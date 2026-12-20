@@ -449,7 +449,7 @@ accounts for the driver’s five-second HID++ reply timeout. If the shared wheel
 worker is still occupied, a dedicated busy reply defers the next automatic axis
 read using 250 ms, 500 ms, one-second and then two-second backoff. An actual
 read failure remains visible and Apply remains explicit. A topology-invalidated
-write produces an uncertainty notice rather than accepting stale data.
+write produces an uncertainty notice rather than accepting stale data. The service delivers read-only curve replies asynchronously, allowing unrelated dispatch while the wheel worker has one read in flight. The desktop tracks automatic curve reads independently from foreground actions, and the per-axis widget scope preserves keyboard focus when rows appear. The worker distinguishes a topology change before a write from a discarded reply after dispatch. Driver discovery may require reconnecting the wheel base with pedals attached.
 
 The driver does not expose curve samples for readback, so the count and cached
 slider match establish the command's reported result. The pedal curves are
@@ -466,6 +466,6 @@ completed 118 commands and 103 requests. Two reviewed X11 and Wayland pedal
 curve fixtures then completed 80 commands and 33 requests, exercising a busy
 axis read, repeated selection of the same generator, individual read-only
 values and a held Apply without an old confirmation. All completed without
-errors, physical writes or retained fixture state.
+errors, physical writes or retained fixture state. After deferring read-only socket replies and separating the foreground request queue, 1,239 workspace tests passed with 71 ignored. Two further X11 and Wayland fixtures completed 80 commands and 33 requests without errors or retained state. The existing synthetic screenshot matched byte for byte. Final Clippy passed with the pedal-specific accessible Apply names.
 
 ![Synthetic pedal response editor](../images/wheel-pedal-curve/wheel-pedal-curve.png)

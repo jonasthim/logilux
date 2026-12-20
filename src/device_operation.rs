@@ -22,6 +22,23 @@ impl Worker {
         budget: Duration,
         operation: impl FnOnce(Instant) -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        let (receiver, deadline) = self.start(thread_name, busy_message, budget, operation)?;
+        match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(result) => {
+                self.reap();
+                result
+            }
+            Err(_) => Err(Error::Unavailable(timeout_message.into())),
+        }
+    }
+
+    pub fn start<T: Send + 'static>(
+        &mut self,
+        thread_name: &str,
+        busy_message: &str,
+        budget: Duration,
+        operation: impl FnOnce(Instant) -> Result<T> + Send + 'static,
+    ) -> Result<(mpsc::Receiver<Result<T>>, Instant)> {
         if self.active() {
             return Err(Error::Unavailable(busy_message.into()));
         }
@@ -35,13 +52,7 @@ impl Worker {
                     let _ = sender.send(operation(deadline));
                 })?,
         );
-        match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(result) => {
-                self.reap();
-                result
-            }
-            Err(_) => Err(Error::Unavailable(timeout_message.into())),
-        }
+        Ok((receiver, deadline))
     }
 
     fn reap(&mut self) {
@@ -54,6 +65,45 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deferred_read_retains_owner_until_the_operation_finishes() {
+        let mut worker = Worker::default();
+        let (release, stalled) = mpsc::channel();
+        let (result, _) = worker
+            .start(
+                "deferred-device-read",
+                "busy",
+                Duration::from_secs(1),
+                move |_| {
+                    stalled.recv().unwrap();
+                    Ok(42)
+                },
+            )
+            .unwrap();
+        assert!(matches!(result.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(worker.active());
+        assert!(
+            worker
+                .start::<i32>(
+                    "second-device-read",
+                    "busy",
+                    Duration::from_secs(1),
+                    |_| panic!("overlapping operation")
+                )
+                .is_err()
+        );
+        release.send(()).unwrap();
+        assert_eq!(
+            result
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .unwrap(),
+            42
+        );
+        worker.reap();
+        assert!(!worker.active());
+    }
 
     #[test]
     fn timeout_retains_one_owner_and_blocks_another_operation() {

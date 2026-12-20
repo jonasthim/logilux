@@ -73,6 +73,7 @@ impl App {
             headset_mic_gain: None,
             wheel_inputs: Default::default(),
             wheel_pedal_curves: Default::default(),
+            wheel_pedal_curve_read_pending: false,
             wheel_profile_draft: None,
             wheel_calibration_confirmation: None,
             wheel_profile_names: Default::default(),
