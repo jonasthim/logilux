@@ -314,6 +314,8 @@ status shows **Bypassed**. Turning off every Blue VO!CE stage and setting
 Character to **Off** also shows **Bypassed** once the saved settings take
 effect. The direct microphone passes through the graph samples at their
 current rate. **Stop microphone** ends either route from the same controls.
+For a direct input, the service waits for the retirement receipt before
+reporting the microphone stopped.
 
 ![Synthetic direct microphone ready for a recording app](images/in-place-microphone/microphone-waiting-for-audio.png)
 

@@ -27,6 +27,12 @@ failure and the new capture release. Start and Stop worked again after
 restoring on KDE and GNOME.
 [Verification](research/2026-12-16-camera-preview-external-minimize.md).
 
+The rebuilt 0.66.0 AppImage preview passed 11 synthetic camera flows on
+X11 and Wayland. Its executable stopped preview 3.04 seconds after an
+external minimize on GNOME Shell 46.0 and 50.1. Both restored windows
+required an explicit Start before capturing again.
+[Packaged preview evidence](research/2026-12-16-camera-preview-external-minimize.md#logilux-0660-packaged-preview).
+
 ## Check the AppImage after actual Arch package removal
 
 Arch release CI now tests the packed AppImage before and after removing its
@@ -161,6 +167,16 @@ backend. The stable Debian package preserved the recorder, regular input
 and saved profile through a 0.61.0 upgrade. The stable executable passed
 physical StreamCam stabilization and brightness checks.
 [Release acceptance](research/2026-12-16-0.62.0-release-acceptance.md).
+
+## Publish and verify the 0.65.0 packages
+
+The stable release passed six package targets and hosted comparisons of all
+nine public files, repeated locally against the tested artifact. Its tag
+points to the built commit, and the product page resolves the four new
+versioned downloads. The public Debian package confirmed that Dilla kept
+its regular microphone and playback routes while the character effects
+changed and after a private WirePlumber restart.
+[0.65.0 release acceptance](research/2026-12-16-0.65.0-release-acceptance.md).
 
 ## Verify the public 0.64.0 packages and regular microphone
 
@@ -341,6 +357,20 @@ paired unit after successful device replies and verify that leaving the
 linked application schedules no fallback write for the displaced unit.
 [Automatic HID++ acceptance](research/2026-12-11-hidpp-profile-apply.md#dpi-and-polling-rate-release-verification).
 
+## Check native package files against the release AppImage
+
+Package checks now extract the checksummed AppImage inside each disposable
+container that needs its files. The validation bundle omits the unpacked build
+directory. Rebundling the hosted 0.65.0 preview kept every release checksum and
+reduced the validation archive by 56 MB before compression and 21 MB with gzip.
+The private extraction initially prevented the Ubuntu test account from
+running the portable device-access check. The package check now grants
+traversal to the reference directories only. The public 0.65.0 image
+then ran the status command as the test user on Ubuntu 22.04 and 24.04.
+Both containers matched the installed executable and DSP byte-for-byte
+against the staged AppImage files.
+[Package verification](releases/README.md#creating-a-release).
+
 ## Check release downloads from the public URLs
 
 The release workflow can retry download verification independently after
@@ -349,6 +379,15 @@ checks the source tag at both ends of the run. The optional AUR publish
 starts after the public checks pass. The verifier compared every public
 0.57.0 download with the original workflow artifact without GitHub credentials.
 [Release download verification](releases/README.md#recover-publication-from-a-verified-build).
+
+## Confirm microphone Stop after delayed WirePlumber retirement
+
+The direct microphone helper waits longer for the original graph's verified
+retirement. The service gives it time to finish and retains its separate
+recovery check. On Arch, delaying the private WirePlumber process for 1.85
+seconds made the previous service report Failed. The development build
+reported Stopped and returned the same recorder and input to dry capture.
+[Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
 
 ## Verify microphone Stop after a lost PipeWire notification
 
@@ -1236,6 +1275,15 @@ installed 0.45.0 package also passed Dilla’s generated microphone test at 48
 and 96 kHz on the original input and output in a fresh private audio session.
 [Direct audio retry verification](research/2026-12-15-microphone-direct-audio-retry.md).
 
+## Retry Ubuntu audio-builder package acquisition
+
+The release package preview failed while Ubuntu's mirror served an index
+whose size differed from the signed metadata. The Ubuntu audio builders
+now use the existing bounded index and package-download retry helper.
+A controlled APT status-100 check verified that each acquisition phase
+retried and final installation ran once.
+[Hosted build failure](https://github.com/jonasthim/logilux/actions/runs/49846689911/job/153594609751).
+
 ## Give each package validation target its own release job
 
 The package workflow archives the exact candidate and compiled test fixtures
@@ -1768,6 +1816,15 @@ clock is checked independently of the configured default. An unforced
 Dilla's private loopback passed all four voices and Off at 96 kHz through
 the original input and playback output.
 [Microphone graph evidence](research/2026-12-13-microphone-graph-recovery.md).
+
+## Probe an explicitly selected receiver from the CLI
+
+`logilux probe RECEIVER_ID` now reaches the existing selected-device read.
+The earlier command parser rejected the ID before contacting the service.
+A private two-receiver fixture verifies that a missing or incomplete ID
+queues no read and that the exact ID probes only the selected receiver.
+A read-only check on a physical PRO X 2 USB receiver reached the headset
+adapter and reported that the wireless headset was offline.
 
 ## Read receiver pairings when the Device page opens
 
@@ -2651,6 +2708,14 @@ three attempts before installation.
 The 0.23.0 preview then failed to resolve Ubuntu's security archive while
 fetching dependencies after a successful index refresh. The validator now
 retries dependency downloads before a single install from the local cache.
+
+## Refresh stale Ubuntu indexes before retrying package downloads
+
+An Ubuntu 24.04 package check kept requesting an unavailable Python build.
+The download retries now refresh the signed APT indexes first. The fixture
+covers successful recovery, a failed refresh, exhaustion of the download
+budget and a single final installation after acquisition succeeds.
+[Hosted failure](https://github.com/jonasthim/logilux/actions/runs/49849511915/job/153621712841).
 
 ## Recover from a late direct surround helper
 

@@ -147,7 +147,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.59.0 download verification](docs/research/2026-12-16-0.59.0-release-acceptance.md)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.65.0 download verification](docs/research/2026-12-16-0.65.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -491,7 +491,9 @@ restart leaves the running microphone session active.
 If the service reports a different input, **Restart microphone** retries
 the originally requested input. You can also choose another input.
 **Stop microphone** removes the effects or virtual source and keeps
-your default input. Reopening the window uses the active input. To switch
+your default input. Direct processing waits for WirePlumber to confirm
+that the effects have been removed from the original input. Reopening
+the window uses the active input. To switch
 to another compatible microphone, select it and choose Restart. Logilux can
 finish switching direct inputs after it stops a helper that stalls while
 releasing the previous input. If Restart fails after releasing that input,
@@ -960,6 +962,8 @@ logilux macros stop
 logilux stop
 ```
 
+`logilux probe` reads the only supported endpoint when one is present. If
+several endpoints support probing, pass the exact ID from `logilux devices`.
 For a device connected through a receiver, run `logilux probe RECEIVER_ID`
 and use the paired device's returned ID for `logilux onboard-profiles`.
 

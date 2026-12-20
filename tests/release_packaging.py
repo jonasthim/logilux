@@ -501,8 +501,12 @@ sys.exit(int(os.environ['LOGILUX_QA_APT_CODES'].split(',')[attempt]))
                 (refresh, (100, 100, 100), ['update'] * 3),
                 (refresh, (127,), ['update']),
                 (install, (0, 0), ['download', 'install']),
-                (install, (100, 100, 0, 0), ['download'] * 3 + ['install']),
-                (install, (100, 100, 100), ['download'] * 3),
+                (install, (100, 0, 0, 0), ['download', 'update', 'download', 'install']),
+                (install, (100, 100, 0, 0, 0), ['download', 'update', 'update', 'download', 'install']),
+                (install, (100, 0, 100, 0, 0, 0), ['download', 'update', 'download', 'update', 'download', 'install']),
+                (install, (100, 0, 100, 0, 100), ['download', 'update', 'download', 'update', 'download']),
+                (install, (100, 127), ['download', 'update']),
+                (install, (100, 100, 100, 100), ['download', 'update', 'update', 'update']),
                 (install, (127,), ['download']),
                 (install, (0, 100), ['download', 'install']),
             ):
@@ -544,6 +548,9 @@ elif args[0] == 'run':
     assert '--pull=never' in args and args[-2:] == ['bash', '-exs']
     script = sys.stdin.read()
     assert '/source/tests/' in script
+    extracts_reference = any(line.strip() == 'extract_appimage_reference' for line in script.splitlines())
+    assert extracts_reference == (args[-3] != 'ubuntu:26.04'), args
+    assert '/packages/Logilux.AppDir' not in script
     if args[-3] == 'ubuntu:26.04':
         assert '--installed-wireplumber-eq-leases' in script
         assert 'microphone_graph_recovery.py /usr/bin/logilux --expect-dsp-readback' in script

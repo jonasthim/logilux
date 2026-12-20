@@ -44,3 +44,28 @@ from tree `a7d36441`. GNOME 50.1 used the local combined build.
 
 All desktop checks used generated video and private service sockets. The
 external minimize path still needs verification with a physical camera.
+
+## Logilux 0.66.0 packaged preview
+
+The rebuilt pull-request preview passed all six package targets. Its
+artifact, inner archive and all eight packaged files matched the supplied
+checksums. `BUILD_INFO.txt` identifies the GitHub merge commit
+`e0693eef59d8bebbc37fbc325d95f356c7b03586`, whose source tree matches the
+release branch checked by CI. The AppImage SHA-256 is
+`18ac5773bcad470502c37eedf3d4a2ad59443528158363dab740364ef5a50901`.
+[Package preview](https://github.com/jonasthim/logilux/actions/runs/49854068776).
+
+The executable extracted from that AppImage stopped preview 3.04 seconds
+after an external minimize in private GNOME Shell 46.0 and 50.1 Wayland
+sessions. Restoring the window kept the capture stopped. An explicit Start
+opened a second capture on each desktop. Both released the second capture
+on Stop. The fixture reads the compositor's current window placement before
+clicking the preview control because Mutter can place the surface after its
+first size event.
+
+The packed AppImage passed 11 additional private X11 and Weston Wayland
+camera flows, totaling 200 commands. Discard restored the previous
+values after a held write. The tests also exercised uncertain mode replies,
+an unnoticed reconnect, visibility changes, closing while starting preview,
+and a Wayland redraw stall. They used generated video and settings and left
+zero active previews.

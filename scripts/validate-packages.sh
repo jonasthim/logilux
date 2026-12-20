@@ -19,6 +19,24 @@ if [[ $# -gt 1 ]]; then
   baseline_mount=(-v "$baseline:/release-upgrade-baseline:ro")
 fi
 
+extract_appimage_reference() {
+  local images=(/packages/Logilux-*-x86_64.AppImage)
+  if [[ ${#images[@]} != 1 || ! -x ${images[0]} ]]; then
+    printf 'Expected one executable Logilux AppImage in the release directory.\n' >&2
+    return 1
+  fi
+  local reference_dir
+  reference_dir=$(mktemp -d)
+  chmod 0755 "$reference_dir"
+  appimage=${images[0]}
+  (cd "$reference_dir" && "$appimage" --appimage-extract >/dev/null)
+  appdir_reference="$reference_dir/squashfs-root"
+  # The runtime extracts private directories. Let the test user traverse
+  # this root-owned copy without changing the extracted files.
+  find "$appdir_reference" -type d -exec chmod a+x {} +
+  test -x "$appdir_reference/usr/bin/logilux"
+}
+
 run_check() {
   local image=$1 delay
   if ! "$engine" image inspect "$image" </dev/null >/dev/null 2>&1; then
@@ -33,13 +51,17 @@ run_check() {
       "$engine" pull "$image" </dev/null
     fi
   fi
-  "$engine" run --pull=never --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" \
+  {
+    declare -f extract_appimage_reference
+    cat
+  } | "$engine" run --pull=never --rm -i -v "$assets:/packages:ro" -v "$source_root:/source:ro" \
     "${baseline_mount[@]}" "$image" bash -exs
 }
 
 for image in ubuntu:22.04 ubuntu:24.04; do
   [[ "$check" == all || "$check" == "$image" ]] || continue
   run_check "$image" <<'LOGILUX_UBUNTU_QA'
+    extract_appimage_reference
     export DEBIAN_FRONTEND=noninteractive
     # Ubuntu container images exclude docs globally; retain our license notices.
     echo "path-include=/usr/share/doc/logilux/*" > /etc/dpkg/dpkg.cfg.d/zz-logilux-docs
@@ -55,18 +77,17 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     test -f /usr/lib/udev/rules.d/60-logilux.rules
     test -f /usr/lib/modules-load.d/logilux.conf
     cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
-    cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+    cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so "$appdir_reference/usr/lib/ladspa/liblogilux_pipewire_dsp.so"
     install_ubuntu_packages python3-xlib imagemagick tesseract-ocr tesseract-ocr-eng libxtst6 xvfb libgl1-mesa-dri
     python3 /source/tests/device_access_policy.py
     useradd -m qa
     runuser -u qa -- python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).ladspa_descriptor' /usr/lib/ladspa/liblogilux_pipewire_dsp.so
     python3 -c "import ctypes; ctypes.CDLL(\"libxkbcommon-x11.so.0\")"
     runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-ui-native python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
-    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit) LOGILUX_UI_OUT=/tmp/logilux-ui-appimage python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
-    appimage=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-ui-appimage python3 /source/tests/native_ui.py < /source/tests/release_ui.jsonl
     audio_home=$(runuser -u qa -- mktemp -d)
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup install | python3 -c 'import json, sys; data = json.load(sys.stdin); assert data["installed"] and data["setup"] == "current"'
-    cmp "$audio_home/.local/share/logilux/audio/current/ladspa/liblogilux_pipewire_dsp.so" /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+    cmp "$audio_home/.local/share/logilux/audio/current/ladspa/liblogilux_pipewire_dsp.so" "$appdir_reference/usr/lib/ladspa/liblogilux_pipewire_dsp.so"
     policy="$audio_home/.local/share/logilux/audio/current/share/wireplumber/scripts/logilux/eq-leases.lua"
     runuser -u qa -- sh -c 'printf "%s\n" "-- stale policy fixture" > "$1"' sh "$policy"
     runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 HOME="$audio_home" XDG_CONFIG_HOME="$audio_home/config" "$appimage" audio-setup status | python3 -c 'import json, sys; data = json.load(sys.stdin); assert data["installed"] and data["setup"] == "needs_update"'
@@ -82,9 +103,9 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     chmod 755 /usr/bin/pkexec
     runuser -u qa -- env LOGILUX_DEVICE_POLICY_READY=1 python3 /source/tests/device_access_ui.py > /tmp/device-access-repair-commands.jsonl
     runuser -u qa -- env LOGILUX_UI_BINARY=/usr/bin/logilux LOGILUX_UI_OUT=/tmp/logilux-access-repair python3 /source/tests/native_ui.py < /tmp/device-access-repair-commands.jsonl
-    runuser -u qa -- python3 /source/tests/appimage_lifetime.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)"
+    runuser -u qa -- python3 /source/tests/appimage_lifetime.py "$appimage"
     runuser -u qa -- python3 /source/tests/appimage_runtime.py \
-      "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" \
+      "$appimage" \
       --out /tmp/logilux-runtime-acceptance --fixture-image /source/target/appimage-runtime-fixtures/fixture.AppImage
     test -f /usr/share/doc/logilux/Inter-OFL.txt
     test -f /usr/lib/systemd/user/logilux.service
@@ -103,8 +124,8 @@ for image in ubuntu:22.04 ubuntu:24.04; do
     printf "#!/bin/sh\n# LOGILUX_INERT_AUTH_CANCELLATION\nexit 126\n" > /usr/bin/pkexec
     chmod 755 /usr/bin/pkexec
     runuser -u qa -- python3 /source/tests/device_access_ui.py > /tmp/device-access-commands.jsonl
-    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY=$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit) LOGILUX_UI_OUT=/tmp/logilux-setup-cancel python3 /source/tests/native_ui.py < /tmp/device-access-commands.jsonl
-    python3 /source/tests/device_access_portable.py /packages/Logilux.AppDir/usr/bin/logilux
+    runuser -u qa -- env APPIMAGE_EXTRACT_AND_RUN=1 LOGILUX_UI_BINARY="$appimage" LOGILUX_UI_OUT=/tmp/logilux-setup-cancel python3 /source/tests/native_ui.py < /tmp/device-access-commands.jsonl
+    python3 /source/tests/device_access_portable.py "$appdir_reference/usr/bin/logilux"
 LOGILUX_UBUNTU_QA
 done
 if [[ "$check" == all || "$check" == ubuntu:26.04 ]]; then
@@ -136,6 +157,7 @@ LOGILUX_UBUNTU_MICROPHONE_QA
 fi
 if [[ "$check" == all || "$check" == fedora:latest ]]; then
   run_check fedora:latest <<'LOGILUX_FEDORA_QA'
+  extract_appimage_reference
   # The minimal Fedora image excludes %doc by default; exercise our full payload.
   dnf --setopt=tsflags= install -y /packages/*.rpm
   logilux --help
@@ -147,7 +169,7 @@ if [[ "$check" == all || "$check" == fedora:latest ]]; then
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
   cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
-  cmp /usr/lib64/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+  cmp /usr/lib64/ladspa/liblogilux_pipewire_dsp.so "$appdir_reference/usr/lib/ladspa/liblogilux_pipewire_dsp.so"
   dnf install -y python3-xlib ImageMagick tesseract tesseract-langpack-eng libXtst xorg-x11-server-Xvfb mesa-dri-drivers
   python3 /source/tests/device_access_policy.py
   useradd -m qa
@@ -169,6 +191,7 @@ LOGILUX_FEDORA_QA
 fi
 if [[ "$check" == all || "$check" == archlinux:base ]]; then
   run_check archlinux:base <<'LOGILUX_ARCH_QA'
+  extract_appimage_reference
   pacman -Syu --noconfirm --needed base-devel
   useradd -m builder
   mkdir /work
@@ -190,7 +213,7 @@ if [[ "$check" == all || "$check" == archlinux:base ]]; then
   test -f /usr/lib/udev/rules.d/60-logilux.rules
   test -f /usr/lib/modules-load.d/logilux.conf
   cmp /usr/share/metainfo/io.github.jonasthim.logilux.appdata.xml /source/packaging/io.github.jonasthim.logilux.appdata.xml
-  cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so /packages/Logilux.AppDir/usr/lib/ladspa/liblogilux_pipewire_dsp.so
+  cmp /usr/lib/ladspa/liblogilux_pipewire_dsp.so "$appdir_reference/usr/lib/ladspa/liblogilux_pipewire_dsp.so"
   cmp /usr/share/wireplumber/wireplumber.conf.d/51-logilux-eq.conf /source/packaging/wireplumber/51-logilux-eq.conf
   cmp /usr/share/wireplumber/scripts/logilux/eq-leases.lua /source/packaging/wireplumber/eq-leases.lua
   pacman -S --noconfirm --needed python-xlib imagemagick tesseract tesseract-data-eng libxtst xorg-server-xvfb mesa \
@@ -247,7 +270,7 @@ if [[ "$check" == all || "$check" == archlinux:base ]]; then
   done
   runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone-graph" \
     --installed-wireplumber-eq-leases --expect-wireplumber-restart -- python3 /source/tests/microphone_graph_recovery.py \
-    /usr/bin/logilux || microphone_status=$?
+    /usr/bin/logilux --delay-stop-retirement || microphone_status=$?
   find "$audio_qa/microphone-graph" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$microphone_status" -eq 0
   previous=/release-upgrade-baseline
@@ -289,11 +312,12 @@ fi
 # container; no setuid fixture is installed on the runner or in release packages.
 if [[ "$check" == all || "$check" == appimage-admin ]]; then
   run_check ubuntu:24.04 <<'LOGILUX_ADMIN_QA'
+  extract_appimage_reference
   export DEBIAN_FRONTEND=noninteractive
   source /source/scripts/ubuntu-qa-packages.sh
   refresh_ubuntu_package_index
   install_ubuntu_packages python3 util-linux libgcc-s1 libx11-6 libxcursor1 libxi6 libxrandr2 libxcb1 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1 libudev1
   useradd -m qa
-  python3 /source/tests/device_access_appimage_admin.py "$(find /packages -maxdepth 1 -name "Logilux-*-x86_64.AppImage" -print -quit)" /packages/Logilux.AppDir /source/target/namespace-adminexec
+  python3 /source/tests/device_access_appimage_admin.py "$appimage" "$appdir_reference" /source/target/namespace-adminexec
 LOGILUX_ADMIN_QA
 fi
