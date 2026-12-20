@@ -1147,6 +1147,7 @@ impl App {
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)
                                             || old.lighting != after.lighting
+                                            || old.lighting_zones != after.lighting_zones
                                             || old.illumination != after.illumination;
                                         let camera_current = self
                                             .editor

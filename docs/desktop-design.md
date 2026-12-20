@@ -107,23 +107,31 @@ physical connection has one Linux account owner for tracked HID++ commands.
 After an account switch, reconnect the receiver or directly connected device
 when Logilux reports that the first account owns the connection.
 
-Lighting lists the effects that the device advertises on every zone and shows
-the zone count next to the heading. A saved effect outside that list stays
-selected with an availability message. Only settings used by the selected
-effect appear in the editor. **Draft preview** uses the colour, brightness
-and period while editing. Breathing changes intensity, Cycle changes the
-accent colour together, and Wave moves colour across the illustration. Off
-leaves the accents dark. The illustration uses schematic lighting accents.
-The generic device illustration previews the effect on its panels.
-The editor uses one saved Cycle setting across zones that advertise either
-supported Cycle variant. Wave is available when every zone advertises its
-supported variant.
-Save the profile and choose **Apply to device** to change the supported
-hardware settings.
+Lighting shows the reported zone count. **Shared settings** applies to all
+zones without an override. Select an individual reported zone and choose
+**Customize zone** to edit it, or **Use shared settings** to remove its
+override. The effect menu uses the capabilities of the selected zone or
+shared zones. A saved unavailable effect stays visible until replaced.
+Only settings used by the selected effect appear in the editor. The schematic
+preview animates the selected effect's colour, brightness and period.
+Breathing varies intensity, Cycle changes hue and Wave moves colour across
+its accents. Off leaves the accents dark. The illustration previews the
+selected effect and does not establish physical LED placement.
+
+Save the profile and choose **Apply to device** to write the saved zone
+settings. The device's reported layout is checked before any RGB write.
+If a location changes, review the stored settings and choose **Remove
+unavailable overrides** to clear those entries. The Overview lighting
+shortcut reports how many zone overrides the profile has saved.
+[Synthetic zone 1 Cycle](images/lighting-zones/zone-1-cycle.png) ·
+[Synthetic zone 2 Breathing](images/lighting-zones/zone-2-breathing.png) ·
+[Zone settings at 940 × 640](images/lighting-zones/zone-2-compact.png) ·
+[Overview with a saved zone override](images/lighting-zones/zone-overview.png).
+
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
 [Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
-[Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png)
+[Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png).
 
 The Litra Lighting page shows white-light power, brightness and color
 temperature after an automatic or explicit device read. Each slider uses the

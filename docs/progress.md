@@ -1,3 +1,19 @@
+## Add individual LIGHTSYNC zone settings
+
+The Lighting editor now saves independent effects, colours, brightness and
+periods for discovered zones, with shared settings for the remainder. The
+profile retains each overridden zone's reported index and location. The
+HID++ adapter validates the entire saved RGB plan before sending a setter,
+uses the advertised per-zone effect slot, verifies readable hardware at the
+end, and retains RAM-only acknowledgement semantics for the other transport.
+The foreground profile controller applies and restores the same saved plan.
+Ten generated desktop flows passed 256 commands on X11 and Wayland,
+including independent effects, changed locations, explicit reversion to
+shared settings and the earlier lighting workflows. Profile
+schema 12 and service protocol 37 carry the zone settings. Physical LED
+acceptance remains open.
+[Zone verification](research/2026-12-20-lighting-zones.md).
+
 ## Extend USB microphone gain and capture mute
 
 The existing Linux mixer adapter now accepts uniquely associated catalogue

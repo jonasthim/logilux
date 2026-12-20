@@ -6,9 +6,10 @@ use super::{
 };
 use crate::{
     error::{Error, Result},
-    model::{DeviceSettings, Lighting, LightingEffect},
+    model::{DeviceSettings, Lighting, LightingEffect, ZoneLighting},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 fn need(bytes: &[u8], length: usize) -> Result<()> {
     if bytes.len() < length {
@@ -141,6 +142,10 @@ impl LightingEffect {
 }
 
 impl LightingZone {
+    pub(crate) fn supports_effect(&self, effect: LightingEffect) -> bool {
+        self.resolve_effect(effect).is_some()
+    }
+
     fn resolve_effect(&self, effect: LightingEffect) -> Option<&ZoneEffect> {
         effect
             .hidpp_ids()
@@ -567,7 +572,7 @@ impl<T: Transport> Hidpp<T> {
     }
     fn lighting_info(
         &mut self,
-        preferred_effect: Option<u16>,
+        preferred_effect: impl Fn(u8) -> Option<u16>,
     ) -> Result<Option<(Feature, LightingState)>> {
         let (id, f) = if let Some(f) = self.feature(0x8071)? {
             (0x8071, f)
@@ -614,7 +619,7 @@ impl<T: Transport> Hidpp<T> {
                 }
                 let id = word(&data, 2)?;
                 effects.push(ZoneEffect { index: effect, id });
-                if preferred_effect == Some(id) {
+                if preferred_effect(index) == Some(id) {
                     break;
                 }
             }
@@ -634,71 +639,102 @@ impl<T: Transport> Hidpp<T> {
         )))
     }
     pub fn lighting(&mut self) -> Result<Option<LightingState>> {
-        Ok(self.lighting_info(None)?.map(|(_, state)| state))
+        Ok(self.lighting_info(|_| None)?.map(|(_, state)| state))
     }
     pub fn set_lighting(&mut self, lighting: &Lighting) -> Result<bool> {
-        self.set_lighting_guarded(lighting, |_| Ok(()))
+        self.set_lighting_zones(lighting, &BTreeMap::new())
+    }
+
+    pub fn set_lighting_zones(
+        &mut self,
+        lighting: &Lighting,
+        zones: &BTreeMap<u8, ZoneLighting>,
+    ) -> Result<bool> {
+        self.set_lighting_guarded(lighting, zones, |_| Ok(()))
     }
 
     pub(crate) fn set_lighting_guarded(
         &mut self,
         lighting: &Lighting,
+        zones: &BTreeMap<u8, ZoneLighting>,
         verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<bool> {
-        self.set_lighting_inner(lighting, verify_connection, false)?
+        self.set_lighting_inner(lighting, zones, verify_connection, false)?
             .ok_or_else(|| unavailable("Zone lighting is not advertised"))
     }
 
     pub(crate) fn set_lighting_if_advertised(
         &mut self,
         lighting: &Lighting,
+        zones: &BTreeMap<u8, ZoneLighting>,
         verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<Option<bool>> {
-        self.set_lighting_inner(lighting, verify_connection, true)
+        self.set_lighting_inner(lighting, zones, verify_connection, true)
     }
 
     fn set_lighting_inner(
         &mut self,
-        lighting: &Lighting,
+        shared: &Lighting,
+        overrides: &BTreeMap<u8, ZoneLighting>,
         mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
         allow_missing: bool,
     ) -> Result<Option<bool>> {
-        let effect = if lighting.brightness == 0 {
-            LightingEffect::Off
-        } else {
-            lighting.effect
+        let effective = |lighting: &Lighting| {
+            if lighting.brightness == 0 {
+                LightingEffect::Off
+            } else {
+                lighting.effect
+            }
         };
-        let preferred = effect.hidpp_ids().first().copied();
-        if preferred.is_none() && !allow_missing {
+        let settings_for = |index: u8| overrides.get(&index).map_or(shared, |zone| &zone.lighting);
+        let preferred = |index| effective(settings_for(index)).hidpp_ids().first().copied();
+        if overrides.is_empty() && preferred(0).is_none() && !allow_missing {
             return Err(unavailable(
                 "This lighting effect has no implemented hardware encoder",
             ));
         }
-        if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
+        if !shared.parameters_valid()
+            || overrides
+                .iter()
+                .any(|(index, zone)| *index >= 16 || !zone.lighting.parameters_valid())
+        {
             return Err(malformed("Invalid lighting parameters"));
         }
         let Some((f, info)) = self.lighting_info(preferred)? else {
-            return if allow_missing {
+            return if allow_missing && overrides.is_empty() {
                 Ok(None)
             } else {
                 Err(unavailable("Zone lighting is not advertised"))
             };
         };
         if info.zones.is_empty() {
-            return if allow_missing {
+            return if allow_missing && overrides.is_empty() {
                 Ok(None)
             } else {
                 Err(unavailable("Device advertises no lighting zones"))
             };
         }
-        if preferred.is_none() {
-            return Err(unavailable(
-                "This lighting effect has no implemented hardware encoder",
-            ));
+        for (index, saved) in overrides {
+            if !info
+                .zones
+                .iter()
+                .any(|zone| zone.index == *index && zone.location == saved.location)
+            {
+                return Err(unavailable(
+                    "Saved lighting zone layout changed. Review the saved zone settings.",
+                ));
+            }
         }
         // Preflight every zone before the first write; an absent effect must not partially apply.
         let mut commands = Vec::new();
         for zone in &info.zones {
+            let lighting = settings_for(zone.index);
+            let effect = effective(lighting);
+            if effect.hidpp_ids().is_empty() {
+                return Err(unavailable(
+                    "This lighting effect has no implemented hardware encoder",
+                ));
+            }
             let selected = zone.resolve_effect(effect).ok_or_else(|| {
                 unavailable("Selected effect is not available on every lighting zone")
             })?;
@@ -1266,7 +1302,7 @@ impl<T: Transport> Hidpp<T> {
                         .map(|_| format!("Report rate {rate} Hz (readback verified)"))
                 }
                 Setting::Lighting => self
-                    .set_lighting_guarded(&settings.lighting, &mut verify)
+                    .set_lighting_guarded(&settings.lighting, &settings.lighting_zones, &mut verify)
                     .map(|verified| {
                         if verified {
                             "Lighting (RAM only, readback verified)"

@@ -59,6 +59,59 @@ fn import_export_preserves_uuid_but_does_not_overwrite_existing() {
     assert_eq!(b.profiles().unwrap().len(), 1);
 }
 #[test]
+fn saved_lighting_zones_roundtrip_and_reject_invalid_settings() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Lighting").unwrap();
+    let mut settings = DeviceSettings::default();
+    let logo = ZoneLighting {
+        location: 2,
+        lighting: Lighting {
+            effect: LightingEffect::Breathing,
+            color: [10, 20, 30],
+            brightness: 45,
+            period_ms: 4100,
+        },
+    };
+    settings.lighting_zones.insert(1, logo.clone());
+    profile.devices.insert("mouse".into(), settings);
+    let saved = store.save_profile(&profile, 0).unwrap();
+    let exported = store.export_profile(saved.id).unwrap();
+    let mut imported = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let roundtrip = imported.import_profile(&exported).unwrap();
+    assert_eq!(
+        roundtrip.devices["mouse"].lighting_zones.get(&1),
+        Some(&logo)
+    );
+    let mut invalid = saved.clone();
+    invalid
+        .devices
+        .get_mut("mouse")
+        .unwrap()
+        .lighting_zones
+        .insert(16, logo.clone());
+    assert!(store.save_profile(&invalid, saved.revision).is_err());
+    let mut invalid = saved.clone();
+    invalid
+        .devices
+        .get_mut("mouse")
+        .unwrap()
+        .lighting_zones
+        .get_mut(&1)
+        .unwrap()
+        .lighting
+        .brightness = 101;
+    assert!(store.save_profile(&invalid, saved.revision).is_err());
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+    let mut old = serde_json::to_value(Profile::new("Older").unwrap()).unwrap();
+    old["schema_version"] = serde_json::json!(PROFILE_SCHEMA - 1);
+    old["devices"]["mouse"] = serde_json::to_value(DeviceSettings::default()).unwrap();
+    let previous = imported
+        .import_profile(&serde_json::to_vec(&old).unwrap())
+        .unwrap();
+    assert!(previous.devices["mouse"].lighting_zones.is_empty());
+}
+
+#[test]
 fn deleting_selected_profile_clears_selection() {
     let mut s = Store::open(std::path::Path::new(":memory:")).unwrap();
     let p = s

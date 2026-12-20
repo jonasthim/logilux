@@ -1,4 +1,4 @@
-use crate::model::{DeviceSettings, Lighting, Profile};
+use crate::model::{DeviceSettings, Lighting, Profile, ZoneLighting};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
@@ -19,7 +19,7 @@ pub(crate) enum Control {
 pub(crate) enum Value {
     Dpi(u16),
     ReportRate(u16),
-    Lighting(Lighting),
+    Lighting(Lighting, BTreeMap<u8, ZoneLighting>),
     WheelRange(u16),
 }
 
@@ -104,7 +104,10 @@ impl Value {
         match control {
             Control::Dpi => Some(Self::Dpi(settings.dpi[settings.active_dpi])),
             Control::ReportRate => Some(Self::ReportRate(settings.report_rate)),
-            Control::Lighting => Some(Self::Lighting(settings.lighting.clone())),
+            Control::Lighting => Some(Self::Lighting(
+                settings.lighting.clone(),
+                settings.lighting_zones.clone(),
+            )),
             Control::WheelRange => settings.wheel_range.map(Self::WheelRange),
         }
     }
@@ -113,7 +116,7 @@ impl Value {
         match self {
             Self::Dpi(_) => "DPI",
             Self::ReportRate(_) => "Report rate",
-            Self::Lighting(_) => "Lighting",
+            Self::Lighting(..) => "Lighting",
             Self::WheelRange(_) => "Steering range",
         }
     }
@@ -326,6 +329,39 @@ mod tests {
         game.devices = fallback.devices.clone();
         game.devices.get_mut("mouse").unwrap().active_dpi = 2;
         (fallback, game)
+    }
+
+    #[test]
+    fn foreground_lighting_overrides_are_restored_even_when_shared_settings_match() {
+        let (fallback, mut game) = profiles();
+        game.devices = fallback.devices.clone();
+        let saved = ZoneLighting {
+            location: 2,
+            lighting: Lighting {
+                effect: crate::model::LightingEffect::Off,
+                ..Lighting::default()
+            },
+        };
+        game.devices
+            .get_mut("mouse")
+            .unwrap()
+            .lighting_zones
+            .insert(0, saved.clone());
+        let now = Instant::now();
+        let mut controller = Controller::default();
+        controller.update(Some(&game), Some(&fallback), now);
+        let active = now + SETTLE;
+        let action = controller.next(active).unwrap();
+        assert!(
+            matches!(&action.value, Value::Lighting(_, zones) if zones.get(&0) == Some(&saved))
+        );
+        controller.record(action, Outcome::Applied, active);
+        controller.update(None, Some(&fallback), active);
+        let action = controller.next(active + SETTLE).unwrap();
+        assert!(
+            action.releasing
+                && matches!(&action.value, Value::Lighting(_, zones) if zones.is_empty())
+        );
     }
 
     #[test]

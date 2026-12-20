@@ -1683,32 +1683,20 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
     ) {
         if d.kind == "ILLUMINATION_LIGHT" {
             self.white_light(ui, d, s, changed);
-            if !self.readings.hidpp.get(&d.id).is_some_and(|state| {
-                state
-                    .lighting
-                    .as_ref()
-                    .is_some_and(|rgb| !rgb.zones.is_empty())
-            }) {
+            if s.lighting_zones.is_empty()
+                && !self.readings.hidpp.get(&d.id).is_some_and(|state| {
+                    state
+                        .lighting
+                        .as_ref()
+                        .is_some_and(|rgb| !rgb.zones.is_empty())
+                })
+            {
                 return;
             }
             ui.add_space(16.);
         }
         let reading = self.readings.hidpp.get(&d.id);
         let zones = reading.and_then(|state| state.lighting.as_ref());
-        let supported = |effect: LightingEffect| {
-            !effect.hidpp_ids().is_empty()
-                && (reading.is_none() || zones.is_some_and(|zones| zones.supports_effect(effect)))
-        };
-        let options: Vec<_> = [
-            LightingEffect::Off,
-            LightingEffect::Static,
-            LightingEffect::Breathing,
-            LightingEffect::Cycle,
-            LightingEffect::Wave,
-        ]
-        .into_iter()
-        .filter(|&effect| supported(effect))
-        .collect();
         ui.horizontal_wrapped(|ui| {
             ui.heading(if d.kind == "ILLUMINATION_LIGHT" {
                 "RGB lighting"
@@ -1731,21 +1719,175 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             ui.label("Read live settings to discover zone lighting support.");
         } else if zones.is_none() {
             ui.label("The device returned no lighting zones.");
-        } else if options.is_empty() {
-            ui.label("No supported effects are shared by all zones.");
         }
+        let zone_key = egui::Id::unique(("selected_lighting_zone", &d.id));
+        let mut selected = ui.data(|data| data.get_temp::<Option<u8>>(zone_key).flatten());
+        if let Some(info) = zones {
+            if selected.is_some_and(|index| !info.zones.iter().any(|zone| zone.index == index)) {
+                selected = None;
+            }
+            let matches_current = |index: &u8, saved: &crate::model::ZoneLighting| {
+                info.zones
+                    .iter()
+                    .any(|zone| zone.index == *index && zone.location == saved.location)
+            };
+            if s.lighting_zones
+                .iter()
+                .any(|(index, saved)| !matches_current(index, saved))
+            {
+                ui.colored_label(
+                    CAUTION,
+                    "Saved zone settings do not match the detected lighting layout.",
+                );
+                if ui.button("Remove unavailable overrides").clicked() {
+                    s.lighting_zones
+                        .retain(|index, saved| matches_current(index, saved));
+                    *changed = true;
+                }
+            }
+            if !info.zones.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Lighting zone");
+                    egui::ComboBox::from_id_salt(("lighting_zone", &d.id))
+                        .width(210.)
+                        .selected_text(
+                            selected
+                                .and_then(|index| {
+                                    info.zones.iter().find(|zone| zone.index == index)
+                                })
+                                .map(zone_label)
+                                .unwrap_or_else(|| "Shared settings".into()),
+                        )
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut selected, None, "Shared settings");
+                            for zone in &info.zones {
+                                ui.selectable_value(
+                                    &mut selected,
+                                    Some(zone.index),
+                                    zone_label(zone),
+                                );
+                            }
+                        });
+                    if let Some(zone) = selected
+                        .and_then(|index| info.zones.iter().find(|zone| zone.index == index))
+                    {
+                        let override_matches = s
+                            .lighting_zones
+                            .get(&zone.index)
+                            .is_some_and(|saved| saved.location == zone.location);
+                        if override_matches {
+                            if ui.button("Use shared settings").clicked() {
+                                s.lighting_zones.remove(&zone.index);
+                                *changed = true;
+                            }
+                        } else if !s.lighting_zones.contains_key(&zone.index) {
+                            if ui.button("Customize zone").clicked() {
+                                s.lighting_zones.insert(
+                                    zone.index,
+                                    crate::model::ZoneLighting {
+                                        location: zone.location,
+                                        lighting: s.lighting.clone(),
+                                    },
+                                );
+                                *changed = true;
+                            }
+                            ui.label("This zone uses shared settings.");
+                        }
+                    } else {
+                        let count = info
+                            .zones
+                            .iter()
+                            .filter(|zone| !s.lighting_zones.contains_key(&zone.index))
+                            .count();
+                        if count == 0 {
+                            ui.label("Every zone has its own settings.");
+                        } else {
+                            ui.label(format!(
+                                "Shared settings apply to {count} of {} zones.",
+                                info.zones.len()
+                            ));
+                        }
+                    }
+                });
+            }
+        } else {
+            selected = None;
+            if !s.lighting_zones.is_empty() {
+                if reading.is_some() {
+                    ui.colored_label(
+                        CAUTION,
+                        "Saved zone settings have no corresponding reported lighting zones.",
+                    );
+                    if ui.button("Remove unavailable overrides").clicked() {
+                        s.lighting_zones.clear();
+                        *changed = true;
+                    }
+                } else {
+                    ui.label("Saved zone overrides will be checked when the device is read.");
+                }
+            }
+        }
+        ui.data_mut(|data| data.insert_temp(zone_key, selected));
+        let selected_zone = zones.and_then(|info| {
+            selected.and_then(|index| info.zones.iter().find(|zone| zone.index == index))
+        });
+        let targets = zones.map(|info| {
+            info.zones
+                .iter()
+                .filter(|zone| {
+                    if let Some(selected) = selected_zone {
+                        selected.index == zone.index
+                    } else {
+                        !s.lighting_zones.contains_key(&zone.index)
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+        let supported = |effect: LightingEffect| {
+            !effect.hidpp_ids().is_empty()
+                && (reading.is_none()
+                    || targets.as_ref().is_some_and(|targets| {
+                        zones.is_some_and(|info| !info.zones.is_empty())
+                            && targets.iter().all(|zone| zone.supports_effect(effect))
+                    }))
+        };
+        let options: Vec<_> = [
+            LightingEffect::Off,
+            LightingEffect::Static,
+            LightingEffect::Breathing,
+            LightingEffect::Cycle,
+            LightingEffect::Wave,
+        ]
+        .into_iter()
+        .filter(|&effect| supported(effect))
+        .collect();
+        if zones.is_some() && options.is_empty() {
+            ui.label("No supported effects are shared by the selected zones.");
+        }
+        let override_settings = selected_zone.and_then(|zone| {
+            s.lighting_zones
+                .get_mut(&zone.index)
+                .filter(|saved| saved.location == zone.location)
+        });
+        let editable = selected_zone.is_none() || override_settings.is_some();
+        let lighting = override_settings.map_or(&mut s.lighting, |saved| &mut saved.lighting);
+
         ui.add_space(16.);
         let width = ui.available_width();
         let preview_height = if width < 720. { 250. } else { 320. };
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.label(label("DRAFT PREVIEW"));
+                ui.label(label(if selected_zone.is_some() {
+                    "SELECTED EFFECT PREVIEW"
+                } else {
+                    "DRAFT PREVIEW"
+                }));
                 artwork::draw_lighting(
                     ui,
                     &d.kind,
                     egui::vec2((width - 264.).max(230.), preview_height),
-                    &s.lighting,
-                    supported(s.lighting.effect),
+                    lighting,
+                    supported(lighting.effect),
                 );
             });
             card().show(ui, |ui| {
@@ -1753,63 +1895,81 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     ui.set_width(200.);
                     ui.spacing_mut().slider_width = 120.;
                     ui.label(label("EFFECT"));
-                    let before = s.lighting.effect;
-                    ui.add_enabled_ui(!options.is_empty(), |ui| {
+                    let before = lighting.effect;
+                    ui.add_enabled_ui(editable && !options.is_empty(), |ui| {
                         egui::ComboBox::from_id_salt("lighting_effect")
-                            .selected_text(format!("{:?}", s.lighting.effect))
+                            .selected_text(format!("{:?}", lighting.effect))
                             .show_ui(ui, |ui| {
                                 for &effect in &options {
                                     ui.selectable_value(
-                                        &mut s.lighting.effect,
+                                        &mut lighting.effect,
                                         effect,
                                         format!("{effect:?}"),
                                     );
                                 }
                             });
                     });
-                    *changed |= before != s.lighting.effect;
-                    let effect = s.lighting.effect;
+                    *changed |= before != lighting.effect;
+                    let effect = lighting.effect;
                     if !supported(effect) {
                         ui.colored_label(CAUTION, "Saved effect unavailable on this device");
                     } else if effect != LightingEffect::Off {
-                        if matches!(effect, LightingEffect::Static | LightingEffect::Breathing) {
-                            ui.label(label("COLOUR"));
-                            *changed |= ui.color_edit_button_srgb(&mut s.lighting.color).changed();
-                        }
-                        ui.label(label("BRIGHTNESS"));
-                        *changed |= widgets::value_slider(
-                            ui,
-                            &mut s.lighting.brightness,
-                            0..=100,
-                            " %",
-                            false,
-                        );
-                        if s.lighting.brightness == 0 && !supported(LightingEffect::Off) {
-                            ui.colored_label(
-                                CAUTION,
-                                "Zero brightness requires Off support in every zone",
-                            );
-                        }
-                        if matches!(
-                            effect,
-                            LightingEffect::Breathing
-                                | LightingEffect::Cycle
-                                | LightingEffect::Wave
-                        ) {
-                            ui.label(label("PERIOD"));
+                        ui.add_enabled_ui(editable, |ui| {
+                            if matches!(effect, LightingEffect::Static | LightingEffect::Breathing)
+                            {
+                                ui.label(label("COLOUR"));
+                                *changed |=
+                                    ui.color_edit_button_srgb(&mut lighting.color).changed();
+                            }
+                            ui.label(label("BRIGHTNESS"));
                             *changed |= widgets::value_slider(
                                 ui,
-                                &mut s.lighting.period_ms,
-                                100..=60000,
-                                " ms",
+                                &mut lighting.brightness,
+                                0..=100,
+                                " %",
                                 false,
                             );
-                        }
+                            if lighting.brightness == 0 && !supported(LightingEffect::Off) {
+                                ui.colored_label(
+                                    CAUTION,
+                                    "Zero brightness requires Off support in every zone",
+                                );
+                            }
+                            if matches!(
+                                effect,
+                                LightingEffect::Breathing
+                                    | LightingEffect::Cycle
+                                    | LightingEffect::Wave
+                            ) {
+                                ui.label(label("PERIOD"));
+                                *changed |= widgets::value_slider(
+                                    ui,
+                                    &mut lighting.period_ms,
+                                    100..=60000,
+                                    " ms",
+                                    false,
+                                );
+                            }
+                        });
                     }
                 });
             });
         });
     }
+}
+
+fn zone_label(zone: &crate::devices::hidpp_controls::LightingZone) -> String {
+    let location = match zone.location {
+        0 => "Unknown location".into(),
+        1 => "Primary".into(),
+        2 => "Logo".into(),
+        3 => "Left side".into(),
+        4 => "Right side".into(),
+        5 => "Combined".into(),
+        6..=11 => format!("Primary {}", zone.location - 5),
+        code => format!("Location {code:#06x}"),
+    };
+    format!("Zone {} · {location}", u16::from(zone.index) + 1)
 }
 
 fn light_slider(

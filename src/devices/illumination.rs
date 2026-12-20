@@ -190,7 +190,9 @@ impl<T: Transport> Hidpp<T> {
         // Devices such as Beam LX also advertise an independent RGB zone feature.
         // Only use the existing RGB adapter when that feature has usable zones.
         verify(self)?;
-        if let Some(confirmed) = self.set_lighting_if_advertised(&saved.lighting, &mut verify)? {
+        if let Some(confirmed) =
+            self.set_lighting_if_advertised(&saved.lighting, &saved.lighting_zones, &mut verify)?
+        {
             verify(self)?;
             report.applied.push(if confirmed {
                 "RGB lighting (readback verified)".into()

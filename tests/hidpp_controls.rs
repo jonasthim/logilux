@@ -5,11 +5,11 @@ use logilux::{
         transport::Transport,
     },
     error::{Error, Result},
-    model::{Lighting, LightingEffect},
+    model::{Lighting, LightingEffect, ZoneLighting},
     protocol::HOST_CONTROL_FORWARD_BUDGET,
 };
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     time::{Duration, Instant},
 };
 // Real adapters run against literal wire transactions; only the hardware IO is substituted.
@@ -370,6 +370,116 @@ fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
         })
         .unwrap()
     );
+}
+
+fn mixed_zone_steps() -> Vec<Step> {
+    let mut steps = lighting_steps();
+    steps[2].3[0] = 2;
+    steps.extend([
+        (6, 1, vec![1], vec![1, 0, 4, 2, 0]),
+        (6, 2, vec![1, 0], vec![1, 0, 0, 1, 0, 0, 0, 0]),
+        (6, 2, vec![1, 1], vec![1, 1, 0, 10, 0, 0, 0, 0]),
+    ]);
+    steps
+}
+
+fn breathing_zone(location: u16) -> ZoneLighting {
+    ZoneLighting {
+        location,
+        lighting: Lighting {
+            effect: LightingEffect::Breathing,
+            color: [1, 2, 3],
+            brightness: 60,
+            period_ms: 3000,
+        },
+    }
+}
+
+#[test]
+fn separate_zone_effects_use_their_own_slots_and_readback() {
+    let mut steps = mixed_zone_steps();
+    steps.extend([
+        (6, 3, vec![0, 1, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0, 0], vec![]),
+        (
+            6,
+            3,
+            vec![1, 1, 1, 2, 3, 0x0b, 0xb8, 0, 60, 0, 0, 0, 0],
+            vec![],
+        ),
+        (6, 14, vec![0], vec![0, 1, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0]),
+        (
+            6,
+            14,
+            vec![1],
+            vec![1, 1, 1, 2, 3, 0x0b, 0xb8, 0, 60, 0, 0, 0],
+        ),
+    ]);
+    let shared = Lighting {
+        color: [40, 80, 120],
+        brightness: 50,
+        ..Lighting::default()
+    };
+    let zones = BTreeMap::from([(1, breathing_zone(4))]);
+    assert!(device(steps).set_lighting_zones(&shared, &zones).unwrap());
+}
+
+#[test]
+fn changed_or_unsupported_zone_layout_rejects_all_lighting_writes() {
+    for (saved, reason) in [
+        (breathing_zone(5), "layout changed"),
+        (
+            ZoneLighting {
+                location: 4,
+                lighting: Lighting {
+                    effect: LightingEffect::Wave,
+                    ..Lighting::default()
+                },
+            },
+            "Selected effect",
+        ),
+    ] {
+        let error = device(mixed_zone_steps())
+            .set_lighting_zones(&Lighting::default(), &BTreeMap::from([(1, saved)]))
+            .unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn rgb_zone_overrides_are_ram_only_and_can_differ_from_shared_effect() {
+    let mut client = device(vec![
+        (0, 0, vec![0x80, 0x71], vec![6, 0, 4]),
+        (6, 0, vec![255, 255, 0], vec![255, 255, 2, 0, 0, 0, 0]),
+        (6, 0, vec![0, 255, 0], vec![0, 255, 0, 2, 1, 0]),
+        (6, 0, vec![0, 0, 0], vec![0, 0, 0, 1, 0, 0, 0, 0]),
+        (6, 0, vec![1, 255, 0], vec![1, 255, 0, 4, 1, 0]),
+        (6, 0, vec![1, 0, 0], vec![1, 0, 0, 0x15, 0, 0, 0, 0]),
+        (6, 1, vec![0, 0, 20, 40, 60, 0, 0, 0, 0, 0, 0, 0, 1], vec![]),
+        (
+            6,
+            1,
+            vec![1, 0, 0, 0xff, 0, 0, 0, 0, 0x12, 0x34, 41, 0, 1],
+            vec![],
+        ),
+    ]);
+    let shared = Lighting {
+        color: [40, 80, 120],
+        brightness: 50,
+        ..Lighting::default()
+    };
+    let zones = BTreeMap::from([(
+        1,
+        ZoneLighting {
+            location: 4,
+            lighting: Lighting {
+                effect: LightingEffect::Cycle,
+                brightness: 41,
+                period_ms: 0x1234,
+                ..Lighting::default()
+            },
+        },
+    )]);
+    assert!(!client.set_lighting_zones(&shared, &zones).unwrap());
 }
 
 #[test]
