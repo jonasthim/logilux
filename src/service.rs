@@ -66,7 +66,7 @@ struct PendingFirmwareCheck {
 }
 
 struct PendingWheelRead {
-    reply: (UnixStream, u64, u32),
+    reply: Option<(UnixStream, u64, u32)>,
     device_id: String,
     result: mpsc::Receiver<Result<crate::devices::wheel::ReadResult>>,
     expires: Instant,
@@ -516,11 +516,11 @@ impl Service {
         self.replies.clear();
         self.firmware_check.take();
         self.pairing.stop();
-        self.restore_profile_cameras();
-        self.restore_profile_devices();
         self.profile_script.replace(None);
         self.stop_script_macro();
         self.stop_profile_script_inputs();
+        self.restore_profile_cameras();
+        self.restore_profile_devices();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
         }
@@ -2067,7 +2067,6 @@ impl Service {
     }
 
     fn restore_profile_devices(&mut self) {
-        self.finish_pending_wheel_read();
         if !self.profile_devices.has_work() {
             return;
         }
@@ -2079,6 +2078,19 @@ impl Service {
             let Some(action) = self.profile_devices.next(now) else {
                 break;
             };
+            // Wait before recording an unavailable outcome. The ordinary
+            // profile retry interval exceeds the shutdown budget.
+            if matches!(action.value, profile_device_settings::Value::WheelRange(_)) {
+                while self.wheel_adjustment.active() && Instant::now() < deadline {
+                    if let Err(error) = self.poll_wheel_read() {
+                        eprintln!("Wheel settings read: {error}");
+                    }
+                    if self.wheel_adjustment.active() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            }
+            let now = Instant::now();
             let result =
                 self.apply_profile_control(&action, deadline.min(now + PROFILE_DEVICE_BUDGET));
             self.profile_devices.record(action, result, Instant::now());
@@ -3784,7 +3796,7 @@ impl Service {
 
     fn poll_wheel_read(&mut self) -> Result<()> {
         use crate::devices::wheel::ReadResult;
-        let Some(pending) = &self.wheel_read else {
+        let Some(pending) = &mut self.wheel_read else {
             return Ok(());
         };
         let result = match pending.result.try_recv() {
@@ -3798,14 +3810,20 @@ impl Service {
                     "The wheel settings read ended early.".into(),
                 ))
             }
-            Err(mpsc::TryRecvError::Empty) if Instant::now() >= pending.expires => {
-                self.wheel_adjustment.abandon_read();
-                Err(Error::Timeout)
+            Err(mpsc::TryRecvError::Empty) => {
+                if Instant::now() >= pending.expires
+                    && let Some((stream, id, version)) = pending.reply.take()
+                {
+                    self.send_reply(stream, id, version, Err(Error::Timeout))?;
+                }
+                // The caller's deadline does not release the driver worker.
+                return Ok(());
             }
-            Err(mpsc::TryRecvError::Empty) => return Ok(()),
         };
         let pending = self.wheel_read.take().expect("pending wheel read");
-        let (stream, id, version) = pending.reply;
+        let Some((stream, id, version)) = pending.reply else {
+            return Ok(());
+        };
         let response = result.map(|reading| match reading {
             ReadResult::Pedal { axis, state } => Response::WheelPedalCurve {
                 device_id: pending.device_id,
@@ -3859,7 +3877,7 @@ impl Service {
         match result {
             Ok((result, expires)) => {
                 self.wheel_read = Some(PendingWheelRead {
-                    reply: (stream, id, version),
+                    reply: Some((stream, id, version)),
                     device_id,
                     result,
                     expires,
@@ -3867,18 +3885,6 @@ impl Service {
                 Ok(())
             }
             Err(error) => self.send_reply(stream, id, version, Err(error)),
-        }
-    }
-
-    fn finish_pending_wheel_read(&mut self) {
-        if let Some(pending) = self.wheel_read.take() {
-            match pending
-                .result
-                .recv_timeout(pending.expires.saturating_duration_since(Instant::now()))
-            {
-                Ok(_) => self.wheel_adjustment.finish_read(),
-                Err(_) => self.wheel_adjustment.abandon_read(),
-            }
         }
     }
 
@@ -6841,8 +6847,27 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert_eq!(brake.sensitivity.unwrap().value, 50);
         assert!(brake.deadzone.is_none());
 
-        // A shutdown while an automatic read owns the wheel must restore the
-        // application profile's fallback once that read has delivered its result.
+        // With no settings to restore, shutdown need not await a driver read.
+        let (release, held) = mpsc::channel();
+        let result = service.wheel_adjustment.hold_test_read(held);
+        service.wheel_read = Some(PendingWheelRead {
+            reply: None,
+            device_id: id.clone(),
+            result,
+            expires: Instant::now() + Duration::from_secs(6),
+        });
+        service.restore_profile_devices();
+        assert!(service.wheel_adjustment.active());
+        release.send(()).unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while service.wheel_read.is_some() && Instant::now() < until {
+            service.poll_wheel_read().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(service.wheel_read.is_none());
+
+        // A timed-out automatic read retains ownership until the driver returns.
+        // Shutdown must still restore the fallback if it returns in time.
         let mut desktop = crate::model::Profile::new("Desktop").unwrap();
         desktop.devices.insert(
             id.clone(),
@@ -6875,22 +6900,27 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             fs::read_to_string(wheel.join("wheel_range")).unwrap(),
             "720\n"
         );
-        let (mut client, stream) = UnixStream::pair().unwrap();
-        serde_json::to_writer(
-            &mut client,
-            &WireRequest {
-                client_version: Some(BUILD_VERSION.into()),
-                deadline_monotonic_ns: None,
-                version: VERSION,
-                id: 3,
-                request: request(PedalAxis::Brake, None),
-            },
-        )
-        .unwrap();
-        client.write_all(b"\n").unwrap();
-        dispatch_preloaded(&mut service, stream);
+        let (client, stream) = UnixStream::pair().unwrap();
+        let (release, held) = mpsc::channel();
+        let result = service.wheel_adjustment.hold_test_read(held);
+        service.wheel_read = Some(PendingWheelRead {
+            reply: Some((stream, 3, VERSION)),
+            device_id: id.clone(),
+            result,
+            expires: Instant::now(),
+        });
+        service.poll_wheel_read().unwrap();
+        assert!(service.wheel_read.as_ref().unwrap().reply.is_none());
         assert!(service.wheel_adjustment.active());
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        assert!(reply.result.is_err());
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            release.send(()).unwrap();
+        });
         service.restore_profile_devices();
+        release.join().unwrap();
         assert!(!service.wheel_adjustment.active());
         assert_eq!(
             fs::read_to_string(wheel.join("wheel_range")).unwrap(),

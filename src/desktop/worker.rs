@@ -1213,6 +1213,11 @@ mod tests {
         }
     }
     fn blocked_device_operation_is_fenced(operation: Request) {
+        let expected_dispatch = match &operation {
+            Request::WheelPedalCurve { change, .. } => Some(change.as_ref().map(|_| true)),
+            Request::WheelAccessory { change, .. } => Some(change.as_ref().map(|_| true)),
+            _ => None,
+        };
         let (tx, rx, wake) = request_channel().unwrap();
         let (monitor, trigger) = UnixDatagram::pair().unwrap();
         monitor.set_nonblocking(true).unwrap();
@@ -1259,10 +1264,11 @@ mod tests {
                 Event::Reply {
                     result: Err(Failure {
                         topology_invalidated: true,
+                        adjustment_dispatched,
                         ..
                     }),
                     ..
-                }
+                } if expected_dispatch.is_none_or(|expected| adjustment_dispatched == expected)
             ),
             "read from an old unit was published or lost its topology marker"
         );
