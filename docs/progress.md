@@ -18,6 +18,8 @@ errors, physical writes or retained fixture state. A subsequent review separated
 
 The later review retains expired read ownership until driver completion, waits within the steering-range restoration budget when necessary, and releases script-owned input before restoring profiles. The desktop backs off topology-invalidated reads and explains when the driver cannot expose pedal curves. The regression fixture holds a read past its client deadline and confirms that a subsequent driver completion permits the range restoration. The revised workspace passed all 1,241 tests (71 ignored), formatting and Clippy.
 
+The controller now restores independent device settings before attempting a steering-range recovery that may wait for a busy wheel worker. The pedal curve write timeout explicitly reports possible changes and names Refresh wheel. A regression test with a wheel ordered before a mouse confirms that the mouse restoration runs first. The revised workspace passed 1,242 tests (71 ignored), formatting and Clippy.
+
 ## Merge the verified wheel and CI improvements for 0.69.0
 
 The native onboard filter, steering centre calibration, combined pedal mode,

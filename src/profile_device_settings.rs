@@ -232,16 +232,21 @@ impl Controller {
             self.target.contains_key(key)
                 || (held.touched && held.confirmed.as_ref() != Some(&held.restore))
         });
-        for (key, held) in &self.held {
-            if !self.target.contains_key(key) && now >= held.retry_at {
-                return Some(Action {
-                    key: key.clone(),
-                    value: held.restore.clone(),
-                    restore: held.restore.clone(),
-                    releasing: true,
-                    ownership: held.ownership,
-                });
-            }
+        // Restore independent controls before a steering-range request
+        // that may have to wait for the wheel's shared driver worker.
+        if let Some((key, held)) = self
+            .held
+            .iter()
+            .filter(|(key, held)| !self.target.contains_key(*key) && now >= held.retry_at)
+            .min_by_key(|(key, _)| key.control == Control::WheelRange)
+        {
+            return Some(Action {
+                key: key.clone(),
+                value: held.restore.clone(),
+                restore: held.restore.clone(),
+                releasing: true,
+                ownership: held.ownership,
+            });
         }
         self.target.iter().find_map(|(key, target)| {
             let due = self.held.get(key).is_none_or(|held| {
@@ -465,6 +470,45 @@ mod tests {
         let action = controller.next(active).unwrap();
         assert!(action.releasing && matches!(action.value, Value::Dpi(800)));
         controller.record(action, Outcome::Applied, active);
+        assert!(!controller.has_work());
+    }
+
+    #[test]
+    fn release_restores_independent_controls_before_waiting_on_steering_range() {
+        let (mut fallback, mut game) = profiles();
+        game.follow_wheel_range = true;
+        fallback.devices.insert(
+            "a-wheel".into(),
+            DeviceSettings {
+                wheel_range: Some(540),
+                ..Default::default()
+            },
+        );
+        game.devices.insert(
+            "a-wheel".into(),
+            DeviceSettings {
+                wheel_range: Some(720),
+                ..Default::default()
+            },
+        );
+        let now = Instant::now();
+        let mut controller = Controller::default();
+        controller.update(Some(&game), Some(&fallback), now);
+        let active = now + SETTLE;
+        let wheel = controller.next(active).unwrap();
+        assert!(matches!(wheel.value, Value::WheelRange(720)));
+        controller.record(wheel, Outcome::Verified(LiveValue::WheelRange(720)), active);
+        let mouse = controller.next(active).unwrap();
+        assert!(matches!(mouse.value, Value::Dpi(1600)));
+        controller.record(mouse, Outcome::Applied, active);
+        controller.release(active);
+        let mouse = controller.next(active).unwrap();
+        assert!(mouse.releasing && matches!(mouse.value, Value::Dpi(800)));
+        controller.record(mouse, Outcome::Applied, active);
+        let wheel = controller.next(active).unwrap();
+        assert!(wheel.releasing && matches!(wheel.value, Value::WheelRange(540)));
+        controller.record(wheel, Outcome::Verified(LiveValue::WheelRange(540)), active);
+        assert!(controller.next(active).is_none());
         assert!(!controller.has_work());
     }
 

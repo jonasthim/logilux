@@ -1945,7 +1945,11 @@ impl AdjustmentWorker {
         self.0.exchange(
             "wheel-pedal-curve",
             "Wait for the previous wheel operation before editing pedal response.",
-            "The pedal curve operation is still pending. Refresh before retrying.",
+            if change.is_some() {
+                "Pedal response may have changed. Wait for the operation to finish, then choose Refresh wheel before retrying."
+            } else {
+                "The pedal response read is still pending. Choose Refresh wheel when it finishes."
+            },
             budget,
             move |worker_deadline| {
                 pedal_curve::pedal_curve(
