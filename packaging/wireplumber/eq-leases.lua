@@ -193,6 +193,8 @@ local function register_effect(client)
   local stereo_microphone = microphone and props["logilux.mic.channels"] == "2"
   if stereo_microphone then
     label = "logilux_stereo_microphone"
+  elseif not microphone then
+    label = "logilux_stereo_equalizer"
   end
   local graph = {
     nodes = Json.Array { Json.Object {
@@ -203,7 +205,7 @@ local function register_effect(client)
       control = controls,
     } },
   }
-  if stereo_microphone then
+  if stereo_microphone or not microphone then
     graph.inputs = Json.Array { name .. ":Left In", name .. ":Right In" }
     graph.outputs = Json.Array { name .. ":Left Out", name .. ":Right Out" }
   end
@@ -291,7 +293,7 @@ node_manager:connect("installed", function ()
     if err then return end
     journal = {}
     if save() then
-      local marker = ImplMetadata("logilux-in-place-eq-v1")
+      local marker = ImplMetadata("logilux-in-place-eq-v2")
       logilux_eq_component[3] = marker
       local microphone = ImplMetadata("logilux-in-place-mic-v1")
       logilux_eq_component[4] = microphone

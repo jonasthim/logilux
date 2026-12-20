@@ -48,6 +48,19 @@ pub const EQ_C_NAMES: [*const c_char; 10] = [
     c"eq_8000".as_ptr(),
     c"eq_16000".as_ptr(),
 ];
+pub const STEREO_EQ_NAMES: [&str; 11] = [
+    "eq_31",
+    "eq_62",
+    "eq_125",
+    "eq_250",
+    "eq_500",
+    "eq_1000",
+    "eq_2000",
+    "eq_4000",
+    "eq_8000",
+    "eq_16000",
+    "presentation",
+];
 
 macro_rules! encode {
     (float, $value:expr) => {

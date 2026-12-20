@@ -10,12 +10,14 @@ mod resources;
 mod route;
 mod server;
 mod spatial;
+mod stereo_presentation;
 pub mod target;
 mod transfer;
 pub(crate) use in_place::StereoCleanup;
 pub(crate) use job::FollowProfile;
 pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, SurroundActivity, recover_orphans};
 pub use spatial::SurroundStream;
+pub use stereo_presentation::StereoPresentationStream;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SurroundOutput {
@@ -33,6 +35,7 @@ pub struct PlaybackMix {
     pub gains: [f32; 10],
     pub levels: crate::model::SurroundLevels,
     pub room: crate::model::SurroundRoom,
+    pub stereo_presentation: crate::model::StereoPresentation,
 }
 
 impl From<[f32; 10]> for PlaybackMix {
@@ -53,6 +56,7 @@ impl PlaybackMix {
         }
     }
 
+    // The multichannel helper receives the active surround controls only.
     pub const FRAME_BYTES: usize = 49;
 
     pub fn encode(self) -> [u8; Self::FRAME_BYTES] {
@@ -78,6 +82,7 @@ impl PlaybackMix {
             levels: crate::model::SurroundLevels(frame[40..48].try_into().unwrap()),
             room: crate::model::SurroundRoom::from_selector(frame[48])
                 .ok_or_else(|| crate::error::Error::Protocol("Invalid surround room".into()))?,
+            stereo_presentation: crate::model::StereoPresentation::Off,
         };
         mix.validate()?;
         Ok(mix)
@@ -90,6 +95,7 @@ pub(crate) struct PlaybackConfig {
     pub layout: crate::model::PlaybackLayout,
     pub levels: crate::model::SurroundLevels,
     pub room: crate::model::SurroundRoom,
+    pub stereo_presentation: crate::model::StereoPresentation,
     pub surround_output: SurroundOutput,
 }
 
@@ -99,6 +105,7 @@ impl PlaybackConfig {
             gains: self.gains,
             levels: self.levels,
             room: self.room,
+            stereo_presentation: self.stereo_presentation,
         }
     }
 }
@@ -116,4 +123,26 @@ pub const EQ_POLICY: &str = concat!("EQ_POLICY ", env!("CARGO_PKG_VERSION"), " 1
 /// Installed binaries and the portable AppDir keep the helper beside the app.
 pub fn audio_helper_path() -> crate::error::Result<std::path::PathBuf> {
     Ok(std::env::current_exe()?.with_file_name("logilux-audio"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{StereoPresentation, SurroundLevels, SurroundRoom};
+
+    #[test]
+    fn multichannel_helper_frame_contains_only_active_surround_controls() {
+        let mix = PlaybackMix {
+            gains: [3.; 10],
+            levels: SurroundLevels([1, 2, 3, 4, 5, 6, 7, 8]),
+            room: SurroundRoom::Sports,
+            stereo_presentation: StereoPresentation::Wide,
+        };
+        let surround_mix = PlaybackMix {
+            stereo_presentation: StereoPresentation::Off,
+            ..mix
+        };
+        assert_eq!(mix.encode(), surround_mix.encode());
+        assert_eq!(PlaybackMix::decode(mix.encode()).unwrap(), surround_mix);
+    }
 }

@@ -49,19 +49,7 @@ impl SurroundStream {
             PlaybackLayout::Surround51 => SURROUND_51,
             PlaybackLayout::Surround71 => SURROUND_71,
         };
-        let mut words = BANK.as_chunks::<4>().0.iter().copied();
-        let taps = std::array::from_fn(|_| {
-            std::array::from_fn(|_| -> Box<[f32]> {
-                let native = std::array::from_fn(|_| {
-                    f32::from_le_bytes(words.next().expect("fixed D2 bank"))
-                });
-                if rate == NATIVE_RATE {
-                    Box::new(native)
-                } else {
-                    resample_impulse(&native, rate)
-                }
-            })
-        });
+        let taps = std::array::from_fn(|position| ear_responses(position, rate));
         let length = taps[0][0].len();
         let lfe_alpha = if rate == NATIVE_RATE {
             0.015_585_24
@@ -160,6 +148,19 @@ impl SurroundStream {
     }
 }
 
+pub(super) fn ear_responses(position: usize, rate: u32) -> [Box<[f32]>; 2] {
+    std::array::from_fn(|ear| {
+        let offset = (position * 2 + ear) * TAPS * 4;
+        let words = BANK[offset..offset + TAPS * 4].as_chunks::<4>().0;
+        let native = std::array::from_fn(|tap| f32::from_le_bytes(words[tap]));
+        if rate == NATIVE_RATE {
+            Box::new(native)
+        } else {
+            resample_impulse(&native, rate)
+        }
+    })
+}
+
 // Resample the impulse once per renderer. The same causal offset on all
 // directions and ears retains the relative arrival times of the D2 bank.
 fn resample_impulse(native: &[f32; TAPS], rate: u32) -> Box<[f32]> {
@@ -193,7 +194,7 @@ fn resample_impulse(native: &[f32; TAPS], rate: u32) -> Box<[f32]> {
         .collect()
 }
 
-fn dot(recent: &[f32], taps: &[f32]) -> f32 {
+pub(super) fn dot(recent: &[f32], taps: &[f32]) -> f32 {
     // Let the compiler specialize the hot path for the native D2 tap count.
     if taps.len() == TAPS {
         dot_lanes(&recent[..TAPS], &taps[..TAPS])

@@ -55,7 +55,11 @@ impl PlaybackTransfer {
             renderer.set_mix(mix.levels, mix.room)?;
         }
         Ok(Self {
-            processor: StereoEqStream::new(mix.gains)?,
+            processor: if surround.is_some() {
+                StereoEqStream::new(mix.gains)?
+            } else {
+                StereoEqStream::with_presentation(mix.gains, mix.stereo_presentation)?
+            },
             surround,
             pending: Vec::new(),
             written: 0,
@@ -65,6 +69,7 @@ impl PlaybackTransfer {
         let mix = mix.into();
         mix.validate()?;
         self.processor.update(mix.gains)?;
+        self.processor.set_presentation(mix.stereo_presentation);
         if let Some(renderer) = &mut self.surround {
             renderer.set_mix(mix.levels, mix.room)?;
         }

@@ -1,7 +1,9 @@
 //! Bounded 48 kHz stereo F32LE adapter with smooth, coalesced EQ updates.
+use super::StereoPresentationStream;
 use crate::{
     dsp::SmoothEqualizer,
     error::{Error, Result},
+    model::StereoPresentation,
 };
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
@@ -9,6 +11,7 @@ const FRAME_BYTES: usize = 8;
 
 pub struct StereoEqStream {
     equalizer: SmoothEqualizer,
+    presentation: Option<StereoPresentationStream>,
     tail: [u8; FRAME_BYTES - 1],
     tail_len: usize,
 }
@@ -17,9 +20,22 @@ impl StereoEqStream {
     pub fn new(gains: [f32; 10]) -> Result<Self> {
         Ok(Self {
             equalizer: SmoothEqualizer::new(48_000., 2, gains)?,
+            presentation: None,
             tail: [0; FRAME_BYTES - 1],
             tail_len: 0,
         })
+    }
+
+    pub(super) fn with_presentation(gains: [f32; 10], mode: StereoPresentation) -> Result<Self> {
+        let mut processor = Self::new(gains)?;
+        processor.presentation = Some(StereoPresentationStream::new(48_000, mode)?);
+        Ok(processor)
+    }
+
+    pub(super) fn set_presentation(&mut self, mode: StereoPresentation) {
+        if let Some(renderer) = &mut self.presentation {
+            renderer.set_presentation(mode);
+        }
     }
 
     pub fn update(&mut self, gains: [f32; 10]) -> Result<()> {
@@ -56,6 +72,11 @@ impl StereoEqStream {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
+        if let Some(renderer) = &mut self.presentation {
+            for frame in samples.as_chunks_mut::<2>().0 {
+                *frame = renderer.render_frame(*frame);
+            }
+        }
         self.equalizer.process_in_place(&mut samples)?;
         self.tail_len = combined.len() - complete;
         self.tail[..self.tail_len].copy_from_slice(&combined[complete..]);

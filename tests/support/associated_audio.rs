@@ -11,9 +11,19 @@ pub struct Platform {
     root: tempfile::TempDir,
     pub sink: String,
     module: String,
+    pipe: Option<PathBuf>,
 }
 impl Platform {
     pub fn new() -> Self {
+        Self::with_sink(None)
+    }
+
+    #[allow(dead_code)]
+    pub fn new_with_pipe_sink(pipe: &Path) -> Self {
+        Self::with_sink(Some(pipe.to_owned()))
+    }
+
+    fn with_sink(pipe: Option<PathBuf>) -> Self {
         assert_eq!(std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref(), Ok("1"));
         let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
         assert!(runtime.starts_with("/tmp/logilux-audio-qa-"));
@@ -38,8 +48,13 @@ impl Platform {
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].id, DEVICE_ID);
         let sink = format!("logilux_qa_associated_{}", uuid::Uuid::new_v4().simple());
-        let module = Self::load_sink(&sink);
-        let platform = Self { root, sink, module };
+        let module = Self::load_sink(&sink, pipe.as_deref());
+        let platform = Self {
+            root,
+            sink,
+            module,
+            pipe,
+        };
         let inventory =
             logilux::audio::sinks_for_devices(platform.sysfs(), &discovered, &connections).unwrap();
         assert_eq!(
@@ -53,7 +68,7 @@ impl Platform {
         );
         platform
     }
-    fn load_sink(sink: &str) -> String {
+    fn load_sink(sink: &str, pipe: Option<&Path>) -> String {
         // Keep the baseline as the automatic output in fallback tests. Direct
         // tests retain the original priorities for explicit stream moves.
         let priority = if std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref() == Ok("1") {
@@ -61,17 +76,26 @@ impl Platform {
         } else {
             -300
         };
-        let result = Command::new("pactl")
-            .args([
-                "load-module",
-                "module-null-sink",
-                &format!("sink_name={sink}"),
-                "channels=2",
-                "channel_map=front-left,front-right",
-                &format!("sink_properties=\"device.api=alsa api.alsa.pcm.card=0 device.bus=usb node.virtual=false priority.session={priority}\""),
-            ])
-            .output()
-            .unwrap();
+        let mut command = Command::new("pactl");
+        command.args([
+            "load-module",
+            if pipe.is_some() {
+                "module-pipe-sink"
+            } else {
+                "module-null-sink"
+            },
+        ]);
+        if let Some(pipe) = pipe {
+            command
+                .arg(format!("file={}", pipe.display()))
+                .args(["format=s16le", "rate=48000"]);
+        }
+        let result = command.args([
+            &format!("sink_name={sink}"),
+            "channels=2",
+            "channel_map=front-left,front-right",
+            &format!("sink_properties=\"device.api=alsa api.alsa.pcm.card=0 device.bus=usb node.virtual=false priority.session={priority}\""),
+        ]).output().unwrap();
         assert!(
             result.status.success(),
             "{}",
@@ -90,7 +114,7 @@ impl Platform {
             "{}",
             String::from_utf8_lossy(&reply.stderr)
         );
-        self.module = Self::load_sink(&self.sink);
+        self.module = Self::load_sink(&self.sink, self.pipe.as_deref());
     }
 
     pub fn sysfs(&self) -> &Path {

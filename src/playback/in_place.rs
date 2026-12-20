@@ -49,7 +49,7 @@ impl StereoCleanup {
                 "verify-eq-detached",
                 &self.endpoint,
                 self.instance,
-                [0.; 10],
+                PlaybackMix::default(),
             ),
             deadline,
             cancel,
@@ -74,11 +74,11 @@ fn command(
     action: &str,
     target: &OutputTarget,
     instance: Uuid,
-    gains: [f32; 10],
+    mix: PlaybackMix,
 ) -> Command {
     let mut command = Command::new(helper);
     command.arg(action).arg(
-        json!({ "sink": target.name, "serial": target.serial, "graph": instance, "gains": gains })
+        json!({ "sink": target.name, "serial": target.serial, "graph": instance, "gains": mix.gains, "stereo_presentation": mix.stereo_presentation })
             .to_string(),
     );
     command
@@ -104,7 +104,7 @@ impl InPlaceRoute {
         }
         let instance = Uuid::new_v4();
         let reply = process::output(
-            command(helper, "probe-eq", &endpoint, instance, config.gains),
+            command(helper, "probe-eq", &endpoint, instance, config.mix()),
             deadline.min(Instant::now() + Duration::from_secs(1)),
             cancel,
         )?;
@@ -124,7 +124,7 @@ impl InPlaceRoute {
             helper: helper.to_owned(),
         });
         let mut child = process::AudioHelper::spawn(
-            command(helper, "start-eq", &endpoint, instance, config.gains),
+            command(helper, "start-eq", &endpoint, instance, config.mix()),
             deadline,
             cancel,
         )?;
@@ -252,13 +252,7 @@ impl InPlaceRoute {
             return self.child.update_surround(mix, deadline, cancel);
         }
         let reply = process::output(
-            command(
-                &self.helper,
-                "set-eq",
-                &self.endpoint,
-                self.instance,
-                mix.gains,
-            ),
+            command(&self.helper, "set-eq", &self.endpoint, self.instance, mix),
             deadline,
             cancel,
         )?;
@@ -323,7 +317,7 @@ impl InPlaceRoute {
         }
     }
 
-    pub(super) fn restore_stereo(&mut self, gains: [f32; 10], cancel: &AtomicBool) -> Result<()> {
+    pub(super) fn restore_stereo(&mut self, mix: PlaybackMix, cancel: &AtomicBool) -> Result<()> {
         const RETRY_INTERVAL: Duration = Duration::from_millis(100);
         let deadline = Instant::now() + Duration::from_secs(4);
         self.pending_stereo = self.stereo_cleanup();
@@ -355,7 +349,8 @@ impl InPlaceRoute {
                 &self.helper,
                 self.endpoint.clone(),
                 PlaybackConfig {
-                    gains,
+                    gains: mix.gains,
+                    stereo_presentation: mix.stereo_presentation,
                     layout: PlaybackLayout::Stereo,
                     ..Default::default()
                 },

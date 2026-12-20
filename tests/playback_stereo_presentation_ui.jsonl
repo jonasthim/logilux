@@ -1,0 +1,38 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"assert_text","contains":["Stereo presentation","Off"]}
+{"action":"click_text","text":"Stereo presentation","offset":[120,0]}
+{"action":"click_text","text":"Super Stereo Front"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Stereo","gains":[0,0,0,0,0,0,0,0,0,0],"stereo_presentation":"Front"}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","revision":2,"layout":"Stereo","stereo_presentation":"Front","output":"qa_output"}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"click_text","text":"Stereo presentation","offset":[120,0]}
+{"action":"click_text","text":"Super Stereo Wide"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback","phase":"Running","revision":2,"stereo_presentation":"Front"}
+{"action":"click_text","text":"Update EQ"}
+{"action":"assert_playback","phase":"Running","revision":3,"stereo_presentation":"Wide","output":"qa_output"}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"capture","path":"stereo-presentation.png"}
+{"action":"click_text","text":"Stereo presentation","offset":[120,0]}
+{"action":"click_text","text":"Traditional"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"click_text","text":"Update EQ"}
+{"action":"assert_playback","phase":"Running","revision":4,"stereo_presentation":"Traditional","output":"qa_output"}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"click_text","text":"Stereo presentation","offset":[120,0]}
+{"action":"click_text","text":"Super Stereo Front","offset":[0,-42]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Stereo","gains":[0,0,0,0,0,0,0,0,0,0],"stereo_presentation":"Off"}
+{"action":"click_text","text":"Update EQ"}
+{"action":"assert_playback","phase":"Running","revision":5,"stereo_presentation":"Off","output":"qa_output"}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"assert_ops","sequence":["SaveProfile","StartPlaybackEq","SaveProfile","UpdatePlaybackEq","SaveProfile","UpdatePlaybackEq","SaveProfile","UpdatePlaybackEq","StopPlaybackEq"],"counts":{"StartPlaybackEq":1,"UpdatePlaybackEq":3,"StopPlaybackEq":1,"ApplyDevice":0}}
+{"action":"quit"}

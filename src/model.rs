@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 17;
+pub const PROFILE_SCHEMA: u32 = 18;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -262,6 +262,33 @@ impl SurroundRoom {
     }
 }
 
+/// Independent presentation for ordinary two-channel playback.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum StereoPresentation {
+    #[default]
+    Off = 0,
+    Front = 1,
+    Wide = 2,
+    Traditional = 3,
+}
+
+impl StereoPresentation {
+    pub fn from_selector(selector: u8) -> Option<Self> {
+        match selector {
+            0 => Some(Self::Off),
+            1 => Some(Self::Front),
+            2 => Some(Self::Wide),
+            3 => Some(Self::Traditional),
+            _ => None,
+        }
+    }
+
+    fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DeviceSettings {
     pub dpi: Vec<u16>,
@@ -280,6 +307,8 @@ pub struct DeviceSettings {
     pub surround_levels: SurroundLevels,
     #[serde(default, skip_serializing_if = "SurroundRoom::is_default")]
     pub surround_room: SurroundRoom,
+    #[serde(default, skip_serializing_if = "StereoPresentation::is_off")]
+    pub stereo_presentation: StereoPresentation,
     #[serde(default)]
     pub onboard_eq: Option<[i8; 5]>,
     #[serde(default)]
@@ -303,6 +332,7 @@ impl Default for DeviceSettings {
             playback_layout: PlaybackLayout::Stereo,
             surround_levels: SurroundLevels::default(),
             surround_room: SurroundRoom::default(),
+            stereo_presentation: StereoPresentation::default(),
             onboard_eq: None,
             camera: BTreeMap::new(),
             wheel_range: None,
