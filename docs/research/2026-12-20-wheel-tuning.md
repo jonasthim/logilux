@@ -517,7 +517,7 @@ Four final accessory and pedal curve workflows completed 164 commands and
 79 requests on X11 and Wayland without errors, physical writes or retained
 fixture state. The accessory fixtures verify automatic mode updates, a quiet
 changed draft, all three adjustment modes, an analog reset and stopping
-accessory polls on leaving the device.
+accessory polls on leaving the device. After review, the value editor is disabled during pending Apply. Updated X11 and Wayland fixtures attempt to enter a second value during a held 55% write and confirm the draft stays at 55%. They completed 98 commands and 48 requests without errors, physical writes or retained fixture state. The integrated workspace passed 1,243 tests (71 ignored), formatting and Clippy.
 
 ![Synthetic sequential shifter settings](../images/wheel-accessory/wheel-accessory-shifter.png)
 ![Synthetic analog handbrake settings](../images/wheel-accessory/wheel-accessory-handbrake.png)

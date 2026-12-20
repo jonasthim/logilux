@@ -8,8 +8,7 @@ attributes. Apply checks the exact mode and returns driver-reported actuation
 or curve count. The workspace passed 1,242 tests (71 ignored), formatting
 and Clippy. Four native accessory and pedal-curve workflows completed 164
 commands and 79 requests without errors, physical writes or retained fixture
-state. Physical motion, both sequential bands and persistent curve content
-remain open. [Accessory evidence](research/2026-12-20-wheel-tuning.md#racing-accessory-mode-and-actuation).
+state. After disabling value edits during pending Apply and integrating the asynchronous pedal-read fixes, the workspace passed 1,243 tests (71 ignored), formatting and Clippy. Two further native accessory workflows completed 98 commands and 48 requests, including a held write that rejects a second edit before the driver reply. Physical motion, both sequential bands and persistent curve content remain open. [Accessory evidence](research/2026-12-20-wheel-tuning.md#racing-accessory-mode-and-actuation).
 
 ## Adjust direct-drive pedal response curves
 
