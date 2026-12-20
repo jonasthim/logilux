@@ -225,6 +225,10 @@ impl Controller {
     }
 
     pub(crate) fn next(&mut self, now: Instant) -> Option<Action> {
+        self.next_available(now, true)
+    }
+
+    pub(crate) fn next_available(&mut self, now: Instant, wheel_ready: bool) -> Option<Action> {
         if self.ready_at.is_some_and(|ready| now < ready) {
             return None;
         }
@@ -237,7 +241,11 @@ impl Controller {
         if let Some((key, held)) = self
             .held
             .iter()
-            .filter(|(key, held)| !self.target.contains_key(*key) && now >= held.retry_at)
+            .filter(|(key, held)| {
+                (wheel_ready || key.control != Control::WheelRange)
+                    && !self.target.contains_key(*key)
+                    && now >= held.retry_at
+            })
             .min_by_key(|(key, _)| key.control == Control::WheelRange)
         {
             return Some(Action {
@@ -249,13 +257,14 @@ impl Controller {
             });
         }
         self.target.iter().find_map(|(key, target)| {
-            let due = self.held.get(key).is_none_or(|held| {
-                !held.relinquished
-                    && now >= held.retry_at
-                    && (held.confirmed.as_ref() != Some(&target.value)
-                        || matches!(key.control, Control::WheelRange | Control::Illumination)
-                            && held.restore != target.restore)
-            });
+            let due = (wheel_ready || key.control != Control::WheelRange)
+                && self.held.get(key).is_none_or(|held| {
+                    !held.relinquished
+                        && now >= held.retry_at
+                        && (held.confirmed.as_ref() != Some(&target.value)
+                            || matches!(key.control, Control::WheelRange | Control::Illumination)
+                                && held.restore != target.restore)
+                });
             due.then(|| Action {
                 key: key.clone(),
                 value: target.value.clone(),
@@ -495,17 +504,19 @@ mod tests {
         let mut controller = Controller::default();
         controller.update(Some(&game), Some(&fallback), now);
         let active = now + SETTLE;
-        let wheel = controller.next(active).unwrap();
-        assert!(matches!(wheel.value, Value::WheelRange(720)));
-        controller.record(wheel, Outcome::Verified(LiveValue::WheelRange(720)), active);
-        let mouse = controller.next(active).unwrap();
+        let mouse = controller.next_available(active, false).unwrap();
         assert!(matches!(mouse.value, Value::Dpi(1600)));
         controller.record(mouse, Outcome::Applied, active);
+        assert!(controller.next_available(active, false).is_none());
+        let wheel = controller.next_available(active, true).unwrap();
+        assert!(matches!(wheel.value, Value::WheelRange(720)));
+        controller.record(wheel, Outcome::Verified(LiveValue::WheelRange(720)), active);
         controller.release(active);
-        let mouse = controller.next(active).unwrap();
+        let mouse = controller.next_available(active, false).unwrap();
         assert!(mouse.releasing && matches!(mouse.value, Value::Dpi(800)));
         controller.record(mouse, Outcome::Applied, active);
-        let wheel = controller.next(active).unwrap();
+        assert!(controller.next_available(active, false).is_none());
+        let wheel = controller.next_available(active, true).unwrap();
         assert!(wheel.releasing && matches!(wheel.value, Value::WheelRange(540)));
         controller.record(wheel, Outcome::Verified(LiveValue::WheelRange(540)), active);
         assert!(controller.next(active).is_none());
