@@ -809,14 +809,24 @@ impl App {
                     .into_iter()
                     .filter(|kind| *kind != TuningKind::BrakeForce)
                 {
-                    if let Some(control) = tuning.get(kind) {
+                    if tuning.onboard_filter.is_some()
+                        && matches!(kind, TuningKind::FilterLevel | TuningKind::FilterAutomatic)
+                    {
+                        self.wheel_tuning_drafts.remove(&kind);
+                    } else if let Some(control) = tuning.get(kind) {
                         self.wheel_tuning_editor(ui, &device.id, kind, control);
                     } else {
                         self.wheel_tuning_drafts.remove(&kind);
                     }
                 }
+                if let Some(filter) = tuning.onboard_filter {
+                    self.wheel_filter_editor(ui, &device.id, filter);
+                } else {
+                    self.wheel_filter_draft = None;
+                }
                 ui.separator();
             } else {
+                self.wheel_filter_draft = None;
                 self.wheel_tuning_drafts
                     .retain(|kind, _| *kind == TuningKind::BrakeForce);
             }
@@ -829,6 +839,7 @@ impl App {
             }
         } else {
             self.wheel_tuning_drafts.clear();
+            self.wheel_filter_draft = None;
         }
         egui::CollapsingHeader::new("Wheel inputs")
             .id_salt(&device.id)
@@ -1288,6 +1299,64 @@ impl App {
             self.send(Request::AdjustWheel {
                 device_id: device_id.into(),
                 change: Adjustment::Tuning(change),
+            });
+        }
+    }
+
+    fn wheel_filter_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        filter: crate::devices::wheel::FilterPair,
+    ) {
+        use crate::devices::wheel::{Adjustment, FilterPairChange};
+        let ready = self.foreground_idle();
+        if self
+            .wheel_filter_draft
+            .as_ref()
+            .is_none_or(|(id, change)| id != device_id || change.expected != filter)
+        {
+            self.wheel_filter_draft = Some((
+                device_id.into(),
+                FilterPairChange {
+                    expected: filter,
+                    level: filter.level,
+                    automatic: filter.automatic,
+                },
+            ));
+        }
+        let change = &mut self.wheel_filter_draft.as_mut().unwrap().1;
+        let automatic = if filter.automatic { "On" } else { "Off" };
+        ui.label(format!(
+            "Force feedback filter · slot {}: {} · Automatic {automatic}",
+            filter.slot, filter.level
+        ));
+        let submit = ui
+            .push_id((device_id, filter), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("New level");
+                    ui.add_enabled(ready, egui::DragValue::new(&mut change.level).range(1..=15));
+                    ui.add_enabled(
+                        ready,
+                        egui::Checkbox::new(&mut change.automatic, "Automatic"),
+                    );
+                    ui.add_enabled(
+                        ready
+                            && (change.level != filter.level
+                                || change.automatic != filter.automatic),
+                        egui::Button::new(format!("Apply filter pair to slot {}", filter.slot)),
+                    )
+                    .clicked()
+                })
+                .inner
+            })
+            .inner;
+        ui.label(RichText::new("Both values are written together in two driver commands. Refresh if an update fails.").small().color(MUTED));
+        if submit {
+            let change = *change;
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::FilterPair(change),
             });
         }
     }

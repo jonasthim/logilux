@@ -32,13 +32,21 @@
 {"action":"assert_text","contains":["slot 3: 35%","Selected slot 3. Driver accepted damping"],"timeout_seconds":5}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":5}
-{"action":"assert_text","contains":["Steering sensitivity: 50%","Read-only driver access","Onboard filter pair editing is unavailable"],"absent":["Apply steering sensitivity","Apply force feedback filter","Apply automatic filter"]}
+{"action":"assert_text","contains":["Steering sensitivity: 50%","Read-only driver access","Apply filter pair to slot 3"],"absent":["Apply steering sensitivity","Apply force feedback filter","Apply automatic filter"]}
 {"action":"click_text","text":"Apply trueforce intensity","offset":[-125,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"45"}
 {"action":"key","keys":["Return"]}
 {"action":"click_text","text":"Apply trueforce intensity","hold_before_release":0.1}
 {"action":"assert_text","contains":["slot 3: 45%"],"timeout_seconds":5}
+{"action":"click_text","text":"New level","offset":[55,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"11"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply filter pair to slot 3","offset":[-128,0],"hold_before_release":0.1}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":5,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply filter pair to slot 3","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: 11","Automatic On","Selected slot 3. Driver accepted filter settings"],"timeout_seconds":5}
 {"action":"capture","path":"wheel-onboard-tuning.png"}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","down":false,"count":4}
@@ -49,5 +57,5 @@
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":4}
 {"action":"assert_text","contains":["Force feedback strength: 60%","Apply steering sensitivity"],"timeout_seconds":5}
-{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":6,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":7,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
 {"action":"quit"}

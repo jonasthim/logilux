@@ -156,11 +156,13 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
    wheel['tuning'].update({kind:{'connection':[1,2,3,4,5,11+i],'value':value,'maximum':maximum} for i,(kind,value,maximum) in enumerate([('damping',20,100),('true_force',30,100),('sensitivity',50,100),('filter_automatic',0,1),('filter_level',7,15)])})
    desktop_tuning=copy.deepcopy(wheel['tuning'])
    onboard_tuning=copy.deepcopy(wheel['tuning'])
+   onboard_filter={'slot':3,'level_connection':onboard_tuning['filter_level']['connection'],'auto_connection':onboard_tuning['filter_automatic']['connection'],'level':7,'automatic':False}
    for kind,control in onboard_tuning.items():
     if kind=='sensitivity':control['connection']=None
     else:
      control['profile_slot']=3
      if kind in ('filter_automatic','filter_level'):control['connection']=None
+   onboard_tuning['onboard_filter']=onboard_filter
  if os.environ.get('QA_MODE')=='wheel_inputs':
   snapshot['wheels'][g29['id']]['pedal_mode']='separate'
   snapshot['wheel_input_fixture']={
@@ -514,6 +516,12 @@ def serve():
       if os.environ.get('QA_MODE')=='wheel_brake_force':
        brake=wheel['tuning']['brake_force'];brake['connection']=None if desktop else [1,2,3,4,5,40]
        brake['profile_slot']=None if desktop else profile['slot']
+     elif kind=='FilterPair':
+      assert os.environ.get('QA_MODE')=='wheel_onboard_tuning'
+      pair=wheel['tuning']['onboard_filter'];assert change['expected']==pair and pair['slot']==wheel['profile']['slot']==3
+      assert change['level']==11 and change['automatic'] is True
+      pair.update(level=change['level'],automatic=change['automatic'])
+      wheel['tuning']['filter_level']['value']=change['level'];wheel['tuning']['filter_automatic']['value']=int(change['automatic'])
      elif kind=='Tuning':
       mode=os.environ.get('QA_MODE');assert mode in ('wheel_tuning','wheel_filter','wheel_brake_force','wheel_onboard_tuning')
       control=wheel['tuning'][change['kind']]

@@ -143,6 +143,7 @@ struct App {
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
     wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
+    wheel_filter_draft: Option<(String, crate::devices::wheel::FilterPairChange)>,
     wheel_tuning_drafts: std::collections::BTreeMap<
         crate::devices::wheel::TuningKind,
         (String, crate::devices::wheel::TuningChange),
@@ -848,6 +849,7 @@ impl App {
                         self.wheel_pedal_draft = None;
                         self.wheel_centering_draft = None;
                         self.wheel_tuning_drafts.clear();
+                        self.wheel_filter_draft = None;
                     }
                     Adjustment::Range(_) => self.wheel_range_draft = None,
                     Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
@@ -855,6 +857,7 @@ impl App {
                     Adjustment::Tuning(change) => {
                         self.wheel_tuning_drafts.remove(&change.kind);
                     }
+                    Adjustment::FilterPair(_) => self.wheel_filter_draft = None,
                 }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
@@ -899,6 +902,10 @@ impl App {
                             Adjustment::CenteringSpring(_) => {
                                 "Driver confirmed centering spring strength".into()
                             }
+                            Adjustment::FilterPair(change) => format!(
+                                "Selected slot {}. Driver accepted filter settings",
+                                change.expected.slot
+                            ),
                             Adjustment::Tuning(change) => {
                                 if let Some(slot) = change.expected_slot {
                                     format!(

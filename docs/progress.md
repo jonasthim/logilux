@@ -1,3 +1,20 @@
+## Edit both native RS50 onboard filter values
+
+The paired editor binds the reported slot and both cached level and automatic
+mode readings. The service explicitly selects the slot, sets automatic mode,
+checks its cached value, then sets the explicit level and verifies the pair.
+The pinned Linux driver exposes two non-atomic commands. A failed operation may
+have applied part of the change and prompts a refresh. Physical acceptance and
+firmware persistence remain open. The full workspace passed 1,215 tests (71 ignored), formatting and Clippy. Both native backends completed 122 commands and 45 requests without errors or physical writes. [Onboard filter evidence](research/2026-12-20-wheel-tuning.md#native-onboard-filter-pair).
+
+The wheel desktop strength, filter and mode-selection changes were merged in
+#428, #429 and #430. The exact #428 package run initially failed the Arch audio
+ratio check, then passed all six package targets on its second attempt without
+changing the audio assertion. The #432 slot-rename native fixture now uses the
+stable field label to open the existing selector after the hosted OCR printed
+`Slot 1-` instead of `Slot 1`. The private X11 and Wayland runs both confirmed
+the exact slot name request.
+
 ## Adjust independent native RS50 onboard wheel settings
 
 The Device page supports native RS50 steering range, force feedback strength,
@@ -6,12 +23,12 @@ the intended slot, applies the absolute setting, and checks the reported driver
 state. Both range and tuning edit widgets are scoped to their observed slot,
 attribute and baseline. Application-linked range control remains desktop-only;
 returning the wheel to desktop mode can recover an application range owner after
-an external mode change. Onboard filter values remain read-only pending a paired
-setter that cannot silently overwrite the cached sibling field. The workspace
+an external mode change. Independent onboard filter writes were withheld until
+the paired editor was implemented. The workspace
 passed 1,215 tests (71 ignored), formatting and Clippy. Eight native fixture
 runs completed 326 commands and 115 service requests without errors, physical
 writes or retained fixture state. Physical acceptance,
-firmware persistence, the filter pair and onboard lighting remain open.
+firmware persistence and onboard lighting remain open.
 [Native onboard tuning verification](research/2026-12-20-wheel-tuning.md#native-onboard-range-and-tuning).
 
 ## Adjust native RS50 onboard brake force

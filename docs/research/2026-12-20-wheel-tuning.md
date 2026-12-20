@@ -203,8 +203,7 @@ the cached mode and value, which can lag an external profile change; the
 current API has no atomic slot-indexed setting write. The UI describes that
 limit and reports selection and driver acceptance. The filter setters carry
 both automatic mode and level in a shared payload, with the other field taken
-from the driver's cache. Both onboard filter values remain visible, and writing
-the pair is pending a combined editor.
+from the driver's cache. The next increment added the [paired editor](#native-onboard-filter-pair).
 
 Range values copied into application-linked profiles and automatic range control
 use desktop mode. Returning to desktop mode remains available even when range
@@ -214,9 +213,9 @@ does not provide a writable desktop control.
 
 Generated sysfs tests cover native and compatibility models, the three independent
 force tuning fields plus range, identical baselines in different slots,
-contradictory mode, desktop-only sensitivity, read-only onboard filter pair,
+contradictory mode, desktop-only sensitivity, withholding independent filter writes,
 and refusing application-range planning in onboard mode. Physical verification,
-firmware persistence, paired filter editing and onboard lighting remain open.
+firmware persistence and onboard lighting remain open.
 The full workspace passed 1,215 tests (71 ignored), formatting and Clippy.
 The onboard tuning, brake force, application-range and desktop tuning
 fixtures completed on X11 and Wayland with 326 commands and 115 requests
@@ -226,3 +225,30 @@ copying disabled and returned to desktop mode. No physical writes or retained
 fixture state.
 
 ![Synthetic onboard tuning editor](../images/wheel-onboard-tuning/wheel-onboard-tuning.png)
+
+## Native onboard filter pair
+
+The pinned driver's `wheel_ffb_filter_auto` setter sends the requested automatic
+mode and the cached level, with its explicit-level flag clear. Its
+`wheel_ffb_filter` setter sends an explicit level and includes the cached
+automatic mode. Both fields belong to the selected native RS50 onboard slot.
+[Driver source](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
+
+The paired editor binds the current reported slot, both writable attribute
+identities, and both cached values. It sends a single adjustment request with
+both intended values. The worker explicitly selects the slot, sets automatic
+mode first, checks the cached automatic value and observed connection, and then
+sets the explicit level. It confirms both cached values and the reported slot.
+The worker has a six-second service budget, bounded by the request deadline.
+An incomplete update produces a refresh prompt. The driver has no atomic
+slot-indexed pair setter, and its asynchronous cache refresh or a concurrent
+hardware-menu slot change can affect what the driver reports. Physical
+verification and firmware persistence remain open. Classic independent desktop
+filter controls and compatibility firmware restrictions remain in place.
+
+Generated sysfs tests check bounds, wrong slot, changed automatic baseline,
+mismatched attribute identity, both target values, compatibility exclusion and desktop
+mode. The native fixture checks that editing the two values sends no request
+until Apply, and that the paired request targets the selected device and slot. The native fixtures on X11 and Wayland completed 122 commands and 45 requests, with no errors, physical writes or retained fixture state.
+
+![Synthetic onboard filter editor](../images/wheel-onboard-tuning/wheel-onboard-tuning.png)

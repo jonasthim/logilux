@@ -200,6 +200,7 @@ pub struct TuningSettings {
     pub filter_automatic: Option<TuningControl>,
     pub filter_level: Option<TuningControl>,
     pub brake_force: Option<TuningControl>,
+    pub onboard_filter: Option<FilterPair>,
 }
 
 impl TuningSettings {
@@ -270,6 +271,37 @@ pub struct TuningChange {
     pub value: u16,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+pub struct FilterPair {
+    pub slot: u8,
+    pub level_connection: [u64; 6],
+    pub auto_connection: [u64; 6],
+    pub level: u16,
+    pub automatic: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct FilterPairChange {
+    pub expected: FilterPair,
+    pub level: u16,
+    pub automatic: bool,
+}
+
+impl FilterPairChange {
+    pub(crate) fn matches_before(self, settings: Settings) -> bool {
+        settings.tuning.onboard_filter == Some(self.expected)
+    }
+
+    pub(crate) fn matches_after(self, settings: Settings) -> bool {
+        settings.tuning.onboard_filter
+            == Some(FilterPair {
+                level: self.level,
+                automatic: self.automatic,
+                ..self.expected
+            })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct WheelProfile {
     pub slot: u8,
@@ -338,6 +370,7 @@ pub enum Adjustment {
     CenteringSpring(CenteringSpringChange),
     Tuning(TuningChange),
     Profile(ProfileChange),
+    FilterPair(FilterPairChange),
 }
 
 impl Adjustment {
@@ -351,6 +384,7 @@ impl Adjustment {
             Self::CenteringSpring(change) => (change.expected_strength, change.strength),
             Self::Tuning(change) => (change.expected_value, change.value),
             Self::Profile(change) => (u16::from(change.expected_slot), u16::from(change.slot)),
+            Self::FilterPair(_) => unreachable!("paired setting has two values"),
         }
     }
 
@@ -361,6 +395,7 @@ impl Adjustment {
             Self::CenteringSpring(change) => change.connection,
             Self::Tuning(change) => change.connection,
             Self::Profile(change) => change.connection,
+            Self::FilterPair(_) => unreachable!("paired setting has two connections"),
         }
     }
 
@@ -396,6 +431,7 @@ impl Adjustment {
                 }
                 (control.connection?, control.value)
             }
+            Self::FilterPair(_) => return None,
             Self::Profile(_) => {
                 let profile = settings.profile?;
                 (profile.connection?, u16::from(profile.slot))
@@ -405,11 +441,17 @@ impl Adjustment {
     }
 
     pub(crate) fn matches_before(self, settings: Settings) -> bool {
-        self.reading(settings) == Some(self.values().0)
+        match self {
+            Self::FilterPair(change) => change.matches_before(settings),
+            _ => self.reading(settings) == Some(self.values().0),
+        }
     }
 
     pub(crate) fn matches_after(self, settings: Settings) -> bool {
-        self.reading(settings) == Some(self.values().1)
+        match self {
+            Self::FilterPair(change) => change.matches_after(settings),
+            _ => self.reading(settings) == Some(self.values().1),
+        }
     }
 }
 
@@ -820,6 +862,32 @@ impl<'a> BoundWheel<'a> {
         })
     }
 
+    fn onboard_filter(&self, profile: WheelProfile, tuning: TuningSettings) -> Option<FilterPair> {
+        if !self.driver.native_rs50 || profile.slot == 0 || profile.connection.is_none() {
+            return None;
+        }
+        let level = tuning.filter_level?;
+        let automatic = tuning.filter_automatic?;
+        let (level_path, _) = self.tuning_attribute(TuningKind::FilterLevel)?;
+        let (auto_path, _) = self.tuning_attribute(TuningKind::FilterAutomatic)?;
+        let level_reader = attribute(&level_path, false).ok()?;
+        let auto_reader = attribute(&auto_path, false).ok()?;
+        if level.profile_slot != Some(profile.slot)
+            || automatic.profile_slot != Some(profile.slot)
+            || decimal(&level_reader) != Some(level.value)
+            || decimal(&auto_reader) != Some(automatic.value)
+        {
+            return None;
+        }
+        Some(FilterPair {
+            slot: profile.slot,
+            level_connection: self.writable_connection(&level_path, &level_reader)?,
+            auto_connection: self.writable_connection(&auto_path, &auto_reader)?,
+            level: level.value,
+            automatic: automatic.value == 1,
+        })
+    }
+
     fn profile(&self) -> Option<WheelProfile> {
         if !self.driver.requires_desktop {
             return None;
@@ -899,6 +967,7 @@ impl<'a> BoundWheel<'a> {
         for kind in TuningKind::ALL {
             tuning.set(kind, self.tuning_control(kind, desktop_allowed, profile));
         }
+        tuning.onboard_filter = profile.and_then(|profile| self.onboard_filter(profile, tuning));
         if self.driver.requires_desktop && self.profile() != profile {
             return None;
         }
@@ -967,6 +1036,9 @@ fn apply_with_progress(
     if !change.matches_before(before) {
         return Err(stale_wheel());
     }
+    if let Adjustment::FilterPair(change) = change {
+        return apply_filter_pair(&wheel, before, change, deadline, writing);
+    }
     let path = match change {
         Adjustment::Range(change) => {
             if !wheel.driver.bounds.contains(&change.degrees) {
@@ -999,6 +1071,7 @@ fn apply_with_progress(
             }
             wheel.observed.path().join(PROFILE_ATTRIBUTE)
         }
+        Adjustment::FilterPair(_) => unreachable!("paired adjustment handled above"),
         Adjustment::Tuning(change) => {
             let (path, maximum) = wheel
                 .tuning_attribute(change.kind)
@@ -1057,6 +1130,94 @@ fn apply_with_progress(
         return Err(Error::Unavailable(
             "The driver returned a different wheel setting. Refresh wheel before retrying.".into(),
         ));
+    }
+    Ok(after)
+}
+
+fn apply_filter_pair(
+    wheel: &BoundWheel<'_>,
+    before: Settings,
+    change: FilterPairChange,
+    deadline: Instant,
+    writing: impl FnOnce(),
+) -> Result<Settings> {
+    if !(1..=15).contains(&change.level) {
+        return Err(Error::Protocol(
+            "Choose a filter level from 1 to 15.".into(),
+        ));
+    }
+    if change.matches_after(before) {
+        return Ok(before);
+    }
+    let expected = change.expected;
+    let profile = before
+        .profile
+        .filter(|profile| profile.slot == expected.slot)
+        .ok_or_else(stale_wheel)?;
+    let (level_path, _) = wheel
+        .tuning_attribute(TuningKind::FilterLevel)
+        .ok_or_else(stale_wheel)?;
+    let (auto_path, _) = wheel
+        .tuning_attribute(TuningKind::FilterAutomatic)
+        .ok_or_else(stale_wheel)?;
+    let mut level_writer = attribute(&level_path, true)?;
+    let mut auto_writer = attribute(&auto_path, true)?;
+    let current = || {
+        wheel.current()
+            && wheel.profile() == Some(profile)
+            && attribute(&level_path, false)
+                .ok()
+                .is_some_and(|file| wheel.connection(&file) == Some(expected.level_connection))
+            && attribute(&auto_path, false)
+                .ok()
+                .is_some_and(|file| wheel.connection(&file) == Some(expected.auto_connection))
+    };
+    // Open both writers and verify the exact baseline before selecting the slot.
+    if wheel.connection(&level_writer) != Some(expected.level_connection)
+        || wheel.connection(&auto_writer) != Some(expected.auto_connection)
+        || wheel.read() != Some(before)
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    let uncertain = || {
+        Error::Unavailable(
+            "The wheel filter update may be partial. Refresh wheel before retrying.".into(),
+        )
+    };
+    writing();
+    wheel.select_onboard_slot(profile, deadline)?;
+    if !current() || Instant::now() >= deadline {
+        return Err(uncertain());
+    }
+    // The automatic setter leaves the explicit-level bit clear. Set it first,
+    // then send the requested explicit level together with the updated auto bit.
+    let auto_value = format!("{}\n", u16::from(change.automatic));
+    if auto_writer
+        .write(auto_value.as_bytes())
+        .map_err(|_| uncertain())?
+        != auto_value.len()
+    {
+        return Err(uncertain());
+    }
+    if !current()
+        || decimal(&attribute(&auto_path, false).map_err(|_| uncertain())?)
+            != Some(u16::from(change.automatic))
+        || Instant::now() >= deadline
+    {
+        return Err(uncertain());
+    }
+    let level_value = format!("{}\n", change.level);
+    if level_writer
+        .write(level_value.as_bytes())
+        .map_err(|_| uncertain())?
+        != level_value.len()
+    {
+        return Err(uncertain());
+    }
+    let after = wheel.read().ok_or_else(uncertain)?;
+    if !change.matches_after(after) {
+        return Err(uncertain());
     }
     Ok(after)
 }
@@ -1600,12 +1761,79 @@ pub(crate) mod tests {
             assert!(control.connection.is_none());
         }
         assert!(current.tuning.sensitivity.unwrap().connection.is_none());
+        let pair = current.tuning.onboard_filter.unwrap();
+        assert_eq!((pair.slot, pair.level, pair.automatic), (3, 7, false));
+        assert!(settings[compat_id].tuning.onboard_filter.is_none());
+        let filter_change = FilterPairChange {
+            expected: pair,
+            level: 11,
+            automatic: true,
+        };
+        let adjust_pair = |change| apply(sysfs, id, Adjustment::FilterPair(change), deadline());
+        assert!(
+            adjust_pair(FilterPairChange {
+                level: 16,
+                ..filter_change
+            })
+            .is_err()
+        );
+        fs::write(native.join("wheel_profile"), "4\n").unwrap();
+        assert!(adjust_pair(filter_change).is_err());
+        fs::write(native.join("wheel_profile"), "3\n").unwrap();
+        fs::write(native.join("wheel_ffb_filter_auto"), "1\n").unwrap();
+        assert!(adjust_pair(filter_change).is_err());
+        fs::write(native.join("wheel_ffb_filter_auto"), "0\n").unwrap();
+        assert!(
+            adjust_pair(FilterPairChange {
+                expected: FilterPair {
+                    auto_connection: [0; 6],
+                    ..pair
+                },
+                ..filter_change
+            })
+            .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_ffb_filter")).unwrap(),
+            "7\n"
+        );
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_ffb_filter_auto")).unwrap(),
+            "0\n"
+        );
+        let updated = adjust_pair(filter_change).unwrap();
+        assert!(filter_change.matches_after(updated));
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_ffb_filter")).unwrap(),
+            "11\n"
+        );
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_ffb_filter_auto")).unwrap(),
+            "1\n"
+        );
+        assert!(!filter_change.matches_before(updated));
+        assert!(adjust_pair(filter_change).is_err());
+        // Both independently exposed controls must remain read-only onboard.
+        assert!(updated.tuning.filter_level.unwrap().connection.is_none());
+        assert!(
+            updated
+                .tuning
+                .filter_automatic
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        assert_eq!(
+            fs::read_to_string(compatibility.join("wheel_ffb_filter")).unwrap(),
+            "7\n"
+        );
         fs::write(native.join("wheel_profile"), "0\n").unwrap();
         // A contradictory slot/mode pair is never an editable desktop state.
         assert!(discover(sysfs).1[id].range_control.is_none());
         fs::write(native.join("wheel_mode"), "desktop\n").unwrap();
         let desktop = discover(sysfs).1[id];
         assert_eq!(desktop.range_control.unwrap().profile_slot, None);
+        assert!(desktop.tuning.onboard_filter.is_none());
         assert!(desktop.tuning.sensitivity.unwrap().connection.is_some());
         assert!(plan_saved_range(sysfs, &devices, &connections, id, 540, None).is_ok());
     }
