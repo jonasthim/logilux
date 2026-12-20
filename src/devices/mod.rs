@@ -8,6 +8,7 @@ pub mod gaming_keys;
 pub mod hidpp;
 pub mod hidpp_controls;
 pub mod illumination;
+pub mod mouse_buttons;
 pub mod onboard;
 pub mod pairing;
 pub mod registry;
