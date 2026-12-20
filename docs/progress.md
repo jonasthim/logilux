@@ -1,3 +1,24 @@
+## Select direct-drive wheel lighting brightness and effects
+
+The Device page exposes global LED brightness for the documented direct-drive
+control and stored effects for recognized RS50 LIGHTSYNC wheels. Desktop mode
+can choose a built-in animation or a custom RGB slot; native RS50 onboard
+profiles have explicit slot-bound brightness and animation changes. The
+custom selector resolves the effect-5 alias, uses the driver slot action for
+Custom 1 and direct effect selection for Custom 2–5, and checks matching driver
+readback. The full workspace passed 1,229 tests (71 ignored), formatting and
+Clippy. Six native lighting, combined-pedal and onboard-tuning workflows
+passed on X11 and Wayland with 290 commands and 172 requests, no errors or
+physical writes, and no retained fixture state. Physical light response and
+persistent firmware acceptance remain open. [Wheel lighting evidence](research/2026-12-20-wheel-tuning.md#wheel-lighting-brightness-and-effects).
+
+## Merge wheel slot naming and onboard adjustments
+
+Pull requests #432, #433 and #434 completed the hosted Rust, native desktop and
+all six package target checks. They merged in that order. The wheel profile
+selector and naming, native RS50 brake force and independent onboard tuning
+are now on main. Physical RS50 and G PRO acceptance remains open.
+
 ## Edit the direct-drive combined-pedal setting
 
 Supported RS50 and G PRO drivers expose a desktop-mode accelerator/brake

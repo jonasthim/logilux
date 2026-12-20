@@ -36,6 +36,8 @@ pub struct Settings {
     pub calibration: Option<[u64; 6]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combined_pedal_access: Option<[u64; 6]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lighting_effect: Option<LightingEffect>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -157,10 +159,11 @@ pub enum TuningKind {
     FilterAutomatic,
     FilterLevel,
     BrakeForce,
+    LedBrightness,
 }
 
 impl TuningKind {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::ForceFeedback,
         Self::Damping,
         Self::TrueForce,
@@ -168,6 +171,7 @@ impl TuningKind {
         Self::FilterAutomatic,
         Self::FilterLevel,
         Self::BrakeForce,
+        Self::LedBrightness,
     ];
 
     fn stored_in_onboard_slot(self) -> bool {
@@ -179,6 +183,7 @@ impl TuningKind {
                 | Self::FilterAutomatic
                 | Self::FilterLevel
                 | Self::BrakeForce
+                | Self::LedBrightness
         )
     }
 
@@ -199,6 +204,7 @@ impl TuningKind {
             Self::FilterAutomatic => "Automatic filter",
             Self::FilterLevel => "Force feedback filter",
             Self::BrakeForce => "Brake force",
+            Self::LedBrightness => "LED brightness",
         }
     }
 }
@@ -212,6 +218,7 @@ pub struct TuningSettings {
     pub filter_automatic: Option<TuningControl>,
     pub filter_level: Option<TuningControl>,
     pub brake_force: Option<TuningControl>,
+    pub led_brightness: Option<TuningControl>,
     pub onboard_filter: Option<FilterPair>,
 }
 
@@ -225,6 +232,7 @@ impl TuningSettings {
             TuningKind::FilterAutomatic => self.filter_automatic,
             TuningKind::FilterLevel => self.filter_level,
             TuningKind::BrakeForce => self.brake_force,
+            TuningKind::LedBrightness => self.led_brightness,
         }
     }
 
@@ -237,6 +245,7 @@ impl TuningSettings {
             TuningKind::FilterAutomatic => &mut self.filter_automatic,
             TuningKind::FilterLevel => &mut self.filter_level,
             TuningKind::BrakeForce => &mut self.brake_force,
+            TuningKind::LedBrightness => &mut self.led_brightness,
         } = control;
     }
 }
@@ -375,6 +384,76 @@ pub struct ProfileNameChange {
     pub name: String,
 }
 
+/// The effect and custom slot reported by the RS50 LIGHTSYNC driver.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+pub struct LightingEffect {
+    pub effect: u8,
+    pub active_slot: Option<u8>,
+    pub profile_slot: Option<u8>,
+    pub effect_connection: Option<[u64; 6]>,
+    pub slot_connection: Option<[u64; 6]>,
+}
+
+impl LightingEffect {
+    pub(crate) fn connection_for(self, effect: u8) -> Option<[u64; 6]> {
+        match effect {
+            1..=4 => self.effect_connection,
+            5 => self.slot_connection,
+            6..=9 if self.profile_slot.is_none() && self.active_slot.is_some() => {
+                self.effect_connection
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn label(self) -> String {
+        if self.effect == 5 && self.active_slot.is_none() {
+            "Custom mode (slot unknown)".into()
+        } else {
+            Self::effect_label(self.effect)
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn effect_label(effect: u8) -> String {
+        match effect {
+            1 => "Inside to out".into(),
+            2 => "Outside to in".into(),
+            3 => "Right to left".into(),
+            4 => "Left to right".into(),
+            5..=9 => format!("Custom {}", effect - 4),
+            _ => "Unknown effect".into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LightingEffectChange {
+    pub expected: LightingEffect,
+    pub effect: u8,
+}
+
+impl LightingEffectChange {
+    fn matches_before(self, settings: Settings) -> bool {
+        settings.lighting_effect == Some(self.expected)
+    }
+
+    fn matches_after(self, settings: Settings) -> bool {
+        let active_slot = if self.effect >= 5 {
+            Some(self.effect - 5)
+        } else {
+            self.expected.active_slot
+        };
+        settings.lighting_effect
+            == Some(LightingEffect {
+                effect: self.effect,
+                active_slot,
+                ..self.expected
+            })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Adjustment {
     Range(RangeChange),
@@ -383,6 +462,7 @@ pub enum Adjustment {
     Tuning(TuningChange),
     Profile(ProfileChange),
     FilterPair(FilterPairChange),
+    LightingEffect(LightingEffectChange),
 }
 
 impl Adjustment {
@@ -396,7 +476,9 @@ impl Adjustment {
             Self::CenteringSpring(change) => (change.expected_strength, change.strength),
             Self::Tuning(change) => (change.expected_value, change.value),
             Self::Profile(change) => (u16::from(change.expected_slot), u16::from(change.slot)),
-            Self::FilterPair(_) => unreachable!("paired setting has two values"),
+            Self::FilterPair(_) | Self::LightingEffect(_) => {
+                unreachable!("dedicated adjustment has separate state")
+            }
         }
     }
 
@@ -407,7 +489,9 @@ impl Adjustment {
             Self::CenteringSpring(change) => change.connection,
             Self::Tuning(change) => change.connection,
             Self::Profile(change) => change.connection,
-            Self::FilterPair(_) => unreachable!("paired setting has two connections"),
+            Self::FilterPair(_) | Self::LightingEffect(_) => {
+                unreachable!("dedicated adjustment has separate connections")
+            }
         }
     }
 
@@ -443,7 +527,7 @@ impl Adjustment {
                 }
                 (control.connection?, control.value)
             }
-            Self::FilterPair(_) => return None,
+            Self::FilterPair(_) | Self::LightingEffect(_) => return None,
             Self::Profile(_) => {
                 let profile = settings.profile?;
                 (profile.connection?, u16::from(profile.slot))
@@ -455,6 +539,7 @@ impl Adjustment {
     pub(crate) fn matches_before(self, settings: Settings) -> bool {
         match self {
             Self::FilterPair(change) => change.matches_before(settings),
+            Self::LightingEffect(change) => change.matches_before(settings),
             _ => self.reading(settings) == Some(self.values().0),
         }
     }
@@ -462,6 +547,7 @@ impl Adjustment {
     pub(crate) fn matches_after(self, settings: Settings) -> bool {
         match self {
             Self::FilterPair(change) => change.matches_after(settings),
+            Self::LightingEffect(change) => change.matches_after(settings),
             _ => self.reading(settings) == Some(self.values().1),
         }
     }
@@ -473,6 +559,8 @@ const CENTERING_ATTRIBUTE: &str = "autocenter";
 const PROFILE_ATTRIBUTE: &str = "wheel_profile";
 const PROFILE_NAMES_ATTRIBUTE: &str = "wheel_profile_names";
 const CALIBRATION_ATTRIBUTE: &str = "wheel_calibrate_here";
+const LED_EFFECT_ATTRIBUTE: &str = "wheel_led_effect";
+const LED_SLOT_ATTRIBUTE: &str = "wheel_led_slot";
 
 struct Driver {
     binding: &'static str,
@@ -482,6 +570,7 @@ struct Driver {
     centering_spring: bool,
     requires_desktop: bool,
     native_rs50: bool,
+    rs50_lightsync: bool,
 }
 
 impl Driver {
@@ -493,6 +582,7 @@ impl Driver {
         centering_spring: true,
         requires_desktop: false,
         native_rs50: false,
+        rs50_lightsync: false,
     };
     const HIDPP: Self = Self {
         binding: "logitech-hidpp-device",
@@ -502,6 +592,7 @@ impl Driver {
         centering_spring: false,
         requires_desktop: false,
         native_rs50: false,
+        rs50_lightsync: false,
     };
     const DIRECT_DRIVE: Self = Self {
         binding: "logitech-dd",
@@ -511,9 +602,15 @@ impl Driver {
         centering_spring: true,
         requires_desktop: true,
         native_rs50: false,
+        rs50_lightsync: false,
     };
     const DIRECT_DRIVE_NATIVE_RS50: Self = Self {
         native_rs50: true,
+        rs50_lightsync: true,
+        ..Self::DIRECT_DRIVE
+    };
+    const DIRECT_DRIVE_COMPAT_RS50: Self = Self {
+        rs50_lightsync: true,
         ..Self::DIRECT_DRIVE
     };
     const TRUEFORCE_PLAYSTATION: Self = Self {
@@ -543,6 +640,9 @@ impl Driver {
             ],
             "046d:c276" if device.model_id == "rs50_base_drive" => {
                 &[Self::DIRECT_DRIVE_NATIVE_RS50]
+            }
+            "046d:c268" | "046d:c272" if device.model_id == "rs50_base_drive" => {
+                &[Self::DIRECT_DRIVE_COMPAT_RS50]
             }
             "046d:c268" | "046d:c272" | "046d:c276"
                 if matches!(
@@ -620,6 +720,19 @@ pub(crate) fn readbacks(
                 settings.tuning.onboard_filter = None;
                 settings.calibration = None;
                 settings.combined_pedal_access = None;
+                settings.lighting_effect = settings
+                    .lighting_effect
+                    .zip(other.lighting_effect)
+                    .filter(|(first, second)| {
+                        first.effect == second.effect
+                            && first.active_slot == second.active_slot
+                            && first.profile_slot == second.profile_slot
+                    })
+                    .map(|(first, _)| LightingEffect {
+                        effect_connection: None,
+                        slot_connection: None,
+                        ..first
+                    });
                 settings.profile = settings
                     .profile
                     .zip(other.profile)
@@ -826,6 +939,9 @@ impl<'a> BoundWheel<'a> {
             // Compatibility firmware reports a cached brake-force value but
             // rejects the setter. The native RS50 exposes the onboard control.
             TuningKind::BrakeForce if self.driver.native_rs50 => ("wheel_brake_force", 100),
+            TuningKind::LedBrightness if self.driver.requires_desktop => {
+                ("wheel_led_brightness", 100)
+            }
             _ => return None,
         };
         Some((root.join(attribute_name), maximum))
@@ -876,6 +992,62 @@ impl<'a> BoundWheel<'a> {
             maximum,
             connection,
             profile_slot,
+        })
+    }
+
+    fn lighting_effect(&self, profile: Option<WheelProfile>) -> Option<LightingEffect> {
+        if !self.driver.rs50_lightsync {
+            return None;
+        }
+        let root = self.observed.path();
+        let effect_path = root.join(LED_EFFECT_ATTRIBUTE);
+        let slot_path = root.join(LED_SLOT_ATTRIBUTE);
+        let reader = attribute(&effect_path, false).ok()?;
+        let raw_effect = decimal(&reader).filter(|effect| (1..=9).contains(effect))? as u8;
+        let slot_reader = attribute(&slot_path, false).ok();
+        let active_slot = slot_reader
+            .as_ref()
+            .and_then(decimal)
+            .filter(|slot| *slot < 5)
+            .map(|slot| slot as u8);
+        let effect = if raw_effect == 5 {
+            // Effect 5 is the driver's alias for the selected custom slot.
+            5 + active_slot.unwrap_or(0)
+        } else if raw_effect >= 6 && active_slot.is_some_and(|slot| slot != raw_effect - 5) {
+            // A broadcast can update the effect and slot cache separately.
+            return None;
+        } else {
+            raw_effect
+        };
+        let profile_slot = profile
+            .filter(|profile| profile.slot > 0)
+            .map(|profile| profile.slot);
+        let desktop = self.desktop_allowed(profile);
+        let onboard = self.driver.native_rs50
+            && profile_slot.is_some()
+            && profile.is_some_and(|profile| profile.connection.is_some());
+        let effect_connection = (desktop || onboard)
+            .then(|| self.writable_connection(&effect_path, &reader))
+            .flatten();
+        // Selecting a custom slot uploads its existing RGB configuration. That
+        // is the driver's desktop LIGHTSYNC workflow, separate from onboard
+        // effect/brightness authoring.
+        let slot_connection = if desktop && active_slot.is_some() {
+            slot_reader
+                .as_ref()
+                .and_then(|reader| self.writable_connection(&slot_path, reader))
+        } else {
+            None
+        };
+        if self.profile() != profile {
+            return None;
+        }
+        Some(LightingEffect {
+            effect,
+            active_slot,
+            profile_slot,
+            effect_connection,
+            slot_connection,
         })
     }
 
@@ -1016,6 +1188,7 @@ impl<'a> BoundWheel<'a> {
             profile,
             calibration: self.calibration(),
             combined_pedal_access: self.combined_pedal_access(profile),
+            lighting_effect: self.lighting_effect(profile),
         })
     }
 }
@@ -1076,6 +1249,9 @@ fn apply_with_progress(
     if let Adjustment::FilterPair(change) = change {
         return apply_filter_pair(&wheel, before, change, deadline, writing, File::write);
     }
+    if let Adjustment::LightingEffect(change) = change {
+        return apply_lighting_effect(&wheel, before, change, deadline, writing, File::write);
+    }
     let path = match change {
         Adjustment::Range(change) => {
             if !wheel.driver.bounds.contains(&change.degrees) {
@@ -1108,7 +1284,9 @@ fn apply_with_progress(
             }
             wheel.observed.path().join(PROFILE_ATTRIBUTE)
         }
-        Adjustment::FilterPair(_) => unreachable!("paired adjustment handled above"),
+        Adjustment::FilterPair(_) | Adjustment::LightingEffect(_) => {
+            unreachable!("dedicated adjustment handled above")
+        }
         Adjustment::Tuning(change) => {
             let (path, maximum) = wheel
                 .tuning_attribute(change.kind)
@@ -1144,7 +1322,10 @@ fn apply_with_progress(
             .filter(|profile| profile.slot == slot)
             .ok_or_else(stale_wheel)?;
         wheel.select_onboard_slot(profile, deadline)?;
-        if wheel.connection(&file) != Some(change.connection()) || wheel.profile() != Some(profile)
+        if wheel.connection(&file) != Some(change.connection())
+            || wheel.connection(&attribute(&path, true)?) != Some(change.connection())
+            || wheel.profile() != Some(profile)
+            || !wheel.current()
         {
             return Err(stale_wheel());
         }
@@ -1169,6 +1350,91 @@ fn apply_with_progress(
         ));
     }
     Ok(after)
+}
+
+fn apply_lighting_effect(
+    wheel: &BoundWheel<'_>,
+    before: Settings,
+    change: LightingEffectChange,
+    deadline: Instant,
+    writing: impl FnOnce(),
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<usize>,
+) -> Result<Settings> {
+    let connection = change
+        .expected
+        .connection_for(change.effect)
+        .ok_or_else(|| {
+            Error::Unavailable("This effect is not editable in the reported wheel mode.".into())
+        })?;
+    if change.matches_after(before) {
+        return Ok(before);
+    }
+    // The effect setter selects Custom 2–5 directly without uploading RGB.
+    // Raw effect 5 aliases the active slot, so Custom 1 uses the slot selector.
+    let select_first_custom = change.effect == 5;
+    let path = wheel.observed.path().join(if select_first_custom {
+        LED_SLOT_ATTRIBUTE
+    } else {
+        LED_EFFECT_ATTRIBUTE
+    });
+    let mut writer = attribute(&path, true)?;
+    if wheel.connection(&writer) != Some(connection)
+        || wheel.read() != Some(before)
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    writing();
+    if let Some(slot) = change.expected.profile_slot {
+        let profile = before
+            .profile
+            .filter(|profile| profile.slot == slot)
+            .ok_or_else(stale_wheel)?;
+        wheel.select_onboard_slot(profile, deadline)?;
+        if wheel.connection(&writer) != Some(connection) || wheel.profile() != Some(profile) {
+            return Err(stale_wheel());
+        }
+    }
+    if !wheel.current()
+        || wheel.connection(&attribute(&path, true)?) != Some(connection)
+        || wheel.profile() != before.profile
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    let value = format!(
+        "{}\n",
+        if select_first_custom {
+            0
+        } else {
+            change.effect
+        }
+    );
+    let uncertain = || {
+        Error::Unavailable(
+            "The wheel lighting may have changed. Refresh wheel before retrying.".into(),
+        )
+    };
+    if write(&mut writer, value.as_bytes()).map_err(|_| uncertain())? != value.len() {
+        return Err(uncertain());
+    }
+    // Slot selection may update the effect cache in a later notification.
+    // Check bounded readback rather than sending another command.
+    let confirm_deadline = deadline.min(Instant::now() + Duration::from_millis(500));
+    loop {
+        let after = wheel.read().ok_or_else(uncertain)?;
+        if change.matches_after(after) {
+            return Ok(after);
+        }
+        if after.profile != before.profile || Instant::now() >= confirm_deadline || !wheel.current()
+        {
+            return Err(uncertain());
+        }
+        std::thread::sleep(
+            Duration::from_millis(25)
+                .min(confirm_deadline.saturating_duration_since(Instant::now())),
+        );
+    }
 }
 
 fn apply_filter_pair(
@@ -2086,6 +2352,312 @@ pub(crate) mod tests {
         assert!(desktop.tuning.onboard_filter.is_none());
         assert!(desktop.tuning.sensitivity.unwrap().connection.is_some());
         assert!(plan_saved_range(sysfs, &devices, &connections, id, 540, None).is_ok());
+    }
+
+    #[test]
+    fn wheel_lighting_distinguishes_rs50_effects_and_direct_drive_brightness() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let native = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        let compat = interface(sysfs, "hidraw2", "1-2", "C272", "logitech-dd");
+        let pro = interface(sysfs, "hidraw3", "1-3", "C268", "logitech-dd");
+        let compat_pc = interface(sysfs, "hidraw4", "1-4", "C268", "logitech-dd");
+        let older = interface(sysfs, "hidraw5", "1-5", "C24F", "logitech");
+        for path in [&native, &compat, &compat_pc, &pro] {
+            fs::write(
+                path.parent().unwrap().join("product"),
+                if path == &pro {
+                    "Logitech PRO Racing Wheel"
+                } else {
+                    "RS50 Base for PlayStation/PC"
+                },
+            )
+            .unwrap();
+            for (file, value) in [
+                ("wheel_range", "540"),
+                ("wheel_mode", "desktop"),
+                ("wheel_profile", "0"),
+                ("wheel_led_brightness", "70"),
+                (LED_EFFECT_ATTRIBUTE, "3"),
+                (LED_SLOT_ATTRIBUTE, "2"),
+            ] {
+                fs::write(path.join(file), format!("{value}\n")).unwrap();
+            }
+        }
+        fs::write(older.join("range"), "540\n").unwrap();
+        fs::write(older.join("wheel_led_brightness"), "70\n").unwrap();
+        fs::write(older.join(LED_EFFECT_ATTRIBUTE), "3\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = |port: &str| {
+            &devices
+                .iter()
+                .find(|device| device.id.ends_with(port))
+                .unwrap()
+                .id
+        };
+        let native_id = id("/1-1");
+        let compat_id = id("/1-2");
+        let pro_id = id("/1-3");
+        let compat_pc_id = id("/1-4");
+        let older_id = id("/1-5");
+        for device_id in [native_id, compat_id, compat_pc_id, pro_id] {
+            let brightness = settings[device_id].tuning.led_brightness.unwrap();
+            assert_eq!(brightness.value, 70);
+            assert!(brightness.connection.is_some());
+        }
+        for device_id in [native_id, compat_id, compat_pc_id] {
+            let effect = settings[device_id].lighting_effect.unwrap();
+            assert_eq!(effect.effect, 3);
+            assert_eq!(effect.active_slot, Some(2));
+            assert!(effect.effect_connection.is_some() && effect.slot_connection.is_some());
+        }
+        assert!(settings[pro_id].lighting_effect.is_none());
+        assert!(settings[older_id].lighting_effect.is_none());
+        assert!(settings[older_id].tuning.led_brightness.is_none());
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        let brightness = settings[native_id].tuning.led_brightness.unwrap();
+        let change = TuningChange {
+            kind: TuningKind::LedBrightness,
+            connection: brightness.connection.unwrap(),
+            expected_slot: None,
+            expected_value: 70,
+            value: 45,
+        };
+        assert!(
+            apply(
+                sysfs,
+                native_id,
+                Adjustment::Tuning(TuningChange {
+                    value: 101,
+                    ..change
+                }),
+                deadline()
+            )
+            .is_err()
+        );
+        let updated = apply(sysfs, native_id, Adjustment::Tuning(change), deadline()).unwrap();
+        assert_eq!(updated.tuning.led_brightness.unwrap().value, 45);
+        assert_eq!(
+            fs::read_to_string(native.join(LED_EFFECT_ATTRIBUTE)).unwrap(),
+            "3\n"
+        );
+        assert_eq!(
+            fs::read_to_string(compat.join("wheel_led_brightness")).unwrap(),
+            "70\n"
+        );
+        let effect_change = LightingEffectChange {
+            expected: updated.lighting_effect.unwrap(),
+            effect: 4,
+        };
+        let updated = apply(
+            sysfs,
+            native_id,
+            Adjustment::LightingEffect(effect_change),
+            deadline(),
+        )
+        .unwrap();
+        assert_eq!(updated.lighting_effect.unwrap().effect, 4);
+        assert_eq!(updated.tuning.led_brightness.unwrap().value, 45);
+        assert_eq!(
+            fs::read_to_string(native.join(LED_SLOT_ATTRIBUTE)).unwrap(),
+            "2\n"
+        );
+        fs::write(native.join("wheel_profile"), "3\n").unwrap();
+        fs::write(native.join("wheel_mode"), "onboard\n").unwrap();
+        fs::write(compat.join("wheel_profile"), "3\n").unwrap();
+        fs::write(compat.join("wheel_mode"), "onboard\n").unwrap();
+        let onboard = discover(sysfs).1;
+        let brightness = onboard[native_id].tuning.led_brightness.unwrap();
+        assert_eq!(brightness.profile_slot, Some(3));
+        assert!(
+            onboard[compat_id]
+                .tuning
+                .led_brightness
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        assert!(
+            onboard[compat_id]
+                .lighting_effect
+                .unwrap()
+                .effect_connection
+                .is_none()
+        );
+        let effect = onboard[native_id].lighting_effect.unwrap();
+        assert_eq!(effect.profile_slot, Some(3));
+        assert!(effect.effect_connection.is_some());
+        assert!(effect.slot_connection.is_none());
+        assert!(
+            apply(
+                sysfs,
+                native_id,
+                Adjustment::LightingEffect(LightingEffectChange {
+                    expected: effect,
+                    effect: 6
+                }),
+                deadline()
+            )
+            .is_err()
+        );
+        let change = TuningChange {
+            connection: brightness.connection.unwrap(),
+            expected_slot: Some(3),
+            expected_value: 45,
+            value: 25,
+            ..change
+        };
+        fs::write(native.join("wheel_profile"), "4\n").unwrap();
+        assert!(apply(sysfs, native_id, Adjustment::Tuning(change), deadline()).is_err());
+        assert!(
+            apply(
+                sysfs,
+                native_id,
+                Adjustment::LightingEffect(LightingEffectChange {
+                    expected: effect,
+                    effect: 1
+                }),
+                deadline()
+            )
+            .is_err()
+        );
+        fs::write(native.join("wheel_profile"), "3\n").unwrap();
+        let updated = apply(sysfs, native_id, Adjustment::Tuning(change), deadline()).unwrap();
+        assert_eq!(updated.tuning.led_brightness.unwrap().value, 25);
+        let changed_effect = apply(
+            sysfs,
+            native_id,
+            Adjustment::LightingEffect(LightingEffectChange {
+                expected: updated.lighting_effect.unwrap(),
+                effect: 1,
+            }),
+            deadline(),
+        )
+        .unwrap();
+        assert_eq!(changed_effect.lighting_effect.unwrap().effect, 1);
+        assert_eq!(
+            changed_effect.lighting_effect.unwrap().profile_slot,
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn lighting_custom_effect_selects_the_exact_driver_slot_and_checks_readback() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        for (file, value) in [
+            ("wheel_range", "540"),
+            ("wheel_mode", "desktop"),
+            ("wheel_profile", "0"),
+            (LED_EFFECT_ATTRIBUTE, "5"),
+            (LED_SLOT_ATTRIBUTE, "2"),
+        ] {
+            fs::write(wheel.join(file), format!("{value}\n")).unwrap();
+        }
+        let (devices, connections) = super::super::discover_with_connections(sysfs);
+        let (selected, before) = observations(sysfs, &devices[0], &connections)
+            .next()
+            .unwrap();
+        let expected = before.lighting_effect.unwrap();
+        // The driver's effect 5 denotes the selected custom slot, not always Custom 1.
+        assert_eq!(expected.effect, 7);
+        let change = LightingEffectChange {
+            expected,
+            effect: 5,
+        };
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        let updated = apply_lighting_effect(
+            &selected,
+            before,
+            change,
+            deadline(),
+            || {},
+            |file, bytes| {
+                assert_eq!(selected.connection(file), expected.slot_connection);
+                assert_eq!(bytes, b"0\n");
+                file.write(bytes)
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.lighting_effect.unwrap().effect, 5);
+        assert_eq!(updated.lighting_effect.unwrap().active_slot, Some(0));
+        let change = LightingEffectChange {
+            expected: updated.lighting_effect.unwrap(),
+            effect: 9,
+        };
+        let result = apply_lighting_effect(
+            &selected,
+            updated,
+            change,
+            deadline(),
+            || {},
+            |file, bytes| {
+                assert_eq!(selected.connection(file), change.expected.effect_connection);
+                assert_eq!(bytes, b"9\n");
+                let written = file.write(bytes)?;
+                // The direct effect setter updates the active slot from the
+                // effect number. No user-space RGB write is required.
+                fs::write(wheel.join(LED_SLOT_ATTRIBUTE), "4\n")?;
+                Ok(written)
+            },
+        )
+        .unwrap();
+        assert!(change.matches_after(result));
+        let no_confirmation = LightingEffectChange {
+            expected: result.lighting_effect.unwrap(),
+            effect: 2,
+        };
+        let result = apply_lighting_effect(
+            &selected,
+            result,
+            no_confirmation,
+            deadline(),
+            || {},
+            |_, bytes| Ok(bytes.len()),
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("may have changed. Refresh wheel")
+        );
+        let stale = discover(sysfs).1[&devices[0].id].lighting_effect.unwrap();
+        fs::rename(wheel.join(LED_SLOT_ATTRIBUTE), wheel.join("old-led-slot")).unwrap();
+        fs::write(wheel.join(LED_SLOT_ATTRIBUTE), "4\n").unwrap();
+        assert!(
+            apply(
+                sysfs,
+                &devices[0].id,
+                Adjustment::LightingEffect(LightingEffectChange {
+                    expected: stale,
+                    effect: 6
+                }),
+                deadline()
+            )
+            .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(wheel.join(LED_SLOT_ATTRIBUTE)).unwrap(),
+            "4\n"
+        );
+        let other = interface(sysfs, "hidraw2", "1-1", "C276", "logitech-dd");
+        for (file, value) in [
+            ("wheel_range", "540"),
+            ("wheel_mode", "desktop"),
+            ("wheel_profile", "0"),
+            (LED_EFFECT_ATTRIBUTE, "9"),
+            (LED_SLOT_ATTRIBUTE, "4"),
+        ] {
+            fs::write(other.join(file), format!("{value}\n")).unwrap();
+        }
+        let ambiguous = discover(sysfs).1[&devices[0].id].lighting_effect.unwrap();
+        assert!(ambiguous.effect_connection.is_none() && ambiguous.slot_connection.is_none());
     }
 
     #[test]

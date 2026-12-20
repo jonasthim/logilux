@@ -1,0 +1,58 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Wheel lighting","LED brightness: 70%","Lighting effect: Right to left"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply led brightness","offset":[-108,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"45"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0}}
+{"action":"click_text","text":"Apply led brightness","hold_before_release":0.1}
+{"action":"assert_text","contains":["LED brightness: 45%","Driver confirmed led brightness"],"timeout_seconds":5}
+{"action":"click_text","text":"New effect","offset":[100,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Custom 1","hold_before_release":0.1}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
+{"action":"assert_text","contains":["cached RGB slot configuration"]}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1}}
+{"action":"click_text","text":"Apply lighting effect","hold_before_release":0.1}
+{"action":"assert_text","contains":["Lighting effect: Custom 1","Driver confirmed lighting effect","LED brightness: 45%"],"timeout_seconds":5}
+{"action":"click_text","text":"New effect","offset":[100,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Custom 5","hold_before_release":0.1}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":2}}
+{"action":"click_text","text":"Apply lighting effect","hold_before_release":0.1}
+{"action":"assert_text","contains":["Lighting effect: Custom 5","LED brightness: 45%"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-lighting-desktop.png"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","down":false,"count":4}
+{"action":"click_text","text":"Apply wheel profile","offset":[-95,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Onboard slot 3","hold_before_release":0.1}
+{"action":"click_text","text":"Apply wheel profile","hold_before_release":0.1}
+{"action":"assert_text","contains":["Wheel profile: Onboard slot 3"],"timeout_seconds":5}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":6}
+{"action":"assert_text","contains":["LED brightness","slot 3: 60%","Lighting effect","slot 3: Inside to out","Custom RGB slots can be selected in desktop mode"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply led brightness to slot 3","offset":[-133,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"25"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply led brightness to slot 3","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: 25%","Driver accepted led brightness"],"timeout_seconds":5}
+{"action":"click_text","text":"New effect","offset":[100,0],"hold_before_release":0.1}
+{"action":"assert_text","contains":["Right to left"],"contains_any":[["Left to right","Lefttoright","Leftto right"]],"absent":["Custom 1","Custom 5"]}
+{"action":"click_text","text":"Right to left","hold_before_release":0.1}
+{"action":"click_text","text":"Apply lighting effect to slot 3","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: Right to left","Selected slot 3. Driver accepted lighting effect"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-lighting-onboard.png"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","down":false,"count":4}
+{"action":"click_text","text":"Apply wheel profile","offset":[-125,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Desktop mode","hold_before_release":0.1}
+{"action":"click_text","text":"Apply wheel profile","hold_before_release":0.1}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["LED brightness: 45%","Lighting effect: Custom 5"],"timeout_seconds":5}
+{"action":"route","query":"pro racing wheel device"}
+{"action":"assert_text","contains":["LED brightness: 55%"],"absent":["Apply lighting effect","New effect"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":7,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
+{"action":"quit"}

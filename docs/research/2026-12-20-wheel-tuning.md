@@ -323,3 +323,59 @@ panel is visible, including recovery from a single transient mode read failure. 
 
 ![Synthetic direct-drive pedal draft](../images/wheel-combined-pedals/wheel-combined-pedals-draft.png)
 ![Synthetic combined mode input panel](../images/wheel-combined-pedals/wheel-combined-pedals-live.png)
+
+## Wheel lighting brightness and effects
+
+The pinned driver's `wheel_led_brightness` attribute is the global 0–100
+brightness control for feature 0x8040. The setter is independent of steering
+sensitivity and handles feature availability at runtime. The driver's native
+RS50 onboard profile authoring evidence includes LED brightness and effect
+values. The app binds native onboard adjustments to the reported slot and
+explicitly selects it before writing. The driver reports a cached brightness
+with updates from its brightness-change event. Global and per-custom-slot
+brightness are distinct attributes. [Driver API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_led_brightness) ·
+[Driver source](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
+
+The RGB effect editor is restricted to the native RS50 and identified RS50
+G PRO compatibility enumeration. The pinned driver's identity notes describe
+RS50 using the G PRO product IDs and retaining its RS50 product string. The
+app recognizes that exact documented string with USB IDs 046d:c268 and
+046d:c272. A real G PRO uses a different, level-based rev-light protocol.
+The effect selection labels follow the decoded G Hub quick-effect command in
+protocol section 9.3.2: 1 inside-out, 2 outside-in, 3 right-to-left and 4
+left-to-right. The separate per-zone RGB direction encoding uses different
+values. [Effect protocol evidence](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/PROTOCOL_SPECIFICATION.md).
+
+Desktop mode can select the four animations or one of the five stored custom
+RGB slots. The driver treats effect 5 as the selected custom slot, so the app
+resolves that alias using the reported `wheel_led_slot`. A contradictory
+reported effect and slot withhold the effect editor until consistent. Custom 2–5 select the corresponding raw `wheel_led_effect` values 6–9, which
+update the driver slot index and repaint without uploading RGB. Custom 1 uses
+`wheel_led_slot` because writing raw effect 5 aliases the active custom slot.
+The latter action reapplies the driver’s stored RGB configuration. The driver
+can continue with a cached configuration after its lazy query fails, so the
+app exposes the action’s cache limitation in the editor and cannot independently
+verify preserved RGB values. The service uses
+one guarded driver command and waits for bounded matching readback of effect
+and selected slot; it reports uncertainty if the driver does not confirm the
+requested selection. No additional write is issued to obtain confirmation.
+Native RS50 onboard mode allows built-in animations and brightness. Selecting
+custom RGB slots invokes a driver color-upload sequence documented for desktop
+LIGHTSYNC, so that action remains desktop-only. Individual RGB colors, slot
+names, direction and slot brightness are still to be implemented.
+
+Generated driver tests check model scoping, bounds, C268/C272 compatibility,
+independent brightness and effect, stale slot/attribute guards, the effect-5
+alias, exact custom slot selection and unconfirmed readback. The service test
+confirms both brightness and animation through the normal adjustment request.
+The native fixture exercises desktop brightness and both Custom 1 and Custom 5,
+onboard brightness and animation, return to desktop and the real G PRO
+control surface. Together with combined-pedal and onboard-tuning regression
+fixtures, six X11 and Wayland workflows completed 290 commands and 172
+requests without errors, physical writes or retained fixture state. The full
+workspace passed 1,229 tests (71 ignored), formatting and Clippy.
+Driver acceptance and cache readback remain distinct from physical LED response
+and persistent firmware verification. No physical wheel was modified.
+
+![Synthetic desktop effect selection](../images/wheel-lighting/wheel-lighting-desktop.png)
+![Synthetic onboard effect selection](../images/wheel-lighting/wheel-lighting-onboard.png)
