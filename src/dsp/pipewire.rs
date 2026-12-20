@@ -231,6 +231,36 @@ pub fn lease_order(instance: Uuid) -> i32 {
     -268_435_456 - (instance.as_u128() >> 100) as i32
 }
 
+/// A live reduction-depth edit can retain the existing microphone processor.
+/// Structural edits continue through the verified graph-replacement path.
+pub fn noise_attenuation_edit(previous: &[f32], next: &[f32]) -> Option<f32> {
+    if previous.len() != VOICE_CONTROL_COUNT || next.len() != VOICE_CONTROL_COUNT {
+        return None;
+    }
+    let index = |name| {
+        VOICE_CONTROL_NAMES
+            .iter()
+            .position(|&control| control == name)
+            .unwrap()
+    };
+    let attenuation = index("bv_noise_attenuation");
+    let value = next[attenuation];
+    if !(-60. ..=0.).contains(&value)
+        || previous[attenuation] == value
+        || next[index("bypass")] != 0.
+        || next[index("blue_voice")] != 1.
+        || next[index("bv_noise_reduction")] != 1.
+        || previous
+            .iter()
+            .zip(next)
+            .enumerate()
+            .any(|(i, (old, new))| i != attenuation && old != new)
+    {
+        return None;
+    }
+    Some(value)
+}
+
 pub fn microphone_control_object(values: &[f32]) -> serde_json::Map<String, Value> {
     VOICE_CONTROL_NAMES
         .iter()

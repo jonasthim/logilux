@@ -292,6 +292,10 @@ impl NoiseReducer {
         }
     }
 
+    pub(super) fn set_attenuation(&mut self, maximum_db: f32) {
+        self.depth = 1. - 10_f64.powf(f64::from(maximum_db) / 20.);
+    }
+
     pub fn sample(&mut self, value: f64, muted: bool) -> f64 {
         self.received_signal |= !muted;
         self.muted_samples = if muted {

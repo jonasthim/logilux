@@ -426,7 +426,9 @@ and character voices on the microphone already selected in your apps.
 The development build can also keep your regular microphone on PipeWire
 1.6.0–1.6.8 when the loaded Logilux component confirms the active effects.
 If the page asks you to load the audio component after an update, follow
-that prompt before starting the microphone again.
+that prompt before starting the microphone again. The updated component
+continues advertising compatible microphone policy versions so an existing
+service can finish upgrading on the regular microphone.
 If the page reports **Logilux Microphone** as the output, select that input
 in the app where you record or call.
 The development build supports 16, 22.05, 24, 32, 44.1, 48, 88.2, 96,
@@ -470,6 +472,12 @@ keeps showing the current effect as you edit and save the next choice. If an
 edit is rejected before the audio settings change, or the previous settings
 are restored and verified, Logilux keeps the current processing session.
 Retry **Restart microphone** when the input is available.
+In the development build, changing only the enabled noise reduction’s maximum
+attenuation can keep its calibrated background estimate and buffered audio
+through **Restart microphone** on the regular input. Linked profile changes
+on the optional virtual input also preserve processing history for this edit.
+Other changes may rebuild the processing graph.
+[Live attenuation measurements](docs/research/2026-12-20-live-noise-attenuation.md).
 The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass

@@ -195,6 +195,10 @@ impl ResampledVoice {
         }
     }
 
+    pub(super) fn set_noise_attenuation(&mut self, maximum_db: f32) -> bool {
+        self.voice.set_noise_attenuation(maximum_db)
+    }
+
     pub(super) fn process(&mut self, samples: &mut [f32]) -> Result<()> {
         let channels = self.channels;
         let mut native = [0.0; NATIVE_BLOCK * 2];

@@ -45,8 +45,10 @@ impl Processing {
                 let mut status = status.lock().map_err(|_| {
                     Error::Unavailable("Microphone processing status is unavailable".into())
                 })?;
-                let previous = std::mem::replace(&mut self.current, update.processor);
-                self.fading = Some((previous, 0));
+                if !self.current.update_compatible(&update.processor) {
+                    let previous = std::mem::replace(&mut self.current, update.processor);
+                    self.fading = Some((previous, 0));
+                }
                 status.effects_bypassed = self.current.effects_bypassed();
                 status.applied_character = Some(self.current.applied_character());
                 status.followed_profile = update.profile;
@@ -88,6 +90,59 @@ mod tests {
         dsp::{VoiceConfig, character::CharacterVoice},
     };
     use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn identical_and_noise_depth_switches_keep_the_current_processor() {
+        let mut settings = crate::dsp::bluevoice::presets()[0].settings.clone();
+        settings.noise_reduction.enabled = true;
+        settings.noise_reduction.max_attenuation = -10.;
+        let mut config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        let mut processing = Processing::new(VoiceStream::new(&config).unwrap());
+        let mut reference = VoiceStream::new(&config).unwrap();
+        let (send, receive) = mpsc::sync_channel(1);
+        let status = Mutex::new(VoiceStatus::default());
+        let input = |offset: usize| {
+            (offset..offset + 4096)
+                .flat_map(|i| {
+                    (0.04 * (i as f32 * 0.051).sin() + 0.01 * (i as f32 * 1.33).sin()).to_le_bytes()
+                })
+                .collect::<Vec<_>>()
+        };
+        for block in 0..16 {
+            if block == 8 || block == 12 {
+                if block == 12 {
+                    config
+                        .blue_voice
+                        .as_mut()
+                        .unwrap()
+                        .noise_reduction
+                        .max_attenuation = -20.;
+                    assert!(reference.set_noise_attenuation(-20.));
+                }
+                let (command, pending) = audio_update::pair(Switch {
+                    processor: VoiceStream::new(&config).unwrap(),
+                    profile: None,
+                });
+                assert!(send.try_send(command).is_ok());
+                let pcm = input(block * 4096);
+                assert_eq!(
+                    processing.process(&pcm, &receive, &status).unwrap(),
+                    reference.process_pcm(&pcm).unwrap()
+                );
+                pending.wait(Duration::ZERO).unwrap();
+                assert!(processing.fading.is_none());
+            } else {
+                let pcm = input(block * 4096);
+                assert_eq!(
+                    processing.process(&pcm, &receive, &status).unwrap(),
+                    reference.process_pcm(&pcm).unwrap()
+                );
+            }
+        }
+    }
 
     #[test]
     fn warmup_preserves_samples_and_every_input_frame_is_emitted_once() {

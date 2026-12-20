@@ -174,9 +174,9 @@ impl Kind {
         match self {
             Self::Playback => "logilux-in-place-eq-v2",
             Self::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo) => {
-                "logilux-in-place-stereo-mic-v1"
+                "logilux-in-place-stereo-mic-v2"
             }
-            Self::Microphone(_) => "logilux-in-place-mic-v1",
+            Self::Microphone(_) => "logilux-in-place-mic-v2",
             Self::Surround { .. } => "logilux-in-place-surround-v3",
         }
     }
@@ -730,9 +730,30 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     };
     let expected = session.state.effect.expected.clone();
     if previous != expected {
-        let updated = session
-            .write_microphone(&expected)
-            .and_then(|_| session.verify_values(&expected));
+        let live = if pipewire::noise_attenuation_edit(&previous, &expected).is_some() {
+            // Give the running DSP time to accept the scalar edit while retaining
+            // the remaining request budget for verified graph replacement.
+            let deadline = session.deadline;
+            session.deadline = deadline.min(Instant::now() + Duration::from_millis(300));
+            let attenuation = pipewire::VOICE_CONTROL_NAMES
+                .iter()
+                .position(|&name| name == "bv_noise_attenuation")
+                .unwrap();
+            let result = session
+                .write_params(None, Some(attenuation))
+                .and_then(|_| session.verify_values(&expected));
+            session.deadline = deadline;
+            result.is_ok()
+        } else {
+            false
+        };
+        let updated = if live {
+            Ok(())
+        } else {
+            session
+                .write_microphone(&expected)
+                .and_then(|_| session.verify_values(&expected))
+        };
         if let Err(update_error) = updated {
             session.deadline = Instant::now() + Duration::from_millis(500);
             session.write_microphone(&previous)
@@ -1708,7 +1729,7 @@ impl Session {
     }
 
     fn apply_curve(&mut self) -> Result<()> {
-        self.write_params(None)?;
+        self.write_params(None, None)?;
         self.verify_values(&self.state.effect.expected.clone())
     }
 
@@ -1899,10 +1920,10 @@ impl Session {
 
     fn write_microphone(&mut self, values: &[f32]) -> Result<()> {
         let graph = CString::new(self.state.effect.microphone_parameters(values)).unwrap();
-        self.write_params(Some(&graph))
+        self.write_params(Some(&graph), None)
     }
 
-    fn write_params(&mut self, graph: Option<&CStr>) -> Result<()> {
+    fn write_params(&mut self, graph: Option<&CStr>, control: Option<usize>) -> Result<()> {
         // The aligned stack storage and all strings live until the native
         // client has copied the request.
         let mut storage = [0u64; 512];
@@ -1932,7 +1953,16 @@ impl Session {
                 ffi::checked(spa::spa_pod_builder_string(&mut builder, key.as_ptr()))?;
                 ffi::checked(spa::spa_pod_builder_string(&mut builder, graph.as_ptr()))?;
             } else {
-                for (name, gain) in self.state.controls.iter().zip(&self.state.effect.expected) {
+                for (index, (name, gain)) in self
+                    .state
+                    .controls
+                    .iter()
+                    .zip(&self.state.effect.expected)
+                    .enumerate()
+                {
+                    if control.is_some_and(|selected| selected != index) {
+                        continue;
+                    }
                     ffi::checked(spa::spa_pod_builder_string(&mut builder, name.as_ptr()))?;
                     ffi::checked(spa::spa_pod_builder_float(&mut builder, *gain))?;
                 }
