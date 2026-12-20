@@ -161,6 +161,6 @@ adapter simulated by PipeWire, including Front, Wide, Traditional and Off.
 The direct and fallback tests preserve the running output and target. Three
 further private regressions confirm the acknowledged stereo mode through a
 WirePlumber restart, live multichannel updates, and 5.1 policy recovery. All
-five sessions passed with zero hardware devices and unchanged defaults.
+five sessions passed with zero hardware devices and unchanged defaults. The final workspace passed 1,259 tests (73 ignored), formatting and strict Clippy. X11 and Wayland completed 76 commands and 43 service requests with no errors, physical writes or retained fixture state.
 
 ![Synthetic Stereo presentation selector](../images/stereo-presentation/stereo-presentation.png)
