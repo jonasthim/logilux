@@ -84,6 +84,7 @@ impl App {
             wheel_tuning_drafts: Default::default(),
             wheel_filter_draft: None,
             wheel_lighting_draft: None,
+            wheel_lighting_slot_draft: None,
             automatic: Default::default(),
             topology_pending: false,
             device_access: Default::default(),

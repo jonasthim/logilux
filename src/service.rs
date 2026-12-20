@@ -3088,7 +3088,9 @@ impl Service {
                     }
                 } else if matches!(
                     change,
-                    Adjustment::FilterPair(_) | Adjustment::LightingEffect(_)
+                    Adjustment::FilterPair(_)
+                        | Adjustment::LightingEffect(_)
+                        | Adjustment::LightingSlot(_)
                 ) {
                     let deadline = Instant::now() + Duration::from_secs(6);
                     let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
@@ -6168,6 +6170,84 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert_eq!(
             fs::read_to_string(wheel.join("wheel_led_slot")).unwrap(),
             "0\n"
+        );
+    }
+
+    #[test]
+    fn wheel_rgb_slot_requests_apply_exact_pattern_and_name() {
+        use crate::devices::wheel::{
+            Adjustment, LightingSlotChange, SlotEdit, SlotName, tests::interface,
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        for (file, value) in [
+            ("wheel_range", "540"),
+            ("wheel_mode", "desktop"),
+            ("wheel_profile", "0"),
+            ("wheel_led_effect", "5"),
+            ("wheel_led_slot", "1"),
+            ("wheel_led_slot_name", "Original"),
+            ("wheel_led_direction", "0"),
+            (
+                "wheel_led_colors",
+                "112233 112233 112233 112233 112233 112233 112233 112233 112233 112233",
+            ),
+        ] {
+            fs::write(wheel.join(file), format!("{value}\n")).unwrap();
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let expected = service.snapshot().unwrap().wheels[&id]
+            .lighting_slot
+            .unwrap();
+        let adjust = |change| Request::AdjustWheel {
+            device_id: id.clone(),
+            change: Adjustment::LightingSlot(Box::new(change)),
+        };
+        let pattern = LightingSlotChange {
+            expected,
+            edit: SlotEdit::Pattern {
+                direction: 3,
+                colors: [[0x12, 0x34, 0x56]; 10],
+            },
+        };
+        let Response::WheelSettings {
+            device_id,
+            settings,
+        } = service.dispatch(adjust(pattern)).unwrap()
+        else {
+            panic!("expected lighting response")
+        };
+        assert_eq!(device_id, id);
+        let slot = settings.lighting_slot.unwrap();
+        assert_eq!(slot.pattern.unwrap().colors, [[0x12, 0x34, 0x56]; 10]);
+        assert_eq!(slot.pattern.unwrap().direction, 3);
+        let rename = LightingSlotChange {
+            expected: slot,
+            edit: SlotEdit::Name(SlotName::encode("Race Day").unwrap()),
+        };
+        let Response::WheelSettings { settings, .. } = service.dispatch(adjust(rename)).unwrap()
+        else {
+            panic!("expected rename response")
+        };
+        assert_eq!(
+            SlotName::decode(&settings.lighting_slot.unwrap().name.unwrap().name),
+            Some("Race Day")
+        );
+        assert_eq!(settings.lighting_slot.unwrap().pattern, slot.pattern);
+        assert!(service.dispatch(adjust(pattern)).is_err());
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_led_slot")).unwrap(),
+            "1\n"
         );
     }
 

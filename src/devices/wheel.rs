@@ -1,6 +1,8 @@
 //! Observe and adjust settings exported by the bound Linux wheel driver.
 
 pub mod axes;
+mod lighting;
+pub use lighting::{LightingSlot, LightingSlotChange, SlotEdit, SlotName, SlotPattern};
 
 use super::{Connections, Device, observation::Hid};
 use crate::error::{Error, Result};
@@ -38,6 +40,8 @@ pub struct Settings {
     pub combined_pedal_access: Option<[u64; 6]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting_effect: Option<LightingEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lighting_slot: Option<LightingSlot>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -454,7 +458,7 @@ impl LightingEffectChange {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Adjustment {
     Range(RangeChange),
     Pedals(PedalChange),
@@ -463,10 +467,11 @@ pub enum Adjustment {
     Profile(ProfileChange),
     FilterPair(FilterPairChange),
     LightingEffect(LightingEffectChange),
+    LightingSlot(Box<LightingSlotChange>),
 }
 
 impl Adjustment {
-    fn values(self) -> (u16, u16) {
+    fn values(&self) -> (u16, u16) {
         match self {
             Self::Range(change) => (change.expected_degrees, change.degrees),
             Self::Pedals(change) => (
@@ -476,26 +481,26 @@ impl Adjustment {
             Self::CenteringSpring(change) => (change.expected_strength, change.strength),
             Self::Tuning(change) => (change.expected_value, change.value),
             Self::Profile(change) => (u16::from(change.expected_slot), u16::from(change.slot)),
-            Self::FilterPair(_) | Self::LightingEffect(_) => {
+            Self::FilterPair(_) | Self::LightingEffect(_) | Self::LightingSlot(_) => {
                 unreachable!("dedicated adjustment has separate state")
             }
         }
     }
 
-    fn connection(self) -> [u64; 6] {
+    fn connection(&self) -> [u64; 6] {
         match self {
             Self::Range(change) => change.connection,
             Self::Pedals(change) => change.connection,
             Self::CenteringSpring(change) => change.connection,
             Self::Tuning(change) => change.connection,
             Self::Profile(change) => change.connection,
-            Self::FilterPair(_) | Self::LightingEffect(_) => {
+            Self::FilterPair(_) | Self::LightingEffect(_) | Self::LightingSlot(_) => {
                 unreachable!("dedicated adjustment has separate connections")
             }
         }
     }
 
-    fn expected_onboard_slot(self) -> Option<u8> {
+    fn expected_onboard_slot(&self) -> Option<u8> {
         match self {
             Self::Range(change) => change.expected_slot,
             Self::Tuning(change) => change.expected_slot,
@@ -503,7 +508,7 @@ impl Adjustment {
         }
     }
 
-    fn reading(self, settings: Settings) -> Option<u16> {
+    fn reading(&self, settings: Settings) -> Option<u16> {
         let (connection, value) = match self {
             Self::Range(change) => {
                 let control = settings.range_control?;
@@ -527,7 +532,7 @@ impl Adjustment {
                 }
                 (control.connection?, control.value)
             }
-            Self::FilterPair(_) | Self::LightingEffect(_) => return None,
+            Self::FilterPair(_) | Self::LightingEffect(_) | Self::LightingSlot(_) => return None,
             Self::Profile(_) => {
                 let profile = settings.profile?;
                 (profile.connection?, u16::from(profile.slot))
@@ -536,18 +541,20 @@ impl Adjustment {
         (connection == self.connection()).then_some(value)
     }
 
-    pub(crate) fn matches_before(self, settings: Settings) -> bool {
+    pub(crate) fn matches_before(&self, settings: Settings) -> bool {
         match self {
             Self::FilterPair(change) => change.matches_before(settings),
             Self::LightingEffect(change) => change.matches_before(settings),
+            Self::LightingSlot(change) => change.matches_before(settings),
             _ => self.reading(settings) == Some(self.values().0),
         }
     }
 
-    pub(crate) fn matches_after(self, settings: Settings) -> bool {
+    pub(crate) fn matches_after(&self, settings: Settings) -> bool {
         match self {
             Self::FilterPair(change) => change.matches_after(settings),
             Self::LightingEffect(change) => change.matches_after(settings),
+            Self::LightingSlot(change) => change.matches_after(settings),
             _ => self.reading(settings) == Some(self.values().1),
         }
     }
@@ -720,6 +727,7 @@ pub(crate) fn readbacks(
                 settings.tuning.onboard_filter = None;
                 settings.calibration = None;
                 settings.combined_pedal_access = None;
+                settings.lighting_slot = None;
                 settings.lighting_effect = settings
                     .lighting_effect
                     .zip(other.lighting_effect)
@@ -1178,6 +1186,8 @@ impl<'a> BoundWheel<'a> {
         if self.driver.requires_desktop && self.profile() != profile {
             return None;
         }
+        let lighting_effect = self.lighting_effect(profile);
+        let lighting_slot = lighting_effect.and_then(|effect| self.lighting_slot(profile, effect));
         self.current().then_some(Settings {
             range_degrees,
             pedal_mode: pedals.map(|(mode, _)| mode),
@@ -1188,7 +1198,8 @@ impl<'a> BoundWheel<'a> {
             profile,
             calibration: self.calibration(),
             combined_pedal_access: self.combined_pedal_access(profile),
-            lighting_effect: self.lighting_effect(profile),
+            lighting_effect,
+            lighting_slot,
         })
     }
 }
@@ -1252,6 +1263,16 @@ fn apply_with_progress(
     if let Adjustment::LightingEffect(change) = change {
         return apply_lighting_effect(&wheel, before, change, deadline, writing, File::write);
     }
+    if let Adjustment::LightingSlot(change) = change {
+        return lighting::apply_lighting_slot(
+            &wheel,
+            before,
+            *change,
+            deadline,
+            writing,
+            File::write,
+        );
+    }
     let path = match change {
         Adjustment::Range(change) => {
             if !wheel.driver.bounds.contains(&change.degrees) {
@@ -1284,7 +1305,7 @@ fn apply_with_progress(
             }
             wheel.observed.path().join(PROFILE_ATTRIBUTE)
         }
-        Adjustment::FilterPair(_) | Adjustment::LightingEffect(_) => {
+        Adjustment::FilterPair(_) | Adjustment::LightingEffect(_) | Adjustment::LightingSlot(_) => {
             unreachable!("dedicated adjustment handled above")
         }
         Adjustment::Tuning(change) => {
@@ -2063,7 +2084,7 @@ pub(crate) mod tests {
         apply(
             sysfs,
             at("/1-1"),
-            gain_change,
+            gain_change.clone(),
             Instant::now() + Duration::from_secs(2),
         )
         .unwrap();
@@ -3540,7 +3561,14 @@ pub(crate) mod tests {
             expected_value: 20,
             value: 35,
         });
-        let apply_now = || apply(sysfs, id, change, Instant::now() + Duration::from_secs(2));
+        let apply_now = || {
+            apply(
+                sysfs,
+                id,
+                change.clone(),
+                Instant::now() + Duration::from_secs(2),
+            )
+        };
         fs::write(pro.join("wheel_mode"), "onboard\n").unwrap();
         assert!(
             discover(sysfs).1[id]
@@ -3589,7 +3617,14 @@ pub(crate) mod tests {
             expected_strength: spring.strength,
             strength: 32768,
         });
-        let apply_now = || apply(sysfs, id, change, Instant::now() + Duration::from_secs(2));
+        let apply_now = || {
+            apply(
+                sysfs,
+                id,
+                change.clone(),
+                Instant::now() + Duration::from_secs(2),
+            )
+        };
 
         fs::write(&attr, "20000\n").unwrap();
         assert!(apply_now().is_err());

@@ -361,8 +361,8 @@ and selected slot; it reports uncertainty if the driver does not confirm the
 requested selection. No additional write is issued to obtain confirmation.
 Native RS50 onboard mode allows built-in animations and brightness. Selecting
 custom RGB slots invokes a driver color-upload sequence documented for desktop
-LIGHTSYNC, so that action remains desktop-only. Individual RGB colors, slot
-names, direction and slot brightness are still to be implemented.
+LIGHTSYNC, so that action remains desktop-only. Independent per-slot
+brightness remains open. See [custom RGB slot configuration](#custom-rgb-slot-configuration) for the name and pattern editor.
 
 Generated driver tests check model scoping, bounds, C268/C272 compatibility,
 independent brightness and effect, stale slot/attribute guards, the effect-5
@@ -379,3 +379,42 @@ and persistent firmware verification. No physical wheel was modified.
 
 ![Synthetic desktop effect selection](../images/wheel-lighting/wheel-lighting-desktop.png)
 ![Synthetic onboard effect selection](../images/wheel-lighting/wheel-lighting-onboard.png)
+
+## Custom RGB slot configuration
+
+The [pinned driver source](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c)
+exposes the active desktop custom slot with `wheel_led_slot_name`,
+`wheel_led_direction` and `wheel_led_colors`. Name uses the 0x0C SET_NAME
+command with the driver's selected slot and up to eight printable ASCII bytes.
+The direction enum is 0 left-to-right, 1 right-to-left, 2 inside-out and
+3 outside-in. It differs from the built-in effect numbers. Colors are ten
+ordered RGB triplets. Both direction and color writes upload the whole
+slot configuration with the driver's cached sibling field.
+
+Logilux accepts only a consistent selected custom effect and slot in desktop
+mode on the identified RGB-equipped RS50. It reads all ten colors and the
+direction as a pair, validates exact attribute identities and checks the
+selected slot before applying. Rename writes the explicit printable name.
+Pattern Apply writes the desired direction, checks the intermediate cache and
+then writes all ten explicit colors. A stale selection or intermediate mismatch
+stops further writes, and a partial or unconfirmed update requires a refresh.
+The name and pattern actions reuse the observed active slot, avoiding an
+additional slot-selection command that can upload cached RGB before the edit.
+The driver does not expose a cache validity bit or atomic slot-targeted sysfs
+transaction, so an external concurrent change may still race a setter.
+A complete driver cache match does not establish physical LED response or
+persistent firmware readback. The apparent per-slot brightness setter sends
+the global brightness command and updates a driver cache; independent
+per-slot brightness persistence is unverified.
+
+The synthetic tests cover bounded names and exact RGB parsing, successful
+paired writes and rename, rejection of stale plans and replaced attributes,
+slot change between writes, second-write errors and unconfirmed readback, plus the normal service request.
+Both native display backends exercise RGB edits, independent rename and
+pattern Apply, a slot switch, return to onboard mode and a non-RGB G PRO.
+The full workspace passed 1,232 tests (71 ignored), formatting and Clippy.
+Together with the existing lighting regression, four native runs completed
+192 commands and 76 requests without errors, physical writes or retained
+fixture state.
+
+![Synthetic desktop RGB slot editor](../images/wheel-rgb-slot/wheel-rgb-slot.png)

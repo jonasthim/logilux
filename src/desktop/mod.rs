@@ -148,6 +148,7 @@ struct App {
     wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
     wheel_filter_draft: Option<(String, crate::devices::wheel::FilterPairChange)>,
     wheel_lighting_draft: Option<(String, crate::devices::wheel::LightingEffectChange)>,
+    wheel_lighting_slot_draft: Option<device_controls::WheelLightingSlotDraft>,
     wheel_tuning_drafts: std::collections::BTreeMap<
         crate::devices::wheel::TuningKind,
         (String, crate::devices::wheel::TuningChange),
@@ -941,6 +942,7 @@ impl App {
                         self.wheel_tuning_drafts.clear();
                         self.wheel_filter_draft = None;
                         self.wheel_lighting_draft = None;
+                        self.wheel_lighting_slot_draft = None;
                     }
                     Adjustment::Range(_) => self.wheel_range_draft = None,
                     Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
@@ -949,7 +951,14 @@ impl App {
                         self.wheel_tuning_drafts.remove(&change.kind);
                     }
                     Adjustment::FilterPair(_) => self.wheel_filter_draft = None,
-                    Adjustment::LightingEffect(_) => self.wheel_lighting_draft = None,
+                    Adjustment::LightingEffect(_) => {
+                        self.wheel_lighting_draft = None;
+                        self.wheel_lighting_slot_draft = None;
+                    }
+                    Adjustment::LightingSlot(_) if result.is_err() => {
+                        self.wheel_lighting_slot_draft = None
+                    }
+                    Adjustment::LightingSlot(_) => {}
                 }
                 let previous = self.editor.snapshot.wheels.remove(device_id);
                 if let Ok(response) = &result {
@@ -1001,6 +1010,10 @@ impl App {
                                     "Driver confirmed lighting effect".into()
                                 }
                             }
+                            Adjustment::LightingSlot(change) => format!(
+                                "Driver confirmed {} configuration",
+                                change.expected.effect.label()
+                            ),
                             Adjustment::FilterPair(change) => format!(
                                 "Selected slot {}. Driver accepted filter settings",
                                 change.expected.slot

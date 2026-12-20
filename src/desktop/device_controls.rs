@@ -6,6 +6,51 @@ use presentation::Feature;
 
 type ReadResult<T> = std::result::Result<T, String>;
 
+pub(super) struct WheelLightingSlotDraft {
+    device_id: String,
+    expected: crate::devices::wheel::LightingSlot,
+    name: String,
+    pattern: Option<crate::devices::wheel::SlotPattern>,
+    hex_colors: [String; 10],
+}
+
+impl WheelLightingSlotDraft {
+    fn new(device_id: &str, expected: crate::devices::wheel::LightingSlot) -> Self {
+        use crate::devices::wheel::{SlotName, SlotPattern};
+        Self {
+            device_id: device_id.into(),
+            name: expected
+                .name
+                .and_then(|name| SlotName::decode(&name.name).map(str::to_owned))
+                .unwrap_or_default(),
+            pattern: expected.pattern,
+            hex_colors: expected
+                .pattern
+                .map(|pattern| pattern.colors.map(SlotPattern::color_hex))
+                .unwrap_or_default(),
+            expected,
+        }
+    }
+
+    fn refresh(&mut self, device_id: &str, expected: crate::devices::wheel::LightingSlot) {
+        if self.device_id != device_id
+            || self.expected.effect != expected.effect
+            || self.expected.slot_identity != expected.slot_identity
+        {
+            *self = Self::new(device_id, expected);
+            return;
+        }
+        if self.expected.name != expected.name {
+            self.name = Self::new(device_id, expected).name;
+        }
+        if self.expected.pattern != expected.pattern {
+            self.pattern = expected.pattern;
+            self.hex_colors = Self::new(device_id, expected).hex_colors;
+        }
+        self.expected = expected;
+    }
+}
+
 pub(super) struct FirmwareOffers {
     pub updates: crate::devices::firmware::updates::UpdateCheck,
     pub approval: Option<crate::protocol::FirmwareApproval>,
@@ -866,8 +911,20 @@ impl App {
                 } else {
                     self.wheel_lighting_draft = None;
                 }
+                if let Some(slot) = self
+                    .editor
+                    .snapshot
+                    .wheels
+                    .get(&device.id)
+                    .and_then(|wheel| wheel.lighting_slot)
+                {
+                    self.wheel_lighting_slot_editor(ui, &device.id, slot);
+                } else {
+                    self.wheel_lighting_slot_draft = None;
+                }
                 ui.separator();
             } else {
+                self.wheel_lighting_slot_draft = None;
                 self.wheel_tuning_drafts.remove(&TuningKind::LedBrightness);
                 self.wheel_lighting_draft = None;
             }
@@ -875,6 +932,7 @@ impl App {
             self.wheel_tuning_drafts.clear();
             self.wheel_filter_draft = None;
             self.wheel_lighting_draft = None;
+            self.wheel_lighting_slot_draft = None;
         }
         egui::CollapsingHeader::new("Wheel inputs")
             .id_salt(&device.id)
@@ -1488,6 +1546,135 @@ impl App {
             self.send(Request::AdjustWheel {
                 device_id: device_id.into(),
                 change: Adjustment::LightingEffect(change),
+            });
+        }
+    }
+
+    fn wheel_lighting_slot_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        slot: crate::devices::wheel::LightingSlot,
+    ) {
+        use crate::devices::wheel::{
+            Adjustment, LightingSlotChange, SlotEdit, SlotName, SlotPattern,
+        };
+        let ready = self.foreground_idle();
+        let draft = self
+            .wheel_lighting_slot_draft
+            .get_or_insert_with(|| WheelLightingSlotDraft::new(device_id, slot));
+        draft.refresh(device_id, slot);
+        ui.label(title(format!("{} RGB slot", slot.effect.label()), 15.));
+        ui.label(RichText::new("Driver-cached slot settings. Applying a pattern uploads its direction and all ten colors.").small().color(MUTED));
+        let mut submit = None;
+        if let Some(name) = slot.name {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Slot name");
+                ui.add_enabled(
+                    ready && name.connection.is_some(),
+                    egui::TextEdit::singleline(&mut draft.name)
+                        .desired_width(140.)
+                        .char_limit(8),
+                );
+                let requested = SlotName::encode(&draft.name);
+                if ui
+                    .add_enabled(
+                        ready
+                            && name.connection.is_some()
+                            && requested.is_some_and(|value| value != name.name),
+                        egui::Button::new("Rename RGB slot"),
+                    )
+                    .clicked()
+                {
+                    submit = requested.map(SlotEdit::Name);
+                }
+                if requested.is_none() {
+                    ui.label(
+                        RichText::new("Use up to eight printable ASCII characters.")
+                            .small()
+                            .color(MUTED),
+                    );
+                }
+            });
+        }
+        if let Some(pattern) = draft.pattern.as_mut() {
+            let writable = ready && pattern.writable();
+            const DIRECTIONS: [&str; 4] = [
+                "Left to right",
+                "Right to left",
+                "Inside to out",
+                "Outside to in",
+            ];
+            ui.add_enabled_ui(writable, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("RGB direction");
+                    egui::ComboBox::from_id_salt(("wheel-rgb-direction", device_id, slot.effect))
+                        .selected_text(DIRECTIONS[usize::from(pattern.direction)])
+                        .show_ui(ui, |ui| {
+                            for (index, label) in DIRECTIONS.into_iter().enumerate() {
+                                ui.selectable_value(&mut pattern.direction, index as u8, label);
+                            }
+                        });
+                });
+                ui.horizontal_wrapped(|ui| {
+                    for (index, color) in pattern.colors.iter_mut().enumerate() {
+                        ui.push_id(index, |ui| {
+                            ui.vertical(|ui| {
+                                ui.label(format!("LED {}", index + 1));
+                                let hex = &mut draft.hex_colors[index];
+                                if ui.color_edit_button_srgb(color).changed() {
+                                    *hex = SlotPattern::color_hex(*color);
+                                }
+                                if ui
+                                    .add(
+                                        egui::TextEdit::singleline(hex)
+                                            .desired_width(78.)
+                                            .char_limit(6),
+                                    )
+                                    .changed()
+                                    && let Some(value) = SlotPattern::parse_color(hex)
+                                {
+                                    *color = value;
+                                }
+                            });
+                        });
+                    }
+                });
+                let valid = draft
+                    .hex_colors
+                    .iter()
+                    .all(|hex| SlotPattern::parse_color(hex).is_some());
+                if !valid {
+                    ui.label(
+                        RichText::new("Use six hexadecimal digits for each LED.")
+                            .small()
+                            .color(MUTED),
+                    );
+                }
+                if ui
+                    .add_enabled(
+                        valid && Some(*pattern) != slot.pattern,
+                        egui::Button::new("Apply RGB pattern"),
+                    )
+                    .clicked()
+                {
+                    submit = Some(SlotEdit::Pattern {
+                        direction: pattern.direction,
+                        colors: pattern.colors,
+                    });
+                }
+            });
+            if !pattern.writable() {
+                ui.label(RichText::new("Read-only RGB pattern.").small().color(MUTED));
+            }
+        }
+        if let Some(edit) = submit {
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::LightingSlot(Box::new(LightingSlotChange {
+                    expected: slot,
+                    edit,
+                })),
             });
         }
     }
@@ -2827,6 +3014,7 @@ mod tests {
             calibration: None,
             combined_pedal_access: None,
             lighting_effect: None,
+            lighting_slot: None,
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),
