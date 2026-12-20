@@ -235,6 +235,9 @@ pub struct Service {
     profile_buttons: profile_buttons::ProfileButtons,
     profile_mappings: profile_mappings::ProfileMappings,
     macro_job: Option<MacroJob>,
+    profile_script: crate::profile_script::Controller,
+    script_macro: bool,
+    script_queue: VecDeque<crate::model::MacroDefinition>,
     macro_uses_portal: bool,
     keyboard_portal: crate::input::keyboard_portal::KeyboardPortal,
     macro_id: Option<uuid::Uuid>,
@@ -371,6 +374,9 @@ impl Service {
             profile_buttons: Default::default(),
             profile_mappings,
             macro_job: None,
+            profile_script: Default::default(),
+            script_macro: false,
+            script_queue: VecDeque::new(),
             macro_uses_portal: false,
             keyboard_portal: Default::default(),
             macro_id: None,
@@ -442,6 +448,9 @@ impl Service {
                     eprintln!("Application device settings: {error}");
                 }
             }
+            if !installing {
+                self.poll_profile_script();
+            }
             self.poll_button_macro();
             if let Err(error) = self.poll_firmware_check() {
                 eprintln!("Firmware check reply: {error}");
@@ -489,6 +498,8 @@ impl Service {
         self.pairing.stop();
         self.restore_profile_cameras();
         self.restore_profile_devices();
+        self.profile_script.replace(None);
+        self.stop_script_macro();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
         }
@@ -870,11 +881,7 @@ impl Service {
     }
 
     fn saved_macro(&self, id: uuid::Uuid) -> Result<crate::model::MacroDefinition> {
-        self.store
-            .macros()?
-            .into_iter()
-            .find(|m| m.id == id)
-            .ok_or_else(|| crate::store::StoreError::NotFound.into())
+        Ok(self.store.macro_by_id(id)?)
     }
 
     fn validate_playback_steps(
@@ -923,6 +930,9 @@ impl Service {
                 None
             };
         let job = std::thread::spawn(move || {
+            if crate::macros::delay_only(&definition) {
+                return crate::macros::execute(&definition, &mut crate::macros::DelayOnly, &flag);
+            }
             if let Some(session) = portal.as_ref()
                 && !crate::macros::needs_uinput(&definition)
             {
@@ -1002,6 +1012,7 @@ impl Service {
             result
         });
         self.macro_job = Some((cancel, job));
+        self.script_macro = false;
         self.macro_uses_portal = uses_portal;
         self.macro_id = Some(id);
         self.macro_status = Some("Macro starting / running".into());
@@ -1015,6 +1026,7 @@ impl Service {
     ) -> Result<()> {
         self.macro_id = None;
         self.macro_uses_portal = false;
+        let script_owned = std::mem::take(&mut self.script_macro);
         let result = job
             .join()
             .map_err(|_| Error::Protocol("Macro worker terminated unexpectedly".into()))
@@ -1035,6 +1047,10 @@ impl Service {
                 Ok(())
             }
             Err(error) => {
+                if script_owned {
+                    self.script_queue.clear();
+                    self.profile_script.command_error(error.to_string());
+                }
                 self.macro_status = Some("Macro failed".into());
                 self.macro_error = Some(error.to_string());
                 Err(error)
@@ -1042,6 +1058,7 @@ impl Service {
         }
     }
     fn stop_macro(&mut self) -> Result<()> {
+        self.script_queue.clear();
         if let Some((cancel, job)) = self.macro_job.take() {
             cancel.store(true, Ordering::Relaxed);
             self.finish_macro(job)?;
@@ -1058,6 +1075,151 @@ impl Service {
             let _ = self.finish_macro(job);
         }
     }
+    fn reconcile_profile_script(&mut self, active: Option<uuid::Uuid>) -> bool {
+        let desired = self
+            .application_profiles
+            .iter()
+            .find(|profile| Some(profile.id) == active)
+            .and_then(|profile| {
+                profile
+                    .script
+                    .as_ref()
+                    .filter(|script| script.enabled)
+                    .map(|script| (profile.id, script.source.clone()))
+            });
+        let desired = desired.as_ref().map(|(id, source)| (*id, source.as_str()));
+        if !self.profile_script.matches(desired) {
+            self.stop_script_macro();
+            self.profile_script.replace(desired);
+            return true;
+        }
+        false
+    }
+
+    fn script_profile(&self) -> Result<Option<uuid::Uuid>> {
+        let persistent = self.store.persistent_profile()?;
+        Ok(persistent
+            .or(self.foreground_application(persistent))
+            .or(self.store.selected_profile()?))
+    }
+
+    fn stop_script_macro(&mut self) {
+        self.script_queue.clear();
+        if self.script_macro
+            && let Err(error) = self.stop_macro()
+        {
+            self.profile_script.command_error(error.to_string());
+        }
+    }
+
+    fn start_script_macro(&mut self, definition: crate::model::MacroDefinition) -> Result<()> {
+        self.validate_playback_steps(&definition, true)?;
+        self.start_macro(definition, Arc::new(AtomicBool::new(false)))?;
+        self.script_macro = true;
+        Ok(())
+    }
+
+    fn play_named_script_macro(&mut self, name: &str) -> Result<()> {
+        let definition = self
+            .store
+            .unique_macro_by_name(name)?
+            .ok_or_else(|| Error::Unavailable(format!("No unique saved macro named {name:?}")))?;
+        if self.macro_job.is_some() {
+            // A repeat of the same script-owned macro can queue. Other playback
+            // belongs to its original owner and is never interrupted by a script.
+            if self.script_macro && self.macro_id == Some(definition.id) {
+                if self.script_queue.len() >= 8 {
+                    return Err(Error::Unavailable(
+                        "Profile script macro queue is full".into(),
+                    ));
+                }
+                self.script_queue.push_back(definition);
+            }
+            return Ok(());
+        }
+        if !self.button_macros.is_empty() {
+            return Err(Error::Unavailable(
+                "Stop armed button macros before playing a script macro".into(),
+            ));
+        }
+        self.start_script_macro(definition)
+    }
+
+    fn script_profile_still_current(&mut self) -> bool {
+        match self.script_profile() {
+            Ok(active) => !self.reconcile_profile_script(active),
+            Err(error) => {
+                self.profile_script.replace(None);
+                self.stop_script_macro();
+                self.profile_script.command_error(error.to_string());
+                false
+            }
+        }
+    }
+
+    fn poll_profile_script(&mut self) {
+        if self.profile_script.starting_due() && !self.script_profile_still_current() {
+            return;
+        }
+        let commands = self.profile_script.poll();
+        if !self.profile_script.active() {
+            self.stop_script_macro();
+            return;
+        }
+        if (!commands.is_empty() || !self.script_queue.is_empty())
+            && !self.script_profile_still_current()
+        {
+            return;
+        }
+        self.dispatch_script_commands(commands);
+    }
+
+    fn dispatch_script_commands(&mut self, commands: Vec<crate::profile_script::ScriptOutput>) {
+        // Reap and replay once for this batch so a PlayMacro preceding AbortMacro
+        // cannot start an older queued repeat or reorder a newly queued one.
+        if self.script_macro || !commands.is_empty() || !self.script_queue.is_empty() {
+            self.reap_macro();
+        }
+        if commands.contains(&crate::profile_script::ScriptOutput::AbortMacro) {
+            self.script_queue.clear();
+        } else {
+            self.play_next_script_macro();
+        }
+        for command in commands {
+            match command {
+                crate::profile_script::ScriptOutput::PlayMacro(name) => {
+                    if let Err(error) = self.play_named_script_macro(&name) {
+                        self.profile_script.command_error(error.to_string());
+                    }
+                }
+                crate::profile_script::ScriptOutput::AbortMacro => self.stop_script_macro(),
+                _ => {}
+            }
+        }
+    }
+
+    fn play_next_script_macro(&mut self) {
+        if self.macro_job.is_none()
+            && self.button_macros.is_empty()
+            && let Some(definition) = self.script_queue.pop_front()
+        {
+            let result = if self
+                .saved_macro(definition.id)
+                .is_ok_and(|saved| saved.revision == definition.revision)
+            {
+                self.start_script_macro(definition)
+            } else {
+                Err(Error::Unavailable(
+                    "The queued script macro changed before playback".into(),
+                ))
+            };
+            if let Err(error) = result {
+                self.script_queue.clear();
+                self.profile_script.command_error(error.to_string());
+            }
+        }
+    }
+
     fn collect_voice_job(&mut self) {
         self.voice_binding = None;
         self.voice_follow_notice = None;
@@ -1315,6 +1477,7 @@ impl Service {
                     || profile.follow_wheel_range
                     || profile.follow_button_macros
                     || profile.follow_button_mappings
+                    || profile.script.as_ref().is_some_and(|script| script.enabled)
             });
         let mut links = profiles
             .iter()
@@ -1348,6 +1511,7 @@ impl Service {
             && !self.profile_buttons.has_work()
             && !self.profile_mappings.has_work()
         {
+            self.reconcile_profile_script(None);
             self.reconcile_profile_playback(None, now);
             self.reconcile_profile_microphone(None, now);
             self.reconcile_profile_cameras(None, now);
@@ -1355,6 +1519,7 @@ impl Service {
         }
         let persistent = self.store.persistent_profile()?;
         let foreground = self.foreground_application(persistent);
+        self.reconcile_profile_script(persistent.or(foreground).or(self.store.selected_profile()?));
         self.reconcile_profile_devices(now, foreground, Self::apply_profile_control)?;
         self.reconcile_profile_playback(foreground, now);
         self.reconcile_profile_microphone(foreground, now);
@@ -1375,6 +1540,7 @@ impl Service {
                     || profile.follow_wheel_range
                     || profile.follow_button_macros
                     || profile.follow_button_mappings
+                    || profile.script.as_ref().is_some_and(|script| script.enabled)
             })
         {
             self.application_profiles.clear();
@@ -2037,6 +2203,7 @@ impl Service {
             playback,
             diagnostics,
             macro_status: self.macro_status.clone(),
+            script_status: self.profile_script.status.clone(),
             macro_text_access: self.keyboard_portal.status(),
             button_macros: self
                 .button_macros
@@ -2077,7 +2244,8 @@ impl Service {
             firmware_install_active: self.firmware_install.active(),
             voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
             playback_active: self.playback_job.is_some() || self.playback_stereo_cleanup.is_some(),
-            macro_active: !self.button_macros.is_empty()
+            macro_active: self.profile_script.active()
+                || !self.button_macros.is_empty()
                 || matches!(
                     self.keyboard_portal.status(),
                     crate::protocol::MacroTextAccess::AwaitingPermission
@@ -2961,6 +3129,7 @@ impl Service {
                     ));
                 }
                 self.validate_playback_steps(&definition, true)?;
+                self.script_queue.clear();
                 self.start_macro(definition, Arc::new(AtomicBool::new(false)))?;
                 return Ok(Response::Message(
                     "Macro queued; playback status appears in the macro editor".into(),
@@ -3513,6 +3682,8 @@ fn check_device_command_window(
 impl Drop for Service {
     fn drop(&mut self) {
         self.pairing.stop();
+        self.profile_script.replace(None);
+        self.stop_script_macro();
         let _ = self.stop_button_macro();
         self.keyboard_portal.revoke();
         self.release_profile_mappings(Instant::now() + Duration::from_secs(2));
@@ -3534,6 +3705,118 @@ mod tests {
         io::{BufRead, Write},
         process::{Child, Command, Stdio},
     };
+
+    #[test]
+    fn pending_lua_abort_does_not_start_a_finished_macros_queued_repeat() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut definition = crate::model::MacroDefinition::new("Queued delay");
+        definition.steps = vec![crate::model::MacroStep::Delay(1000)];
+        service.store.save_macro(&definition).unwrap();
+        service.script_queue.push_back(definition);
+        service.dispatch_script_commands(vec![crate::profile_script::ScriptOutput::AbortMacro]);
+        assert!(service.script_queue.is_empty());
+        assert!(service.macro_job.is_none());
+        assert!(service.macro_status.is_none());
+    }
+
+    #[test]
+    fn named_script_repeats_are_bounded_and_revision_checked_in_order() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut definition = crate::model::MacroDefinition::new("Repeat");
+        definition.steps = vec![crate::model::MacroStep::Delay(100)];
+        service.store.save_macro(&definition).unwrap();
+        service
+            .profile_script
+            .replace(Some((uuid::Uuid::new_v4(), "")));
+        assert!(service.play_named_script_macro("repeat").is_err());
+        for _ in 0..9 {
+            service.play_named_script_macro("Repeat").unwrap();
+        }
+        assert_eq!(service.script_queue.len(), 8);
+        assert!(
+            service
+                .play_named_script_macro("Repeat")
+                .unwrap_err()
+                .to_string()
+                .contains("queue is full")
+        );
+        for remaining in (0..=8).rev() {
+            assert_eq!(service.script_queue.len(), remaining);
+            let (_, job) = service.macro_job.take().expect("queued macro started");
+            service.finish_macro(job).unwrap();
+            assert!(
+                service
+                    .macro_status
+                    .as_deref()
+                    .unwrap()
+                    .contains("Macro completed")
+            );
+            service.play_next_script_macro();
+        }
+        assert!(service.macro_job.is_none());
+        service.play_named_script_macro("Repeat").unwrap();
+        service.play_named_script_macro("Repeat").unwrap();
+        let mut changed = service.store.macro_by_id(definition.id).unwrap();
+        changed.steps = vec![crate::model::MacroStep::Delay(200)];
+        service.store.save_macro(&changed).unwrap();
+        let (_, job) = service.macro_job.take().unwrap();
+        service.finish_macro(job).unwrap();
+        service.play_next_script_macro();
+        assert!(service.macro_job.is_none());
+        assert!(service.script_queue.is_empty());
+        assert!(
+            service
+                .profile_script
+                .status
+                .as_ref()
+                .unwrap()
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("changed before playback")
+        );
+        // A stale queued repeat would report a revision error if replayed by
+        // the PlayMacro command before the following abort.
+        service.profile_script.status.as_mut().unwrap().error = None;
+        service.script_queue.push_back(definition);
+        service.dispatch_script_commands(vec![
+            crate::profile_script::ScriptOutput::PlayMacro("Repeat".into()),
+            crate::profile_script::ScriptOutput::AbortMacro,
+        ]);
+        assert!(service.script_queue.is_empty());
+        assert!(service.macro_job.is_none());
+        assert!(
+            service
+                .profile_script
+                .status
+                .as_ref()
+                .unwrap()
+                .error
+                .is_none()
+        );
+        let mut duplicate = crate::model::MacroDefinition::new("Repeat");
+        duplicate.steps = vec![crate::model::MacroStep::Delay(10)];
+        service.store.save_macro(&duplicate).unwrap();
+        assert!(
+            service
+                .play_named_script_macro("Repeat")
+                .unwrap_err()
+                .to_string()
+                .contains("No unique")
+        );
+    }
 
     #[test]
     fn expired_firmware_check_closes_its_reply_but_owns_the_slot_until_completion() {

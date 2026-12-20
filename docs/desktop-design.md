@@ -52,7 +52,7 @@ initial focus; Escape or clicking outside keeps the draft. Save and switch waits
 for the exact successful save response. Failures, conflicts, removed destinations
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
-Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
+Make active remains the separate activation action. [Dialog screenshot](images/profile-scripting/profile-switch.png).
 Save profile in the dock and on the disconnected-device card shares its
 eligibility check with Ctrl+S.
 An automatic device read lets one save queue from the dock, card or switch
@@ -1425,3 +1425,14 @@ unconfirmed result.
 ![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)
 
 ![Steam library picker with two synthetic installed games](images/application-profiles/steam-library.png)
+
+### Profile Lua editor
+
+**Add Lua script** is next to the profile name field. It creates a disabled
+local template and scrolls the profile workspace to its source editor. **Edit Lua script** returns to the editor.
+The code, enabled checkbox and Remove action are part of the current draft.
+Only saving the profile changes the active script. The status and bounded log
+show the service's running state for that profile. Imported or copied scripts
+retain their source and require explicit enabling.
+
+![Lua editor and active script log with synthetic data](images/profile-scripting/active-lua.png)

@@ -899,6 +899,27 @@ not repeatedly probed.
 Desktop builds require the host libudev runtime (`libudev1` on Debian/Ubuntu,
 `systemd-libs` on Arch/Fedora); source builds also need its development headers.
 
+## Profile Lua scripts
+
+In **Profiles**, choose a profile and open **Add Lua script** or **Edit Lua
+script** next to its name field. The saved source belongs to that profile. Enable **Run script when
+this profile is active** and save. The script starts after the active profile
+settles and receives `PROFILE_ACTIVATED` and `PROFILE_DEACTIVATED` callbacks
+through `OnEvent(event, arg, family)`. The default template writes the current
+event to the local script log. Imported and copied scripts start disabled.
+
+The first Lua integration supports `OutputLogMessage`, `OutputDebugMessage`,
+`ClearLog`, `Sleep`, `GetRunningTime`, `PlayMacro` and `AbortMacro`. For
+`PlayMacro`, use the exact unique name of an existing saved macro. The script
+uses the same playback and permission checks as the Macro editor. A script
+can repeat its own playing macro through a bounded queue and abort its own
+playback. Leaving the profile cancels that playback and releases pressed keys.
+The script does not interrupt a manually started macro. The interpreter runs
+in an isolated helper with bounded source, memory, output and callback time.
+Hardware G-key and mouse button events, direct input APIs and other SDK calls
+remain in development.
+[Lua scripting verification](docs/research/2026-12-20-profile-lua.md).
+
 ## Profiles, upgrades and diagnostics
 
 When opening an upgraded app, Logilux replaces a proven older **idle** background
@@ -947,7 +968,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current source uses database and profile schema 11 and service protocol 35. Protocol 35 returns microphone status directly from Stop. Verified headset settings remain available when the battery reading is unavailable. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–10. Schema 11 protects saved native button mappings and their automatic restoration from older writers. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 13 and service protocol 38. Schema 12 stores independent RGB zone settings and schema 13 stores optional profile Lua scripts. Protocol 38 includes script status. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–13. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

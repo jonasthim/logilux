@@ -126,6 +126,8 @@ impl App {
             }
             return;
         };
+        let mut changed = false;
+        let mut show_script = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(title(&p.name, 24.));
             if self.editor.snapshot.active_profile() == Some(p.id) {
@@ -177,11 +179,24 @@ impl App {
             }
         });
         ui.add_space(12.);
-        let mut changed = false;
         card().show(ui, |ui| {
             use crate::protocol::ApplicationDetection;
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Profile name").small().color(MUTED));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Profile name").small().color(MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.link(if p.script.is_some() { "Edit Lua script" } else { "Add Lua script" }).clicked() {
+                if p.script.is_none() {
+                    p.script = Some(crate::model::ProfileScript {
+                        source: "function OnEvent(event, arg, family)\n    if event == \"PROFILE_ACTIVATED\" then\n        OutputLogMessage(\"Profile active\\n\")\n    end\nend".into(),
+                        enabled: false,
+                    });
+                    changed = true;
+                }
+                show_script = true;
+            }
+                });
+            });
             changed |= ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();
             ui.label(RichText::new("Application executable or Steam App ID").small().color(MUTED));
             let mut application = p.application.clone().unwrap_or_default();
@@ -260,6 +275,49 @@ impl App {
                     .changed();
             }
         });
+        if let Some(script) = p.script.as_mut() {
+            ui.add_space(16.);
+            let mut remove = false;
+            let panel = card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(title("Lua script", 19.));
+                    if ui.button("Remove script").clicked() { remove = true; }
+                });
+                changed |= ui.checkbox(&mut script.enabled, "Run script when this profile is active").changed();
+                ui.label(RichText::new("Scripts run only after Save profile. Review imported scripts before enabling them.").small().color(MUTED));
+                changed |= ui.add(egui::TextEdit::multiline(&mut script.source)
+                    .code_editor().desired_rows(12).desired_width(f32::INFINITY)
+                    .char_limit(crate::profile_script::MAX_SOURCE_BYTES)).changed();
+                if !crate::profile_script::valid_source(&script.source) {
+                    ui.colored_label(CAUTION, "Enter Lua source up to 64 KiB before saving.");
+                }
+                ui.label(RichText::new("Available: profile activation and deactivation, named macros, log messages and Sleep.").small().color(MUTED));
+                if let Some(status) = self.editor.snapshot.script_status.as_ref().filter(|status| status.profile_id == p.id) {
+                    use crate::profile_script::ScriptPhase;
+                    let (state, color) = match status.phase {
+                        ScriptPhase::Starting => ("Starting", CAUTION),
+                        ScriptPhase::Active => ("Active", OK),
+                        ScriptPhase::Stopped => ("Stopped", MUTED),
+                        ScriptPhase::Failed => ("Failed", DANGER),
+                    };
+                    ui.horizontal(|ui| { ui.label("Script status"); ui.colored_label(color, state); });
+                    if let Some(error) = &status.error { ui.colored_label(DANGER, error); }
+                    ui.label(label("SCRIPT LOG"));
+                    egui::ScrollArea::vertical().id_salt("profile-script-log").max_height(160.).show(ui, |ui| {
+                        if status.log.is_empty() { ui.label(RichText::new("No script output").color(MUTED)); }
+                        else { ui.add(egui::Label::new(mono(&status.log, 11.5)).wrap()); }
+                    });
+                }
+            });
+            if show_script {
+                panel.response.scroll_to_me(Some(egui::Align::Min));
+            }
+            if remove {
+                p.script = None;
+                changed = true;
+            }
+        }
         ui.add_space(16.);
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());

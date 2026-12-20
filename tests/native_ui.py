@@ -515,6 +515,9 @@ def serve():
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
      exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
      snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
+     if os.environ.get('QA_MODE')=='profile_script':
+      script=profile.get('script')
+      snapshot['script_status']={'profile_id':profile['id'],'phase':'active','log':'Profile active\n','error':None} if script and script.get('enabled') else None
      voice_settings=snapshot['voice'].get('settings')
      if voice_settings is not None and voice_settings['profile_id']==profile['id']:
       saved_voice=profile['devices'].get(voice_settings['device_id'],{}).get('voice')
@@ -975,6 +978,13 @@ try:
    actual=snapshot['profiles'][0]['application']
    assert actual==command['value'],actual
    continue
+  if action=='assert_profile_script':
+   profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])
+   script=profile.get('script')
+   if command.get('removed'):assert script is None,script
+   else:assert script and script['enabled']==command['enabled'] and 'PROFILE_ACTIVATED' in script['source'],script
+   if 'source' in command:assert script['source']==command['source'],script
+   continue
   if action=='assert_profile_activation':
    profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])
    assert profile.get('apply_on_activation',False)==command['enabled'],profile
@@ -1158,7 +1168,10 @@ try:
     time.sleep(.15)
    continue
   if action=='click':
-   motion(command['x'],command['y']);xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
+   motion(command['x'],command['y']);xtst.XTestFakeButtonEvent(display,1,1,0)
+   hold_seconds=float(command.get('hold_before_release',0));assert 0<=hold_seconds<=1
+   if hold_seconds:x11.XFlush(display);time.sleep(hold_seconds)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='click_last_text_target':
    # Reuse an actually OCR-located button without another slow OCR roundtrip.
    # The caller proves the action by its resulting state and exact RPC counts.

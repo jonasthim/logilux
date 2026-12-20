@@ -1,3 +1,26 @@
+## Add profile Lua lifecycle and saved macro playback
+
+Named script playback queries only exact-name matches (up to two) and checks queued revisions by ID. Eight repeats can queue behind a running macro. Changed saved revisions invalidate queued copies.
+
+A profile can save and explicitly enable Lua source. The isolated Rust-hosted
+Lua 5.4 helper follows active profiles, preserves state for the activation and
+deactivation callbacks, and integrates with the existing named macro player.
+The helper and output queues are bounded. Imported and copied profile scripts
+start disabled. The private daemon test verifies script-owned cancellation and
+manual macro independence with delay-only macros. Private X11 verifies real
+foreground and persistent-profile transitions. Both native desktop backends
+verify the edited source, saved script status and removal. The combined
+workspace passed 1,194 tests (71 ignored), Clippy and the dedicated daemon
+timeout test. Additional review checks verified all three output allowances,
+80-character Unicode macro names, separate phase deadlines and skipping a queued repeat when an abort
+is pending. The helper remains available while the profile is active.
+A hosted profile-switch run found the added Lua action could wrap the title
+row when a profile name grew. The link now sits beside the name field, and
+the revised native profile-switch fixture locates the actual name label and
+passed all 101 commands with zero errors. Both 18-command script editor flows
+also passed again. Hardware button events and other SDK APIs remain open.
+[Lua verification](research/2026-12-20-profile-lua.md).
+
 ## Follow application profiles on compatible Litra lights
 
 A linked profile can now apply saved white light power, brightness and color

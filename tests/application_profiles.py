@@ -142,6 +142,30 @@ def exercise(binary, out, state):
 
         focus(first_window)
         observe(first_id)
+        script = next(profile for profile in snapshot()["profiles"] if profile["id"] == first_id)
+        script["script"] = {"enabled": True, "source": 'local n = 0\nfunction OnEvent(event) n = n + 1; OutputLogMessage("%s %d\\n", event, n) end'}
+        request(state, "SaveProfile", {"profile": script, "expected_revision": script["revision"]})
+
+        def script_status():
+            info = snapshot().get("script_status") or {}
+            return info.get("profile_id"), info.get("phase"), info.get("log"), info.get("error")
+
+        active_script = (first_id, "active", "PROFILE_ACTIVATED 1\n", None)
+        stopped_script = (first_id, "stopped", "PROFILE_ACTIVATED 1\nPROFILE_DEACTIVATED 2\n", None)
+        wait_for(script_status, active_script, "foreground Lua activation")
+        focus(second_window)
+        observe(second_id)
+        wait_for(script_status, stopped_script, "foreground Lua deactivation")
+        focus(first_window)
+        wait_for(script_status, active_script, "foreground Lua new interpreter")
+        request(state, "SetPersistentProfile", {"id": fallback})
+        wait_for(script_status, stopped_script, "persistent fallback stops the Lua script")
+        request(state, "SetPersistentProfile", {"id": None})
+        wait_for(script_status, active_script, "releasing persistent fallback activates the script")
+        script = next(profile for profile in snapshot()["profiles"] if profile["id"] == first_id)
+        script["script"]["enabled"] = False
+        request(state, "SaveProfile", {"profile": script, "expected_revision": script["revision"]})
+        wait_for(script_status, stopped_script, "disabling Lua stops the interpreter")
         focus(second_window)
         observe(second_id)
         focus(unrelated_window)
@@ -222,7 +246,7 @@ def exercise(binary, out, state):
         return {"executable_path": True, "same_basename": True, "forged_client_pid_ignored": True,
                 "unrelated_app_fallback": True, "persistent_override": True, "ambiguous_link_fallback": True,
                 "steam_titles_share_executable": True, "background_monitor_started_on_restart": True,
-                "foreground_device_settings_scheduled": True,
+                "foreground_device_settings_scheduled": True, "foreground_lua_script": True,
                 "exited_app_fallback": True, "display_loss_fallback": True}
     finally:
         if connection is not None:
