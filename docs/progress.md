@@ -6,8 +6,11 @@ selected mouse’s physical bitmap independently of primary callback suppression
 Queries also include the script’s held virtual mouse buttons. Both CachyOS
 kernel guests verified primary press/release and side-button release in a running
 callback, followed by ordered delivery of the queued release event. Direct-input
-and G/M regression guest flows passed. The existing callback deadline and route
-cleanup remain enforced. [Mouse-state verification](research/2026-12-20-mouse-button-events.md#live-button-state-queries).
+and G/M regression guest flows passed. The full combined workspace passed 1,206
+tests (71 ignored), formatting and Clippy. X11 and Wayland each passed 23 mouse
+editor commands, 21 keyboard commands and 18 script commands with no errors
+or physical writes. The existing callback deadline and route cleanup remain
+enforced. [Mouse-state verification](research/2026-12-20-mouse-button-events.md#live-button-state-queries).
 
 ## Route selected mouse buttons to profile Lua
 
