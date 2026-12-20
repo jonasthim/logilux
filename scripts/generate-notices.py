@@ -32,6 +32,13 @@ for package in packages:
             source / 'libjpeg-turbo/LICENSE.md',
             source / 'libjpeg-turbo/README.ijg',
         ])
+    if package['name'] == 'lua-src':
+        # The crate's own MIT license differs from the bundled Lua interpreter's
+        # copyright. Preserve the Lua 5.4.9 notice from its public header.
+        header = (source / 'lua-5.4.9/lua.h').read_text(encoding='utf-8')
+        start = header.index('* Copyright (C) 1994-2026 Lua.org, PUC-Rio.')
+        end = header.index('*/', start)
+        parts += ['\n--- lua-5.4.9/lua.h license ---\n', header[start:end], '\n']
     for path in sorted(paths):
         label = path.relative_to(source) if path.is_relative_to(source) else path.relative_to(root)
         parts += [f"\n--- {label} ---\n", path.read_text(encoding="utf-8"), "\n"]

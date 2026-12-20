@@ -234,7 +234,7 @@ fn connection_changed() -> Error {
     Error::Unavailable("The connection for this button reservation changed".into())
 }
 
-pub(super) fn original_button_interface_present(
+pub(crate) fn original_button_interface_present(
     sysfs: &Path,
     device: &Device,
     connection: &HidConnection,
@@ -253,7 +253,7 @@ pub(super) fn original_button_interface_present(
     ))
 }
 
-pub(super) fn verify_before_write<T: Transport>(
+pub(crate) fn verify_before_write<T: Transport>(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,

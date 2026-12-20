@@ -80,6 +80,23 @@ pub trait EventSink {
         ))
     }
 }
+pub(crate) struct DelayOnly;
+impl EventSink for DelayOnly {
+    fn key(&mut self, _: u16, _: bool) -> Result<()> {
+        Err(Error::Protocol(
+            "Delay-only macro attempted to send a key".into(),
+        ))
+    }
+}
+
+pub(crate) fn delay_only(definition: &MacroDefinition) -> bool {
+    !has_text(definition)
+        && !definition
+            .steps
+            .iter()
+            .any(|step| matches!(step, MacroStep::KeyDown(_) | MacroStep::KeyUp(_)))
+}
+
 #[derive(Debug, Default)]
 pub struct ExecutionReport {
     pub iterations: u32,

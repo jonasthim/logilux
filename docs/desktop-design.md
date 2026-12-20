@@ -52,7 +52,7 @@ initial focus; Escape or clicking outside keeps the draft. Save and switch waits
 for the exact successful save response. Failures, conflicts, removed destinations
 and edits arriving during a save preserve the editor and show an inline error.
 Save controls and navigation shortcuts are guarded while the dialog is waiting.
-Make active remains the separate activation action. [Dialog screenshot](images/v0.7.0/profile-switch.png).
+Make active remains the separate activation action. [Dialog screenshot](images/profile-scripting/profile-switch.png).
 Save profile in the dock and on the disconnected-device card shares its
 eligibility check with Ctrl+S.
 An automatic device read lets one save queue from the dock, card or switch
@@ -1440,3 +1440,26 @@ unconfirmed result.
 ![Active application profile with a synthetic executable](images/application-profiles/active-profile.png)
 
 ![Steam library picker with two synthetic installed games](images/application-profiles/steam-library.png)
+
+### Profile Lua editor
+
+**Add Lua script** is next to the profile name field. It creates a disabled
+local template and scrolls the profile workspace to its source editor. **Edit Lua script** returns to the editor.
+The code, enabled checkbox and Remove action are part of the current draft.
+Only saving the profile changes the active script. The status and bounded log
+show the service's running state for that profile. Imported or copied scripts
+retain their source and require explicit enabling. The editor lists the supported
+profile events, named macros, keyboard and mouse input, mouse-button state, logging and timing functions.
+The **Gaming-key events** selector assigns a connected gaming keyboard to the
+script, or leaves G/M key routing with the keyboard. The saved script status
+shows when the G/M key reader is listening and reports routing failures.
+The independent **Mouse-button events** selector enables physical callbacks for
+one compatible connected mouse. Its status indicates whether the mouse reader
+is listening and reports separate errors. Users can clear either selection
+without changing the other. The mouse keeps its normal native button behavior.
+
+![Lua editor and active script log with synthetic data](images/profile-scripting/active-lua.png)
+
+![Gaming-key routing and active script status using a synthetic G915](images/profile-scripting/active-gaming-keys.png)
+
+![Mouse-button and gaming-key routing with synthetic devices](images/profile-scripting/active-mouse-buttons.png)

@@ -1,0 +1,23 @@
+{"action":"click_text","text":"Profiles"}
+{"action":"click_text","text":"Add Lua script","hold_before_release":0.08}
+{"action":"assert_text","contains":["Lua script","Gaming-key events","Mouse-button events","No mouse selected"],"timeout_seconds":4}
+{"action":"click_text","text":"Keyboard handles G/M keys","hold_before_release":0.08}
+{"action":"click_text","text":"G915","hold_before_release":0.08}
+{"action":"click_text","text":"No mouse selected","hold_before_release":0.08}
+{"action":"click_text","text":"G502 HERO","hold_before_release":0.08}
+{"action":"click_text","text":"Run script when this profile is active","hold_before_release":0.08}
+{"action":"assert_profile_script","name":"Desktop","removed":true}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_profile_script","name":"Desktop","enabled":true,"gaming_keyboard":"qa-keyboard","gaming_mouse":"qa-mouse"}
+{"action":"assert_text","contains":["Gaming keys listening","Mouse buttons listening","G915","G502 HERO"],"timeout_seconds":4}
+{"action":"capture","path":"mouse-button-profile-active.png"}
+{"action":"click_text","text":"G502 HERO","hold_before_release":0.08}
+{"action":"click_text","text":"No mouse selected","hold_before_release":0.08}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_profile_script","name":"Desktop","enabled":true,"gaming_keyboard":"qa-keyboard","gaming_mouse":null}
+{"action":"assert_text","contains":["No mouse selected","Gaming keys listening"],"absent":["Mouse buttons listening"],"timeout_seconds":4}
+{"action":"click_text","text":"Remove script","hold_before_release":0.08}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_profile_script","name":"Desktop","removed":true}
+{"action":"assert_ops","sequence":["SaveProfile","SaveProfile","SaveProfile"],"counts":{"SaveProfile":3,"RunMacro":0,"ApplyDevice":0}}
+{"action":"quit"}

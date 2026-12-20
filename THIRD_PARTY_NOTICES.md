@@ -355,3 +355,11 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+## Profile scripting
+
+The profile script helper embeds [mlua 0.12.3](https://crates.io/crates/mlua/0.12.3)
+and the Lua 5.4.9 implementation bundled by `lua-src 551.1.1`. Both use MIT
+licenses. The Lua.org and PUC-Rio license notice from `lua.h` is included
+alongside the Rust binding and build crate notices in
+`packaging/dependency-licenses.txt`.

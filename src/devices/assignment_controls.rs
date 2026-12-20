@@ -17,8 +17,10 @@ use uuid::Uuid;
 mod diversion;
 mod events;
 mod profile_mapping;
-pub(crate) use diversion::DiversionRecovery;
 pub use diversion::TemporaryDiversion;
+pub(crate) use diversion::{
+    DiversionRecovery, original_button_interface_present, verify_before_write,
+};
 pub use events::{ButtonEvent, ButtonEvents};
 pub(crate) use profile_mapping::{MappingRecovery, Restoration, apply_profile_mapping};
 
