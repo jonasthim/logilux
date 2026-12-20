@@ -658,6 +658,7 @@ fn profile_scripts_roundtrip_but_import_and_copy_require_opt_in() {
         source: "function OnEvent(event) end".into(),
         enabled: true,
         gaming_keyboard: Some("fixture-keyboard".into()),
+        gaming_mouse: Some("fixture-mouse".into()),
     };
     profile.script = Some(Box::new(script.clone()));
     let saved = store.save_profile(&profile, 0).unwrap();

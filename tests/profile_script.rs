@@ -95,6 +95,7 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
     let script = ProfileScript {
         enabled: false,
         gaming_keyboard: None,
+        gaming_mouse: None,
         source: r#"
         local count = 0
         function OnEvent(event)

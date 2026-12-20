@@ -1,7 +1,7 @@
 use crate::{
     devices::{
         assignment_controls::{DiversionRecovery, MappingRecovery},
-        gaming_keys::GamingKeyDiversion,
+        script_inputs::{ScriptInputKind, ScriptInputRoute},
     },
     model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
@@ -63,6 +63,13 @@ fn mapping_recovery_key(device: &str, control: u16) -> String {
     format!("profile_button_mapping:{device}:{control:04x}")
 }
 
+fn script_input_journal_key(kind: ScriptInputKind) -> &'static str {
+    match kind {
+        ScriptInputKind::Keyboard => "gaming_key_diversion",
+        ScriptInputKind::Mouse => "mouse_button_spy",
+    }
+}
+
 pub struct Store {
     connection: rusqlite::Connection,
 }
@@ -121,11 +128,14 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn gaming_key_diversion(&self) -> Result<Option<GamingKeyDiversion>> {
+    pub(crate) fn script_input_route(
+        &self,
+        kind: ScriptInputKind,
+    ) -> Result<Option<ScriptInputRoute>> {
         let mut query = self
             .connection
-            .prepare("SELECT value FROM metadata WHERE key='gaming_key_diversion'")?;
-        let mut rows = query.query([])?;
+            .prepare("SELECT value FROM metadata WHERE key=?1")?;
+        let mut rows = query.query([script_input_journal_key(kind)])?;
         rows.next()?
             .map(|row| {
                 let body: String = row.get(0)?;
@@ -134,17 +144,26 @@ impl Store {
             .transpose()
     }
 
-    pub(crate) fn record_gaming_key_diversion(&self, recovery: &GamingKeyDiversion) -> Result<()> {
+    pub(crate) fn record_script_input_route(
+        &self,
+        kind: ScriptInputKind,
+        recovery: &ScriptInputRoute,
+    ) -> Result<()> {
         self.connection.execute(
-            "INSERT INTO metadata(key,value) VALUES('gaming_key_diversion',?1)",
-            [serde_json::to_string(recovery)?],
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+            rusqlite::params![
+                script_input_journal_key(kind),
+                serde_json::to_string(recovery)?
+            ],
         )?;
         Ok(())
     }
 
-    pub(crate) fn clear_gaming_key_diversion(&self) -> Result<()> {
-        self.connection
-            .execute("DELETE FROM metadata WHERE key='gaming_key_diversion'", [])?;
+    pub(crate) fn clear_script_input_route(&self, kind: ScriptInputKind) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM metadata WHERE key=?1",
+            [script_input_journal_key(kind)],
+        )?;
         Ok(())
     }
 

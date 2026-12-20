@@ -12,6 +12,7 @@ pub mod mouse_buttons;
 pub mod onboard;
 pub mod pairing;
 pub mod registry;
+pub(crate) mod script_inputs;
 pub(crate) mod sound;
 pub mod transport;
 mod usb;

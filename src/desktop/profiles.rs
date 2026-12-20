@@ -1,4 +1,5 @@
 use super::*;
+use crate::devices::script_inputs::ScriptInputKind;
 
 fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
     profile
@@ -12,8 +13,65 @@ fn profile_devices(profile: &Profile) -> std::collections::BTreeSet<&str> {
                 .as_ref()
                 .and_then(|script| script.gaming_keyboard.as_ref()),
         )
+        .chain(
+            profile
+                .script
+                .as_ref()
+                .and_then(|script| script.gaming_mouse.as_ref()),
+        )
         .map(String::as_str)
         .collect()
+}
+
+fn script_input_picker(
+    ui: &mut egui::Ui,
+    devices: &[crate::devices::Device],
+    kind: ScriptInputKind,
+    selected: &mut Option<String>,
+) -> bool {
+    let (label, none, disconnected) = match kind {
+        ScriptInputKind::Keyboard => (
+            "Gaming-key events",
+            "Keyboard handles G/M keys",
+            "Disconnected keyboard",
+        ),
+        ScriptInputKind::Mouse => (
+            "Mouse-button events",
+            "No mouse selected",
+            "Disconnected mouse",
+        ),
+    };
+    let text = selected
+        .as_ref()
+        .map(|id| {
+            devices
+                .iter()
+                .find(|device| &device.id == id)
+                .map_or(disconnected, |device| device.name.as_str())
+        })
+        .unwrap_or(none);
+    let mut choice = selected.clone();
+    ui.horizontal(|ui| {
+        ui.label(label);
+        egui::ComboBox::from_id_salt(("script_input", kind.device_kind()))
+            .selected_text(text)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut choice, None, none);
+                for device in devices.iter().filter(|device| {
+                    device.kind == kind.device_kind()
+                        && device.hidpp.as_ref().is_some_and(|address| {
+                            address.reports.long || address.reports.very_long
+                        })
+                }) {
+                    ui.selectable_value(&mut choice, Some(device.id.clone()), &device.name);
+                }
+            });
+    });
+    if choice == *selected {
+        return false;
+    }
+    *selected = choice;
+    true
 }
 
 fn profile_assignment_count(profile: &Profile) -> usize {
@@ -197,6 +255,7 @@ impl App {
                                 source: "function OnEvent(event, arg, family)\n    if event == \"PROFILE_ACTIVATED\" then\n        OutputLogMessage(\"Profile active\\n\")\n    end\nend".into(),
                                 enabled: false,
                                 gaming_keyboard: None,
+                                gaming_mouse: None,
                             }));
                             changed = true;
                         }
@@ -299,31 +358,14 @@ impl App {
                 if !crate::profile_script::valid_source(&script.source) {
                     ui.colored_label(CAUTION, "Enter Lua source up to 64 KiB before saving.");
                 }
-                ui.label(RichText::new("Available: profile and G/M key events, named macros, key and mouse input, logging and Sleep.").small().color(MUTED));
-                let selected_keyboard = script.gaming_keyboard.as_ref().map(|id| {
-                    self.editor.snapshot.devices.iter().find(|device| &device.id == id)
-                        .map_or_else(|| "Disconnected keyboard".into(), |device| device.name.clone())
-                }).unwrap_or_else(|| "Keyboard handles G/M keys".into());
-                let mut keyboard = script.gaming_keyboard.clone();
-                ui.horizontal(|ui| {
-                    ui.label("Gaming-key events");
-                    egui::ComboBox::from_id_salt("script_gaming_keyboard")
-                        .selected_text(selected_keyboard)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut keyboard, None, "Keyboard handles G/M keys");
-                            for device in self.editor.snapshot.devices.iter().filter(|device| {
-                                device.kind == "KEYBOARD" && device.hidpp.as_ref().is_some_and(|address| address.reports.long || address.reports.very_long)
-                            }) {
-                                ui.selectable_value(&mut keyboard, Some(device.id.clone()), &device.name);
-                            }
-                        });
-                });
-                if keyboard != script.gaming_keyboard {
-                    script.gaming_keyboard = keyboard;
-                    changed = true;
-                }
+                ui.label(RichText::new("Available: profile, G/M key and mouse-button events, named macros, key and mouse input, logging and Sleep.").small().color(MUTED));
+                changed |= script_input_picker(ui, &self.editor.snapshot.devices, ScriptInputKind::Keyboard, &mut script.gaming_keyboard);
                 if script.gaming_keyboard.is_some() {
                     ui.label(RichText::new("While the script is active, G/M keys go to Logilux. Stopping the script returns control to the keyboard.").small().color(MUTED));
+                }
+                changed |= script_input_picker(ui, &self.editor.snapshot.devices, ScriptInputKind::Mouse, &mut script.gaming_mouse);
+                if script.gaming_mouse.is_some() {
+                    ui.label(RichText::new("Mouse buttons keep their saved behavior. Primary button events require EnablePrimaryMouseButtonEvents(true).").small().color(MUTED));
                 }
                 if let Some(status) = self.editor.snapshot.script_status.as_ref().filter(|status| status.profile_id == p.id) {
                     use crate::profile_script::ScriptPhase;
@@ -339,6 +381,8 @@ impl App {
                         ui.colored_label(OK, "Gaming keys listening");
                     }
                     if let Some(error) = &status.gaming_keys_error { ui.colored_label(CAUTION, error); }
+                    if status.mouse_buttons_active { ui.colored_label(OK, "Mouse buttons listening"); }
+                    if let Some(error) = &status.mouse_buttons_error { ui.colored_label(CAUTION, error); }
                     ui.label(label("SCRIPT LOG"));
                     egui::ScrollArea::vertical().id_salt("profile-script-log").max_height(160.).show(ui, |ui| {
                         if status.log.is_empty() { ui.label(RichText::new("No script output").color(MUTED)); }

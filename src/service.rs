@@ -25,8 +25,8 @@ mod firmware;
 mod lighting_journal;
 mod pairing;
 mod profile_buttons;
-mod profile_gaming_keys;
 mod profile_mappings;
+mod profile_script_inputs;
 mod reply_frame;
 mod request_frame;
 use reply_frame::{ReplyFrame, WriteProgress};
@@ -237,7 +237,7 @@ pub struct Service {
     profile_mappings: profile_mappings::ProfileMappings,
     macro_job: Option<MacroJob>,
     profile_script: crate::profile_script::Controller,
-    profile_gaming_keys: profile_gaming_keys::ProfileGamingKeys,
+    profile_script_inputs: profile_script_inputs::ProfileScriptInputs,
     script_macro: bool,
     script_queue: VecDeque<crate::model::MacroDefinition>,
     macro_uses_portal: bool,
@@ -377,7 +377,7 @@ impl Service {
             profile_mappings,
             macro_job: None,
             profile_script: Default::default(),
-            profile_gaming_keys: Default::default(),
+            profile_script_inputs: Default::default(),
             script_macro: false,
             script_queue: VecDeque::new(),
             macro_uses_portal: false,
@@ -424,10 +424,7 @@ impl Service {
         if let Err(error) = self.restore_button_diversions(|_| true) {
             self.macro_error = Some(error.to_string());
         }
-        if let Err(error) = self.restore_gaming_key_diversion() {
-            eprintln!("Gaming key recovery: {error}");
-            self.stop_profile_gaming_keys();
-        }
+        self.restore_script_input_routes();
         if let Err(error) = self.refresh_application_focus() {
             eprintln!("Application profiles: {error}");
         }
@@ -507,7 +504,7 @@ impl Service {
         self.restore_profile_devices();
         self.profile_script.replace(None);
         self.stop_script_macro();
-        self.stop_profile_gaming_keys();
+        self.stop_profile_script_inputs();
         if let Some(monitor) = self.application_focus.take() {
             monitor.finish();
         }
@@ -702,13 +699,9 @@ impl Service {
                 "Choose Restore button before removing this pairing".into(),
             ));
         }
-        if self
-            .store
-            .gaming_key_diversion()?
-            .is_some_and(|record| matches_slot(&record.device.id))
-        {
+        if self.script_input_route_matches(|device| matches_slot(&device.id))? {
             return Err(Error::Unavailable(
-                "Stop the profile's gaming-key routing before removing this pairing".into(),
+                "Stop the profile script input subscription before removing this pairing".into(),
             ));
         }
         if self.profile_mappings.has_pending_device(matches_slot) {
@@ -1112,7 +1105,7 @@ impl Service {
         if !self.profile_script.matches(desired) {
             self.stop_script_macro();
             self.profile_script.replace(desired);
-            self.stop_profile_gaming_keys();
+            self.stop_profile_script_inputs();
             return true;
         }
         false
@@ -1179,7 +1172,7 @@ impl Service {
             Err(error) => {
                 self.profile_script.replace(None);
                 self.stop_script_macro();
-                self.stop_profile_gaming_keys();
+                self.stop_profile_script_inputs();
                 self.profile_script.command_error(error.to_string());
                 false
             }
@@ -1192,14 +1185,13 @@ impl Service {
         }
         let commands = self.profile_script.poll();
         if !self.profile_script.active() {
-            self.poll_profile_gaming_keys();
+            self.poll_profile_script_inputs();
             self.stop_script_macro();
             return;
         }
         if (!commands.is_empty()
             || !self.script_queue.is_empty()
-            || (self.profile_script.gaming_keyboard().is_some()
-                && self.profile_gaming_keys.starting_due()))
+            || self.script_input_starting_due())
             && !self.script_profile_still_current()
         {
             return;
@@ -1208,7 +1200,7 @@ impl Service {
             self.reap_macro();
         }
         self.dispatch_script_commands(commands);
-        self.poll_profile_gaming_keys();
+        self.poll_profile_script_inputs();
         if self.profile_script.pending_events() && self.script_profile_still_current() {
             self.profile_script.dispatch_event();
         }
@@ -2152,17 +2144,15 @@ impl Service {
         if let Some(error) = &self.macro_error {
             diagnostics.push(format!("Macro: {error}"));
         }
-        if self.store.gaming_key_diversion()?.is_some()
-            && self
-                .profile_script
-                .status
-                .as_ref()
-                .is_none_or(|status| !status.gaming_keys_active)
-        {
-            diagnostics.push(
-                "Gaming-key routing release is pending. Reconnect the original keyboard if needed."
-                    .into(),
-            );
+        for kind in crate::devices::script_inputs::ScriptInputKind::ALL {
+            if self.store.script_input_route(kind)?.is_some()
+                && !self.profile_script.input_active(kind)
+            {
+                diagnostics.push(format!(
+                    "{} release is pending. Reconnect the original input device if needed.",
+                    kind.label()
+                ));
+            }
         }
         let (physical, connections) = crate::devices::discover_with_connections(&self.sysfs);
         let mut devices = self.device_registry.devices(&physical);
@@ -2291,7 +2281,7 @@ impl Service {
             voice_active: self.voice_job.is_some() || self.voice_cleanup_pending(),
             playback_active: self.playback_job.is_some() || self.playback_stereo_cleanup.is_some(),
             macro_active: self.profile_script.active()
-                || self.gaming_key_work()
+                || self.script_input_work()
                 || !self.button_macros.is_empty()
                 || matches!(
                     self.keyboard_portal.status(),
@@ -2885,16 +2875,15 @@ impl Service {
                 approval,
                 ..
             } => {
-                if self.store.gaming_key_diversion()?.is_some_and(|record| {
-                    record
-                        .device
+                if self.script_input_route_matches(|device| {
+                    device
                         .hidpp
                         .as_ref()
                         .and_then(|address| address.parent_id.as_ref())
                         == Some(&device_id)
-                }) {
+                })? {
                     return Err(Error::Unavailable(
-                        "Stop the profile's gaming-key routing before pairing on this receiver"
+                        "Stop the profile script input subscription before pairing on this receiver"
                             .into(),
                     ));
                 }
@@ -3746,7 +3735,7 @@ impl Drop for Service {
         self.pairing.stop();
         self.profile_script.replace(None);
         self.stop_script_macro();
-        self.stop_profile_gaming_keys();
+        self.stop_profile_script_inputs();
         let _ = self.stop_button_macro();
         self.keyboard_portal.revoke();
         self.release_profile_mappings(Instant::now() + Duration::from_secs(2));

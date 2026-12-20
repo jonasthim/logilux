@@ -21,9 +21,9 @@ def routing(emulator):
     return tuple(map(int, command(emulator, 'state').split()))
 
 
-def find_hidraw():
+def find_hidraw(serial="logilux-gaming-key-fixture"):
     for node in Path('/sys/class/hidraw').glob('hidraw*'):
-        if 'HID_UNIQ=logilux-gaming-key-fixture' in (node / 'device/uevent').read_text().splitlines():
+        if f'HID_UNIQ={serial}' in (node / 'device/uevent').read_text().splitlines():
             raw = Path('/dev') / node.name
             if raw.exists():
                 return raw

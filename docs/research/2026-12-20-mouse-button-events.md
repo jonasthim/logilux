@@ -26,9 +26,32 @@ edges. Temporary spy start/stop requests use the discovered feature index and
 allow the caller to validate the connection and record cleanup before writing.
 No native mapping or profile-mode setter is used.
 
-This is the initial protocol reconstruction. Before exposing the Lua callbacks,
-add profile-scoped mouse selection, helper event delivery and primary-button
-opt-in, recovery on profile and connection changes, and guest and desktop
-acceptance. Raw physical slot numbers need translation into documented Lua
-button numbers where the model's button order is known. Physical acceptance
-remains open.
+The saved profile optionally selects a mouse alongside its gaming keyboard.
+A separate journal for each subscription records boot, connection and device
+identity before enabling events. Both routes use the same guarded cleanup,
+retry and bounded single-flight helper delivery. Losing a release restarts the
+script to release held synthetic inputs. Retry of a failed mouse subscription
+leaves a healthy keyboard subscription armed. The interpreter converts the
+first three physical slots to left (1), right (3) and middle (2). Remaining
+slots use their physical number. Primary reporting is initially suppressed.
+Once a primary press is delivered, disabling primary reporting preserves its
+matching release callback.
+
+## Verification
+
+The isolated UHID and evdev fixture passed on CachyOS 7.3.9-2 and
+6.18.68-1-cachyos-lts. It observed ten ordered callbacks across both devices,
+primary suppression and matching release, profile switching, crash recovery,
+lost mouse start acknowledgement with the keyboard still armed, and both
+subscriptions stopping. A replacement emulated receiver slot retains its
+external spy state, and the original mouse is rearmed when it reconnects.
+Native desktop fixtures exercise saving both selections, clearing the mouse
+selection independently and removing the script. The fixture uses synthetic
+device identities and does not issue physical writes.
+
+```sh
+python3 tests/macro_uinput_acceptance.py --profile-mouse-buttons --binary /path/to/verified/logilux --version 0.67.0 --ipc 40 --kernel-release 7.3.9-2-cachyos
+```
+
+Physical acceptance of wired and receiver mice and verification of button
+numbering on other models remain open.
