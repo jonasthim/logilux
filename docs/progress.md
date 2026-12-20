@@ -1,3 +1,14 @@
+## Publish and verify Logilux 0.68.0
+
+The stable release workflow completed all six package checks, staging,
+publication and public-download verification. Independent downloads matched all
+checksums and receipt bytes. The live product page resolved every package link
+to the new stable release. Ten generated native AppImage flows completed 268
+commands and 145 service requests on X11 and Wayland without errors or leftover
+fixture state. The AUR recipe is downloadable; registry publication remains
+pending.
+[0.68.0 release acceptance](research/2026-12-20-0.68.0-release-acceptance.md).
+
 ## Route selected keyboard G/M events to profile Lua
 
 The profile editor can explicitly select a compatible keyboard for G/M-key
