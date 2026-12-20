@@ -1,10 +1,21 @@
+## Measure PRO X 2 room and stereo presets
+
+REA resolved the name table and the integer Windows setting reader for
+the three HX2E rooms and four stereo modes. Two private all-slot,
+two-amplitude impulse runs produced matching 100-case receipts. The
+Entertainment mode reduces the front pair relative to Gaming and raises
+the surround pair; Sports adds center emphasis. Stereo Front, Wide and
+Traditional also have distinct cross-ear responses. The measurements
+establish a comparative target for the independent renderer.
+[Room and stereo evidence](research/2026-12-20-pro-x2-room-and-stereo-modes.md).
+
 ## Add independent surround speaker levels
 
 Profiles now carry separate speaker levels alongside the playback EQ.
 Both the multichannel export and direct headset graph implement the mixer,
 and the desktop edits and saves the levels using the running profile's
 revision flow. The SADIE renderer impulse fixture and LADSPA live-change
-fixture verify the independent channel scale. The full workspace passed 1,248 tests (71 ignored), the added profile regression passed separately, and formatting and strict Clippy passed. Six private audio sessions verified startup and live speaker levels, independent channel amplitudes, side-channel 5.1, rate changes and recovery over a WirePlumber restart. Six X11 and Wayland workflows completed 210 commands and 114 requests without errors, physical writes or retained state. Physical surround listening
+fixture verify the independent channel scale. The full workspace passed 1,248 tests (71 ignored), the added profile regression passed separately, and formatting and strict Clippy passed. Six private audio sessions verified startup and live speaker levels, independent channel amplitudes, side-channel 5.1, rate changes and recovery over a WirePlumber restart. Six X11 and Wayland workflows completed 210 commands and 114 requests without errors, physical writes or retained state. The integrated workspace with the later wheel review fixes passed 1,250 tests (71 ignored), formatting and Clippy. Physical surround listening
 and vendor processing equivalence remain open.
 [Speaker-level evidence](research/2026-12-20-surround-speaker-levels.md).
 

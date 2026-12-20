@@ -123,3 +123,5 @@ through the owned route using actual Pulse/PipeWire producers and look
 for mapping errors, fragmented frames, dropouts, level changes and
 cleanup under cancellation. Define room and stereo controls from
 confirmed setting behavior before exposing them in Headphones.
+
+The later [room and stereo reference](2026-12-20-pro-x2-room-and-stereo-modes.md) records the internal selector names and the measured channel-balance differences across all input slots.
