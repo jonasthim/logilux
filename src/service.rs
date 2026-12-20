@@ -3007,9 +3007,15 @@ impl Service {
             Request::AdjustWheel { device_id, change } => {
                 use crate::devices::wheel::Adjustment;
                 let profile_change = matches!(change, Adjustment::Profile(_));
-                if matches!(change, Adjustment::Range(_) | Adjustment::Profile(_))
-                    && self.profile_devices.owns_wheel_range(&device_id)
-                {
+                let conflicts_with_range = match change {
+                    Adjustment::Range(_) => true,
+                    Adjustment::Profile(change) => change.slot != 0,
+                    _ => false,
+                };
+                // A wheel may have been switched to an onboard slot physically
+                // during application-range ownership. Returning to desktop mode
+                // lets the owner restore its saved range.
+                if conflicts_with_range && self.profile_devices.owns_wheel_range(&device_id) {
                     let message =
                         "An application profile is controlling the steering range.".to_owned();
                     if profile_change {
@@ -6120,6 +6126,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             device_id: id.clone(),
             change: Adjustment::Range(RangeChange {
                 connection: observed.range_control.unwrap().connection,
+                expected_slot: None,
                 expected_degrees: 720,
                 degrees: 800,
             }),
@@ -6141,6 +6148,20 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         };
         assert!(
             matches!(service.dispatch(onboard).unwrap(), Response::WheelProfileChangeRejected {device_id, message} if device_id == id && message.contains("application profile"))
+        );
+        // A request to return to desktop is passed to the guarded driver worker
+        // even while application range ownership is active. The G29 fixture has
+        // no slot attribute, so its worker rejects the unsupported selection.
+        let desktop = Request::AdjustWheel {
+            device_id: id.clone(),
+            change: Adjustment::Profile(crate::devices::wheel::ProfileChange {
+                connection: [0; 6],
+                expected_slot: 3,
+                slot: 0,
+            }),
+        };
+        assert!(
+            matches!(service.dispatch(desktop).unwrap(), Response::WheelProfileChangeRejected {device_id, message} if device_id == id && !message.contains("application profile"))
         );
         assert_eq!(read(), "720\n");
         service.application_profiles[0]

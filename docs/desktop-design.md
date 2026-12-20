@@ -238,8 +238,8 @@ page adds **Force feedback and steering**. Each visible value uses its own
 percentage editor and Apply action. The service verifies the underlying
 attribute, connection and baseline before applying, and returns the readback.
 Editing one adjustment does not clear unrelated drafts whose readings still
-match. Read-only values remain visible without editable fields. The app uses
-the wheel’s existing desktop mode.
+match. Read-only values remain visible without editable fields. The editor follows
+the wheel’s verified current mode and slot.
 [Synthetic wheel tuning](images/wheel-tuning/wheel-tuning.png)
 
 Direct-drive wheels also show the force feedback filter level from 1 to 15.
@@ -252,7 +252,8 @@ When the driver exposes a consistent active wheel profile, the Device page
 shows the current desktop mode or onboard slot. Use the dropdown and **Apply
 wheel profile** to switch modes. Slot names are loaded independently; refresh
 names if they change on the wheel. The selector stays available in onboard
-mode, while desktop-only tuning and range editors become read-only. Switching
+mode. Native RS50 onboard range and supported tuning editors identify the
+slot, and desktop-only controls stay read-only. Switching
 slots clears dependent drafts because the driver can load different settings.
 A mode change rejected before a write preserves those drafts; an uncertain
 write clears them until the wheel can be read again.
@@ -272,6 +273,14 @@ selects that slot explicitly and writes the new setting immediately. A slot or
 baseline change invalidates the old draft and widget drag state. Driver values
 can lag a hardware slot change; the receipt reports selection and driver acceptance.
 [Synthetic brake force editor](images/wheel-brake-force/wheel-brake-force.png)
+
+Native RS50 onboard range, strength, damping and TRUEFORCE editors identify
+the reported slot. Apply explicitly selects that slot and writes its value.
+The page explains that onboard values persist immediately and driver reports
+can lag a slot change. The two onboard filter values remain read-only pending
+a paired write operation. The application-range draft
+remains independent, and copying an onboard range into it is disabled. Steering
+sensitivity remains desktop-only. [Synthetic onboard tuning](images/wheel-onboard-tuning/wheel-onboard-tuning.png)
 
 
 **Use range in profile** copies the range editor's value into the selected

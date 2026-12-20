@@ -736,7 +736,17 @@ impl App {
             } else {
                 self.wheel_profile_draft = None;
             }
-            ui.label(format!("Steering range: {}°", settings.range_degrees));
+            if let Some(slot) = settings
+                .range_control
+                .and_then(|control| control.profile_slot)
+            {
+                ui.label(format!(
+                    "Steering range · slot {slot}: {}°",
+                    settings.range_degrees
+                ));
+            } else {
+                ui.label(format!("Steering range: {}°", settings.range_degrees));
+            }
             if let Some(mode) = settings.pedal_mode {
                 use crate::devices::wheel::PedalMode;
                 ui.label(match mode {
@@ -812,9 +822,6 @@ impl App {
             }
             if let Some(control) = tuning.brake_force {
                 ui.label(title("Pedal tuning", 16.));
-                if control.profile_slot.is_some() {
-                    ui.label(RichText::new("Last reported values may lag after a slot change. Apply selects the shown slot and writes the new value.").small().color(MUTED));
-                }
                 self.wheel_tuning_editor(ui, &device.id, TuningKind::BrakeForce, control);
                 ui.separator();
             } else {
@@ -856,6 +863,14 @@ impl App {
             }
         };
         ui.label(format!("Wheel profile: {}", label(profile.slot)));
+        if profile.slot > 0 && device.usb_id == "046d:c276" && device.model_id == "rs50_base_drive"
+        {
+            ui.label(
+                RichText::new("Onboard Apply selects the shown slot and stores the value immediately. Last reported values may lag.")
+                    .small()
+                    .color(MUTED),
+            );
+        }
         let mut submit = None;
         if let Some(connection) = profile.connection {
             if self
@@ -1160,6 +1175,10 @@ impl App {
                     RichText::new(
                         if kind == TuningKind::BrakeForce && control.profile_slot.is_none() {
                             "Select an onboard slot to edit brake force."
+                        } else if control.profile_slot.is_some()
+                            && matches!(kind, TuningKind::FilterAutomatic | TuningKind::FilterLevel)
+                        {
+                            "Onboard filter pair editing is unavailable."
                         } else {
                             "Read-only driver access."
                         },
@@ -1384,7 +1403,7 @@ impl App {
         let proposed = self
             .wheel_range_draft
             .as_ref()
-            .filter(|(id, _)| id == device_id)
+            .filter(|(id, change)| id == device_id && change.expected_slot.is_none())
             .map(|(_, change)| change.degrees);
         ui.horizontal_wrapped(|ui| {
             ui.label(saved.map_or_else(
@@ -1428,12 +1447,14 @@ impl App {
         if self.wheel_range_draft.as_ref().is_none_or(|(id, change)| {
             id != device_id
                 || change.connection != control.connection
+                || change.expected_slot != control.profile_slot
                 || change.expected_degrees != current
         }) {
             self.wheel_range_draft = Some((
                 device_id.into(),
                 RangeChange {
                     connection: control.connection,
+                    expected_slot: control.profile_slot,
                     expected_degrees: current,
                     degrees: current,
                 },
@@ -1445,20 +1466,30 @@ impl App {
             .as_mut()
             .expect("range draft was populated");
         let submit = ui
-            .horizontal_wrapped(|ui| {
-                ui.label("New range");
-                ui.add_enabled(
-                    ready,
-                    egui::DragValue::new(&mut change.degrees)
-                        .range(control.min_degrees..=control.max_degrees)
-                        .suffix("°"),
-                );
-                ui.add_enabled(
-                    ready && change.degrees != current,
-                    egui::Button::new("Apply range"),
-                )
-                .clicked()
-            })
+            .push_id(
+                (device_id, control.connection, control.profile_slot, current),
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("New range");
+                        ui.add_enabled(
+                            ready,
+                            egui::DragValue::new(&mut change.degrees)
+                                .range(control.min_degrees..=control.max_degrees)
+                                .suffix("°"),
+                        );
+                        ui.add_enabled(
+                            ready && change.degrees != current,
+                            egui::Button::new(if let Some(slot) = control.profile_slot {
+                                format!("Apply range to slot {slot}")
+                            } else {
+                                "Apply range".into()
+                            }),
+                        )
+                        .clicked()
+                    })
+                    .inner
+                },
+            )
             .inner;
         if submit {
             let change = *change;
@@ -2442,6 +2473,7 @@ mod tests {
         app.editor.snapshot.wheels.insert(id.clone(), initial);
         let range = RangeChange {
             connection,
+            expected_slot: None,
             expected_degrees: 540,
             degrees: 720,
         };

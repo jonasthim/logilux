@@ -885,8 +885,15 @@ impl App {
                                     format!("Driver confirmed onboard wheel slot {}", change.slot)
                                 }
                             }
-                            Adjustment::Range(_) => {
-                                format!("Driver reported {}°", settings.range_degrees)
+                            Adjustment::Range(change) => {
+                                if let Some(slot) = change.expected_slot {
+                                    format!(
+                                        "Selected slot {slot}. Driver accepted range of {}°",
+                                        settings.range_degrees
+                                    )
+                                } else {
+                                    format!("Driver reported {}°", settings.range_degrees)
+                                }
                             }
                             Adjustment::Pedals(_) => "Driver confirmed pedal mode".into(),
                             Adjustment::CenteringSpring(_) => {

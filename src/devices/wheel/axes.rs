@@ -308,7 +308,7 @@ fn read_with(
     let mut denied = false;
     let mut observed_interfaces = BTreeSet::new();
     let wheels: Vec<_> = bound_wheels(sysfs, device, connections)
-        .filter(|wheel| wheel.current() && wheel.desktop_allowed())
+        .filter(|wheel| wheel.current() && wheel.desktop_allowed(wheel.profile()))
         // One HID interface can match more than one supported driver layout.
         // Its absolute axes come from the same input endpoint in either case.
         .filter(|wheel| observed_interfaces.insert(wheel.observed.path()))
@@ -386,7 +386,7 @@ fn read_with(
     };
     if !endpoint.current()
         || !wheel.current()
-        || !wheel.desktop_allowed()
+        || !wheel.desktop_allowed(wheel.profile())
         || pedal_state(wheel) != sample.pedals
     {
         return Err(changed());
