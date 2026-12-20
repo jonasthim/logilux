@@ -2308,6 +2308,7 @@ impl Service {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
             | Request::WheelAxes { device_id, .. }
+            | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
@@ -2992,17 +2993,47 @@ impl Service {
                         .read(&self.sysfs, &devices, &connections, &device_id)?;
                 return Ok(Response::WheelAxes { device_id, sample });
             }
+            Request::WheelProfileNames { device_id, .. } => {
+                let names = self
+                    .wheel_adjustment
+                    .profile_names(self.sysfs.clone(), device_id.clone())?;
+                return Ok(Response::WheelProfileNames { device_id, names });
+            }
             Request::AdjustWheel { device_id, change } => {
-                if matches!(change, crate::devices::wheel::Adjustment::Range(_))
+                use crate::devices::wheel::Adjustment;
+                let profile_change = matches!(change, Adjustment::Profile(_));
+                if matches!(change, Adjustment::Range(_) | Adjustment::Profile(_))
                     && self.profile_devices.owns_wheel_range(&device_id)
                 {
-                    return Err(Error::Unavailable(
-                        "An application profile is controlling the steering range.".into(),
-                    ));
+                    let message =
+                        "An application profile is controlling the steering range.".to_owned();
+                    if profile_change {
+                        return Ok(Response::WheelProfileChangeRejected { device_id, message });
+                    }
+                    return Err(Error::Unavailable(message));
                 }
-                let settings =
+                let settings = if profile_change {
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+                    let (result, writing) = self.wheel_adjustment.request_until(
+                        self.sysfs.clone(),
+                        device_id.clone(),
+                        change,
+                        deadline,
+                    );
+                    match result {
+                        Err(error) if !writing => {
+                            return Ok(Response::WheelProfileChangeRejected {
+                                device_id,
+                                message: error.to_string(),
+                            });
+                        }
+                        result => result?,
+                    }
+                } else {
                     self.wheel_adjustment
-                        .request(self.sysfs.clone(), device_id.clone(), change)?;
+                        .request(self.sysfs.clone(), device_id.clone(), change)?
+                };
                 return Ok(Response::WheelSettings {
                     device_id,
                     settings: Box::new(settings),
@@ -6094,6 +6125,17 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 .unwrap_err()
                 .to_string()
                 .contains("application profile")
+        );
+        let onboard = Request::AdjustWheel {
+            device_id: id.clone(),
+            change: Adjustment::Profile(crate::devices::wheel::ProfileChange {
+                connection: [0; 6],
+                expected_slot: 0,
+                slot: 1,
+            }),
+        };
+        assert!(
+            matches!(service.dispatch(onboard).unwrap(), Response::WheelProfileChangeRejected {device_id, message} if device_id == id && message.contains("application profile"))
         );
         assert_eq!(read(), "720\n");
         service.application_profiles[0]

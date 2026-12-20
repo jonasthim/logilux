@@ -417,6 +417,8 @@ jobs:
           QA_MODE=wheel_tuning LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-tuning-wayland" python3 tests/native_ui.py < tests/wheel_tuning_ui.jsonl
           QA_MODE=wheel_filter LOGILUX_UI_OUT="$PWD/target/wheel-filter-x11" python3 tests/native_ui.py < tests/wheel_filter_ui.jsonl
           QA_MODE=wheel_filter LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-filter-wayland" python3 tests/native_ui.py < tests/wheel_filter_ui.jsonl
+          QA_MODE=wheel_profiles LOGILUX_UI_OUT="$PWD/target/wheel-profiles-x11" python3 tests/native_ui.py < tests/wheel_profiles_ui.jsonl
+          QA_MODE=wheel_profiles LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-profiles-wayland" python3 tests/native_ui.py < tests/wheel_profiles_ui.jsonl
       - name: Exercise GNOME profile setup on a private display
         run: |
           QA_MODE=gnome_setup LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/gnome-setup" python3 tests/native_ui.py < tests/gnome_setup_ui.jsonl

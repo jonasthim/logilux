@@ -137,6 +137,8 @@ struct App {
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
     headset_mic_gain: Option<(String, u64, u8)>,
     wheel_inputs: device_controls::WheelInputs,
+    wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
+    wheel_profile_names: device_controls::ConnectionRead<Vec<crate::devices::wheel::ProfileName>>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
     wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
@@ -675,6 +677,27 @@ impl App {
                 }
                 continue;
             }
+            if let Some(Request::WheelProfileNames {
+                device_id,
+                connection_epoch,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let names = match &result {
+                        Ok(Response::WheelProfileNames {
+                            device_id: returned,
+                            names,
+                        }) if returned == device_id => Ok(names.clone()),
+                        Ok(_) => Err("The wheel profile names did not match this device".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    self.wheel_profile_names
+                        .complete(device_id, *connection_epoch, names);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             if let Some(Request::OnboardProfiles {
                 device_id,
                 connection_epoch,
@@ -786,7 +809,29 @@ impl App {
             }
             if let Some(Request::AdjustWheel { device_id, change }) = &request {
                 use crate::devices::wheel::Adjustment;
+                if matches!(change, Adjustment::Profile(_))
+                    && let Ok(Response::WheelProfileChangeRejected {
+                        device_id: returned,
+                        message,
+                    }) = &result
+                    && returned == device_id
+                    && !self.topology_pending
+                {
+                    // The service rejected the mode change before starting a write.
+                    // The existing driver readings and other drafts are still usable.
+                    self.notice = Some((message.clone(), true));
+                    self.connected = true;
+                    self.upgrade = None;
+                    continue;
+                }
                 match change {
+                    Adjustment::Profile(_) => {
+                        self.wheel_profile_draft = None;
+                        self.wheel_range_draft = None;
+                        self.wheel_pedal_draft = None;
+                        self.wheel_centering_draft = None;
+                        self.wheel_tuning_drafts.clear();
+                    }
                     Adjustment::Range(_) => self.wheel_range_draft = None,
                     Adjustment::Pedals(_) => self.wheel_pedal_draft = None,
                     Adjustment::CenteringSpring(_) => self.wheel_centering_draft = None,
@@ -816,6 +861,13 @@ impl App {
                             .wheels
                             .insert(device_id.clone(), **settings);
                         let confirmation = match change {
+                            Adjustment::Profile(change) => {
+                                if change.slot == 0 {
+                                    "Driver confirmed desktop wheel mode".into()
+                                } else {
+                                    format!("Driver confirmed onboard wheel slot {}", change.slot)
+                                }
+                            }
                             Adjustment::Range(_) => {
                                 format!("Driver reported {}°", settings.range_degrees)
                             }
@@ -1071,7 +1123,9 @@ impl App {
                         | Response::PairingInventory { .. }
                         | Response::PairingProgress(_)
                         | Response::HeadsetMic { .. }
+                        | Response::WheelProfileNames { .. }
                         | Response::WheelSettings { .. }
+                        | Response::WheelProfileChangeRejected { .. }
                         | Response::WheelAxes { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }

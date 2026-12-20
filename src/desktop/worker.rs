@@ -429,6 +429,7 @@ fn run_worker<M: DeviceMonitor>(
                         | Request::AssignmentReporting { .. }
                         | Request::HeadsetMic { .. }
                         | Request::WheelAxes { .. }
+                        | Request::WheelProfileNames { .. }
                         | Request::CameraControls { .. }
                         | Request::AutomaticReadDevice { .. }
                 )

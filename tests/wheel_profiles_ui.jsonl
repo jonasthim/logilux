@@ -1,0 +1,19 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":1}
+{"action":"assert_text","contains":["Wheel profile: Desktop mode","Refresh profile names","Apply wheel profile","Steering range: 540"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply wheel profile","offset":[-95,0]}
+{"action":"assert_text","contains":["Onboard slot 3","Race","Onboard slot 2"]}
+{"action":"click_text","text":"Onboard slot 3"}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply wheel profile"}
+{"action":"assert_text","contains":["Wheel profile: Onboard slot 3","Race","Steering range: 900","Read-only range access"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-profile-onboard.png"}
+{"action":"click_text","text":"Apply wheel profile","offset":[-125,0]}
+{"action":"click_text","text":"Desktop mode"}
+{"action":"click_text","text":"Apply wheel profile"}
+{"action":"assert_text","contains":["Wheel profile: Desktop mode","Steering range: 540","Apply range"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-profile-desktop.png"}
+{"action":"click_text","text":"Refresh profile names"}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":2,"WheelProfileNames":2,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"quit"}

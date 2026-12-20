@@ -118,9 +118,9 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
- if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter'):
+ if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles'):
   g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  if os.environ.get('QA_MODE')=='wheel_filter':
@@ -143,6 +143,9 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['pedal_mode']=None
   snapshot['wheels'][g29['id']]['tuning']={'filter_automatic':{'connection':[1,2,3,4,5,21],'value':0,'maximum':1},'filter_level':{'connection':[1,2,3,4,5,22],'value':7,'maximum':15}}
   snapshot['wheels'][g920['id']]['tuning']={'filter_level':{'connection':[1,2,3,4,6,22],'value':11,'maximum':15}}
+ if os.environ.get('QA_MODE')=='wheel_profiles':
+  wheel=snapshot['wheels'][g29['id']]
+  wheel.update(pedal_mode=None,profile={'slot':0,'connection':[1,2,3,4,5,20]},range_control={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':1080},tuning={'force_feedback':{'connection':[1,2,3,4,5,10],'value':60,'maximum':100}})
  if os.environ.get('QA_MODE')=='wheel_inputs':
   snapshot['wheels'][g29['id']]['pedal_mode']='separate'
   snapshot['wheel_input_fixture']={
@@ -453,6 +456,10 @@ def serve():
      target=req['request']['data'];assert target['connection_epoch']>0
      sample=snapshot['wheel_input_fixture'][target['device_id']]
      result={'WheelAxes':{'device_id':target['device_id'],'sample':sample}}
+    elif op=='WheelProfileNames':
+     assert os.environ.get('QA_MODE')=='wheel_profiles'
+     target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0
+     result={'WheelProfileNames':{'device_id':target['device_id'],'names':[{'slot':1,'name':'Road'},{'slot':3,'name':'Race'},{'slot':4,'name':'Rally'}]}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
@@ -468,6 +475,14 @@ def serve():
       assert change['expected_strength']==spring['strength']
       assert change['strength']=={16384:32768,32768:0}[spring['strength']]
       spring['strength']=change['strength']
+     elif kind=='Profile':
+      assert os.environ.get('QA_MODE')=='wheel_profiles'
+      profile=wheel['profile'];assert change['connection']==profile['connection'] and change['expected_slot']==profile['slot']
+      assert change['slot']=={0:3,3:0}[profile['slot']]
+      profile['slot']=change['slot'];desktop=profile['slot']==0
+      wheel['range_degrees']=540 if desktop else 900
+      wheel['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':1080} if desktop else None
+      wheel['tuning']['force_feedback']['connection']=[1,2,3,4,5,10] if desktop else None
      elif kind=='Tuning':
       mode=os.environ.get('QA_MODE');assert mode in ('wheel_tuning','wheel_filter')
       control=wheel['tuning'][change['kind']]
