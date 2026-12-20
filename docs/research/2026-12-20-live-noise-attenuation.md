@@ -77,3 +77,18 @@ continuously running Rust processor. A combined structural edit is rejected
 by the live path. The linked-profile fixture verifies that identical settings
 and an attenuation-only change retain the current processor. Physical speech
 and live equivalence for other controls remain open.
+
+## Package upgrade policy
+
+The microphone policy advertises compatible mono and stereo capabilities for
+both version 1 and version 2. A published helper can therefore use a newly
+installed policy during a package upgrade. The new helper requires version 2
+before it can use the live attenuation control. The shared retirement and DSP
+receipt markers still identify duplicate policy owners.
+
+A private PipeWire 1.6.12 session using the published 0.68.0 application and
+helper, followed by the candidate service and DSP, passed idle and active
+service replacement with the same physical-source fixture, recording client
+and defaults. A separate late-loading check confirmed both marker versions,
+retirement and receipt markers, and duplicate-owner rejection. Both sessions
+had hardware monitors disabled.

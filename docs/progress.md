@@ -18,7 +18,10 @@ The late-loading policy fixture retained the recorder, source and defaults
 and rejected duplicate owners. The DSP receipt and native helper also
 verified a live update on Ubuntu PipeWire 1.6.2 through the existing input
 with no additional processor activation. Native audio policy now advertises microphone
-version 2 so older loaded components are detected. Full live equivalence for
+version 2 so older loaded components are detected. The updated component
+also advertises version 1 for the published helper during a package upgrade. The
+private 0.68.0-to-candidate service replacement and late-loading policy
+checks passed with the original synthetic source, recorder and defaults. Full live equivalence for
 other effects and physical speech remain open.
 [Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md).
 

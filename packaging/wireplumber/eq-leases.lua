@@ -295,19 +295,24 @@ node_manager:connect("installed", function ()
     if save() then
       local marker = ImplMetadata("logilux-in-place-eq-v2")
       logilux_eq_component[3] = marker
-      local microphone = ImplMetadata("logilux-in-place-mic-v2")
-      logilux_eq_component[4] = microphone
-      local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v2")
-      logilux_eq_component[5] = stereo_microphone
-      logilux_eq_component[6] = retirement_marker
+      logilux_eq_component[4] = retirement_marker
       local microphone_receipt = ImplMetadata("logilux-in-place-mic-activation-v1")
-      logilux_eq_component[7] = microphone_receipt
+      logilux_eq_component[5] = microphone_receipt
       retirement_marker:activate(Features.ALL)
       client_manager:activate()
       marker:activate(Features.ALL)
-      microphone:activate(Features.ALL)
-      stereo_microphone:activate(Features.ALL)
       microphone_receipt:activate(Features.ALL)
+      -- The graph ABI still accepts earlier helpers. Advertise the compatible
+      -- versions so an already installed daemon can finish a package upgrade,
+      -- while newer helpers can require the additional live-control capability.
+      local microphone_policy_version = 2
+      for generation = 1, microphone_policy_version do
+        for _, name in ipairs({ "logilux-in-place-mic-v", "logilux-in-place-stereo-mic-v" }) do
+          local capability = ImplMetadata(name .. generation)
+          table.insert(logilux_eq_component, capability)
+          capability:activate(Features.ALL)
+        end
+      end
       log:info("Logilux EQ lease policy loaded")
     end
   end)
