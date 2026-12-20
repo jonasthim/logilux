@@ -156,8 +156,12 @@ regular output and the fallback playback processor. The policy marker identifies
 the new stereo graph, and its presentation control is included in the live
 revision readback and in policy recovery. The multichannel helper keeps its
 existing control frame, which contains only the active surround controls.
-Private pipe-sink fixtures measure the rendered signal after the physical-output
-adapter simulated by PipeWire, including Front, Wide, Traditional and Off.
+The direct pipe-sink fixture measures the rendered signal after the physical-output
+adapter simulated by PipeWire. The fallback route delivers processed PCM to an
+associated null sink, where its monitor verifies Front, Wide, Traditional and
+Off. Ubuntu 22.04 PipeWire 0.3.48 ignores the association properties of the
+pipe sink; a private container probe confirmed that the null sink preserves
+those properties. The corrected fallback test passed on PipeWire 1.6.12.
 The direct and fallback tests preserve the running output and target. Three
 further private regressions confirm the acknowledged stereo mode through a
 WirePlumber restart, live multichannel updates, and 5.1 policy recovery. All
