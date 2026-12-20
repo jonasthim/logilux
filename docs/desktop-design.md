@@ -306,7 +306,11 @@ actions on that axis because both driver operations replace its only curve.
 The **Apply sensitivity curve** and **Apply deadzone curve** actions use the
 reported connection and baseline even if the cached value already matches.
 Values stay in the draft until Apply. Refresh and mode changes invalidate
-stale reads; an unconfirmed update requires a refresh.
+stale reads; an unconfirmed update requires a refresh. When another wheel
+operation owns the worker, automatic axis reads retry with bounded backoff.
+Read-only cached values remain visible alongside a writable generator.
+Clicking the selected generator keeps its draft, and each editable value has
+an associated accessibility label.
 [Synthetic pedal response editor](images/wheel-pedal-curve/wheel-pedal-curve.png).
 
 **Wheel lighting** shows the driver's global brightness and, on recognized

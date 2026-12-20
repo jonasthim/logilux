@@ -268,6 +268,10 @@ pub(super) struct WheelPedalCurves {
         ConnectionRead<Option<crate::devices::wheel::PedalCurve>>,
     >,
     drafts: std::collections::BTreeMap<crate::devices::wheel::PedalAxis, PedalCurveDraft>,
+    retries: std::collections::BTreeMap<
+        crate::devices::wheel::PedalAxis,
+        (std::time::Instant, std::time::Duration),
+    >,
 }
 
 struct PedalCurveDraft {
@@ -283,9 +287,24 @@ impl WheelPedalCurves {
             if self.access[axis.index()] != access[axis.index()] {
                 self.readings.remove(&axis);
                 self.drafts.remove(&axis);
+                self.retries.remove(&axis);
             }
         }
         self.access = access;
+    }
+
+    pub fn defer(&mut self, axis: crate::devices::wheel::PedalAxis) {
+        use std::time::{Duration, Instant};
+        let delay = self
+            .retries
+            .get(&axis)
+            .map(|(_, delay)| (*delay * 2).min(Duration::from_secs(2)))
+            .unwrap_or(Duration::from_millis(250));
+        self.retries.insert(axis, (Instant::now() + delay, delay));
+    }
+
+    pub fn finish_read(&mut self, axis: crate::devices::wheel::PedalAxis) {
+        self.retries.remove(&axis);
     }
 }
 
@@ -2117,8 +2136,10 @@ impl App {
             {
                 self.wheel_pedal_curves.readings.clear();
                 self.wheel_pedal_curves.drafts.clear();
+                self.wheel_pedal_curves.retries.clear();
             }
         });
+        let now = std::time::Instant::now();
         for axis in PedalAxis::ALL {
             let Some(connection) = access[axis.index()] else {
                 continue;
@@ -2150,17 +2171,19 @@ impl App {
                     );
                     let sensitivity = curve.sensitivity.filter(|value| value.connection.is_some());
                     let deadzone = curve.deadzone.filter(|value| value.connection.is_some());
+                    if let Some(value) =
+                        curve.sensitivity.filter(|value| value.connection.is_none())
+                    {
+                        ui.label(format!("Cached sensitivity: {} · Read-only", value.value));
+                    }
+                    if let Some(value) = curve.deadzone.filter(|value| value.connection.is_none()) {
+                        ui.label(format!(
+                            "Cached deadzone: {}% lower, {}% upper · Read-only",
+                            value.lower, value.upper
+                        ));
+                    }
                     if sensitivity.is_none() && deadzone.is_none() {
                         ui.label("Read-only pedal response.");
-                        if let Some(value) = curve.sensitivity {
-                            ui.label(format!("Cached sensitivity: {}", value.value));
-                        }
-                        if let Some(value) = curve.deadzone {
-                            ui.label(format!(
-                                "Cached deadzone: {}% lower, {}% upper",
-                                value.lower, value.upper
-                            ));
-                        }
                         continue;
                     }
                     let default_edit = sensitivity
@@ -2216,6 +2239,7 @@ impl App {
                                         "Sensitivity",
                                     )
                                     .clicked()
+                                && !matches!(draft.edit, PedalCurveEdit::Sensitivity(_))
                             {
                                 draft.edit = PedalCurveEdit::Sensitivity(sensitivity.value);
                             }
@@ -2226,6 +2250,7 @@ impl App {
                                         "Deadzone",
                                     )
                                     .clicked()
+                                && !matches!(draft.edit, PedalCurveEdit::Deadzone { .. })
                             {
                                 draft.edit = PedalCurveEdit::Deadzone {
                                     lower: deadzone.lower,
@@ -2236,17 +2261,20 @@ impl App {
                         let (valid, label) = match &mut draft.edit {
                             PedalCurveEdit::Sensitivity(value) => {
                                 ui.horizontal(|ui| {
-                                    ui.label("Sensitivity");
-                                    ui.add(egui::Slider::new(value, 0..=100).show_value(true));
+                                    let label = ui.label("Sensitivity");
+                                    ui.add(egui::Slider::new(value, 0..=100).show_value(true))
+                                        .labelled_by(label.id);
                                 });
                                 (true, "Apply sensitivity curve")
                             }
                             PedalCurveEdit::Deadzone { lower, upper } => {
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.label("Lower deadzone");
-                                    ui.add(egui::DragValue::new(lower).range(0..=99).suffix("%"));
-                                    ui.label("Upper deadzone");
-                                    ui.add(egui::DragValue::new(upper).range(0..=99).suffix("%"));
+                                    let label = ui.label("Lower deadzone");
+                                    ui.add(egui::DragValue::new(lower).range(0..=99).suffix("%"))
+                                        .labelled_by(label.id);
+                                    let label = ui.label("Upper deadzone");
+                                    ui.add(egui::DragValue::new(upper).range(0..=99).suffix("%"))
+                                        .labelled_by(label.id);
                                 });
                                 let valid = u16::from(*lower) + u16::from(*upper) < 100;
                                 if !valid {
@@ -2277,7 +2305,17 @@ impl App {
                 }
                 _ => {
                     pending = true;
-                    initial.get_or_insert((axis, connection, None));
+                    if let Some((at, _)) = self
+                        .wheel_pedal_curves
+                        .retries
+                        .get(&axis)
+                        .filter(|(at, _)| *at > now)
+                    {
+                        ui.ctx()
+                            .request_repaint_after(at.saturating_duration_since(now));
+                    } else {
+                        initial.get_or_insert((axis, connection, None));
+                    }
                 }
             }
         }
@@ -2288,6 +2326,11 @@ impl App {
             ui.label("No connected pedals reported by the driver.");
         }
         if ready && let Some((axis, connection, change)) = action.or(initial) {
+            if change.is_some() {
+                self.notice = None;
+                self.notice_since = None;
+                self.notice_key = None;
+            }
             self.send(Request::WheelPedalCurve {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
@@ -3244,6 +3287,43 @@ fn light_slider(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pedal_curve_busy_backoff_is_bounded_and_clearable() {
+        use crate::devices::wheel::PedalAxis;
+        use std::time::Duration;
+        let mut curves = WheelPedalCurves::default();
+        for expected in [250, 500, 1000, 2000, 2000] {
+            curves.defer(PedalAxis::Throttle);
+            assert_eq!(
+                curves.retries[&PedalAxis::Throttle].1,
+                Duration::from_millis(expected)
+            );
+        }
+        curves.finish_read(PedalAxis::Throttle);
+        assert!(curves.retries.is_empty());
+    }
+
+    #[test]
+    fn stale_pedal_curve_apply_reports_uncertain_write() {
+        use crate::devices::wheel::{PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit};
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        app.topology_pending = true;
+        let connection = [1, 2, 3, 4, 5, 6];
+        events.send(worker::Event::Reply {
+            request: Some(Request::WheelPedalCurve { device_id: "fixture-wheel".into(), connection_epoch: 1, axis: PedalAxis::Throttle, connection,
+                change: Some(Box::new(PedalCurveChange { expected: PedalCurve { connection, loaded_points: 0, maximum_points: 64, sensitivity: None, deadzone: None }, edit: PedalCurveEdit::Sensitivity(65) })) }),
+            result: Err("Device topology changed before or during this adjustment; refresh controls before continuing.".into()),
+        }).unwrap();
+        app.receive();
+        assert!(app.notice.as_ref().is_some_and(
+            |(message, error)| *error && message.contains("pedal curve may have changed")
+        ));
+        assert!(app.wheel_pedal_curves.readings.is_empty());
+    }
 
     #[test]
     fn rejected_wheel_slot_change_preserves_other_drafts() {

@@ -756,6 +756,13 @@ impl App {
                             settings.pedal_curve_access[axis.index()] == Some(*connection)
                         })
                 {
+                    if change.is_none()
+                        && matches!(&result, Ok(Response::WheelPedalCurveBusy { device_id: returned, axis: returned_axis, connection: returned_connection }) if returned == device_id && returned_axis == axis && returned_connection == connection)
+                    {
+                        self.wheel_pedal_curves.defer(*axis);
+                        continue;
+                    }
+                    self.wheel_pedal_curves.finish_read(*axis);
                     let state = match &result {
                         Ok(Response::WheelPedalCurve {
                             device_id: returned,
@@ -797,6 +804,14 @@ impl App {
                         .entry(*axis)
                         .or_default()
                         .complete(device_id, *connection_epoch, state);
+                } else if change.is_some() {
+                    self.notice = Some((
+                        "The pedal curve may have changed. Refresh pedal response before retrying."
+                            .into(),
+                        true,
+                    ));
+                    self.notice_since = Some(std::time::Instant::now());
+                    self.notice_key = None;
                 }
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
@@ -1192,7 +1207,22 @@ impl App {
                         && offline_headset.is_none()
                         && (automatic.is_none() || !error.reachable)
                     {
-                        self.notice = Some((error.message, true));
+                        let message = if matches!(
+                            request,
+                            Some(Request::WheelPedalCurve {
+                                change: Some(_),
+                                ..
+                            })
+                        ) && !error.reachable
+                        {
+                            format!(
+                                "The pedal curve may have changed. Refresh pedal response before retrying. {}",
+                                error.message
+                            )
+                        } else {
+                            error.message
+                        };
+                        self.notice = Some((message, true));
                     }
                 }
                 Ok(response) => {
@@ -1349,6 +1379,7 @@ impl App {
                         | Response::WheelAxes { .. }
                         | Response::WheelCombinedPedals { .. }
                         | Response::WheelPedalCurve { .. }
+                        | Response::WheelPedalCurveBusy { .. }
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }

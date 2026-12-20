@@ -155,8 +155,9 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
  if os.environ.get('QA_MODE')=='wheel_pedal_curve':
   curve_access=[[1,2,3,4,5,71],[1,2,3,4,5,72],[1,2,3,4,5,73]]
   snapshot['wheels'][g29['id']].update(pedal_mode=None,pedal_curve_access=curve_access)
-  pedal_curves={'throttle':{'connection':curve_access[0],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':[1,2,3,4,5,74]},'deadzone':{'lower':0,'upper':0,'connection':[1,2,3,4,5,75]}},'brake':{'connection':curve_access[1],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':None},'deadzone':None},'clutch':None}
+  pedal_curves={'throttle':{'connection':curve_access[0],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':[1,2,3,4,5,74]},'deadzone':{'lower':0,'upper':0,'connection':[1,2,3,4,5,75]}},'brake':{'connection':curve_access[1],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':None},'deadzone':{'lower':0,'upper':0,'connection':[1,2,3,4,5,76]}},'clutch':None}
   pedal_curve_edits=[]
+  pedal_curve_busy=['brake']
  if os.environ.get('QA_MODE')=='wheel_combined_pedals':
   snapshot['wheels'][g29['id']].update(pedal_mode=None,combined_pedal_access=[1,2,3,4,5,51])
   snapshot['combined_pedal_fixture']={'mode':'separate'}
@@ -523,6 +524,9 @@ def serve():
      target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0
      axis=target['axis'];assert target['connection']==curve_access[['throttle','brake','clutch'].index(axis)]
      state=pedal_curves[axis];change=target['change']
+     if change is None and axis in pedal_curve_busy:
+      pedal_curve_busy.remove(axis)
+      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':{'WheelPedalCurveBusy':{'device_id':target['device_id'],'axis':axis,'connection':target['connection']}}}}).encode()+b'\n');continue
      if change is not None:
       assert axis=='throttle' and change['expected']==state
       edit=change['edit'];assert edit==[{'Sensitivity':65},{'Deadzone':{'lower':5,'upper':10}},{'Sensitivity':65}][len(pedal_curve_edits)]

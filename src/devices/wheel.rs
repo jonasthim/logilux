@@ -1936,7 +1936,7 @@ impl AdjustmentWorker {
         client_deadline: Option<Instant>,
     ) -> Result<Option<PedalCurve>> {
         let now = Instant::now();
-        let deadline = now + Duration::from_secs(if change.is_some() { 12 } else { 3 });
+        let deadline = now + Duration::from_secs(if change.is_some() { 12 } else { 6 });
         let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
         let budget = deadline.saturating_duration_since(now);
         if budget.is_zero() {

@@ -444,7 +444,12 @@ the active curve. Confirmation checks the updated cached setting, unchanged
 sibling cache and expected live count. Driver rejection or unconfirmed
 readback requires a refresh. The service uses the same bounded wheel worker
 as other wheel operations; initial inventory opens attribute identities without
-issuing live curve requests. The Device page reads available axes automatically.
+issuing live curve requests. The Device page reads available axes automatically. A six-second read window
+accounts for the driver’s five-second HID++ reply timeout. If the shared wheel
+worker is still occupied, a dedicated busy reply defers the next automatic axis
+read using 250 ms, 500 ms, one-second and then two-second backoff. An actual
+read failure remains visible and Apply remains explicit. A topology-invalidated
+write produces an uncertainty notice rather than accepting stale data.
 
 The driver does not expose curve samples for readback, so the count and cached
 slider match establish the command's reported result. The pedal curves are
@@ -455,9 +460,12 @@ with each generator, reapplying a previously cached slider value, invalid
 deadzone bounds, replaced attributes and stale desktop mode. The service test
 verifies per-axis requests and the desktop worker fences a hotplug mutation.
 
-The full workspace passed 1,236 tests (71 ignored), formatting and Clippy.
-The final four native pedal-curve and combined-pedal regression workflows
-completed 118 commands and 103 requests on X11 and Wayland without errors,
-physical writes or retained fixture state.
+The full workspace passed 1,238 tests (71 ignored), formatting and Clippy.
+The initial four native pedal-curve and combined-pedal regression workflows
+completed 118 commands and 103 requests. Two reviewed X11 and Wayland pedal
+curve fixtures then completed 80 commands and 33 requests, exercising a busy
+axis read, repeated selection of the same generator, individual read-only
+values and a held Apply without an old confirmation. All completed without
+errors, physical writes or retained fixture state.
 
 ![Synthetic pedal response editor](../images/wheel-pedal-curve/wheel-pedal-curve.png)
