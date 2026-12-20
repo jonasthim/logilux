@@ -1,3 +1,14 @@
+## Merge the verified wheel and CI improvements for 0.69.0
+
+The native onboard filter, steering centre calibration, combined pedal mode,
+wheel lighting selection, custom RGB slot editor and both CI reliability
+changes (#435–#441) merged after their exact hosted Rust, desktop and all six
+package checks passed. The paced microphone fixture also passed the hosted
+Arch package check. Version 0.69.0 contains the merged Lua scripting, racing
+wheel and CI work and uses IPC 51 with profile schema 15. The following pedal
+curve and accessory controls are being validated in separate changes.
+Physical wheel, keyboard and mouse acceptance remains open.
+
 ## Edit the RS50 custom RGB slot configuration
 
 The active desktop RS50 custom slot exposes its name, direction and ten LED
