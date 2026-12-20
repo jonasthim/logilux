@@ -304,7 +304,9 @@ An uncertain update requires refreshing the pedal mode.
 The input service remembers the successful mode for up to three seconds,
 validates its observed attribute identity and retires it when the profile
 changes, an operation fails or the sample detects a mismatch. The desktop
-refreshes every two seconds while the input panel is visible. This avoids
+refreshes every two seconds while the input panel is visible, including after
+a transient failed read. A retry sends a read-only request. The unverified
+state continues to suppress the individual pedal meters. This avoids
 issuing a live HID++ GET on each steering sample. The recorded mode can lag
 an outside application changing the device until the next refresh. When the
 mode is combined or unknown, only steering and wheel buttons are shown. Older
@@ -317,7 +319,7 @@ expired requests, conflicting interfaces, unsupported clutch combination and
 readback. A deterministic write fixture also checks a driver returning the old mode after an accepted write, a short write, and a mode switch before final readback; each produces the refresh warning. Input tests exercise mode expiry, slot changes and attribute replacement.
 The native fixture verifies the initial read, edit without writes, explicit
 Apply, a combined pedal sample and an outside mode change refreshed while the
-panel is visible. Both native backends passed the direct-drive, existing pedal mode and wheel input workflows. Six runs completed 162 commands and 171 requests with no errors, physical writes or retained fixture state. The workspace passed 1,226 tests (71 ignored), formatting and Clippy.
+panel is visible, including recovery from a single transient mode read failure. Both native backends passed the direct-drive, existing pedal mode and wheel input workflows. Six runs completed 162 commands and 171 requests with no errors, physical writes or retained fixture state. The workspace passed 1,226 tests (71 ignored), formatting and Clippy. After the retry correction, both direct-drive fixtures additionally passed 52 commands and 81 requests, including the failed read and automatic recovery. The full workspace and Clippy passed again.
 
 ![Synthetic direct-drive pedal draft](../images/wheel-combined-pedals/wheel-combined-pedals-draft.png)
 ![Synthetic combined mode input panel](../images/wheel-combined-pedals/wheel-combined-pedals-live.png)

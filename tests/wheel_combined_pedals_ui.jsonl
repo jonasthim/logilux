@@ -16,7 +16,8 @@
 {"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
 {"action":"assert_text","contains":["Steering","50%","Switch to separate pedals"],"absent":["56%"],"timeout_seconds":5}
 {"action":"capture","path":"wheel-combined-pedals-live.png"}
-{"action":"fixture","settle_seconds":0.5,"values":{"combined_pedal_fixture":{"mode":"separate"}}}
+{"action":"fixture","settle_seconds":0.5,"values":{"combined_pedal_fixture":{"mode":"separate","fail_read_once":true}}}
+{"action":"assert_text","contains":["Fixture: transient pedal mode read failed"],"timeout_seconds":5}
 {"action":"assert_text","contains":["Pedal axes separate","Steering","Brake","56%"],"absent":["Switch to separate pedals"],"timeout_seconds":7}
 {"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
 {"action":"assert_ops","sequence":["WheelCombinedPedals","WheelCombinedPedals","WheelAxes","WheelCombinedPedals"],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0},"combined_pedal_changes":["accelerator_brake"],"quiet_ops":["WheelAxes","WheelCombinedPedals"],"quiet_for":0.8}
