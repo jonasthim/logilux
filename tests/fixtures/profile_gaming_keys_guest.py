@@ -1,5 +1,6 @@
 """Exercise saved Lua profiles and G/M keys through real guest hidraw and evdev."""
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -75,6 +76,19 @@ def test_receiver(source):
             keyboard = until(lambda: device('Logilux script keyboard'), 'receiver script keyboard')
             keyboard_fd = os.open(keyboard, os.O_RDONLY | os.O_NONBLOCK)
             assert read_events(keyboard_fd, 2) == pair(29, True)
+            # A busy receiver can delay identity checks but cannot retain held input.
+            with raw.open('rb') as locked:
+                fcntl.flock(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                assert command(emulator, 'g 0') == 'ok'
+                until(lambda: not keyboard.exists(), 'busy receiver retired held input', timeout=5)
+            os.close(keyboard_fd)
+            keyboard_fd = None
+            until(lambda: script_status().get('gaming_keys_active'), 'busy receiver recovered', timeout=8)
+            assert command(emulator, 'g 1') == 'ok'
+            keyboard = until(lambda: device('Logilux script keyboard'), 'rearmed receiver keyboard')
+            keyboard_fd = os.open(keyboard, os.O_RDONLY | os.O_NONBLOCK)
+            assert read_events(keyboard_fd, 2) == pair(29, True)
+            before_replace = routing(emulator)
             # The replacement slot reports input while already routed externally.
             # It must never be treated as the original keyboard or undiverted.
             assert command(emulator, 'replace') == 'ok'
@@ -83,16 +97,23 @@ def test_receiver(source):
             os.close(keyboard_fd)
             keyboard_fd = None
             until(lambda: bool(script_status().get('gaming_keys_error')), 'replacement rejection')
-            assert routing(emulator) == (1, 1, 0)
+            assert routing(emulator) == before_replace
             assert 'G_PRESSED 2' not in script_status().get('log', '')
+            plain = save(profile(4, 'Receiver plain'))
+            assert 'Ok' in request('SelectProfile', {'id': plain['id']})
+            assert routing(emulator) == before_replace
             assert command(emulator, 'original') == 'ok'
+            until(lambda: routing(emulator) == (0, before_replace[1], before_replace[2] + 1),
+                  'original keyboard routing restored after profile exit', timeout=8)
+            assert 'Ok' in request('SelectProfile', {'id': scripted['id']})
             until(lambda: script_status().get('gaming_keys_active'), 'original paired keyboard rearmed', timeout=8)
-            assert routing(emulator) == (1, 2, 0)
+            assert routing(emulator) == (1, before_replace[1] + 1, before_replace[2] + 1)
             assert 'Ok' in request('Shutdown')
             assert daemon.wait(timeout=5) == 0
-            assert routing(emulator) == (0, 2, 1)
+            assert routing(emulator) == (0, before_replace[1] + 1, before_replace[2] + 2)
             print(json.dumps(dict(receiver_slot_replacement_rejected=True, original_slot_rearmed=True,
-                                  replacement_routing_preserved=True)))
+                                  replacement_routing_preserved=True, busy_receiver_released=True,
+                                  original_restored_after_profile_exit=True)))
         finally:
             if keyboard_fd is not None:
                 os.close(keyboard_fd)

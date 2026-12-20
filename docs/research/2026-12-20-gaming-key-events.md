@@ -66,3 +66,5 @@ Physical keyboard and receiver acceptance, M-bank selection and LED control,
 mouse callbacks and newer gaming-key transports remain open.
 
 ![Synthetic gaming-key script selection](../images/profile-scripting/active-gaming-keys.png)
+
+Receiver identity verification has a bounded deferral when another process holds the command lock. A displaced original keyboard retains its recovery record until the verified unit returns. The fixture checks recovery after switching away from the scripted profile.
