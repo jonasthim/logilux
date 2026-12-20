@@ -478,7 +478,7 @@ The native audio gate compiles six integration suites and the linked-profile
 library tests on Ubuntu 22.04. It optimizes the embedded Logilux service and
 checks byte-for-byte copies of the packaged app and audio helper before
 launch. Ubuntu 22.04, Ubuntu 26.04 and Arch run the identical test binaries
-and packaged executables. Each stack must pass all 39 fallback cases. Each
+and packaged executables. Each stack must pass all 44 fallback cases. Each
 private session must report zero hardware devices and retain its audio defaults. The linked
 microphone and playback tests measure the processing change and restoration
 while retaining the audio endpoints. The guarded daemon child runs as part
@@ -499,7 +499,7 @@ Failure artifacts retain logs and the observed defaults for the stacks that ran.
 empty binaries, unrelated tests and incomplete runs fail.
 See the [audio acceptance results](../research/2026-12-10-headset-audio-routing-acceptance.md).
 
-The Ubuntu 26.04 stack runs 38 cases together and runs the legacy microphone
+The Ubuntu 26.04 stack runs 43 cases together and runs the legacy microphone
 case in a separate private server. A server reporting PipeWire 1.6.2 must
 retain the active legacy export and clear a stale marker without a live module.
 The dedicated fixture pins its synthetic default input and keeps the old export
