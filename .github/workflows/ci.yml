@@ -389,6 +389,10 @@ jobs:
         run: |
           LOGILUX_UI_OUT="$PWD/target/playback-surround-levels-x11" python3 tests/native_ui.py < tests/playback_surround_levels_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-surround-levels-wayland" python3 tests/native_ui.py < tests/playback_surround_levels_ui.jsonl
+      - name: Exercise measured surround rooms on both desktops
+        run: |
+          LOGILUX_UI_OUT="$PWD/target/playback-surround-rooms-x11" python3 tests/native_ui.py < tests/playback_surround_rooms_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/playback-surround-rooms-wayland" python3 tests/native_ui.py < tests/playback_surround_rooms_ui.jsonl
       - name: Exercise saved EQ updates on the regular surround output
         run: |
           QA_MODE=in_place_surround LOGILUX_UI_OUT="$PWD/target/playback-direct-surround-x11" python3 tests/native_ui.py < tests/playback_direct_surround_ui.jsonl

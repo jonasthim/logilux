@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 16;
+pub const PROFILE_SCHEMA: u32 = 17;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -238,6 +238,30 @@ impl SurroundLevels {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum SurroundRoom {
+    Entertainment = 0,
+    #[default]
+    Gaming = 1,
+    Sports = 2,
+}
+
+impl SurroundRoom {
+    pub fn from_selector(selector: u8) -> Option<Self> {
+        match selector {
+            0 => Some(Self::Entertainment),
+            1 => Some(Self::Gaming),
+            2 => Some(Self::Sports),
+            _ => None,
+        }
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DeviceSettings {
     pub dpi: Vec<u16>,
@@ -254,6 +278,8 @@ pub struct DeviceSettings {
     pub playback_layout: PlaybackLayout,
     #[serde(default, skip_serializing_if = "SurroundLevels::is_default")]
     pub surround_levels: SurroundLevels,
+    #[serde(default, skip_serializing_if = "SurroundRoom::is_default")]
+    pub surround_room: SurroundRoom,
     #[serde(default)]
     pub onboard_eq: Option<[i8; 5]>,
     #[serde(default)]
@@ -276,6 +302,7 @@ impl Default for DeviceSettings {
             eq: [0.0; 10],
             playback_layout: PlaybackLayout::Stereo,
             surround_levels: SurroundLevels::default(),
+            surround_room: SurroundRoom::default(),
             onboard_eq: None,
             camera: BTreeMap::new(),
             wheel_range: None,

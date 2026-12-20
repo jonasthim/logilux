@@ -52,7 +52,7 @@ impl PlaybackTransfer {
         mix.validate()?;
         let mut surround = SurroundStream::for_layout(layout);
         if let Some(renderer) = &mut surround {
-            renderer.set_levels(mix.levels)?;
+            renderer.set_mix(mix.levels, mix.room)?;
         }
         Ok(Self {
             processor: StereoEqStream::new(mix.gains)?,
@@ -66,7 +66,7 @@ impl PlaybackTransfer {
         mix.validate()?;
         self.processor.update(mix.gains)?;
         if let Some(renderer) = &mut self.surround {
-            renderer.set_levels(mix.levels)?;
+            renderer.set_mix(mix.levels, mix.room)?;
         }
         Ok(())
     }

@@ -1,7 +1,7 @@
 //! Convolve multichannel PCM with left/right ear responses measured at 48 kHz.
 use crate::{
     error::{Error, Result},
-    model::{PlaybackLayout, SurroundLevels},
+    model::{PlaybackLayout, SurroundLevels, SurroundRoom},
 };
 
 const NATIVE_RATE: u32 = 48_000;
@@ -81,11 +81,23 @@ impl SurroundStream {
         })
     }
 
-    pub fn set_levels(&mut self, levels: SurroundLevels) -> Result<()> {
+    pub fn set_mix(&mut self, levels: SurroundLevels, room: SurroundRoom) -> Result<()> {
         if !levels.valid() {
             return Err(Error::Protocol("Invalid surround speaker levels".into()));
         }
-        self.levels = levels.0.map(|level| f32::from(level) / 10.);
+        // Relative amplitude ratios from the independent room reference
+        // measurements, grouped into symmetric speaker pairs. Gaming keeps
+        // the original SADIE renderer's channel balance.
+        let weights = match room {
+            SurroundRoom::Gaming => [1.; 8],
+            SurroundRoom::Entertainment if self.placement.len() == SURROUND_51.len() => {
+                [0.795, 0.795, 0.795, 1., 1.467, 1.467, 1., 1.]
+            }
+            SurroundRoom::Entertainment => [0.795, 0.795, 0.795, 1., 1.484, 1.484, 1.438, 1.438],
+            SurroundRoom::Sports => [1., 1., 1.526, 1., 1., 1., 1., 1.],
+        };
+        self.levels =
+            std::array::from_fn(|channel| f32::from(levels.0[channel]) / 10. * weights[channel]);
         Ok(())
     }
 
@@ -219,9 +231,9 @@ mod tests {
                 let mut muted = SurroundStream::for_layout(layout).unwrap();
                 let mut levels = SurroundLevels::default();
                 levels.0[port] = 5;
-                adjusted.set_levels(levels).unwrap();
+                adjusted.set_mix(levels, SurroundRoom::Gaming).unwrap();
                 levels.0[port] = 0;
-                muted.set_levels(levels).unwrap();
+                muted.set_mix(levels, SurroundRoom::Gaming).unwrap();
                 let mut input = [0.; 8];
                 input[port] = 0.1;
                 let mut nonzero = false;
@@ -240,6 +252,57 @@ mod tests {
                 }
                 assert!(nonzero, "missing response for {layout:?} input {port}");
             }
+        }
+    }
+
+    #[test]
+    fn room_presets_preserve_gaming_and_scale_the_measured_channel_groups() {
+        for layout in [PlaybackLayout::Surround51, PlaybackLayout::Surround71] {
+            for port in 0..layout.channels() {
+                let mut gaming = SurroundStream::for_layout(layout).unwrap();
+                let mut entertainment = SurroundStream::for_layout(layout).unwrap();
+                entertainment
+                    .set_mix(SurroundLevels::default(), SurroundRoom::Entertainment)
+                    .unwrap();
+                let mut sports = SurroundStream::for_layout(layout).unwrap();
+                sports
+                    .set_mix(SurroundLevels::default(), SurroundRoom::Sports)
+                    .unwrap();
+                let mut input = [0.; 8];
+                input[port] = 0.1;
+                let factor = match port {
+                    0..=2 => 0.795,
+                    3 => 1.,
+                    _ if layout == PlaybackLayout::Surround51 => 1.467,
+                    4..=5 => 1.484,
+                    _ => 1.438,
+                };
+                for frame in 0..512 {
+                    if frame > 0 {
+                        input[port] = 0.;
+                    }
+                    let reference = gaming.render_frame(&input);
+                    let other = entertainment.render_frame(&input);
+                    let sport = sports.render_frame(&input);
+                    for ear in 0..2 {
+                        assert!((other[ear] - reference[ear] * factor).abs() < 1e-7);
+                        let sport_factor = if port == 2 { 1.526 } else { 1. };
+                        assert!((sport[ear] - reference[ear] * sport_factor).abs() < 1e-7);
+                    }
+                }
+            }
+        }
+        let mut renderer = SurroundStream::for_layout(PlaybackLayout::Surround71).unwrap();
+        let mut levels = SurroundLevels::default();
+        levels.0[2] = 0;
+        renderer.set_mix(levels, SurroundRoom::Sports).unwrap();
+        let mut input = [0.; 8];
+        input[2] = 0.1;
+        for frame in 0..512 {
+            if frame > 0 {
+                input[2] = 0.;
+            }
+            assert_eq!(renderer.render_frame(&input), [0.; 2]);
         }
     }
 

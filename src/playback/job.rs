@@ -11,7 +11,7 @@ use super::{
 use crate::{
     audio_update as updates,
     error::{Error, Result},
-    model::{PlaybackLayout, SurroundLevels},
+    model::{PlaybackLayout, SurroundLevels, SurroundRoom},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -55,6 +55,8 @@ pub struct PlaybackStatus {
     pub gains: [f32; 10],
     #[serde(default)]
     pub levels: SurroundLevels,
+    #[serde(default)]
+    pub room: SurroundRoom,
     #[serde(default)]
     pub layout: PlaybackLayout,
     pub frames: u64,
@@ -229,6 +231,7 @@ fn validate_update(status: &PlaybackStatus, shared: &Shared, change: &Change) ->
 fn publish_update(status: &mut PlaybackStatus, mix: PlaybackMix, change: Change) {
     status.gains = mix.gains;
     status.levels = mix.levels;
+    status.room = mix.room;
     match change {
         Change::Manual(revision) => status.owner.as_mut().unwrap().revision = revision,
         Change::Follow(profile) => status.followed_profile = profile,
@@ -490,6 +493,7 @@ fn worker(
         status.started_without_direct_policy = started_without_direct_policy;
         status.gains = config.gains;
         status.levels = config.levels;
+        status.room = config.room;
         status.layout = config.layout;
     }
     if ready.send(Ok(())).is_err() {
@@ -800,6 +804,7 @@ mod tests {
             mix: PlaybackMix {
                 gains: [gain; 10],
                 levels: SurroundLevels([gain as u8; 8]),
+                room: SurroundRoom::Sports,
             },
         };
         let first = desired(3.);
@@ -818,6 +823,7 @@ mod tests {
         assert!(next.active());
         assert_eq!(next.payload.0.gains, [6.; 10]);
         assert_eq!(next.payload.0.levels, SurroundLevels([6; 8]));
+        assert_eq!(next.payload.0.room, SurroundRoom::Sports);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use logilux::{
         pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
     },
     error::{Error, Result},
-    model::{PlaybackLayout, SurroundLevels},
+    model::{PlaybackLayout, SurroundLevels, SurroundRoom},
     playback::PlaybackMix,
     voice::direct_journal,
 };
@@ -69,6 +69,7 @@ pub(super) struct SurroundSpec {
     gains: [f32; 10],
     layout: PlaybackLayout,
     levels: SurroundLevels,
+    room: SurroundRoom,
     request: Option<Uuid>,
 }
 
@@ -77,8 +78,13 @@ struct SurroundReceipt {
     curve: Uuid,
 }
 
-fn curve_property(revision: Uuid, gains: &[f32], levels: SurroundLevels) -> String {
-    serde_json::json!({ "revision": revision.simple().to_string(), "gains": gains, "levels": levels }).to_string()
+fn curve_property(
+    revision: Uuid,
+    gains: &[f32],
+    levels: SurroundLevels,
+    room: SurroundRoom,
+) -> String {
+    serde_json::json!({ "revision": revision.simple().to_string(), "gains": gains, "levels": levels, "room": room as u8 }).to_string()
 }
 
 struct SurroundInput {
@@ -136,6 +142,7 @@ enum Kind {
         request: Uuid,
         challenge: Option<Uuid>,
         levels: SurroundLevels,
+        room: SurroundRoom,
     },
 }
 
@@ -168,7 +175,7 @@ impl Kind {
                 "logilux-in-place-stereo-mic-v1"
             }
             Self::Microphone(_) => "logilux-in-place-mic-v1",
-            Self::Surround { .. } => "logilux-in-place-surround-v2",
+            Self::Surround { .. } => "logilux-in-place-surround-v3",
         }
     }
 }
@@ -297,6 +304,7 @@ impl Effect {
         PlaybackMix {
             gains: spec.gains,
             levels: spec.levels,
+            room: spec.room,
         }
         .validate()?;
         let request = spec.request.unwrap_or_else(Uuid::new_v4);
@@ -321,6 +329,7 @@ impl Effect {
             request,
             challenge,
             levels: spec.levels,
+            room: spec.room,
         };
         Ok(effect)
     }
@@ -427,6 +436,7 @@ fn connect_effect(
                 request,
                 challenge: Some(challenge),
                 levels,
+                room,
             },
             _,
         ) => Some(Properties::new(&[
@@ -442,7 +452,7 @@ fn connect_effect(
             ("logilux.surround.challenge", challenge.simple().to_string()),
             (
                 "logilux.surround.curve",
-                curve_property(challenge, &effect.expected, levels),
+                curve_property(challenge, &effect.expected, levels, room),
             ),
         ])?),
         (
@@ -591,6 +601,7 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     let confirmed = PlaybackMix {
         gains: spec.gains,
         levels: spec.levels,
+        room: spec.room,
     };
     let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;
@@ -1858,7 +1869,7 @@ impl Session {
         let revision = Uuid::new_v4();
         let properties = Properties::new(&[(
             "logilux.surround.curve",
-            curve_property(revision, &mix.gains, mix.levels),
+            curve_property(revision, &mix.gains, mix.levels, mix.room),
         )])?;
         unsafe { properties.update_core(self.core)? };
         while Instant::now() < deadline {

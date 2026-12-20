@@ -161,6 +161,7 @@ impl InPlaceRoute {
             "layout": config.layout,
             "gains": config.gains,
             "levels": config.levels,
+            "room": config.room,
         })
         .to_string();
         let setup_end = now + Duration::from_millis(500);

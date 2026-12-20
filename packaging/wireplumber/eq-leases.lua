@@ -325,7 +325,7 @@ do
   local programmed = {}
   local graph_formats = {}
   local lease, receipt
-  local marker = ImplMetadata("logilux-in-place-surround-v2")
+  local marker = ImplMetadata("logilux-in-place-surround-v3")
   local installed = 0
   local ready, scheduled = false, false
   local eq_names = {
@@ -399,13 +399,14 @@ do
 
   local function build_graph(layout, input, instance, curve)
     local positions = layouts[layout]
-    local label = layout == "5.1" and "logilux_surround_51_mixer" or "logilux_surround_71_mixer"
+    local label = layout == "5.1" and "logilux_surround_51_room" or "logilux_surround_71_room"
     local name = label .. "_" .. instance
     local left, right = name .. "_left_eq", name .. "_right_eq"
     local plugin = "liblogilux_pipewire_dsp"
     local controls, inputs, levels = {}, {}, {}
     for index, key in ipairs(eq_names) do controls[key] = curve.gains[index] end
     for index = 1, #positions do levels[level_names[index]] = curve.levels[index] end
+    levels.Room = curve.room
     -- Both 5.1 masks use the same DSP ports for the surround pair.
     for index, channel in ipairs(positions) do inputs[index] = name .. ":" .. channel end
     return Json.Object {
@@ -451,13 +452,15 @@ do
     for _, level in ipairs(curve.levels) do
       if type(level) ~= "number" or not (level >= 0 and level <= 11) or level % 1 ~= 0 then return nil end
     end
+    if type(curve.room) ~= "number" or not (curve.room >= 0 and curve.room <= 2) or curve.room % 1 ~= 0 then return nil end
     return curve
   end
 
   local function curve_controls(lease)
-    local label = lease.layout == "5.1" and "logilux_surround_51_mixer" or "logilux_surround_71_mixer"
+    local label = lease.layout == "5.1" and "logilux_surround_51_room" or "logilux_surround_71_room"
     local controls = {}
     local name = label .. "_" .. lease.instance
+    controls[name .. ":Room"] = lease.curve.room
     for index = 1, #layouts[lease.layout] do
       controls[name .. ":" .. level_names[index]] = lease.curve.levels[index]
     end
