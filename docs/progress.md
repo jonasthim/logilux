@@ -13,6 +13,8 @@ graphs retain verified replacement at that boundary, preserving dry PCM.
 The full workspace passed 1,269 tests (73 ignored), formatting and strict
 Clippy. The direct full-service fixture checked saved high-pass settings on
 44.1 kHz mono and 48 kHz stereo along with the prior noise and EQ edits.
+The retained recorder verified high-pass low-band attenuation and restoration
+of dry broadband and low-band RMS at both rates.
 Separate receipt and native helper fixtures passed on PipeWire 1.6.12 and
 1.6.2, with a single receipt reader per live high-pass change, no extra DSP
 activation, and the same recorder and source. Late policy loading passed.

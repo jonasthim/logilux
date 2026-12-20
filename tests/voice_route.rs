@@ -797,16 +797,26 @@ fn verify_cleanup_live_edits(
         .unwrap();
     cleanup.noise_reduction.enabled = false;
     cleanup.multi_band_eq.enabled = false;
-    cleanup.high_pass_filter.enabled = true;
+    cleanup.high_pass_filter.enabled = false;
     cleanup.high_pass_filter.frequency = 250.;
     save(&profile, 4);
-    assert!(!restart(5).effects_bypassed);
-    let _recording = Resources {
+    assert!(restart(5).effects_bypassed);
+    let recording = tempfile::NamedTempFile::new().unwrap();
+    let mut recorder = Resources {
         module: None,
-        children: vec![raw_recorder(source).stdout(Stdio::null()).spawn().unwrap()],
+        children: vec![
+            raw_recorder(source)
+                .stdout(recording.reopen().unwrap())
+                .spawn()
+                .unwrap(),
+        ],
     };
-    std::thread::sleep(Duration::from_millis(200));
-    for (revision, enabled) in [(5, false), (6, true)] {
+    let observe = || {
+        std::thread::sleep(Duration::from_millis(1500));
+        recording.as_file().metadata().unwrap().len() as usize / 4
+    };
+    let mut ends = vec![observe()];
+    for (revision, enabled) in [(5, true), (6, false)] {
         profile.revision = revision;
         profile
             .devices
@@ -820,7 +830,59 @@ fn verify_cleanup_live_edits(
             .enabled = enabled;
         save(&profile, revision);
         assert_eq!(restart(revision + 1).effects_bypassed, !enabled);
+        ends.push(observe());
     }
+    recorder.children[0].kill().unwrap();
+    recorder.children[0].wait().unwrap();
+    let bytes = std::fs::read(recording.path()).unwrap();
+    let pcm = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|sample| f32::from_le_bytes(*sample))
+        .collect::<Vec<_>>();
+    // Observe the low-frequency content of the same stationary noise source.
+    // Cascaded 120 Hz low-pass poles exclude most energy above the cutoff.
+    let low_band_rms = |samples: &[f32]| {
+        let coefficient = 1. - (-std::f64::consts::TAU * 120. / 48000.).exp();
+        let mut poles = [0.; 3];
+        let mut energy = 0.;
+        for (frame, sample) in samples.iter().enumerate() {
+            let mut value = f64::from(*sample);
+            for pole in &mut poles {
+                *pole += coefficient * (value - *pole);
+                value = *pole;
+            }
+            if frame >= 4800 {
+                energy += value * value;
+            }
+        }
+        (energy / (samples.len() - 4800) as f64).sqrt() as f32
+    };
+    let mut low_band = Vec::new();
+    let mut broadband = Vec::new();
+    let mut previous = 0;
+    for end in ends {
+        assert!(
+            end >= previous + 48000 && end <= pcm.len(),
+            "retained recorder stopped delivering PCM"
+        );
+        let steady = &pcm[end - 48000..end];
+        assert!(steady.iter().all(|sample| sample.is_finite()));
+        assert!(
+            steady
+                .windows(720)
+                .step_by(720)
+                .all(|window| rms(window) > 0.0001)
+        );
+        low_band.push(low_band_rms(steady));
+        broadband.push(rms(steady));
+        previous = end;
+    }
+    eprintln!("high-pass low-band RMS dry/wet/restored: {low_band:?}; broadband: {broadband:?}");
+    assert!(low_band[1] < low_band[0] * 0.7 && low_band[1] < low_band[2] * 0.7);
+    assert!((0.75..=1.25).contains(&(low_band[2] / low_band[0])));
+    assert!((0.9..=1.1).contains(&(broadband[2] / broadband[0])));
 }
 
 impl Drop for Daemon {

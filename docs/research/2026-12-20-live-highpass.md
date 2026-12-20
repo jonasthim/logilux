@@ -73,7 +73,11 @@ The full service fixture on PipeWire 1.6.12 also applied saved high-pass-only
 profiles and toggled their dry boundary on the original input at 44.1 kHz
 mono and 48 kHz stereo. The existing microphone lease and source stayed
 selected and prior noise attenuation, EQ and recorder-reconnection checks
-passed. Late policy loading passed with the revised marker.
+passed. The retained recorder measured dry, high-pass and restored low-band
+RMS of 0.001190, 0.000135 and 0.001225 at 44.1 kHz mono, and 0.001166,
+0.000158 and 0.001131 at 48 kHz stereo. Broadband RMS returned to its original
+level after disabling. All three measured intervals delivered continuous finite
+PCM. Late policy loading passed with the revised marker.
 
 Microphone policy version 4 identifies the updated graph component. Other
 incompatible or unconfirmed microphone changes retain the verified graph
