@@ -6,6 +6,7 @@ pub mod centurion;
 pub mod firmware;
 pub mod hidpp;
 pub mod hidpp_controls;
+pub mod illumination;
 pub mod onboard;
 pub mod pairing;
 pub mod registry;

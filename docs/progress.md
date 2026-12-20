@@ -1,3 +1,13 @@
+## Add Litra white illumination controls
+
+The existing Lighting workspace now uses the discovered HID++ illumination
+feature on catalogue Litra devices. It reads power and the brightness and
+temperature ranges, keeps values in the profile, and applies the saved
+changes with separate readbacks. Six generated wire fixtures and two native
+22-action desktop runs verify the adapter and the saved revision workflow.
+Physical Litra acceptance remains open.
+[Protocol and desktop verification](research/2026-12-20-litra-light.md).
+
 ## Keep camera Discard available during a live write
 
 The camera dock now uses the same Discard readiness check as the restoration

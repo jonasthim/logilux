@@ -84,6 +84,12 @@ if os.environ.get('QA_MODE')=='dpi_steps':
  if os.environ.get('QA_DPI_DUAL_AXIS')=='1':
   dpi_state['dpi'].update(current=750,values=[400,750,1200,3000,4200],extended=True,y_current=400,y_values=[400,1200,4200])
  snapshot.update(devices=[mouse])
+if os.environ.get('QA_MODE')=='litra_light':
+ light=device('046d:c900','ILLUMINATION_LIGHT','LITRA GLOW')
+ light['hidpp']={'index':255,'reports':{'short':False,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ light_state={'illumination':{'current':{'enabled':False,'brightness_lm':45,'temperature_kelvin':3500},'brightness':{'minimum':20,'maximum':250,'step':1},'temperature':{'minimum':2700,'maximum':6500,'step':100}}}
+ profile['devices'][light['id']]=copy.deepcopy(settings)
+ snapshot.update(devices=[light,camera])
 if os.environ.get('QA_MODE')=='lighting_effects':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=copy.deepcopy(settings)
@@ -278,14 +284,19 @@ def serve():
       state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE')=='lighting_effects' else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
+      if os.environ.get('QA_MODE')=='litra_light':state=light_state
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     state=headset_state
-     if os.environ.get('QA_MODE')=='headset_partial_read':
-      assert req['request']['data']['device_id']==headset['id']
-      state={**state,'battery':None,'diagnostics':['Battery: Invalid headset battery reply']}
-     result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':state}}
+     if os.environ.get('QA_MODE')=='litra_light':
+      assert req['request']['data']['device_id']==light['id']
+      result={'HidppStates':[{'device':light,'state':light_state}]}
+     else:
+      state=headset_state
+      if os.environ.get('QA_MODE')=='headset_partial_read':
+       assert req['request']['data']['device_id']==headset['id']
+       state={**state,'battery':None,'diagnostics':['Battery: Invalid headset battery reply']}
+      result={'HeadsetState':{'device_id':req['request']['data']['device_id'],'state':state}}
     elif op=='FirmwareVersions':
      target=req['request']['data'];assert target['connection_epoch']>0
      if target['device_id']==camera['id']:
@@ -492,6 +503,10 @@ def serve():
       next(control for control in controls if control['id']==9963776)['current']=saved['devices'][camera['id']]['camera']['9963776']
       camera_writes+=1
       applied='Brightness (readback verified)'
+     if os.environ.get('QA_MODE')=='litra_light':
+      assert data['device_id']==light['id']
+      light_state['illumination']['current']=copy.deepcopy(saved['devices'][light['id']]['illumination'])
+      applied='Illumination (readback verified)'
      if os.environ.get('QA_MODE')=='wheel_range_profile':
       assert data['device_id']==g29['id']
       degrees=saved['devices'][g29['id']]['wheel_range']
@@ -964,6 +979,11 @@ try:
   if action=='assert_dpi_stages':
    actual=snapshot['profiles'][0]['devices'][mouse['id']]
    assert actual['dpi']==command['values'] and actual['active_dpi']==command['active'],actual
+   continue
+  if action=='assert_illumination':
+   actual=snapshot['profiles'][0]['devices'][light['id']].get('illumination')
+   assert actual==command['saved'],(actual,command['saved'])
+   assert light_state['illumination']['current']==command['live'],light_state
    continue
   if action=='assert_lighting_effect':
    lighting=snapshot['profiles'][0]['devices'][mouse['id']]['lighting']

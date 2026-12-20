@@ -169,6 +169,8 @@ pub struct HidppState {
     pub dpi: Option<DpiState>,
     pub report_rate: Option<RateState>,
     pub lighting: Option<LightingState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub illumination: Option<super::illumination::IlluminationState>,
     pub onboard_mode: Option<u8>,
 }
 
@@ -1042,7 +1044,18 @@ impl<T: Transport> Hidpp<T> {
     /// A failed transaction gets a new handle before another independent feature is queried.
     pub fn state_with_reconnect(self, reopen: impl FnMut() -> Result<Self>) -> HidppState {
         let mut state = HidppState::default();
-        if let Err(error) = self.read_state(&mut state, reopen) {
+        if let Err(error) = self.read_state(&mut state, false, reopen) {
+            state.diagnostics.push(format!("Reconnect: {error}"));
+        }
+        state
+    }
+
+    pub(crate) fn light_state_with_reconnect(
+        self,
+        reopen: impl FnMut() -> Result<Self>,
+    ) -> HidppState {
+        let mut state = HidppState::default();
+        if let Err(error) = self.read_state(&mut state, true, reopen) {
             state.diagnostics.push(format!("Reconnect: {error}"));
         }
         state
@@ -1076,7 +1089,7 @@ impl<T: Transport> Hidpp<T> {
         // Profile activation needs the paired unit's type, not every setting.
         // Keep both forms of the observation on the verified session.
         let mut client = if full_settings {
-            self.read_state(&mut state, || Err(unconfirmed()))
+            self.read_state(&mut state, false, || Err(unconfirmed()))
                 .map_err(|error| (error, true))?
         } else {
             state.kind = self
@@ -1097,6 +1110,7 @@ impl<T: Transport> Hidpp<T> {
     fn read_state(
         mut self,
         state: &mut HidppState,
+        light: bool,
         mut reopen: impl FnMut() -> Result<Self>,
     ) -> Result<Self> {
         macro_rules! read {
@@ -1111,6 +1125,15 @@ impl<T: Transport> Hidpp<T> {
                     Err(e) => state.diagnostics.push(format!("{}: {e}", $label)),
                 }
             };
+        }
+        if light {
+            read!(illumination, illumination, "Illumination");
+            if state.identity.is_none() {
+                read!(identity, identity, "Identity");
+            }
+            read!(name, device_name, "Name");
+            read!(lighting, lighting, "RGB lighting");
+            return Ok(self);
         }
         if state.identity.is_none() {
             read!(identity, identity, "Identity");

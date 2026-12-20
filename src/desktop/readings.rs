@@ -318,7 +318,9 @@ impl Readings {
                     if s.report_rate.is_some() {
                         f.insert(Feature::ReportRate);
                     }
-                    if s.lighting.as_ref().is_some_and(|l| !l.zones.is_empty()) {
+                    if s.illumination.is_some()
+                        || s.lighting.as_ref().is_some_and(|l| !l.zones.is_empty())
+                    {
                         f.insert(Feature::Lighting);
                     }
                     self.times.insert(id.clone(), at);
