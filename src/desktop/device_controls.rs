@@ -1941,7 +1941,11 @@ impl App {
                     && input.viewport().visible() != Some(false)
                     && !input.viewport().close_requested()
             });
-        if !visible || self.wheel_inputs.pending {
+        if !visible
+            || self.wheel_inputs.pending
+            || self.wheel_pedal_curve_read_pending
+            || self.wheel_accessory_read_pending
+        {
             return;
         }
         if self.pending == 0
@@ -2545,6 +2549,7 @@ impl App {
             ui.label("Pedal response curves are unavailable from the driver.");
         }
         if ready && let Some((axis, connection, change)) = action {
+            self.wheel_pedal_notice = None;
             self.notice = None;
             self.notice_since = None;
             self.notice_key = None;
@@ -3565,6 +3570,74 @@ mod tests {
     }
 
     #[test]
+    fn visible_wheel_inputs_do_not_queue_behind_automatic_adjustment_reads() {
+        use crate::devices::wheel::{CombinedPedals, PedalMode};
+        use std::time::{Duration, Instant};
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, requests) = std::sync::mpsc::channel();
+        let (_events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let device = crate::devices::Device {
+            id: "fixture-wheel".into(),
+            model_id: "rs50_base_drive".into(),
+            name: "Fixture wheel".into(),
+            kind: "STEERING_WHEEL".into(),
+            usb_id: "046d:c276".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        };
+        let connection = [1, 2, 3, 4, 5, 6];
+        app.editor.snapshot.devices.push(device.clone());
+        app.editor.snapshot.wheels.insert(device.id.clone(), serde_json::from_value(serde_json::json!({"range_degrees": 540,"pedal_mode": null,"combined_pedal_access": connection})).unwrap());
+        let now = Instant::now();
+        app.readings.observe(
+            &Response::Snapshot(Box::new(app.editor.snapshot.clone())),
+            std::time::SystemTime::now(),
+        );
+        let epoch = app.readings.connection_epoch(&device.id).unwrap();
+        app.connected = true;
+        app.wheel_combined_pedals.complete(
+            &device.id,
+            epoch,
+            Ok(CombinedPedals {
+                connection,
+                mode: PedalMode::Separate,
+                writable: true,
+            }),
+        );
+        app.wheel_combined_pedals_read_at = Some((now - Duration::from_secs(3), connection));
+        let ctx = egui::Context::default();
+        let draw = |app: &mut App| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280., 800.),
+                    )),
+                    ..Default::default()
+                },
+                |ui| app.wheel_input_panel(ui, &device),
+            );
+            output.textures_delta.clear();
+        };
+        for (pedal, accessory) in [(true, false), (false, true)] {
+            app.wheel_pedal_curve_read_pending = pedal;
+            app.wheel_accessory_read_pending = accessory;
+            draw(&mut app);
+            assert!(requests.try_recv().is_err());
+            assert_eq!(app.pending, 0);
+        }
+        app.wheel_accessory_read_pending = false;
+        draw(&mut app);
+        assert!(
+            matches!(requests.try_recv(), Ok(Request::WheelCombinedPedals { device_id, connection_epoch, connection: proof, change: None }) if device_id == device.id && connection_epoch == epoch && proof == connection)
+        );
+    }
+
+    #[test]
     fn topology_invalidated_pedal_read_retries_without_caching_a_driver_error() {
         use crate::devices::wheel::PedalAxis;
         let directory = tempfile::tempdir().unwrap();
@@ -3649,6 +3722,92 @@ mod tests {
             |(message, error)| *error && message.contains("pedal curve may have changed")
         ));
         assert!(app.wheel_pedal_curves.readings.is_empty());
+    }
+
+    #[test]
+    fn matching_pedal_read_clears_only_its_failed_apply_notice() {
+        use crate::devices::wheel::{PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit};
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let id = String::from("fixture-wheel");
+        let throttle = [1, 2, 3, 4, 5, 6];
+        let brake = [7, 8, 9, 10, 11, 12];
+        let mut snapshot = crate::protocol::Snapshot::default();
+        snapshot.devices.push(crate::devices::Device {
+            id: id.clone(),
+            model_id: "rs50_base_drive".into(),
+            name: "Fixture wheel".into(),
+            kind: "STEERING_WHEEL".into(),
+            usb_id: "046d:c276".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        snapshot.wheels.insert(id.clone(), serde_json::from_value(serde_json::json!({
+            "range_degrees": 540, "pedal_mode": null, "pedal_curve_access": [throttle, brake, null]
+        })).unwrap());
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        let epoch = app.readings.connection_epoch(&id).unwrap();
+        let curve = |connection| PedalCurve {
+            connection,
+            loaded_points: 0,
+            maximum_points: 64,
+            sensitivity: None,
+            deadzone: None,
+        };
+        let request = |axis, connection, change| Request::WheelPedalCurve {
+            device_id: id.clone(),
+            connection_epoch: epoch,
+            axis,
+            connection,
+            change,
+        };
+        let apply = request(
+            PedalAxis::Throttle,
+            throttle,
+            Some(Box::new(PedalCurveChange {
+                expected: curve(throttle),
+                edit: PedalCurveEdit::Sensitivity(65),
+            })),
+        );
+        let failure = || worker::Event::Reply {
+            request: Some(apply.clone()),
+            result: Err("The pedal curve may have changed. Refresh pedal response.".into()),
+        };
+        let read = |axis, connection| worker::Event::Reply {
+            request: Some(request(axis, connection, None)),
+            result: Ok(Response::WheelPedalCurve {
+                device_id: id.clone(),
+                axis,
+                state: Some(Box::new(curve(connection))),
+            }),
+        };
+        events.send(failure()).unwrap();
+        app.receive();
+        let warning = app.notice.clone().unwrap();
+        events.send(read(PedalAxis::Brake, brake)).unwrap();
+        app.receive();
+        assert_eq!(app.notice, Some(warning));
+        events.send(read(PedalAxis::Throttle, throttle)).unwrap();
+        app.receive();
+        assert!(app.notice.is_none());
+
+        events.send(failure()).unwrap();
+        app.receive();
+        app.notice = Some(("Unrelated warning".into(), true));
+        events.send(read(PedalAxis::Throttle, throttle)).unwrap();
+        app.receive();
+        assert_eq!(app.notice, Some(("Unrelated warning".into(), true)));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 ## Adjust driver-supported racing accessory mode controls
 
+Periodic wheel input and combined-pedal mode polling now defer to the pending accessory read, keeping other foreground actions available. The 1,247 workspace tests and an additional visible-input regression passed, together with formatting and Clippy. X11 and Wayland accessory workflows passed without errors, physical writes or retained fixture state.
+
 Compatible direct-drive wheels report attached accessories and the RS Shifter
 & Handbrake's physical switch mode. The Device page reads the active mode
 automatically, refreshes visible idle settings and exposes sequential or
@@ -14,7 +16,19 @@ The shared accessory and pedal read worker now retains expired reads until drive
 
 Accessory timeouts now carry the same explicit possible-write outcome and refresh guidance as pedal timeouts. The controller restores independent application settings before waiting for a shared wheel read. The integrated workspace passed 1,246 tests (71 ignored), formatting and Clippy.
 
+## Publish 0.69.0 and verify the delivered AppImage
+
+All six hosted package targets, staging, publication and public download
+verification passed. Independently downloaded all nine public files and
+checked their bytes and eight payload hashes. The product page links select
+0.69.0. Its exact AppImage completed six private native desktop workflows
+(250 commands and 158 requests) for wheel RGB, onboard and combined pedal
+controls. Physical wheel acceptance remains open.
+[0.69.0 release acceptance](research/2026-12-20-0.69.0-release-acceptance.md).
+
 ## Adjust direct-drive pedal response curves
+
+The controller leaves steering-range work due while the shared wheel worker is busy and processes independent settings immediately. The desktop pauses periodic wheel-input polling during automatic pedal reads and clears a matching write warning on refresh. Apply feedback describes the observed point count without implying generator identity. The corrected workspace passed 1,243 tests (71 ignored), formatting and Clippy. X11 and Wayland fixtures passed 96 commands and 33 requests without errors, physical writes or retained state.
 
 Compatible desktop-mode wheels read each available pedal axis automatically.
 The sensitivity and deadzone generators are alternative actions on the same
@@ -35,6 +49,8 @@ errors, physical writes or retained fixture state. A subsequent review separated
 The later review retains expired read ownership until driver completion, waits within the steering-range restoration budget when necessary, and releases script-owned input before restoring profiles. The desktop backs off topology-invalidated reads and explains when the driver cannot expose pedal curves. The regression fixture holds a read past its client deadline and confirms that a subsequent driver completion permits the range restoration. The revised workspace passed all 1,241 tests (71 ignored), formatting and Clippy.
 
 The controller now restores independent device settings before attempting a steering-range recovery that may wait for a busy wheel worker. The pedal curve write timeout explicitly reports possible changes and names Refresh wheel. A regression test with a wheel ordered before a mouse confirms that the mouse restoration runs first. The revised workspace passed 1,242 tests (71 ignored), formatting and Clippy.
+
+Automatic wheel input sampling now yields to a pending pedal read so foreground Apply stays available. A successful observed read clears only its associated pedal warning. Profile-linked range actions remain due while the shared wheel worker is busy, allowing other controls to run and the range to apply as soon as the worker returns; receipts describe the cached values and point count.
 
 ## Merge the verified wheel and CI improvements for 0.69.0
 

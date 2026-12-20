@@ -309,13 +309,13 @@ Values stay in the draft until Apply. Refresh and mode changes invalidate
 stale reads; an unconfirmed update requires a refresh. When another wheel
 operation owns the worker, automatic axis reads retry with bounded backoff.
 Read-only cached values remain visible alongside a writable generator.
-Clicking the selected generator keeps its draft. Each pedal has a stable widget scope, and the Apply action’s accessible name includes the pedal. Automatic reads allow one user action to queue behind the current read, before querying the remaining axes. Refresh wheel and Refresh pedal response wait for an in-flight pedal read so a fresh request cannot be replaced by an old reply.
+Clicking the selected generator keeps its draft. Each pedal has a stable widget scope, and the Apply action’s accessible name includes the pedal. Automatic reads allow one user action to queue behind the current read, before querying the remaining axes. Input sampling and combined-pedal mode polling wait for the in-flight response. A successful matching axis read dismisses that axis’s earlier uncertain-write notice. Apply reports the driver’s point count and cached values; the active generator and individual curve points are unavailable. Refresh wheel and Refresh pedal response wait for an in-flight pedal read so a fresh request cannot be replaced by an old reply.
 [Synthetic pedal response editor](images/wheel-pedal-curve/wheel-pedal-curve.png).
 
 **Racing accessories** appears when the direct-drive driver exposes accessory
 inventory. The Device page automatically reads it and the RS Shifter &
 Handbrake's active switch position. The visible editor refreshes periodically
-while idle and pauses periodic reads during a changed draft. Automatic polls use deferred replies and let a foreground action queue before the next wheel read. A busy read retries after one second. Sequential and
+while idle and pauses periodic reads during a changed draft. Automatic polls use deferred replies and let a foreground action queue before the next wheel read. Input sampling and combined-pedal mode polling wait for the pending accessory read. A busy read retries after one second. Sequential and
 digital modes show the appropriate actuation value. Analog mode displays the
 handbrake sensitivity and live curve point count. Apply uses the exact mode and
 connection observed by the editor; changing modes replaces the draft with the

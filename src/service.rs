@@ -1711,7 +1711,10 @@ impl Service {
             .iter()
             .find(|profile| Some(profile.id) == foreground);
         self.profile_devices.update(foreground, fallback, now);
-        if let Some(action) = self.profile_devices.next(now) {
+        if let Some(action) = self
+            .profile_devices
+            .next_available(now, !self.wheel_adjustment.active())
+        {
             let result = apply(self, &action, now + PROFILE_DEVICE_BUDGET);
             self.profile_devices.record(action, result, Instant::now());
         }
