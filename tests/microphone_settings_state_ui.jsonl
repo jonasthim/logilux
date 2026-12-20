@@ -24,10 +24,12 @@
 {"action":"locate_text","text":"Stop microphone","remember_as":"microphone-stop"}
 {"action":"hold","ops":["StopMicrophone"]}
 {"action":"click_last_text_target","target":"microphone-stop","hold_before_release":0.08}
-{"action":"assert_text","contains":["Mic stopping","Stopping"],"timeout_seconds":5,"absent":["Microphone restarted"]}
-{"action":"capture","path":"microphone-stop-pending.png"}
-{"action":"click_text","text":"Mic stopping","hold_before_release":0.08}
+{"action":"assert_text","contains":["Mic stopping"],"region":[845,5,120,40],"timeout_seconds":3,"path":"microphone-stop-pending.png"}
+{"action":"assert_capture_text","contains":["Stopping"],"region":[736,160,68,35],"path":"microphone-stop-pending.png"}
+{"action":"assert_capture_text","contains":[],"absent":["Microphone restarted"],"region":[800,580,470,205],"path":"microphone-stop-pending.png"}
+{"action":"click_text","text":"Mic stopping","region":[845,5,120,40],"hold_before_release":0.08}
 {"action":"click_last_text_target","target":"microphone-stop","hold_before_release":0.08}
+{"action":"assert_ops","sequence":["StopMicrophone"],"counts":{"StopMicrophone":1}}
 {"action":"release"}
 {"action":"assert_text","contains":["Microphone stopped"],"absent":["Mic stopping"],"timeout_seconds":8}
 {"action":"assert_ops","sequence":["SaveProfile","StartMicrophone","SaveProfile","SaveProfile","RestartMicrophone","StopMicrophone"],"counts":{"SaveProfile":3,"StartMicrophone":1,"RestartMicrophone":1,"StopMicrophone":1,"ApplyDevice":0},"voice_restart_source":{"device_source":"qa_input","serial":31}}

@@ -135,7 +135,7 @@ struct App {
     assignment_reporting: assignments::ReportingRead,
     button_macro_picker: assignments::ButtonMacroPicker,
     headset_mic: device_controls::ConnectionRead<crate::headset_mic::State>,
-    headset_mic_gain: Option<u8>,
+    headset_mic_gain: Option<(String, u64, u8)>,
     wheel_inputs: device_controls::WheelInputs,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
@@ -759,11 +759,17 @@ impl App {
                             device_id: returned,
                             state,
                         }) if returned == device_id => Ok(*state),
-                        Ok(_) => Err("The microphone response did not match this receiver".into()),
+                        Ok(_) => Err("The microphone response did not match this device".into()),
                         Err(error) => Err(error.message.clone()),
                     };
-                    if state.is_err()
-                        || !matches!(change, Some((_, crate::headset_mic::Change::Mute(_))))
+                    if (state.is_err()
+                        || !matches!(change, Some((_, crate::headset_mic::Change::Mute(_)))))
+                        && self
+                            .headset_mic_gain
+                            .as_ref()
+                            .is_some_and(|(id, epoch, _)| {
+                                id == device_id && epoch == connection_epoch
+                            })
                     {
                         self.headset_mic_gain = None;
                     }

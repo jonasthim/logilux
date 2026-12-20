@@ -979,7 +979,7 @@ mod tests {
             connection_epoch: 1,
             change: change.map(|change| {
                 let observed = serde_json::from_value(serde_json::json!({
-                    "connection": [1, 2, 3], "raw_gain": 37, "gain": 50, "muted": false
+                    "connection": [1, 2, 3], "gain_raw": {"numid": 6, "count": 1, "min": 0, "max": 74, "step": 1, "raw": [37, 0]}, "switch_raw": {"numid": 5, "count": 1, "min": 0, "max": 1, "step": 1, "raw": [1, 0]}, "gain": 50, "muted": false, "partly_muted": false
                 }))
                 .unwrap();
                 (observed, change)

@@ -346,6 +346,8 @@ jobs:
         run: |
           LOGILUX_UI_OUT="$PWD/target/headset-mic-x11" python3 tests/native_ui.py < tests/headset_mic_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/headset-mic-wayland" python3 tests/native_ui.py < tests/headset_mic_ui.jsonl
+          QA_MODE=usb_mic_levels LOGILUX_UI_OUT="$PWD/target/usb-mic-levels-x11" python3 tests/native_ui.py < tests/usb_microphone_levels_ui.jsonl
+          QA_MODE=usb_mic_levels LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/usb-mic-levels-wayland" python3 tests/native_ui.py < tests/usb_microphone_levels_ui.jsonl
           LOGILUX_UI_OUT="$PWD/target/headset-mic-automatic-x11" python3 tests/native_ui.py < tests/headset_mic_automatic_ui.jsonl
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/headset-mic-automatic-wayland" python3 tests/native_ui.py < tests/headset_mic_automatic_ui.jsonl
       - name: Save profile and macro edits during automatic device reads
