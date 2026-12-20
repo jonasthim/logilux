@@ -6249,3 +6249,12 @@ now waits up to four seconds for 72,000 additional recorded frames at each
 setting and retains its continuity, response and endpoint assertions.
 The revised microphone case passed all 23 rate/channel trials in 84.41
 seconds, with unchanged defaults and all four private servers still alive.
+
+### 2026-12-21 — Prepare Logilux 0.70.0
+
+Prepare the release from merged wheel pedal and accessory controls,
+firmware inventory, surround levels and rooms, stereo presentation, and live
+noise attenuation, microphone EQ and high-pass edits. Use the independent
+private audio sessions and measured high-pass fixture in the release gate.
+The remaining microphone stage and modern receiver changes are under review.
+[Release notes](releases/v0.70.0.md).
