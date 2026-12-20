@@ -69,7 +69,9 @@ and cutoffs (20–400 Hz) follow recovered source and separate numerical tests.
 Enabled Rust processing normalizes finite input before filtering to prevent
 overflow; disabled and whole-stream bypass preserve input bits. Dynamic cutoff
 interpolation, enable-mix smoothing, noise reduction, the complete gate,
-limiting and spatial playback are not established by these captures.
+limiting and spatial playback are not established by these captures. The subsequent
+[live high-pass comparison](2026-12-20-live-highpass.md) measures cutoff
+interpolation and enable-mix transitions.
 
 The working Windows G HUB2026.8 reference additionally recognized PRO X2.
 The initially disabled Blue VO!CE page selected Broadcaster1 when enabled;

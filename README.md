@@ -472,13 +472,17 @@ keeps showing the current effect as you edit and save the next choice. If an
 edit is rejected before the audio settings change, or the previous settings
 are restored and verified, Logilux keeps the current processing session.
 Retry **Restart microphone** when the input is available.
-In the development build, changing the enabled noise reduction’s maximum
-attenuation or the enabled three-band EQ’s frequency, gain and Q can retain
-processing history through **Restart microphone** on the regular input.
-Linked profile changes on the optional virtual input also preserve this
-history. Other changes may rebuild the processing graph.
+In the development build, changing the high-pass cutoff or enable setting,
+the enabled noise reduction’s maximum attenuation, or the enabled three-band
+EQ’s frequency, gain and Q can retain processing history through **Restart
+microphone** on the regular input. Linked profile changes on the optional
+virtual input also preserve this history. A regular input at 48 kHz can fade
+smoothly between its isolated high-pass and dry audio. A resampled graph can
+rebuild the effect at the fully dry boundary to preserve the original PCM.
+Other changes may rebuild the processing graph.
 [Live attenuation measurements](docs/research/2026-12-20-live-noise-attenuation.md) ·
-[Live microphone EQ measurements](docs/research/2026-12-20-live-voice-eq.md).
+[Live microphone EQ measurements](docs/research/2026-12-20-live-voice-eq.md) ·
+[Live high-pass measurements](docs/research/2026-12-20-live-highpass.md).
 The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass

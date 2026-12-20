@@ -233,13 +233,25 @@ pub fn lease_order(instance: Uuid) -> i32 {
 
 /// A compatible control edit retains the existing microphone processor.
 /// Structural edits continue through the verified graph-replacement path.
-pub fn live_voice_edit(previous: &[f32], next: &[f32]) -> Option<VoiceConfig> {
+pub fn live_voice_edit(
+    previous: &[f32],
+    next: &[f32],
+    allow_dry_transition: bool,
+) -> Option<VoiceConfig> {
     if previous.first() != next.first() || previous == next {
         return None;
     }
-    let previous = voice_config(previous)?;
-    let next = voice_config(next)?;
-    (previous != next && previous.can_update_live(&next)).then_some(next)
+    let previous_config = voice_config(previous)?;
+    let next_config = voice_config(next)?;
+    if (!allow_dry_transition
+        && previous_config.effects_bypassed() != next_config.effects_bypassed())
+        || previous[1..] != voice_controls(&previous_config)[1..]
+        || next[1..] != voice_controls(&next_config)[1..]
+    {
+        return None;
+    }
+    (previous_config != next_config && previous_config.can_update_live(&next_config))
+        .then_some(next_config)
 }
 
 pub fn microphone_control_object(values: &[f32]) -> serde_json::Map<String, Value> {
@@ -315,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn live_edit_accepts_only_valid_enabled_noise_and_eq_controls() {
+    fn live_edit_accepts_only_compatible_highpass_noise_and_eq_controls() {
         let mut settings = bluevoice::presets()[0].settings.clone();
         settings.noise_reduction.enabled = true;
         settings.multi_band_eq.enabled = true;
@@ -327,13 +339,16 @@ mod tests {
         let mut next = base.clone();
         let settings = next.blue_voice.as_mut().unwrap();
         settings.noise_reduction.max_attenuation = -20.;
+        settings.high_pass_filter.enabled = !settings.high_pass_filter.enabled;
+        settings.high_pass_filter.frequency = 250.;
         settings.multi_band_eq.low_band_filter.frequency = 180.;
         settings.multi_band_eq.mid_band_filter.gain = 4.;
         settings.multi_band_eq.high_band_filter.q = 4.;
         let controls = voice_controls(&next);
-        assert_eq!(live_voice_edit(&previous, &controls), Some(next));
-        assert!(live_voice_edit(&previous, &previous).is_none());
+        assert_eq!(live_voice_edit(&previous, &controls, false), Some(next));
+        assert!(live_voice_edit(&previous, &previous, false).is_none());
         for (name, value) in [
+            ("bv_high_pass_hz", 401.),
             ("bv_eq_low_hz", 4.),
             ("bv_eq_mid_db", 13.),
             ("bv_eq_high_q", f32::NAN),
@@ -350,7 +365,10 @@ mod tests {
                 .unwrap();
             let mut invalid = controls;
             invalid[index] = value;
-            assert!(live_voice_edit(&previous, &invalid).is_none(), "{name}");
+            assert!(
+                live_voice_edit(&previous, &invalid, false).is_none(),
+                "{name}"
+            );
         }
         let mut inactive = base.clone();
         inactive.blue_voice.as_mut().unwrap().multi_band_eq.enabled = false;
@@ -362,7 +380,61 @@ mod tests {
             .multi_band_eq
             .low_band_filter
             .gain = 5.;
-        assert!(live_voice_edit(&voice_controls(&inactive), &voice_controls(&changed)).is_none());
+        assert!(
+            live_voice_edit(&voice_controls(&inactive), &voice_controls(&changed), false).is_none()
+        );
+        let legacy = VoiceConfig::default();
+        let next_legacy = VoiceConfig {
+            high_pass: crate::dsp::HighPassConfig {
+                enabled: true,
+                cutoff_hz: 250.,
+            },
+            ..legacy.clone()
+        };
+        assert_eq!(
+            live_voice_edit(
+                &voice_controls(&legacy),
+                &voice_controls(&next_legacy),
+                false
+            ),
+            Some(next_legacy.clone())
+        );
+        let mut ignored = voice_controls(&next_legacy);
+        ignored[VOICE_CONTROL_NAMES
+            .iter()
+            .position(|&n| n == "bv_eq_low_db")
+            .unwrap()] += 1.;
+        assert!(live_voice_edit(&voice_controls(&legacy), &ignored, false).is_none());
+    }
+
+    #[test]
+    fn dry_highpass_transition_is_live_only_when_supported_by_the_audio_route() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.high_pass_filter.enabled = false;
+        settings.multi_band_eq.enabled = false;
+        settings.noise_reduction.enabled = false;
+        settings.gating_compressor.noise_gate_enabled = false;
+        settings.gating_compressor.compressor_enabled = false;
+        settings.de_popper.enabled = false;
+        settings.de_esser.enabled = false;
+        settings.hard_limiter.enabled = false;
+        let dry = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        assert!(dry.effects_bypassed());
+        let mut wet = dry.clone();
+        wet.blue_voice.as_mut().unwrap().high_pass_filter.enabled = true;
+        assert!(!wet.effects_bypassed());
+        assert!(live_voice_edit(&voice_controls(&dry), &voice_controls(&wet), false).is_none());
+        assert_eq!(
+            live_voice_edit(&voice_controls(&dry), &voice_controls(&wet), true),
+            Some(wet.clone())
+        );
+        assert_eq!(
+            live_voice_edit(&voice_controls(&wet), &voice_controls(&dry), true),
+            Some(dry)
+        );
     }
 
     #[test]

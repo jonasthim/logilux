@@ -225,6 +225,36 @@ def verify_helper_lease(helper):
                     assert revised == noise_revised + 2
                     assert probe.connections == connections + 1, 'The EQ edit activated another processor'
                     eq_boosted = measure_eq_gain(recording, flat, base['375.00'])
+                    eq_revised = revised
+
+                    # Isolate the high-pass and exercise both sides of the
+                    # dry boundary on the same 48 kHz microphone and recorder.
+                    hp_spec = {**spec, 'config': voice_config(0.)}
+                    hp_spec['config']['blue_voice']['hard_limiter']['enabled'] = False
+                    highpass = hp_spec['config']['blue_voice']['high_pass_filter']
+                    assert command(helper, 'set-mic', json.dumps(hp_spec)) == 'Verified'
+                    revised, active, payload = probe.read()
+                    assert active and revised > eq_revised
+                    expected = dict(zip(probe.names, struct.unpack(f'={len(probe.names)}f', payload)))
+                    dry_hp = spectrum(recording, (50, 375))
+                    assert dry_hp['50.00'] > 500
+                    hp_generations = []
+                    hp_levels = []
+                    for enabled, cutoff in [(True, 250.), (True, 60.), (False, 60.)]:
+                        connections = probe.connections
+                        highpass.update(enabled=enabled, frequency=cutoff)
+                        assert command(helper, 'set-mic', json.dumps(hp_spec)) == 'Verified'
+                        expected.update(bv_high_pass=float(enabled), bv_high_pass_hz=cutoff)
+                        generation = probe.verify(expected, revised)
+                        assert generation == revised + 2
+                        assert probe.connections == connections + 1, 'The high-pass edit activated another processor'
+                        hp_generations.append(generation)
+                        hp_levels.append(spectrum(recording, (50, 375)))
+                        revised = generation
+                    high, low, dry_again = hp_levels
+                    assert 0.15 < high['50.00'] / dry_hp['50.00'] < 0.25, hp_levels
+                    assert 0.58 < low['50.00'] / dry_hp['50.00'] < 0.72, hp_levels
+                    assert 0.98 < dry_again['50.00'] / dry_hp['50.00'] < 1.02, hp_levels
                     lease_cookie = lease.server_cookie
                 probe.verify_removed(revised)
                 assert command(helper, 'verify-mic-detached',
@@ -236,8 +266,10 @@ def verify_helper_lease(helper):
             assert endpoints() == original_endpoints and defaults() == original_defaults
             print(json.dumps(dict(dry=base, robot=robot, boosted=boosted, restored=restored,
                                   live_noise_generation=noise_revised, live_noise_mapping_connections=1,
-                                  live_eq_generation=revised, live_eq_mapping_connections=1,
+                                  live_eq_generation=eq_revised, live_eq_mapping_connections=1,
                                   flat=flat, eq_boosted=eq_boosted,
+                                  highpass_generations=hp_generations, highpass_levels=hp_levels,
+                                  highpass_dry=dry_hp,
                                   same_recorder=True, same_source=True,
                                   endpoints_and_defaults_unchanged=True)), flush=True)
 
@@ -305,6 +337,17 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                     assert live_eq_activation == live_noise_activation + 2, 'The EQ edit replaced its DSP instance'
                     assert dsp_is_active(), 'Live EQ lost its existing graph'
                     eq_boosted = measure_eq_gain(recording, flat, base['375.00'])
+                    highpass_generation = live_eq_activation
+                    for hp_enabled, hp_cutoff in [(1., 250.), (1., 60.), (0., 60.)]:
+                        hp_edit = dict(bv_high_pass=hp_enabled, bv_high_pass_hz=hp_cutoff)
+                        command('pw-cli', 'set-param', str(target), 'Props', json.dumps({
+                            'params': [item for name, value in hp_edit.items() for item in (f'{instance}:{name}', value)]}))
+                        noise_controls.update(hp_edit)
+                        generation = probe.verify(noise_controls, highpass_generation)
+                        assert generation == highpass_generation + 2
+                        assert dsp_is_active(), 'Live high-pass lost its existing graph'
+                        highpass_generation = generation
+                    measure(recording, 'robot', base['375.00'])
                     orphaned = copy.deepcopy(boosted_graph)
                     orphaned['nodes'][0]['control']['bv_limiter_boost'] = 3
                     set_graph(target, json.dumps(orphaned, separators=(',', ':')))
@@ -328,6 +371,7 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                                 visible_without_meter_server=probe is not None,
                                 live_noise_activation=live_noise_activation,
                                 live_eq_activation=live_eq_activation,
+                                live_highpass_activation=highpass_generation if probe else None,
                                 eq_boosted=eq_boosted if probe else None,
                                 reactivation_without_owner_is_dry=probe is not None,
                                 same_recorder=True, same_source=True, endpoints_and_defaults_unchanged=True)),

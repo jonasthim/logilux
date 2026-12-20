@@ -52,20 +52,31 @@ impl VoiceConfig {
             return false;
         }
         let mut compatible = self.clone();
-        let (Some(previous), Some(desired)) = (&mut compatible.blue_voice, &next.blue_voice) else {
-            return false;
-        };
-        if previous.noise_reduction.enabled
-            && desired.noise_reduction.enabled
-            && (-60. ..=0.).contains(&desired.noise_reduction.max_attenuation)
-        {
-            previous.noise_reduction.max_attenuation = desired.noise_reduction.max_attenuation;
-        }
-        if previous.multi_band_eq.enabled
-            && desired.multi_band_eq.enabled
-            && desired.multi_band_eq.valid_live_ranges()
-        {
-            previous.multi_band_eq = desired.multi_band_eq.clone();
+        match (&mut compatible.blue_voice, &next.blue_voice) {
+            (Some(previous), Some(desired)) => {
+                if (20. ..=400.).contains(&desired.high_pass_filter.frequency) {
+                    previous.high_pass_filter = desired.high_pass_filter.clone();
+                }
+                if previous.noise_reduction.enabled
+                    && desired.noise_reduction.enabled
+                    && (-60. ..=0.).contains(&desired.noise_reduction.max_attenuation)
+                {
+                    previous.noise_reduction.max_attenuation =
+                        desired.noise_reduction.max_attenuation;
+                }
+                if previous.multi_band_eq.enabled
+                    && desired.multi_band_eq.enabled
+                    && desired.multi_band_eq.valid_live_ranges()
+                {
+                    previous.multi_band_eq = desired.multi_band_eq.clone();
+                }
+            }
+            (None, None) => {
+                if (20. ..=400.).contains(&next.high_pass.cutoff_hz) {
+                    compatible.high_pass = next.high_pass.clone();
+                }
+            }
+            _ => return false,
         }
         compatible == *next
     }
@@ -96,7 +107,6 @@ pub struct VoiceStream {
     high_pass: HighPass,
     equalizer: Equalizer,
     dynamics: Vec<VoiceProcessor>,
-    bypass: bool,
 }
 impl VoiceStream {
     pub fn new(config: &VoiceConfig) -> Result<Self> {
@@ -134,11 +144,10 @@ impl VoiceStream {
                     )
                 })
                 .collect::<Result<_>>()?,
-            bypass: config.effects_bypassed(),
         })
     }
 
-    /// Update compatible enabled cleanup controls without rebuilding the
+    /// Update compatible cleanup controls without rebuilding the
     /// processor or losing its noise estimator and filter history.
     pub fn update_live(&mut self, config: &VoiceConfig) -> bool {
         if self.config == *config {
@@ -147,14 +156,16 @@ impl VoiceStream {
         if !self.config.can_update_live(config) {
             return false;
         }
-        let (Some(previous), Some(next), Some(processor)) = (
+        let updated = match (
             &self.config.blue_voice,
             &config.blue_voice,
             &mut self.blue_voice,
-        ) else {
-            return false;
+        ) {
+            (Some(previous), Some(next), Some(processor)) => processor.update_live(previous, next),
+            (None, None, None) => self.high_pass.update(&config.high_pass),
+            _ => false,
         };
-        if !processor.update_live(previous, next) {
+        if !updated {
             return false;
         }
         self.config = config.clone();
@@ -166,7 +177,7 @@ impl VoiceStream {
     }
 
     pub(crate) fn effects_bypassed(&self) -> bool {
-        self.bypass
+        self.config.effects_bypassed()
     }
 
     pub(crate) fn applied_character(&self) -> character::CharacterVoice {
@@ -196,7 +207,7 @@ impl VoiceStream {
         if samples.iter().any(|v| !v.is_finite()) {
             return Err(Error::Protocol("PCM contains non-finite samples".into()));
         }
-        if self.bypass {
+        if self.config.bypass {
             return Ok(());
         }
         let legacy = self.blue_voice.is_none();

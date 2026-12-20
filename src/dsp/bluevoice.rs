@@ -263,7 +263,7 @@ pub struct BlueVoiceStream {
     gating: Option<NativeGatingCompressorStream>,
     multiband: Option<Multiband>,
     limiter: Option<NativeLimiterStream>,
-    active: bool,
+    other_stages_active: bool,
 }
 impl BlueVoiceStream {
     pub const MAX_LATENCY_MS: usize =
@@ -276,6 +276,14 @@ impl BlueVoiceStream {
         let depth_changed =
             current.noise_reduction.max_attenuation != next.noise_reduction.max_attenuation;
         if depth_changed && self.noise.iter().any(Option::is_none) {
+            return false;
+        }
+        if current.high_pass_filter != next.high_pass_filter
+            && !self.high_pass.update(&HighPassConfig {
+                enabled: next.high_pass_filter.enabled,
+                cutoff_hz: next.high_pass_filter.frequency,
+            })
+        {
             return false;
         }
         if depth_changed {
@@ -349,7 +357,13 @@ impl BlueVoiceStream {
                     )
                 })
                 .transpose()?,
-            active: s.has_enabled_stages(),
+            other_stages_active: s.multi_band_eq.enabled
+                || s.noise_reduction.enabled
+                || s.gating_compressor.noise_gate_enabled
+                || s.gating_compressor.compressor_enabled
+                || s.de_popper.enabled
+                || s.de_esser.enabled
+                || s.hard_limiter.enabled,
         })
     }
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
@@ -360,7 +374,14 @@ impl BlueVoiceStream {
                 "Blue VO!CE PCM has an incomplete frame or non-finite samples".into(),
             ));
         }
-        if !self.active {
+        if !self.other_stages_active {
+            for frame in samples.chunks_exact_mut(channels) {
+                if self.high_pass.process_frame(frame) {
+                    for sample in frame {
+                        *sample = sample.clamp(-1., 1.);
+                    }
+                }
+            }
             return Ok(());
         }
         for frame in samples.chunks_exact_mut(channels) {

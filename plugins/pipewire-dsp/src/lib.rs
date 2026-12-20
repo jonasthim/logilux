@@ -367,7 +367,9 @@ unsafe extern "C" fn activate(handle: Handle) {
             unsafe { read_controls::<VOICE_CONTROL_COUNT>(&instance.ports[start..meter]) }
                 .and_then(|values| {
                     let config = voice_config(&values)?;
-                    let processor = if config.effects_bypassed() {
+                    let processor = if config.bypass
+                        || (config.effects_bypassed() && instance.rate != 48000)
+                    {
                         None
                     } else {
                         let voice = VoiceStream::for_channels(&config, channels).ok()?;
@@ -447,7 +449,7 @@ fn update_voice_controls(instance: &mut Instance) {
     }) else {
         return;
     };
-    let Some(config) = live_voice_edit(&previous, &values) else {
+    let Some(config) = live_voice_edit(&previous, &values, instance.rate == 48000) else {
         return;
     };
     let apply =
@@ -725,6 +727,8 @@ mod tests {
         let mut settings = bluevoice::presets()[0].settings.clone();
         settings.noise_reduction.enabled = true;
         settings.multi_band_eq.enabled = true;
+        settings.high_pass_filter.enabled = true;
+        settings.high_pass_filter.frequency = 60.;
         settings.noise_reduction.max_attenuation = -10.;
         let config = VoiceConfig {
             blue_voice: Some(settings),
@@ -759,6 +763,8 @@ mod tests {
                             let settings = edited.blue_voice.as_mut().unwrap();
                             settings.noise_reduction.max_attenuation =
                                 if block == 32 { -20. } else { -15. };
+                            settings.high_pass_filter.frequency = 250.;
+                            settings.high_pass_filter.enabled = block == 32;
                             if block == 64 {
                                 settings.multi_band_eq.low_band_filter.gain = -6.;
                                 settings.multi_band_eq.mid_band_filter.frequency = 1250.;
@@ -864,8 +870,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn microphone_with_all_effects_off_preserves_pcm_without_conversion() {
+    fn dry_blue_voice_config() -> VoiceConfig {
         let mut settings = bluevoice::presets()[0].settings.clone();
         settings.high_pass_filter.enabled = false;
         settings.multi_band_eq.enabled = false;
@@ -875,10 +880,15 @@ mod tests {
         settings.de_popper.enabled = false;
         settings.de_esser.enabled = false;
         settings.hard_limiter.enabled = false;
-        let config = VoiceConfig {
+        VoiceConfig {
             blue_voice: Some(settings),
             ..VoiceConfig::default()
-        };
+        }
+    }
+
+    #[test]
+    fn microphone_with_all_effects_off_preserves_pcm_without_conversion() {
+        let config = dry_blue_voice_config();
         let original: [Vec<f32>; 2] = [
             (0..1049)
                 .map(|frame| match frame % 127 {
@@ -929,6 +939,62 @@ mod tests {
             &mut effected,
         );
         assert_ne!(bits(&effected), bits(&original[0]));
+    }
+
+    #[test]
+    fn highpass_crosses_the_dry_boundary_on_the_native_graph() {
+        let dry = dry_blue_voice_config();
+        let mut wet = dry.clone();
+        let hp = &mut wet.blue_voice.as_mut().unwrap().high_pass_filter;
+        hp.enabled = true;
+        hp.frequency = 250.;
+        for (descriptor, channels) in [(&VOICE, 1), (&STEREO_VOICE, 2)] {
+            for rate in [44100, 48000] {
+                let mut controls = voice_controls(&dry);
+                unsafe {
+                    let handle = (descriptor.instantiate)(descriptor, rate);
+                    for (index, control) in controls.iter_mut().enumerate() {
+                        (descriptor.connect_port)(
+                            handle,
+                            (2 * channels + index) as c_ulong,
+                            control,
+                        );
+                    }
+                    let mut buffers = [[0.2; 256], [-0.2; 256]];
+                    for (channel, buffer) in buffers.iter_mut().take(channels).enumerate() {
+                        let audio = buffer.as_mut_ptr();
+                        (descriptor.connect_port)(handle, channel as c_ulong, audio);
+                        (descriptor.connect_port)(handle, (channel + channels) as c_ulong, audio);
+                    }
+                    descriptor.activate.unwrap()(handle);
+                    (descriptor.run)(handle, 256);
+                    assert_eq!(buffers, [[0.2; 256], [-0.2; 256]]);
+                    controls.copy_from_slice(&voice_controls(&wet));
+                    for _ in 0..12 {
+                        buffers = [[0.2; 256], [-0.2; 256]];
+                        (descriptor.run)(handle, 256);
+                    }
+                    if rate == 48000 {
+                        assert!(
+                            buffers
+                                .iter()
+                                .take(channels)
+                                .flatten()
+                                .all(|sample| sample.abs() < 0.0001)
+                        );
+                    } else {
+                        assert_eq!(buffers, [[0.2; 256], [-0.2; 256]]);
+                    }
+                    controls.copy_from_slice(&voice_controls(&dry));
+                    for _ in 0..12 {
+                        buffers = [[0.2; 256], [-0.2; 256]];
+                        (descriptor.run)(handle, 256);
+                    }
+                    assert_eq!(buffers, [[0.2; 256], [-0.2; 256]]);
+                    (descriptor.cleanup)(handle);
+                }
+            }
+        }
     }
 
     fn tone() -> Vec<f32> {

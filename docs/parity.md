@@ -218,10 +218,15 @@ update cannot be confirmed. Compatible linked profile switches retain the
 existing processor. The enabled three-band EQ also retains input/output
 history across frequency, gain and Q edits. The measured first 256 frames
 have smaller errors against the native update than a processor reset.
-Other changed cleanup-stage parameters still follow the graph-replacement
-path.
+The high-pass also retains state across cutoff edits and fades enable
+changes. The isolated 48 kHz native cutoff update matches the Rust output
+exactly in the measured mono and stereo captures. The helper confirms the
+native-rate dry boundary through the running graph clock and DSP receipt;
+resampled direct graphs use verified replacement at that boundary. Other
+incompatible cleanup-stage edits follow the graph-replacement path.
 [Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md) ·
-[Live EQ evidence](research/2026-12-20-live-voice-eq.md).
+[Live EQ evidence](research/2026-12-20-live-voice-eq.md) ·
+[Live high-pass evidence](research/2026-12-20-live-highpass.md).
 
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without
