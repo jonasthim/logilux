@@ -51,7 +51,8 @@ activation and deactivation log, and cancels a script-owned delay-only macro.
 A manually started delay macro continues after a script calls AbortMacro.
 The test emits no input events and needs no virtual keyboard. It also checks
 that an infinite deactivation callback reports its time limit and the daemon
-remains available. The integration also verifies the full loading, activation
+remains available. The integration also verifies separate loading and activation time budgets
+with four seconds of work in each phase, plus the full loading, activation
 and deactivation message allowances and playback of an 80-character Unicode
 macro name. A service unit test checks that a pending abort cannot start a
 queued repeat.

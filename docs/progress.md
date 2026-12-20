@@ -10,7 +10,7 @@ foreground and persistent-profile transitions. Both native desktop backends
 verify the edited source, saved script status and removal. The combined
 workspace passed 1,194 tests (71 ignored), Clippy and the dedicated daemon
 timeout test. Additional review checks verified all three output allowances,
-80-character Unicode macro names and skipping a queued repeat when an abort
+80-character Unicode macro names, separate phase deadlines and skipping a queued repeat when an abort
 is pending. The helper remains available while the profile is active.
 A hosted profile-switch run found the added Lua action could wrap the title
 row when a profile name grew. The link now sits beside the name field, and
