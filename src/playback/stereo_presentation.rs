@@ -59,7 +59,10 @@ impl StereoPresentationStream {
     pub fn render_frame(&mut self, input: [f32; 2]) -> [f32; 2] {
         let length = self.taps[0][0][0].len();
         self.cursor = self.cursor.checked_sub(1).unwrap_or(length - 1);
-        for (history, sample) in self.history.iter_mut().zip(input) {
+        // Keep filter history bounded even while Off is warming the renderer.
+        // The stable Off path still returns the original finite frame below.
+        let bounded = input.map(|sample| sample.clamp(-8., 8.));
+        for (history, sample) in self.history.iter_mut().zip(bounded) {
             history[self.cursor] = sample;
             history[self.cursor + length] = sample;
         }
@@ -78,7 +81,7 @@ impl StereoPresentationStream {
             return input;
         }
 
-        let mut output = input.map(|sample| sample * self.weight[0]);
+        let mut output = bounded.map(|sample| sample * self.weight[0]);
         for (mode, taps) in self.taps.iter().enumerate() {
             let weight = self.weight[mode + 1];
             if weight == 0. {
@@ -95,7 +98,7 @@ impl StereoPresentationStream {
         }
         let traditional_weight = self.weight[StereoPresentation::Traditional as usize];
         if traditional_weight > 0. {
-            let mut traditional = input.map(|sample| sample * TRADITIONAL_GAIN);
+            let mut traditional = bounded.map(|sample| sample * TRADITIONAL_GAIN);
             // The input is a finite stereo frame as required by the audio adapter.
             let _ = self.traditional.process_in_place(&mut traditional);
             for (sum, sample) in output.iter_mut().zip(traditional) {
@@ -131,6 +134,47 @@ mod tests {
                 renderer.render_frame([0.; 2]);
             }
             assert_eq!(renderer.render_frame([0.3, -0.6]), [0.3, -0.6]);
+        }
+    }
+
+    #[test]
+    fn large_finite_pcm_stays_bounded_across_presentation_changes() {
+        let overloads = [
+            [f32::MAX, f32::MAX],
+            [f32::MIN, f32::MAX],
+            [f32::MAX, f32::MIN],
+        ];
+        for rate in [48_000, 192_000] {
+            let mut renderer =
+                StereoPresentationStream::new(rate, StereoPresentation::Off).unwrap();
+            for frame in overloads.into_iter().cycle().take(2048) {
+                assert_eq!(renderer.render_frame(frame), frame);
+            }
+            for mode in [
+                StereoPresentation::Front,
+                StereoPresentation::Wide,
+                StereoPresentation::Traditional,
+            ] {
+                renderer.set_presentation(mode);
+                for frame in overloads.into_iter().cycle().take(rate as usize / 50) {
+                    assert!(
+                        renderer
+                            .render_frame(frame)
+                            .into_iter()
+                            .all(|sample| sample.is_finite() && sample.abs() <= 1.)
+                    );
+                }
+            }
+            renderer.set_presentation(StereoPresentation::Off);
+            for _ in 0..rate / 100 {
+                assert!(
+                    renderer
+                        .render_frame([0.; 2])
+                        .into_iter()
+                        .all(f32::is_finite)
+                );
+            }
+            assert_eq!(renderer.render_frame(overloads[0]), overloads[0]);
         }
     }
 
