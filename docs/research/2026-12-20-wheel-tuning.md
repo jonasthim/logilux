@@ -10,8 +10,9 @@ checks the raw gain interface. The G923 Xbox experimental force engine
 can use its documented strength control, while damping and TRUEFORCE controls are confined to the direct-drive bases.
 Sensitivity is offered only on the native RS50 USB ID `046d:c276`. The pinned
 driver documents unsupported response-curve writes on the compatibility IDs
-`046d:c268` and `046d:c272`, even though a cached sysfs value may be present. The percentage controls require
+`046d:c268` and `046d:c272`, even though a cached sysfs value may be present. The first tuning implementation required
 an observed desktop mode because onboard setting writes can persist immediately.
+The later native RS50 onboard implementation is described below.
 [New-lg4ff gain](https://github.com/berarma/new-lg4ff/blob/2092db19f7b40854e0427a1b2e39eda9f8d0c3cd/README.md#gain) ·
 [TrueForce sysfs API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_strength).
 
@@ -93,7 +94,9 @@ This avoids waiting on five profile-name queries during ordinary inventory
 refreshes. The UI retains numbered slots when names are unavailable. A mode
 change requires explicit selection and Apply, a matching observed file and
 baseline, and driver readback of both the slot and corresponding mode. It is
-rejected while automatic application-range control owns that wheel. Desktop
+rejected when selecting an onboard slot while automatic application-range
+control owns that wheel. Returning to desktop mode is permitted so automation
+can recover after an external mode change. Desktop
 range and tuning drafts clear on confirmed mode changes or uncertain writes; a
 definite pre-write rejection preserves them. Values update as the driver
 refreshes them. Selecting a slot verifies the driver's state. Physical wheel
@@ -177,3 +180,49 @@ flows confirmed the selected slot, verified a 75% threshold, returned to
 desktop mode and confirmed read-only cached state.
 
 ![Synthetic brake force editor](../images/wheel-brake-force/wheel-brake-force.png)
+
+
+## Native onboard range and tuning
+
+The pinned driver's protocol reference records a G Hub onboard settings capture
+and per-slot readback for the native RS50. It identifies steering range,
+force feedback strength, TRUEFORCE intensity, damping and both force feedback
+filter values as stored fields of the selected onboard slot. Steering
+sensitivity remains desktop-only. The compatible G PRO path has different
+fallback behavior, including a rotation setter that takes effect in desktop
+mode only.
+[Onboard protocol evidence](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/PROTOCOL_SPECIFICATION.md#onboard-profile-authoring) ·
+[Sysfs API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#editing-an-onboard-slot).
+
+The native RS50 editor permits independent onboard range, strength, damping
+and TRUEFORCE adjustments when the driver reports a consistent slot and both
+the setting and the slot selector are writable. Each plan binds the reported
+slot, underlying attribute identity and cached value. Apply explicitly selects
+the intended slot, then sends one absolute setting value. The driver reports
+the cached mode and value, which can lag an external profile change; the
+current API has no atomic slot-indexed setting write. The UI describes that
+limit and reports selection and driver acceptance. The filter setters carry
+both automatic mode and level in a shared payload, with the other field taken
+from the driver's cache. Both onboard filter values remain visible, and writing
+the pair is pending a combined editor.
+
+Range values copied into application-linked profiles and automatic range control
+use desktop mode. Returning to desktop mode remains available even when range
+ownership is retained after an external slot change. Older drivers without the
+slot attribute retain their desktop-mode path. A contradictory slot/mode reading
+does not provide a writable desktop control.
+
+Generated sysfs tests cover native and compatibility models, the three independent
+force tuning fields plus range, identical baselines in different slots,
+contradictory mode, desktop-only sensitivity, read-only onboard filter pair,
+and refusing application-range planning in onboard mode. Physical verification,
+firmware persistence, paired filter editing and onboard lighting remain open.
+The full workspace passed 1,215 tests (71 ignored), formatting and Clippy.
+The onboard tuning, brake force, application-range and desktop tuning
+fixtures completed on X11 and Wayland with 326 commands and 115 requests
+across eight runs. Both onboard flows selected slot 3, applied range and three
+force tuning settings, verified the reported slot values, kept application-range
+copying disabled and returned to desktop mode. No physical writes or retained
+fixture state.
+
+![Synthetic onboard tuning editor](../images/wheel-onboard-tuning/wheel-onboard-tuning.png)

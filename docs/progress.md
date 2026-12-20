@@ -1,3 +1,19 @@
+## Adjust independent native RS50 onboard wheel settings
+
+The Device page supports native RS50 steering range, force feedback strength,
+damping and TRUEFORCE on the selected onboard slot. Each Apply explicitly selects
+the intended slot, applies the absolute setting, and checks the reported driver
+state. Both range and tuning edit widgets are scoped to their observed slot,
+attribute and baseline. Application-linked range control remains desktop-only;
+returning the wheel to desktop mode can recover an application range owner after
+an external mode change. Onboard filter values remain read-only pending a paired
+setter that cannot silently overwrite the cached sibling field. The workspace
+passed 1,215 tests (71 ignored), formatting and Clippy. Eight native fixture
+runs completed 326 commands and 115 service requests without errors, physical
+writes or retained fixture state. Physical acceptance,
+firmware persistence, the filter pair and onboard lighting remain open.
+[Native onboard tuning verification](research/2026-12-20-wheel-tuning.md#native-onboard-range-and-tuning).
+
 ## Adjust native RS50 onboard brake force
 
 The Device page displays the last driver-reported brake threshold in desktop

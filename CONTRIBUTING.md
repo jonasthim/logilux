@@ -1362,6 +1362,8 @@ QA_MODE=wheel_profile_rename LOGILUX_UI_OUT="$PWD/target/wheel-profile-rename-x1
 QA_MODE=wheel_profile_rename LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-profile-rename-wayland" python3 tests/native_ui.py < tests/wheel_profile_rename_ui.jsonl
 QA_MODE=wheel_brake_force LOGILUX_UI_OUT="$PWD/target/wheel-brake-force-x11" python3 tests/native_ui.py < tests/wheel_brake_force_ui.jsonl
 QA_MODE=wheel_brake_force LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-brake-force-wayland" python3 tests/native_ui.py < tests/wheel_brake_force_ui.jsonl
+QA_MODE=wheel_onboard_tuning LOGILUX_UI_OUT="$PWD/target/wheel-onboard-tuning-x11" python3 tests/native_ui.py < tests/wheel_onboard_tuning_ui.jsonl
+QA_MODE=wheel_onboard_tuning LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-onboard-tuning-wayland" python3 tests/native_ui.py < tests/wheel_onboard_tuning_ui.jsonl
 ```
 
 The Rust tests use synthetic sysfs trees and a private service socket. The

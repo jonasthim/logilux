@@ -37,6 +37,8 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct RangeControl {
     pub connection: [u64; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_slot: Option<u8>,
     pub min_degrees: u16,
     pub max_degrees: u16,
 }
@@ -44,6 +46,8 @@ pub struct RangeControl {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct RangeChange {
     pub connection: [u64; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_slot: Option<u8>,
     pub expected_degrees: u16,
     pub degrees: u16,
 }
@@ -153,6 +157,18 @@ impl TuningKind {
         Self::FilterLevel,
         Self::BrakeForce,
     ];
+
+    fn stored_in_onboard_slot(self) -> bool {
+        matches!(
+            self,
+            Self::ForceFeedback
+                | Self::Damping
+                | Self::TrueForce
+                | Self::FilterAutomatic
+                | Self::FilterLevel
+                | Self::BrakeForce
+        )
+    }
 
     fn minimum(self) -> u16 {
         match self {
@@ -348,9 +364,23 @@ impl Adjustment {
         }
     }
 
+    fn expected_onboard_slot(self) -> Option<u8> {
+        match self {
+            Self::Range(change) => change.expected_slot,
+            Self::Tuning(change) => change.expected_slot,
+            _ => None,
+        }
+    }
+
     fn reading(self, settings: Settings) -> Option<u16> {
         let (connection, value) = match self {
-            Self::Range(_) => (settings.range_control?.connection, settings.range_degrees),
+            Self::Range(change) => {
+                let control = settings.range_control?;
+                if control.profile_slot != change.expected_slot {
+                    return None;
+                }
+                (control.connection, settings.range_degrees)
+            }
             Self::Pedals(_) => (
                 settings.pedal_control?.connection,
                 settings.pedal_mode?.driver_value(),
@@ -493,6 +523,11 @@ pub(crate) fn plan_saved_range(
         .range_control
         .filter(|_| candidates.next().is_none())
         .ok_or_else(|| Error::Unavailable("Wheel range is read-only or ambiguous.".into()))?;
+    if control.profile_slot.is_some() {
+        return Err(Error::Unavailable(
+            "Application profile range requires desktop mode.".into(),
+        ));
+    }
     let allowed = control.min_degrees..=control.max_degrees;
     if !allowed.contains(&degrees) || fallback.is_some_and(|degrees| !allowed.contains(&degrees)) {
         return Err(Error::Unavailable(format!(
@@ -502,6 +537,7 @@ pub(crate) fn plan_saved_range(
     }
     Ok(RangeChange {
         connection: control.connection,
+        expected_slot: None,
         expected_degrees: current.range_degrees,
         degrees,
     })
@@ -669,9 +705,17 @@ impl<'a> BoundWheel<'a> {
         Some((mode, control))
     }
 
-    fn desktop_allowed(&self) -> bool {
-        !self.driver.requires_desktop
-            || attribute(&self.observed.path().join("wheel_mode"), false)
+    fn desktop_allowed(&self, profile: Option<WheelProfile>) -> bool {
+        if !self.driver.requires_desktop {
+            return true;
+        }
+        if let Some(profile) = profile {
+            return profile.slot == 0;
+        }
+        // Older direct-drive drivers can expose only the mode attribute. If
+        // a slot attribute exists but its reading conflicts, do not write.
+        matches!(fs::symlink_metadata(self.observed.path().join(PROFILE_ATTRIBUTE)), Err(error) if error.kind() == io::ErrorKind::NotFound)
+            && attribute(&self.observed.path().join("wheel_mode"), false)
                 .ok()
                 .and_then(|file| text_value(&file))
                 .is_some_and(|mode| mode == "desktop")
@@ -734,21 +778,29 @@ impl<'a> BoundWheel<'a> {
         desktop_allowed: bool,
         profile: Option<WheelProfile>,
     ) -> Option<TuningControl> {
-        let profile_slot = if kind == TuningKind::BrakeForce {
-            let profile = profile?;
-            (profile.slot > 0).then_some(profile.slot)
-        } else {
-            None
-        };
         let (path, maximum) = self.tuning_attribute(kind)?;
+        if kind == TuningKind::BrakeForce && profile.is_none() {
+            return None;
+        }
+        let profile_slot =
+            if self.driver.native_rs50 && kind.stored_in_onboard_slot() && maximum != u16::MAX {
+                profile
+                    .filter(|profile| profile.slot > 0)
+                    .map(|profile| profile.slot)
+            } else {
+                None
+            };
         let reader = attribute(&path, false).ok()?;
         let value = decimal(&reader).filter(|value| (kind.minimum()..=maximum).contains(value))?;
-        // Brake force is the native RS50's onboard-only setting. Other tuning
-        // retains the existing desktop-mode write restriction.
-        let writable = if kind == TuningKind::BrakeForce {
-            profile_slot.is_some()
+        // Independent native onboard settings use an explicit slot selection.
+        // Filter level and automatic mode share a setter payload with a cached
+        // sibling field, so onboard edits require an explicit paired operation.
+        let writable = if profile_slot.is_some() {
+            !matches!(kind, TuningKind::FilterLevel | TuningKind::FilterAutomatic)
                 && profile.is_some_and(|profile| profile.connection.is_some())
                 && self.profile() == profile
+        } else if kind == TuningKind::BrakeForce {
+            false
         } else {
             desktop_allowed
                 && (maximum == u16::MAX
@@ -817,27 +869,37 @@ impl<'a> BoundWheel<'a> {
         if !self.current() {
             return None;
         }
+        let profile = self.profile();
         let path = self.range_path();
         let range = attribute(&path, false).ok()?;
         let range_degrees =
             decimal(&range).filter(|degrees| self.driver.bounds.contains(degrees))?;
         let pedals = self.pedals();
-        let desktop_allowed = self.desktop_allowed();
-        let range_control = desktop_allowed
-            .then(|| self.writable_connection(&path, &range))
-            .flatten()
-            .map(|connection| RangeControl {
-                connection,
-                min_degrees: *self.driver.bounds.start(),
-                max_degrees: *self.driver.bounds.end(),
-            });
+        let desktop_allowed = self.desktop_allowed(profile);
+        let profile_slot = if self.driver.native_rs50 {
+            profile
+                .filter(|profile| profile.slot > 0)
+                .map(|profile| profile.slot)
+        } else {
+            None
+        };
+        let range_control = (desktop_allowed
+            || (profile_slot.is_some()
+                && profile.is_some_and(|profile| profile.connection.is_some())))
+        .then(|| self.writable_connection(&path, &range))
+        .flatten()
+        .map(|connection| RangeControl {
+            connection,
+            profile_slot,
+            min_degrees: *self.driver.bounds.start(),
+            max_degrees: *self.driver.bounds.end(),
+        });
         let centering_spring = self.centering_spring(desktop_allowed);
-        let profile = self.profile();
         let mut tuning = TuningSettings::default();
         for kind in TuningKind::ALL {
             tuning.set(kind, self.tuning_control(kind, desktop_allowed, profile));
         }
-        if tuning.brake_force.is_some() && self.profile() != profile {
+        if self.driver.requires_desktop && self.profile() != profile {
             return None;
         }
         self.current().then_some(Settings {
@@ -966,15 +1028,14 @@ fn apply_with_progress(
     // Mark the write phase before rechecking the deadline so a timed-out
     // caller can distinguish a rejected plan from a possibly started write.
     writing();
-    if let Adjustment::Tuning(change) = change
-        && let Some(slot) = change.expected_slot
-    {
+    if let Some(slot) = change.expected_onboard_slot() {
         let profile = before
             .profile
             .filter(|profile| profile.slot == slot)
             .ok_or_else(stale_wheel)?;
         wheel.select_onboard_slot(profile, deadline)?;
-        if wheel.connection(&file) != Some(change.connection) || wheel.profile() != Some(profile) {
+        if wheel.connection(&file) != Some(change.connection()) || wheel.profile() != Some(profile)
+        {
             return Err(stale_wheel());
         }
     }
@@ -1425,6 +1486,131 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn native_onboard_range_and_tuning_require_the_observed_slot() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let native = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        let compatibility = interface(sysfs, "hidraw2", "1-2", "C272", "logitech-dd");
+        for path in [&native, &compatibility] {
+            fs::write(
+                path.parent().unwrap().join("product"),
+                "RS50 Base for PlayStation/PC",
+            )
+            .unwrap();
+            for (file, value) in [
+                ("wheel_range", "540"),
+                ("wheel_mode", "onboard"),
+                ("wheel_profile", "3"),
+                ("wheel_strength", "60"),
+                ("wheel_damping", "20"),
+                ("wheel_trueforce", "30"),
+                ("wheel_ffb_filter", "7"),
+                ("wheel_ffb_filter_auto", "0"),
+                ("wheel_sensitivity", "50"),
+            ] {
+                fs::write(path.join(file), format!("{value}\n")).unwrap();
+            }
+        }
+        let (devices, settings) = discover(sysfs);
+        let id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-1"))
+            .unwrap()
+            .id;
+        let compat_id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-2"))
+            .unwrap()
+            .id;
+        let observed = settings[id];
+        let range = observed.range_control.unwrap();
+        assert_eq!(range.profile_slot, Some(3));
+        assert!(settings[compat_id].range_control.is_none());
+        let (_, connections) = super::super::discover_with_connections(sysfs);
+        assert!(plan_saved_range(sysfs, &devices, &connections, id, 720, None).is_err());
+        let change = RangeChange {
+            connection: range.connection,
+            expected_slot: Some(3),
+            expected_degrees: 540,
+            degrees: 720,
+        };
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        assert!(
+            apply(
+                sysfs,
+                id,
+                Adjustment::Range(RangeChange {
+                    expected_slot: None,
+                    ..change
+                }),
+                deadline()
+            )
+            .is_err()
+        );
+        fs::write(native.join("wheel_profile"), "4\n").unwrap();
+        assert!(apply(sysfs, id, Adjustment::Range(change), deadline()).is_err());
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_range")).unwrap(),
+            "540\n"
+        );
+        fs::write(native.join("wheel_profile"), "3\n").unwrap();
+        let after = apply(sysfs, id, Adjustment::Range(change), deadline()).unwrap();
+        assert_eq!(after.range_degrees, 720);
+        assert_eq!(after.range_control.unwrap().profile_slot, Some(3));
+        let mut current = after;
+        for (kind, value, file) in [
+            (TuningKind::ForceFeedback, 75, "wheel_strength"),
+            (TuningKind::Damping, 35, "wheel_damping"),
+            (TuningKind::TrueForce, 45, "wheel_trueforce"),
+        ] {
+            let control = current.tuning.get(kind).unwrap();
+            assert_eq!(control.profile_slot, Some(3));
+            if let Some(compat) = settings[compat_id].tuning.get(kind) {
+                assert!(compat.connection.is_none());
+            }
+            let change = TuningChange {
+                kind,
+                connection: control.connection.unwrap(),
+                expected_slot: Some(3),
+                expected_value: control.value,
+                value,
+            };
+            assert!(
+                apply(
+                    sysfs,
+                    id,
+                    Adjustment::Tuning(TuningChange {
+                        expected_slot: None,
+                        ..change
+                    }),
+                    deadline()
+                )
+                .is_err()
+            );
+            current = apply(sysfs, id, Adjustment::Tuning(change), deadline()).unwrap();
+            assert_eq!(current.tuning.get(kind).unwrap().value, value);
+            assert_eq!(
+                fs::read_to_string(native.join(file)).unwrap(),
+                format!("{value}\n")
+            );
+        }
+        for kind in [TuningKind::FilterLevel, TuningKind::FilterAutomatic] {
+            let control = current.tuning.get(kind).unwrap();
+            assert_eq!(control.profile_slot, Some(3));
+            assert!(control.connection.is_none());
+        }
+        assert!(current.tuning.sensitivity.unwrap().connection.is_none());
+        fs::write(native.join("wheel_profile"), "0\n").unwrap();
+        // A contradictory slot/mode pair is never an editable desktop state.
+        assert!(discover(sysfs).1[id].range_control.is_none());
+        fs::write(native.join("wheel_mode"), "desktop\n").unwrap();
+        let desktop = discover(sysfs).1[id];
+        assert_eq!(desktop.range_control.unwrap().profile_slot, None);
+        assert!(desktop.tuning.sensitivity.unwrap().connection.is_some());
+        assert!(plan_saved_range(sysfs, &devices, &connections, id, 540, None).is_ok());
+    }
+
+    #[test]
     fn brake_force_is_bound_to_the_native_rs50_onboard_slot() {
         let root = tempfile::tempdir().unwrap();
         let sysfs = root.path();
@@ -1602,8 +1788,8 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(after.profile.unwrap().slot, 3);
         assert!(after.profile.unwrap().connection.is_some());
-        assert!(after.range_control.is_none());
-        assert!(after.tuning.force_feedback.unwrap().connection.is_none());
+        assert_eq!(after.range_control.unwrap().profile_slot, Some(3));
+        assert_eq!(after.tuning.force_feedback.unwrap().profile_slot, Some(3));
         let after = apply_with_progress(sysfs, id, select(3, 0), deadline(), || {
             fs::write(native.join("wheel_mode"), "desktop\n").unwrap();
         })
@@ -2225,6 +2411,7 @@ pub(crate) mod tests {
         let device_id = start.devices[0].id.clone();
         let change = RangeChange {
             connection: start.wheels[&device_id].range_control.unwrap().connection,
+            expected_slot: None,
             expected_degrees: 540,
             degrees: 720,
         };
@@ -2368,6 +2555,7 @@ pub(crate) mod tests {
         let control = before.range_control.unwrap();
         let change = RangeChange {
             connection: control.connection,
+            expected_slot: None,
             expected_degrees: 540,
             degrees: 720,
         };
@@ -2417,6 +2605,7 @@ pub(crate) mod tests {
         let (_, settings) = discover(sysfs);
         let change = RangeChange {
             connection: settings[id].range_control.unwrap().connection,
+            expected_slot: None,
             expected_degrees: 540,
             degrees: 720,
         };

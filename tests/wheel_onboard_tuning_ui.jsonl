@@ -1,0 +1,53 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":1}
+{"action":"assert_text","contains":["Wheel profile: Desktop mode","Apply wheel profile","Steering range: 540"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply wheel profile","offset":[-95,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Onboard slot 3","hold_before_release":0.1}
+{"action":"click_text","text":"Apply wheel profile","hold_before_release":0.1}
+{"action":"assert_text","contains":["Wheel profile: Onboard slot 3","Steering range","slot 3: 900","Apply range","stores the value immediately"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply range","offset":[-90,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"720"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Use range in profile","hold_before_release":0.1}
+{"action":"assert_text","contains":["No profile range"],"absent":["unsaved change"]}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply range","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: 720","Driver accepted range of 720"],"timeout_seconds":5}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":4}
+{"action":"assert_text","contains":["Force feedback strength","slot 3: 60%","Apply force feedback strength","Apply damping"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply force feedback strength","offset":[-142,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"75"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply force feedback strength","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: 75%","Selected slot 3. Driver accepted force feedback strength"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply damping","offset":[-96,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"35"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply damping","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: 35%","Selected slot 3. Driver accepted damping"],"timeout_seconds":5}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":5}
+{"action":"assert_text","contains":["Steering sensitivity: 50%","Read-only driver access","Onboard filter pair editing is unavailable"],"absent":["Apply steering sensitivity","Apply force feedback filter","Apply automatic filter"]}
+{"action":"click_text","text":"Apply trueforce intensity","offset":[-125,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"45"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply trueforce intensity","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: 45%"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-onboard-tuning.png"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","down":false,"count":4}
+{"action":"click_text","text":"Apply wheel profile","offset":[-125,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Desktop mode","hold_before_release":0.1}
+{"action":"click_text","text":"Apply wheel profile","hold_before_release":0.1}
+{"action":"assert_text","contains":["Steering range: 540"],"timeout_seconds":5}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":4}
+{"action":"assert_text","contains":["Force feedback strength: 60%","Apply steering sensitivity"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":6,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
+{"action":"quit"}

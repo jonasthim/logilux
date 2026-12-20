@@ -1098,6 +1098,7 @@ mod tests {
             device_id: "fixture".into(),
             change: crate::devices::wheel::Adjustment::Range(crate::devices::wheel::RangeChange {
                 connection: [1, 2, 3, 4, 5, 6],
+                expected_slot: None,
                 expected_degrees: 540,
                 degrees: 720,
             }),
