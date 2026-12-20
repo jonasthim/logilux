@@ -113,7 +113,7 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
 if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
  if os.environ.get('QA_MODE')=='wheel_tuning':
-  g29=dict(device('046d:c272','STEERING_WHEEL','PRO Racing Wheel'),model_id='pro_racing_wheel',capabilities=[])
+  g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  snapshot.update(devices=[g29,g920],wheels={
   g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},

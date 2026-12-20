@@ -291,6 +291,7 @@ struct Driver {
     pedal_modes: bool,
     centering_spring: bool,
     requires_desktop: bool,
+    native_rs50: bool,
 }
 
 impl Driver {
@@ -301,6 +302,7 @@ impl Driver {
         pedal_modes: true,
         centering_spring: true,
         requires_desktop: false,
+        native_rs50: false,
     };
     const HIDPP: Self = Self {
         binding: "logitech-hidpp-device",
@@ -309,6 +311,7 @@ impl Driver {
         pedal_modes: false,
         centering_spring: false,
         requires_desktop: false,
+        native_rs50: false,
     };
     const DIRECT_DRIVE: Self = Self {
         binding: "logitech-dd",
@@ -317,6 +320,11 @@ impl Driver {
         pedal_modes: false,
         centering_spring: true,
         requires_desktop: true,
+        native_rs50: false,
+    };
+    const DIRECT_DRIVE_NATIVE_RS50: Self = Self {
+        native_rs50: true,
+        ..Self::DIRECT_DRIVE
     };
     const TRUEFORCE_PLAYSTATION: Self = Self {
         binding: "logitech-dd",
@@ -343,6 +351,9 @@ impl Driver {
                 Self::TRUEFORCE_XBOX,
                 Self::TRUEFORCE_XBOX_DD_ENGINE,
             ],
+            "046d:c276" if device.model_id == "rs50_base_drive" => {
+                &[Self::DIRECT_DRIVE_NATIVE_RS50]
+            }
             "046d:c268" | "046d:c272" | "046d:c276"
                 if matches!(
                     device.model_id.as_str(),
@@ -588,7 +599,9 @@ impl<'a> BoundWheel<'a> {
             // percentage settings are documented for the direct-drive bases.
             TuningKind::Damping if self.driver.requires_desktop => ("wheel_damping", 100),
             TuningKind::TrueForce if self.driver.requires_desktop => ("wheel_trueforce", 100),
-            TuningKind::Sensitivity if self.driver.requires_desktop => ("wheel_sensitivity", 100),
+            // The compatibility firmware exposes the cached sysfs value but
+            // rejects the response-curve setter. Only native RS50 is supported.
+            TuningKind::Sensitivity if self.driver.native_rs50 => ("wheel_sensitivity", 100),
             _ => return None,
         };
         Some((root.join(attribute_name), maximum))
@@ -890,6 +903,18 @@ pub(crate) mod tests {
             "Logitech PRO Racing Wheel",
         )
         .unwrap();
+        let rs50 = interface(sysfs, "hidraw4", "1-4", "C276", "logitech-dd");
+        let compat = interface(sysfs, "hidraw5", "1-5", "C272", "logitech-dd");
+        for path in [&rs50, &compat] {
+            fs::write(
+                path.parent().unwrap().join("product"),
+                "RS50 Base for PlayStation/PC",
+            )
+            .unwrap();
+            fs::write(path.join("wheel_range"), "540\n").unwrap();
+            fs::write(path.join("wheel_mode"), "desktop\n").unwrap();
+            fs::write(path.join("wheel_sensitivity"), "50\n").unwrap();
+        }
         for path in [&g29, &g920] {
             fs::write(path.join("range"), "540\n").unwrap();
             fs::write(path.join("gain"), "32768\n").unwrap();
@@ -940,7 +965,6 @@ pub(crate) mod tests {
             (TuningKind::ForceFeedback, 60, 75, "wheel_strength"),
             (TuningKind::Damping, 20, 35, "wheel_damping"),
             (TuningKind::TrueForce, 30, 45, "wheel_trueforce"),
-            (TuningKind::Sensitivity, 50, 65, "wheel_sensitivity"),
         ] {
             let control = settings[pro_id].tuning.get(kind).unwrap();
             assert_eq!((control.value, control.maximum), (initial, 100));
@@ -975,6 +999,36 @@ pub(crate) mod tests {
                 format!("{requested}\n")
             );
         }
+        // The driver publishes a cached value even for unsupported compat
+        // response-curve writes. Only the native RS50 may expose sensitivity.
+        assert!(settings[pro_id].tuning.sensitivity.is_none());
+        assert!(settings[at("/1-5")].tuning.sensitivity.is_none());
+        let sensitivity = settings[at("/1-4")].tuning.sensitivity.unwrap();
+        let after = apply(
+            sysfs,
+            at("/1-4"),
+            Adjustment::Tuning(TuningChange {
+                kind: TuningKind::Sensitivity,
+                connection: sensitivity.connection.unwrap(),
+                expected_value: 50,
+                value: 65,
+            }),
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap();
+        assert_eq!(after.tuning.sensitivity.unwrap().value, 65);
+        assert_eq!(
+            fs::read_to_string(rs50.join("wheel_sensitivity")).unwrap(),
+            "65\n"
+        );
+        assert_eq!(
+            fs::read_to_string(pro.join("wheel_sensitivity")).unwrap(),
+            "50\n"
+        );
+        assert_eq!(
+            fs::read_to_string(compat.join("wheel_sensitivity")).unwrap(),
+            "50\n"
+        );
         // Prefer the percentage strength attribute over its raw gain alias.
         assert_eq!(fs::read_to_string(pro.join("gain")).unwrap(), "39321\n");
         fs::remove_file(pro.join("wheel_strength")).unwrap();

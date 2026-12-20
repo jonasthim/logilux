@@ -1,7 +1,7 @@
 ## Driver-advertised wheel tuning controls
 
 Compatible wheel drivers expose force feedback strength, damping, TRUEFORCE and
-steering sensitivity through verified native driver attributes. Each adjustment
+native RS50 steering sensitivity through verified driver attributes. Each adjustment
 retains its own observed connection and baseline. The service checks the driver
 and exact file before writing, confirms readback, and refuses percentage writes
 outside the wheel's verified desktop mode. Generated fixtures verify raw and

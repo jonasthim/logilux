@@ -7,8 +7,10 @@ Logitech direct-drive/TRUEFORCE driver documents `wheel_strength`,
 Its raw `gain` alias can refer to the same strength. The independent Rust
 adapter uses the percentage strength attribute when present and otherwise
 checks the raw gain interface. The G923 Xbox experimental force engine
-can use its documented strength control, while damping, TRUEFORCE and
-sensitivity controls are confined to the direct-drive bases. The percentage controls require
+can use its documented strength control, while damping and TRUEFORCE controls are confined to the direct-drive bases.
+Sensitivity is offered only on the native RS50 USB ID `046d:c276`. The pinned
+driver documents unsupported response-curve writes on the compatibility IDs
+`046d:c268` and `046d:c272`, even though a cached sysfs value may be present. The percentage controls require
 an observed desktop mode because onboard setting writes can persist immediately.
 [New-lg4ff gain](https://github.com/berarma/new-lg4ff/blob/2092db19f7b40854e0427a1b2e39eda9f8d0c3cd/README.md#gain) ·
 [TrueForce sysfs API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_strength).
@@ -21,7 +23,7 @@ Ambiguous multi-interface readings become read-only when equal and disappear
 when conflicting. The driver's existing access policy controls who can apply values.
 
 Generated sysfs tests cover native 16-bit gain, percentage strength and its
-raw alias, damping, TRUEFORCE, sensitivity, unsupported driver attributes,
+raw alias, damping, TRUEFORCE, native RS50 sensitivity, unsupported driver attributes,
 invalid values, stale baseline, replaced inode, onboard mode and ambiguous
 interfaces. The real private daemon service also verifies the gain adjustment
 and later snapshot. Physical wheel acceptance, motor behavior, firmware
