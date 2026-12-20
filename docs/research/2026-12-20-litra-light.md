@@ -51,7 +51,9 @@ commands opens Lighting, edits power, brightness to 120 lm and temperature
 to 4600 K, saves once, verifies the synthetic live settings remain unchanged,
 and applies the saved revision exactly once. Both backends resize to 940 ×
 640 with the same controls and remove their temporary state. No physical
-hardware changes are made. Two further 11-command desktop runs reproduce a
+hardware changes are made. The combined build with the merged G FITS support
+passed 650 library tests and 57 HID++ control tests. Private X11 and Wayland
+checks repeated the reduced-range light workflow and the G FITS audio workflow. Two further 11-command desktop runs reproduce a
 stored live level of 45 lm with an effective maximum of 30 lm. **Use available
 values** explicitly selects 30 lm for the draft, with the original level
 retained in the synthetic live state until Apply. The footer remains available while the draft is

@@ -1645,7 +1645,11 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             {
                 ui.colored_label(
                     CAUTION,
-                    "Saved light settings are outside this device's current ranges.",
+                    if settings.illumination.is_some() {
+                        "Saved light settings are outside this device's current ranges."
+                    } else {
+                        "Reported light levels are outside this device's current ranges."
+                    },
                 );
                 if ui.button(current_label).clicked() {
                     settings.illumination = Some(available);
