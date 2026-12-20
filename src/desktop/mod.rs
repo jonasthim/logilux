@@ -141,6 +141,7 @@ struct App {
     wheel_accessory: device_controls::WheelAccessory,
     wheel_accessory_read_pending: bool,
     wheel_pedal_curve_read_pending: bool,
+    wheel_pedal_notice: Option<(String, crate::devices::wheel::PedalAxis, String)>,
     wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
     wheel_calibration_confirmation: Option<(String, u64, [u64; 6])>,
     wheel_profile_names: device_controls::ConnectionRead<crate::devices::wheel::ProfileNames>,
@@ -918,10 +919,14 @@ impl App {
                         Err(error) => Err(error.message.clone()),
                     };
                     if change.is_some() {
+                        self.wheel_pedal_notice = state
+                            .as_ref()
+                            .err()
+                            .map(|message| (device_id.clone(), *axis, message.clone()));
                         self.notice = Some(match &state {
                             Ok(_) => (
                                 format!(
-                                    "Driver accepted {} curve and confirmed its point count.",
+                                    "Driver accepted {} command and reported its point count.",
                                     axis.label().to_lowercase()
                                 ),
                                 false,
@@ -929,6 +934,24 @@ impl App {
                             Err(issue) => (issue.clone(), true),
                         });
                         self.wheel_inputs.reading.clear(device_id);
+                    } else if matches!(&state, Ok(Some(_)))
+                        && self
+                            .wheel_pedal_notice
+                            .as_ref()
+                            .is_some_and(|(id, warning_axis, _)| {
+                                id == device_id && warning_axis == axis
+                            })
+                    {
+                        let (_, _, message) = self.wheel_pedal_notice.take().unwrap();
+                        if self
+                            .notice
+                            .as_ref()
+                            .is_some_and(|(current, error)| *error && *current == message)
+                        {
+                            self.notice = None;
+                            self.notice_key = None;
+                            self.notice_since = None;
+                        }
                     }
                     self.wheel_pedal_curves
                         .readings
@@ -940,6 +963,7 @@ impl App {
                         Err(error) if error.adjustment_dispatched == Some(false) => error.message.clone(),
                         _ => "The pedal curve may have changed. Refresh pedal response before retrying.".into(),
                     };
+                    self.wheel_pedal_notice = Some((device_id.clone(), *axis, message.clone()));
                     self.notice = Some((message, true));
                     self.notice_since = Some(std::time::Instant::now());
                     self.notice_key = None;
