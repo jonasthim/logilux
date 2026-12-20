@@ -168,6 +168,45 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
     assert!(result.macro_status.unwrap().contains("starting / running"));
     client.request(Request::CancelMacro).unwrap();
 
+    // Three delay-only requests must complete in sequence through the real
+    // daemon, including the two repeats placed behind the first request.
+    let mut sequential = MacroDefinition::new("Sequential delay");
+    sequential.steps = vec![MacroStep::Delay(400)];
+    client
+        .request(Request::SaveMacro {
+            definition: sequential,
+        })
+        .unwrap();
+    first.script.as_mut().unwrap().source = r#"
+        function OnEvent(event)
+            if event == 'PROFILE_ACTIVATED' then
+                for i = 1, 3 do PlayMacro('Sequential delay') end
+            end
+        end
+    "#
+    .into();
+    first = save(&client, first);
+    let started = wait_for(&client, |s| {
+        s.macro_status
+            .as_deref()
+            .is_some_and(|status| status.contains("starting / running"))
+    });
+    assert!(started.script_status.unwrap().error.is_none());
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(
+        snapshot(&client)
+            .macro_status
+            .as_deref()
+            .unwrap()
+            .contains("starting / running")
+    );
+    let completed = wait_for(&client, |s| {
+        s.macro_status
+            .as_deref()
+            .is_some_and(|status| status.contains("Macro completed"))
+    });
+    assert!(completed.script_status.unwrap().error.is_none());
+
     // The executable helper can enqueue eight repeats. Editing the saved
     // revision during the first delay prevents the queued copies from running.
     let mut repeat = MacroDefinition::new("Queued delay");
