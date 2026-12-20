@@ -22,6 +22,16 @@ public AppImage. The Arch publication job retained an active recorder and its
 regular input through the 0.65.0 upgrade.
 [0.66.0 release acceptance](research/2026-12-20-0.66.0-release-acceptance.md).
 
+## Keep G-SHIFT drafting available during a background read
+
+The public 0.66.0 AppImage dropped a click on Edit G-SHIFT while a synthetic
+camera read was held. The onboard Device workspace now shares the existing
+foreground-idle rule. Its loaded backup remains editable and exportable
+during one automatic read, while explicit reads and connection changes retain
+the existing draft invalidation. The correction passed two 44-command desktop
+flows with generated format-5 and format-7 profile sectors.
+[Onboard background read verification](research/2026-12-20-onboard-background-read.md).
+
 ## Keep camera Discard available during a live write
 
 The camera dock now uses the same Discard readiness check as the restoration
