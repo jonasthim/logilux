@@ -322,6 +322,8 @@ handbrake sensitivity and live curve point count. Apply uses the exact mode and
 connection observed by the editor; changing modes replaces the draft with the
 newly reported controls. Onboard mode allows readback only. Refresh settings
 or leave and reopen Device to recover after an interrupted request.
+[Synthetic shifter editor](images/wheel-accessory/wheel-accessory-shifter.png) ·
+[Synthetic analog handbrake editor](images/wheel-accessory/wheel-accessory-handbrake.png).
 
 **Wheel lighting** shows the driver's global brightness and, on recognized
 RGB-equipped RS50 devices, the current effect. Desktop choices include four

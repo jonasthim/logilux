@@ -511,3 +511,13 @@ The synthetic tests cover all three mode-specific actions, repeated actuation,
 analog curve reset, mode changes, replaced attributes, invalid bounds, partial
 or unconfirmed feedback and read-only onboard access. The service verifies
 normal mode-specific requests and the desktop worker fences hotplug changes.
+
+The full workspace passed 1,242 tests (71 ignored), formatting and Clippy.
+Four final accessory and pedal curve workflows completed 164 commands and
+79 requests on X11 and Wayland without errors, physical writes or retained
+fixture state. The accessory fixtures verify automatic mode updates, a quiet
+changed draft, all three adjustment modes, an analog reset and stopping
+accessory polls on leaving the device.
+
+![Synthetic sequential shifter settings](../images/wheel-accessory/wheel-accessory-shifter.png)
+![Synthetic analog handbrake settings](../images/wheel-accessory/wheel-accessory-handbrake.png)

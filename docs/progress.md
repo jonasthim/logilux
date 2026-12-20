@@ -5,8 +5,11 @@ Compatible direct-drive wheels report attached accessories and the RS Shifter
 automatically, refreshes visible idle settings and exposes sequential or
 digital actuation and analog sensitivity through the documented driver
 attributes. Apply checks the exact mode and returns driver-reported actuation
-or curve count. Physical motion, both sequential bands and persistent curve
-content remain open. [Accessory evidence](research/2026-12-20-wheel-tuning.md#racing-accessory-mode-and-actuation).
+or curve count. The workspace passed 1,242 tests (71 ignored), formatting
+and Clippy. Four native accessory and pedal-curve workflows completed 164
+commands and 79 requests without errors, physical writes or retained fixture
+state. Physical motion, both sequential bands and persistent curve content
+remain open. [Accessory evidence](research/2026-12-20-wheel-tuning.md#racing-accessory-mode-and-actuation).
 
 ## Adjust direct-drive pedal response curves
 
