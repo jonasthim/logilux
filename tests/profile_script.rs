@@ -168,6 +168,56 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
     assert!(result.macro_status.unwrap().contains("starting / running"));
     client.request(Request::CancelMacro).unwrap();
 
+    // The executable helper can enqueue eight repeats. Editing the saved
+    // revision during the first delay prevents the queued copies from running.
+    let mut repeat = MacroDefinition::new("Queued delay");
+    repeat.steps = vec![MacroStep::Delay(1500)];
+    client
+        .request(Request::SaveMacro {
+            definition: repeat.clone(),
+        })
+        .unwrap();
+    first.script.as_mut().unwrap().source = r#"
+        function OnEvent(event)
+            if event == 'PROFILE_ACTIVATED' then
+                for i = 1, 10 do PlayMacro('Queued delay') end
+            end
+        end
+    "#
+    .into();
+    first = save(&client, first);
+    let queued = wait_for(&client, |s| {
+        s.script_status
+            .as_ref()
+            .and_then(|status| status.error.as_deref())
+            .is_some_and(|error| error.contains("queue is full"))
+    });
+    assert!(
+        queued
+            .macro_status
+            .as_deref()
+            .unwrap()
+            .contains("starting / running")
+    );
+    repeat.revision = 1;
+    repeat.steps = vec![MacroStep::Delay(10)];
+    client
+        .request(Request::SaveMacro { definition: repeat })
+        .unwrap();
+    let rejected = wait_for(&client, |s| {
+        s.script_status
+            .as_ref()
+            .and_then(|status| status.error.as_deref())
+            .is_some_and(|error| error.contains("changed before playback"))
+    });
+    assert!(
+        rejected
+            .macro_status
+            .as_deref()
+            .unwrap()
+            .contains("Macro completed")
+    );
+
     // A non-returning deactivation callback is stopped and reported, without
     // preventing the next profile or service shutdown.
     first.script.as_mut().unwrap().source = "function OnEvent(event) if event == 'PROFILE_ACTIVATED' then OutputLogMessage('timeout fixture') else while true do end end end".into();

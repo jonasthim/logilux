@@ -44,6 +44,12 @@ fn decode_profile(body: &str) -> Result<Profile> {
     profile.schema_version = PROFILE_SCHEMA;
     Ok(profile)
 }
+fn decode_macro(body: &str) -> Result<MacroDefinition> {
+    let definition: MacroDefinition = serde_json::from_str(body)?;
+    definition.validate()?;
+    Ok(definition)
+}
+
 pub(crate) struct StoredButtonDiversion {
     pub key: String,
     pub recovery: DiversionRecovery,
@@ -353,6 +359,35 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+    pub(crate) fn macro_by_id(&self, id: Uuid) -> Result<MacroDefinition> {
+        use rusqlite::OptionalExtension;
+        let body: String = self
+            .connection
+            .query_row(
+                "SELECT body FROM macros WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound)?;
+        decode_macro(&body)
+    }
+
+    pub(crate) fn unique_macro_by_name(&self, name: &str) -> Result<Option<MacroDefinition>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT body FROM macros WHERE name=?1 COLLATE BINARY LIMIT 2")?;
+        let mut rows = query.query([name])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let body: String = row.get(0)?;
+        if rows.next()?.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(decode_macro(&body)?))
+    }
+
     pub fn macros(&self) -> Result<Vec<MacroDefinition>> {
         let mut query = self
             .connection
@@ -360,14 +395,7 @@ impl Store {
         let bodies = query
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        bodies
-            .into_iter()
-            .map(|body| {
-                let m: MacroDefinition = serde_json::from_str(&body)?;
-                m.validate()?;
-                Ok(m)
-            })
-            .collect()
+        bodies.into_iter().map(|body| decode_macro(&body)).collect()
     }
     pub(crate) fn require_unassigned_macro(&self, id: Uuid) -> Result<()> {
         require_unassigned_macro(&self.connection, id)
