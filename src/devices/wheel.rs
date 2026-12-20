@@ -1038,7 +1038,7 @@ fn apply_with_progress(
         return Err(stale_wheel());
     }
     if let Adjustment::FilterPair(change) = change {
-        return apply_filter_pair(&wheel, before, change, deadline, writing);
+        return apply_filter_pair(&wheel, before, change, deadline, writing, File::write);
     }
     let path = match change {
         Adjustment::Range(change) => {
@@ -1141,6 +1141,7 @@ fn apply_filter_pair(
     change: FilterPairChange,
     deadline: Instant,
     writing: impl FnOnce(),
+    mut write: impl FnMut(&mut File, &[u8]) -> io::Result<usize>,
 ) -> Result<Settings> {
     if !(1..=15).contains(&change.level) {
         return Err(Error::Protocol(
@@ -1194,10 +1195,7 @@ fn apply_filter_pair(
     // The automatic setter leaves the explicit-level bit clear. Set it first,
     // then send the requested explicit level together with the updated auto bit.
     let auto_value = format!("{}\n", u16::from(change.automatic));
-    if auto_writer
-        .write(auto_value.as_bytes())
-        .map_err(|_| uncertain())?
-        != auto_value.len()
+    if write(&mut auto_writer, auto_value.as_bytes()).map_err(|_| uncertain())? != auto_value.len()
     {
         return Err(uncertain());
     }
@@ -1209,9 +1207,7 @@ fn apply_filter_pair(
         return Err(uncertain());
     }
     let level_value = format!("{}\n", change.level);
-    if level_writer
-        .write(level_value.as_bytes())
-        .map_err(|_| uncertain())?
+    if write(&mut level_writer, level_value.as_bytes()).map_err(|_| uncertain())?
         != level_value.len()
     {
         return Err(uncertain());
@@ -1840,6 +1836,125 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn filter_pair_writes_in_order_and_reports_partial_updates() {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        enum Outcome {
+            Success,
+            AutoCacheMismatch,
+            SlotChanged,
+            LevelFailed,
+            LevelCacheMismatch,
+        }
+        for outcome in [
+            Outcome::Success,
+            Outcome::AutoCacheMismatch,
+            Outcome::SlotChanged,
+            Outcome::LevelFailed,
+            Outcome::LevelCacheMismatch,
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let sysfs = root.path();
+            let wheel = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+            fs::write(
+                wheel.parent().unwrap().join("product"),
+                "RS50 Base for PlayStation/PC",
+            )
+            .unwrap();
+            for (file, value) in [
+                ("wheel_range", "540"),
+                ("wheel_mode", "onboard"),
+                ("wheel_profile", "3"),
+                ("wheel_ffb_filter", "7"),
+                ("wheel_ffb_filter_auto", "0"),
+            ] {
+                fs::write(wheel.join(file), format!("{value}\n")).unwrap();
+            }
+            let profile = wheel.join(PROFILE_ATTRIBUTE);
+            let automatic = wheel.join("wheel_ffb_filter_auto");
+            let level = wheel.join("wheel_ffb_filter");
+            let old_time = std::time::UNIX_EPOCH + Duration::from_secs(1);
+            File::open(&profile)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(old_time))
+                .unwrap();
+            let (devices, connections) = super::super::discover_with_connections(sysfs);
+            let (selected, before) = observations(sysfs, &devices[0], &connections)
+                .next()
+                .unwrap();
+            let expected = before.tuning.onboard_filter.unwrap();
+            let change = FilterPairChange {
+                expected,
+                level: 11,
+                automatic: true,
+            };
+            let mut calls = Vec::new();
+            let result = apply_filter_pair(
+                &selected,
+                before,
+                change,
+                Instant::now() + Duration::from_secs(2),
+                || {},
+                |file, bytes| {
+                    // The slot must have been explicitly selected before either setter,
+                    // including when the cached slot was already the expected slot.
+                    assert!(fs::metadata(&profile).unwrap().modified().unwrap() > old_time);
+                    assert_eq!(fs::read_to_string(&profile).unwrap(), "3\n");
+                    calls.push(bytes.to_vec());
+                    if calls.len() == 1 {
+                        assert_eq!(selected.connection(file), Some(expected.auto_connection));
+                        assert_eq!(bytes, b"1\n");
+                        let written = file.write(bytes)?;
+                        if outcome == Outcome::AutoCacheMismatch {
+                            fs::write(&automatic, "0\n").unwrap();
+                        } else if outcome == Outcome::SlotChanged {
+                            fs::write(&profile, "4\n").unwrap();
+                        }
+                        Ok(written)
+                    } else {
+                        assert_eq!(selected.connection(file), Some(expected.level_connection));
+                        assert_eq!(bytes, b"11\n");
+                        assert_eq!(fs::read_to_string(&automatic).unwrap(), "1\n");
+                        if outcome == Outcome::LevelFailed {
+                            return Err(io::Error::other("generated level write failure"));
+                        }
+                        let written = file.write(bytes)?;
+                        if outcome == Outcome::LevelCacheMismatch {
+                            fs::write(&level, "9\n").unwrap();
+                        }
+                        Ok(written)
+                    }
+                },
+            );
+            if outcome == Outcome::Success {
+                assert!(change.matches_after(result.unwrap()));
+                assert_eq!(fs::read_to_string(&level).unwrap(), "11\n");
+            } else {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("may be partial. Refresh wheel"),
+                    "{outcome:?}"
+                );
+            }
+            match outcome {
+                Outcome::AutoCacheMismatch | Outcome::SlotChanged => {
+                    assert_eq!(calls, [b"1\n".to_vec()]);
+                    assert_eq!(fs::read_to_string(&level).unwrap(), "7\n");
+                }
+                Outcome::LevelFailed => {
+                    assert_eq!(calls, [b"1\n".to_vec(), b"11\n".to_vec()]);
+                    assert_eq!(fs::read_to_string(&level).unwrap(), "7\n");
+                    assert_eq!(fs::read_to_string(&automatic).unwrap(), "1\n");
+                }
+                Outcome::Success | Outcome::LevelCacheMismatch => {
+                    assert_eq!(calls, [b"1\n".to_vec(), b"11\n".to_vec()]);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn onboard_filter_does_not_expose_a_writable_pair_across_ambiguous_interfaces() {
         let root = tempfile::tempdir().unwrap();
         let sysfs = root.path();
@@ -1893,6 +2008,10 @@ pub(crate) mod tests {
                 "0\n"
             );
         }
+        fs::write(other.join("wheel_ffb_filter"), "8\n").unwrap();
+        let conflict = discover(sysfs).1[id].tuning;
+        assert!(conflict.onboard_filter.is_none());
+        assert!(conflict.filter_level.is_none());
     }
 
     #[test]

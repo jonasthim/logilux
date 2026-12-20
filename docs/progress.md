@@ -5,7 +5,7 @@ mode readings. The service explicitly selects the slot, sets automatic mode,
 checks its cached value, then sets the explicit level and verifies the pair.
 The pinned Linux driver exposes two non-atomic commands. A failed operation may
 have applied part of the change and prompts a refresh. Physical acceptance and
-firmware persistence remain open. The full workspace passed 1,215 tests (71 ignored), formatting and Clippy. An additional focused regression confirms paired editing is withheld when two interfaces provide identical readings. Both native backends completed 122 commands and 45 requests without errors or physical writes. [Onboard filter evidence](research/2026-12-20-wheel-tuning.md#native-onboard-filter-pair).
+firmware persistence remain open. The full workspace passed 1,215 tests (71 ignored), formatting and Clippy. Focused regressions confirm paired editing is withheld for identical or contradictory interface readings and check ordered writes, automatic-cache mismatch, slot change and partial level-write failure. Both native backends completed 122 commands and 45 requests without errors or physical writes. [Onboard filter evidence](research/2026-12-20-wheel-tuning.md#native-onboard-filter-pair).
 
 The wheel desktop strength, filter and mode-selection changes were merged in
 #428, #429 and #430. The exact #428 package run initially failed the Arch audio

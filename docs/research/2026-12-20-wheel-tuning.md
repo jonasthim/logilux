@@ -248,7 +248,7 @@ filter controls and compatibility firmware restrictions remain in place.
 
 Generated sysfs tests check bounds, wrong slot, changed automatic baseline,
 mismatched attribute identity, conflicting HID interfaces, both target values, compatibility exclusion and desktop
-mode. An identical second matching HID interface retains the common read-only values and withholds the paired editor. The stale paired request is rejected without writes. The native fixture checks that editing the two values sends no request
+mode. A second matching HID interface withholds the paired editor in both identical and conflicting readings; conflicting levels are omitted. The stale paired request is rejected without writes. The stateful sysfs fixture checks explicit slot selection before automatic mode and level writes, and injects a stale automatic cache, a slot change, a failed level write and a final cache mismatch. Each intermediate failure prevents the level write and each partial change returns the refresh warning. The native fixture checks that editing the two values sends no request
 until Apply, and that the paired request targets the selected device and slot. The native fixtures on X11 and Wayland completed 122 commands and 45 requests, with no errors, physical writes or retained fixture state.
 
 ![Synthetic onboard filter editor](../images/wheel-onboard-tuning/wheel-onboard-tuning.png)
