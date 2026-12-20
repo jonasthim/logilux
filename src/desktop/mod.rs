@@ -1847,6 +1847,16 @@ impl App {
                             self.send(Request::Snapshot);
                         }
                         Response::HidppStates(entries) => {
+                            if entries.iter().any(|entry| {
+                                entry.state.pairing.is_some()
+                                    && self
+                                        .pairing_read_visit
+                                        .as_ref()
+                                        .is_some_and(|(id, _)| id == &entry.device.id)
+                                    && !crate::devices::pairing::legacy_supported(&entry.device)
+                            }) {
+                                self.pairing_read_visit = None;
+                            }
                             if automatic.is_none() {
                                 self.notice = Some((
                                     format!("Read {} HID++ device endpoint(s)", entries.len()),

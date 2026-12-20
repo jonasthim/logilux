@@ -6342,3 +6342,12 @@ instructions from three bounded slices at the original addresses. The
 workspace passed 1,278 tests and strict Clippy; the synthetic X11 and
 Wayland Device pages showed, retired and reread the capacity.
 [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md).
+
+### 2026-12-21 — Report modern responding paired devices
+
+REA and the matching legacy parser corroborate the wireless product ID and
+device type fields of modern feature `0x1894`. The native accessory command
+and pairing query paths use the same device index. The Device page now
+rescans a modern receiver and lists summary records for responding child
+addresses. The CLI exposes the typed fields alongside its raw slot records.
+[Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md#responding-slot-inventory).

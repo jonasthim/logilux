@@ -2884,19 +2884,63 @@ impl Service {
             Request::PairingInventory { device_id, .. } => {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
-                let (receiver, slots, targets) = self
+                use crate::devices::pairing as receiver_pairing;
+                let device = self
                     .device_registry
                     .resolve(&physical, &device_id)
-                    .and_then(|device| {
-                        let receiver = crate::devices::pairing::ReceiverConnection::observe(
-                            &self.sysfs,
-                            &connections,
-                            &device,
-                        )?;
-                        let (slots, targets) = receiver.inspect_slots()?;
-                        Ok((receiver, slots, targets))
-                    })
                     .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
+                if !receiver_pairing::legacy_supported(&device) {
+                    self.pairing.invalidate_approval(&device_id);
+                    if device.kind != "RECEIVER" {
+                        return Err(Error::Unavailable("Select a supported USB receiver".into()));
+                    }
+                    let entries = self.read_hidpp_current(
+                        &connections,
+                        &device,
+                        Instant::now() + Duration::from_secs(5),
+                        HidppRead::Manual,
+                    )?;
+                    let receiver = entries
+                        .iter()
+                        .find(|entry| entry.device.id == device.id && entry.state.pairing.is_some())
+                        .ok_or_else(|| {
+                            Error::Unavailable(
+                                "This receiver does not advertise LIGHTSPEED pairing (0x1894)"
+                                    .into(),
+                            )
+                        })?;
+                    let indices = entries
+                        .iter()
+                        .filter_map(|entry| {
+                            let address = entry.device.hidpp.as_ref()?;
+                            (address.parent_id.as_ref() == Some(&device.id))
+                                .then_some(address.index)
+                        })
+                        .collect::<Vec<_>>();
+                    let slots = receiver_pairing::read_observed_slots(
+                        &self.sysfs,
+                        &connections,
+                        &receiver.device,
+                        &indices,
+                    )?;
+                    self.device_registry.replace(&device, entries);
+                    return Ok(Response::PairingInventory {
+                        device_id,
+                        slots,
+                        approval: None,
+                        removable_slots: Vec::new(),
+                    });
+                }
+                let (receiver, slots, targets) = receiver_pairing::ReceiverConnection::observe(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                )
+                .and_then(|receiver| {
+                    let (slots, targets) = receiver.inspect_slots()?;
+                    Ok((receiver, slots, targets))
+                })
+                .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                 let removable_slots = targets.iter().map(|target| target.slot).collect();
                 let scope = if slots.is_empty() {
                     Some(pairing::ApprovalScope::Pair)

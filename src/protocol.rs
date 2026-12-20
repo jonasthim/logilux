@@ -123,9 +123,9 @@ pub enum PairingPhase {
     Removing,
     Removed {
         slot: u8,
-        remaining: Vec<crate::devices::pairing::LegacyPairedSlot>,
+        remaining: Vec<crate::devices::pairing::PairingSlot>,
     },
-    Paired(crate::devices::pairing::LegacyPairedSlot),
+    Paired(crate::devices::pairing::PairingSlot),
     Cancelled,
     Failed(String),
 }
@@ -462,7 +462,7 @@ pub enum Response {
     FirmwareInstall(FirmwareInstallProgress),
     PairingInventory {
         device_id: String,
-        slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
+        slots: Vec<crate::devices::pairing::PairingSlot>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         approval: Option<Uuid>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

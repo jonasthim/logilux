@@ -433,7 +433,9 @@ def serve():
        {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
-     if unpair_session:
+     if os.environ.get('QA_MODE')=='modern_receiver':
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':[paired_fixture_mouse],'approval':None}}
+     elif unpair_session:
       removable=[2] if paired_fixture_mouse in pairing_slots else []
       pairing_approval=str(uuid.uuid4()) if removable else None
       result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}

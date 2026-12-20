@@ -49,8 +49,9 @@ handlers begin at `0x1f450a0`, `0x1f45350` and `0x1f44ed0` respectively.
 - Function 6 reads byte 1, assembles bytes 2 and 3 as a big-endian number,
   and copies bytes 4 through 12 individually.
 - Function 7 assembles bytes 1 through 4 as a big-endian number and copies
-  bytes 5 through 9 individually. The meanings of the numeric fields in
-  functions 6 and 7 still need corroboration.
+  bytes 5 through 9 individually. The later [slot trace](2026-12-21-modern-lightspeed-receiver-info.md#responding-slot-inventory)
+  identifies function 6 reply bytes 2–3 as the wireless product ID and byte 6
+  as the device type. Other fields still need corroboration.
 
 The lock-change event handler at `0x1f3e0f0` requires three payload bytes.
 It treats byte 0 as true when equal to `1`. The diagnostic at `0x417e1d0`
@@ -82,7 +83,8 @@ slot identification remain open.
 USB HID++ interface and checks that the connection still matches at the end
 of the read. The CLI sends functions 5, 6 and 7 only after feature discovery.
 It requires the requested slot in each reply and returns the original bytes
-for both information records. The name stops at the first zero byte and is
+for both information records. It also exposes the wireless product ID and
+the reported device type. The name stops at the first zero byte and is
 shown as text when the field contains valid UTF-8. The original name bytes
 remain available in either case. The three records arrive in separate replies.
 A rejected request is reported as an error. Empty-slot identification,

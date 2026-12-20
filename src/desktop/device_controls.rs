@@ -65,7 +65,7 @@ pub(super) struct FirmwareConfirmation {
 }
 
 pub(super) struct PairingInventory {
-    pub slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
+    pub slots: Vec<crate::devices::pairing::PairingSlot>,
     pub approval: Option<uuid::Uuid>,
     pub removable_slots: Vec<u8>,
 }
@@ -344,7 +344,7 @@ pub(super) struct WheelInputs {
     pub reading: ConnectionRead<crate::devices::wheel::axes::Sample>,
 }
 
-fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
+fn pairing_name(slot: &crate::devices::pairing::PairingSlot) -> &str {
     slot.name.as_deref().unwrap_or(match slot.device_type {
         1 => "Keyboard",
         2 => "Mouse",
@@ -356,13 +356,13 @@ fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
     })
 }
 
-fn pairing_slot_labels(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+fn pairing_slot_labels(ui: &mut egui::Ui, slot: &crate::devices::pairing::PairingSlot) {
     ui.label(format!("Slot {}", slot.slot));
     ui.label(pairing_name(slot));
     ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
 }
 
-fn pairing_slot(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+fn pairing_slot(ui: &mut egui::Ui, slot: &crate::devices::pairing::PairingSlot) {
     ui.horizontal_wrapped(|ui| pairing_slot_labels(ui, slot));
 }
 
@@ -668,7 +668,14 @@ impl App {
     fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         use crate::protocol::PairingPhase;
 
-        if !crate::devices::pairing::legacy_supported(device) {
+        let legacy = crate::devices::pairing::legacy_supported(device);
+        if !legacy
+            && !self
+                .readings
+                .hidpp
+                .get(&device.id)
+                .is_some_and(|state| state.pairing.is_some())
+        {
             return;
         }
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
@@ -700,7 +707,11 @@ impl App {
         let matching_job = progress.filter(|job| job.device_id == device.id);
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Paired devices");
+            ui.label(if legacy {
+                "Paired devices"
+            } else {
+                "Responding paired devices"
+            });
             refresh = ui
                 .add_enabled(ready, egui::Button::new("Refresh pairings"))
                 .clicked();
@@ -762,8 +773,12 @@ impl App {
         let mut action = None;
         match result {
             Some(Ok(inventory)) if inventory.slots.is_empty() => {
-                ui.label("No paired devices reported");
-                if let Some(approval) = inventory.approval {
+                ui.label(if legacy {
+                    "No paired devices reported"
+                } else {
+                    "No responding paired devices"
+                });
+                if legacy && let Some(approval) = inventory.approval {
                     let confirmation = PairingConfirmation {
                         device_id: device.id.clone(),
                         epoch,
@@ -799,7 +814,7 @@ impl App {
                 for slot in &inventory.slots {
                     let confirmation = inventory
                         .approval
-                        .filter(|_| inventory.removable_slots.contains(&slot.slot))
+                        .filter(|_| legacy && inventory.removable_slots.contains(&slot.slot))
                         .map(|approval| PairingConfirmation {
                             device_id: device.id.clone(),
                             epoch,

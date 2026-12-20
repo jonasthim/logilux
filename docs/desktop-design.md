@@ -1026,7 +1026,10 @@ Modern USB HID++ receivers that identify as receivers and advertise feature
 `0x1894` display their reported **Pairing capacity** on the Device page after
 an automatic read. The value is **Unspecified** when the receiver reports
 zero. The receiver remains selectable alongside discovered child endpoints;
-a reconnect retires the old reading.
+a reconnect retires the old reading. **Responding paired devices** lists the
+stored name, slot and wireless product ID for each responding endpoint.
+**Refresh pairings** performs a new receiver scan. Sleeping endpoint
+enumeration and pairing changes for this protocol remain open.
 [Synthetic receiver capacity](images/modern-receiver-capacity.png).
 
 Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.

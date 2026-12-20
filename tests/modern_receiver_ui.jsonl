@@ -1,9 +1,11 @@
 {"action":"route","query":"fixture modern receiver device"}
-{"action":"assert_text","contains":["Pairing capacity","2 slots"],"absent":["Refresh pairings"]}
+{"action":"assert_text","contains":["Pairing capacity","2 slots","Responding paired devices","Fixture Mouse","40ab"],"absent":["Unpair","Pair a device"]}
 {"action":"capture","path":"modern-receiver.png"}
+{"action":"click_text","text":"Refresh pairings"}
+{"action":"assert_text","contains":["Fixture Mouse","40ab"]}
 {"action":"devices","ids":["qa-headset"]}
 {"action":"assert_text","contains":["Device disconnected"],"absent":["Pairing capacity"]}
 {"action":"devices","ids":["qa-headset","qa-receiver"]}
-{"action":"assert_text","contains":["Pairing capacity","2 slots"],"timeout_seconds":8}
-{"action":"assert_ops","sequence":["AutomaticReadDevice"],"counts":{"PairingInventory":0,"ApplyDevice":0,"SaveProfile":0,"PairingStart":0,"PairingRemove":0}}
+{"action":"assert_text","contains":["Pairing capacity","2 slots","Fixture Mouse","40ab"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":["AutomaticReadDevice"],"counts":{"PairingInventory":3,"ApplyDevice":0,"SaveProfile":0,"PairingStart":0,"PairingRemove":0}}
 {"action":"quit"}

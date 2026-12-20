@@ -8,7 +8,6 @@ use super::{
     transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
-pub use legacy::LegacyPairedSlot;
 pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,10 +18,22 @@ use std::{
 
 const LIGHTSPEED_PAIRING: u16 = 0x1894;
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PairingSlot {
+    pub slot: u8,
+    pub wireless_pid: String,
+    pub device_type: u8,
+    pub name: Option<String>,
+}
+
+pub type LegacyPairedSlot = PairingSlot;
+
 #[derive(Debug, Serialize)]
 pub struct PairedSlot {
     pub slot: u8,
     pub feature_version: u8,
+    pub wireless_pid: String,
+    pub device_type: u8,
     pub name: Option<String>,
     pub name_bytes: Vec<u8>,
     pub information: [u8; 12],
@@ -45,7 +56,7 @@ pub fn legacy_supported(device: &Device) -> bool {
     legacy::supported(device)
 }
 
-pub fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<LegacyPairedSlot>> {
+pub fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<PairingSlot>> {
     let (device, connections) = discover_receiver(sysfs, device_id)?;
     ReceiverConnection::observe(sysfs, &connections, &device)?.read_slots()
 }
@@ -55,7 +66,7 @@ pub fn pair_empty(
     device_id: &str,
     cancel: &AtomicBool,
     opened: impl FnOnce(),
-) -> Result<LegacyPairedSlot> {
+) -> Result<PairingSlot> {
     let (device, connections) = discover_receiver(sysfs, device_id)?;
     let mut opened = Some(opened);
     ReceiverConnection::observe(sysfs, &connections, &device)?
@@ -88,11 +99,32 @@ fn read_verified<R>(
     read: impl FnOnce(&mut Hidpp<Hidraw>) -> Result<R>,
 ) -> Result<R> {
     let deadline = Instant::now() + Duration::from_secs(3);
-    let (devices, connections) = super::discover_with_connections(sysfs);
-    let device = devices
-        .iter()
-        .find(|device| device.id == device_id)
-        .ok_or_else(|| Error::Unavailable("Selected receiver is no longer connected".into()))?;
+    let (device, connections) = discover_receiver(sysfs, device_id)?;
+    read_current(sysfs, &connections, &device, deadline, read)
+}
+
+pub(crate) fn read_observed_slots(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    slots: &[u8],
+) -> Result<Vec<PairingSlot>> {
+    read_current(
+        sysfs,
+        connections,
+        device,
+        Instant::now() + Duration::from_secs(3),
+        |client| read_slot_summaries(client, slots),
+    )
+}
+
+fn read_current<R>(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+    deadline: Instant,
+    read: impl FnOnce(&mut Hidpp<Hidraw>) -> Result<R>,
+) -> Result<R> {
     let usb_endpoint = device.hidpp.as_ref().is_some_and(|address| {
         address.index == 0xff && address.parent_id.is_none() && !address.bluetooth
     }) && connections.observed_hid(device).is_some_and(|hid| {
@@ -108,7 +140,7 @@ fn read_verified<R>(
             "Select a Logitech USB receiver with a HID++ control interface".into(),
         ));
     }
-    let mut client = registry::open_current_verified(sysfs, &connections, device, deadline)?;
+    let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
     let result = read(&mut client)?;
     if !connections.owns_hid(sysfs, device) {
         return Err(Error::Unavailable(
@@ -164,6 +196,36 @@ fn read_receiver_feature<T: Transport>(
 
 fn read_slot_records<T: Transport>(client: &mut Hidpp<T>, slot: u8) -> Result<PairedSlot> {
     let feature = pairing_feature(client)?;
+    let (summary, name_bytes, information) = read_slot_summary(client, feature, slot)?;
+    let extended_information = slot_bytes(&client.request(feature.index, 7, &[slot])?, slot)?;
+    Ok(PairedSlot {
+        slot,
+        feature_version: feature.version,
+        wireless_pid: summary.wireless_pid,
+        device_type: summary.device_type,
+        name: summary.name,
+        name_bytes,
+        information,
+        extended_information,
+    })
+}
+
+fn read_slot_summaries<T: Transport>(
+    client: &mut Hidpp<T>,
+    slots: &[u8],
+) -> Result<Vec<PairingSlot>> {
+    let feature = pairing_feature(client)?;
+    slots
+        .iter()
+        .map(|&slot| read_slot_summary(client, feature, slot).map(|(summary, _, _)| summary))
+        .collect()
+}
+
+fn read_slot_summary<T: Transport>(
+    client: &mut Hidpp<T>,
+    feature: Feature,
+    slot: u8,
+) -> Result<(PairingSlot, Vec<u8>, [u8; 12])> {
     let data = slot_bytes::<15>(&client.request(feature.index, 5, &[slot])?, slot)?;
     let name_bytes = data
         .into_iter()
@@ -173,16 +235,14 @@ fn read_slot_records<T: Transport>(client: &mut Hidpp<T>, slot: u8) -> Result<Pa
         .ok()
         .filter(|name| !name.is_empty())
         .map(str::to_owned);
-    let information = slot_bytes(&client.request(feature.index, 6, &[slot])?, slot)?;
-    let extended_information = slot_bytes(&client.request(feature.index, 7, &[slot])?, slot)?;
-    Ok(PairedSlot {
+    let information: [u8; 12] = slot_bytes(&client.request(feature.index, 6, &[slot])?, slot)?;
+    let summary = PairingSlot {
         slot,
-        feature_version: feature.version,
+        wireless_pid: format!("{:02x}{:02x}", information[1], information[2]),
+        device_type: information[5],
         name,
-        name_bytes,
-        information,
-        extended_information,
-    })
+    };
+    Ok((summary, name_bytes, information))
 }
 
 fn slot_bytes<const N: usize>(reply: &[u8], slot: u8) -> Result<[u8; N]> {
@@ -328,11 +388,55 @@ mod tests {
         assert_eq!(report.feature_version, 2);
         assert_eq!(report.name.as_deref(), Some("Fixture Mouse"));
         assert_eq!(report.name_bytes, b"Fixture Mouse");
+        assert_eq!(report.wireless_pid, "0405");
+        assert_eq!(report.device_type, 8);
         assert_eq!(
             report.information,
             [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
         );
         assert_eq!(report.extended_information, [3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn observed_inventory_reads_only_the_requested_slots_and_two_summary_records() {
+        let mut client = client(
+            9,
+            VecDeque::from([
+                (9, 5, vec![2], b"\x02Fixture Mouse\0".to_vec()),
+                (
+                    9,
+                    6,
+                    vec![2],
+                    vec![2, 0, 0x40, 0xab, 0, 0, 2, 0, 0, 0, 0, 0, 0],
+                ),
+                (9, 5, vec![5], vec![5, 0]),
+                (
+                    9,
+                    6,
+                    vec![5],
+                    vec![5, 0, 0x40, 0x28, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+                ),
+            ]),
+        );
+        let slots = read_slot_summaries(&mut client, &[2, 5]).unwrap();
+        assert_eq!(
+            slots,
+            vec![
+                PairingSlot {
+                    slot: 2,
+                    wireless_pid: "40ab".into(),
+                    device_type: 2,
+                    name: Some("Fixture Mouse".into())
+                },
+                PairingSlot {
+                    slot: 5,
+                    wireless_pid: "4028".into(),
+                    device_type: 1,
+                    name: None
+                },
+            ]
+        );
         assert!(client.transport.replies.is_empty());
     }
 

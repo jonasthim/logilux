@@ -52,3 +52,41 @@ and Wayland runs displayed the two-slot capacity, cleared it on disconnect
 and reread it on reconnect without issuing a pairing or profile mutation.
 The existing legacy pairing-inventory scenario passed on both backends as well.
 [Device page screenshot](../images/modern-receiver-capacity.png).
+
+## Responding slot inventory
+
+The function 6 reply parser at RVA `0x1f45350` verifies the 13-byte reply and
+slot echo. At `0x1f4542c` it stores the big-endian word from reply bytes 2–3
+in the typed response; at `0x1f45445` it stores reply byte 6. The
+`AccessoryBus::get_pairing_info` continuation at `0x212e2f0` maps the word
+to DWORD offset 8 of `PairingInfo` and byte 6 to DWORD offset 0. The third
+DWORD comes from byte 4 and its meaning remains open. Independently, the
+HID++ 1.0 `read_pairing_info` parser at `0x2212af0` writes the legacy
+wireless product ID to the same offset 8 (`0x2212bd4`) and device type to
+offset 0 (`0x2212be4`). The public [Logitech HID++ 1.0 receiver specification](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=13)
+identifies these two legacy fields. This establishes the modern fields'
+meaning through the shared native structure. We retain the full original
+device type byte and wireless product ID in the CLI output.
+
+`AccessoryDevice::pairing_info` passes its object field at offset `0x218`
+into the accessory bus pairing query at `0x2124606..0x2124619`. The native
+`AccessoryDevice::write` handler copies the same field into HID++ packet
+byte 1 at `0x2126d4b..0x2126d53`, establishing the relation between the
+responding HID++ address and pairing slot. REA/Ghidra assembled the five
+corresponding bounded slices of the pinned image and decoded the selected
+instructions.
+
+The receiver notification feature `0x1895` also has a `getConnectionState`
+method at `0x1f48cc0`. It sends function 1 with an empty request, then the
+parser at `0x1f50980` requires two bytes and copies them into the typed
+connection-state object. The meaning of those bytes and the complete
+notification-based stored-slot enumeration remain unresolved.
+
+The Device page requests a fresh receiver scan and reads functions 5 and 6
+for each responding child address, preserving the existing legacy workflow.
+Each slot reply must identify the requested slot. The service verifies the
+USB receiver connection before and after the root reads, and rejects an
+incomplete summary. The page labels this inventory **Responding paired
+devices** and permits refresh. Stored pairings for sleeping devices and
+modern pairing mutations still require protocol evidence and physical
+acceptance.
