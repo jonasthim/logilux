@@ -1352,6 +1352,8 @@ cargo test --locked --lib devices::wheel::tests
 cargo build --release --locked --bin logilux
 QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
 QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+QA_MODE=wheel_tuning LOGILUX_UI_OUT="$PWD/target/wheel-tuning-x11" python3 tests/native_ui.py < tests/wheel_tuning_ui.jsonl
+QA_MODE=wheel_tuning LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-tuning-wayland" python3 tests/native_ui.py < tests/wheel_tuning_ui.jsonl
 ```
 
 The Rust tests use synthetic sysfs trees and a private service socket. The

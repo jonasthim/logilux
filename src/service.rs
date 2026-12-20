@@ -3005,7 +3005,7 @@ impl Service {
                         .request(self.sysfs.clone(), device_id.clone(), change)?;
                 return Ok(Response::WheelSettings {
                     device_id,
-                    settings,
+                    settings: Box::new(settings),
                 });
             }
             Request::SetHostControl { device_id, enabled } => {

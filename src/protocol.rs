@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 40;
+pub const VERSION: u32 = 41;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -458,7 +458,7 @@ pub enum Response {
     },
     WheelSettings {
         device_id: String,
-        settings: crate::devices::wheel::Settings,
+        settings: Box<crate::devices::wheel::Settings>,
     },
     WheelAxes {
         device_id: String,

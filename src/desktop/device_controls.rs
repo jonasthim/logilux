@@ -776,6 +776,33 @@ impl App {
         } else {
             self.wheel_centering_draft = None;
         }
+        let tuning = self
+            .editor
+            .snapshot
+            .wheels
+            .get(&device.id)
+            .map(|wheel| wheel.tuning);
+        if ready && let Some(tuning) = tuning {
+            use crate::devices::wheel::TuningKind;
+            if TuningKind::ALL
+                .into_iter()
+                .any(|kind| tuning.get(kind).is_some())
+            {
+                ui.label(title("Force feedback and steering", 16.));
+                for kind in TuningKind::ALL {
+                    if let Some(control) = tuning.get(kind) {
+                        self.wheel_tuning_editor(ui, &device.id, kind, control);
+                    } else {
+                        self.wheel_tuning_drafts.remove(&kind);
+                    }
+                }
+                ui.separator();
+            } else {
+                self.wheel_tuning_drafts.clear();
+            }
+        } else {
+            self.wheel_tuning_drafts.clear();
+        }
         egui::CollapsingHeader::new("Wheel inputs")
             .id_salt(&device.id)
             .show(ui, |ui| self.wheel_input_panel(ui, device));
@@ -860,6 +887,92 @@ impl App {
             self.send(Request::AdjustWheel {
                 device_id: device_id.into(),
                 change: Adjustment::CenteringSpring(change),
+            });
+        }
+    }
+
+    fn wheel_tuning_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device_id: &str,
+        kind: crate::devices::wheel::TuningKind,
+        control: crate::devices::wheel::TuningControl,
+    ) {
+        use crate::devices::wheel::{Adjustment, TuningChange};
+        let current = format!("{}: {}%", kind.label(), control.percent(control.value));
+        let Some(connection) = control.connection else {
+            self.wheel_tuning_drafts.remove(&kind);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_sized(
+                    [210.0, 0.0],
+                    egui::Label::new(&current).halign(egui::Align::Min),
+                );
+                ui.label(
+                    RichText::new("Read-only driver access.")
+                        .small()
+                        .color(MUTED),
+                );
+            });
+            return;
+        };
+        let ready = self.foreground_idle();
+        let draft = self.wheel_tuning_drafts.entry(kind).or_insert_with(|| {
+            (
+                device_id.into(),
+                TuningChange {
+                    kind,
+                    connection,
+                    expected_value: control.value,
+                    value: control.value,
+                },
+            )
+        });
+        if draft.0 != device_id
+            || draft.1.connection != connection
+            || draft.1.expected_value != control.value
+        {
+            *draft = (
+                device_id.into(),
+                TuningChange {
+                    kind,
+                    connection,
+                    expected_value: control.value,
+                    value: control.value,
+                },
+            );
+        }
+        let change = &mut draft.1;
+        let mut percent = control.percent(change.value);
+        let submit = ui
+            .horizontal_wrapped(|ui| {
+                ui.add_sized(
+                    [210.0, 0.0],
+                    egui::Label::new(&current).halign(egui::Align::Min),
+                );
+                ui.label("New");
+                if ui
+                    .add_enabled(
+                        ready,
+                        egui::DragValue::new(&mut percent)
+                            .range(0..=100)
+                            .suffix("%"),
+                    )
+                    .changed()
+                {
+                    change.value = control.value_for_percent(percent);
+                }
+                ui.add_enabled(
+                    ready && change.value != control.value,
+                    egui::Button::new(format!("Apply {}", kind.label().to_lowercase())),
+                )
+                .clicked()
+            })
+            .inner;
+        if submit {
+            let change = *change;
+            self.send(Request::AdjustWheel {
+                device_id: device_id.into(),
+                change: Adjustment::Tuning(change),
             });
         }
     }

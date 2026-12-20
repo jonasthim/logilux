@@ -28,6 +28,8 @@ pub struct Settings {
     pub pedal_control: Option<PedalControl>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub centering_spring: Option<CenteringSpring>,
+    #[serde(default)]
+    pub tuning: TuningSettings,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -127,11 +129,106 @@ pub struct CenteringSpringChange {
     pub strength: u16,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Ord, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TuningKind {
+    ForceFeedback,
+    Damping,
+    TrueForce,
+    Sensitivity,
+}
+
+impl TuningKind {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::ForceFeedback,
+        Self::Damping,
+        Self::TrueForce,
+        Self::Sensitivity,
+    ];
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::ForceFeedback => "Force feedback strength",
+            Self::Damping => "Damping",
+            Self::TrueForce => "TRUEFORCE intensity",
+            Self::Sensitivity => "Steering sensitivity",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TuningSettings {
+    pub force_feedback: Option<TuningControl>,
+    pub damping: Option<TuningControl>,
+    pub true_force: Option<TuningControl>,
+    pub sensitivity: Option<TuningControl>,
+}
+
+impl TuningSettings {
+    pub(crate) fn get(self, kind: TuningKind) -> Option<TuningControl> {
+        match kind {
+            TuningKind::ForceFeedback => self.force_feedback,
+            TuningKind::Damping => self.damping,
+            TuningKind::TrueForce => self.true_force,
+            TuningKind::Sensitivity => self.sensitivity,
+        }
+    }
+
+    fn set(&mut self, kind: TuningKind, control: Option<TuningControl>) {
+        *match kind {
+            TuningKind::ForceFeedback => &mut self.force_feedback,
+            TuningKind::Damping => &mut self.damping,
+            TuningKind::TrueForce => &mut self.true_force,
+            TuningKind::Sensitivity => &mut self.sensitivity,
+        } = control;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TuningControl {
+    pub value: u16,
+    pub maximum: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<[u64; 6]>,
+}
+
+impl TuningControl {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn percent(self, value: u16) -> u8 {
+        if self.maximum == u16::MAX {
+            return CenteringSpring::percent(value);
+        }
+        value.min(100) as u8
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn value_for_percent(self, percent: u8) -> u16 {
+        if self.maximum == u16::MAX {
+            return CenteringSpring {
+                strength: self.value,
+                connection: self.connection,
+            }
+            .strength_for_percent(percent);
+        }
+        u16::from(percent.min(100))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TuningChange {
+    pub kind: TuningKind,
+    pub connection: [u64; 6],
+    pub expected_value: u16,
+    pub value: u16,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Adjustment {
     Range(RangeChange),
     Pedals(PedalChange),
     CenteringSpring(CenteringSpringChange),
+    Tuning(TuningChange),
 }
 
 impl Adjustment {
@@ -143,6 +240,7 @@ impl Adjustment {
                 change.mode.driver_value(),
             ),
             Self::CenteringSpring(change) => (change.expected_strength, change.strength),
+            Self::Tuning(change) => (change.expected_value, change.value),
         }
     }
 
@@ -151,6 +249,7 @@ impl Adjustment {
             Self::Range(change) => change.connection,
             Self::Pedals(change) => change.connection,
             Self::CenteringSpring(change) => change.connection,
+            Self::Tuning(change) => change.connection,
         }
     }
 
@@ -164,6 +263,10 @@ impl Adjustment {
             Self::CenteringSpring(_) => {
                 let spring = settings.centering_spring?;
                 (spring.connection?, spring.strength)
+            }
+            Self::Tuning(change) => {
+                let control = settings.tuning.get(change.kind)?;
+                (control.connection?, control.value)
             }
         };
         (connection == self.connection()).then_some(value)
@@ -188,6 +291,7 @@ struct Driver {
     pedal_modes: bool,
     centering_spring: bool,
     requires_desktop: bool,
+    native_rs50: bool,
 }
 
 impl Driver {
@@ -198,6 +302,7 @@ impl Driver {
         pedal_modes: true,
         centering_spring: true,
         requires_desktop: false,
+        native_rs50: false,
     };
     const HIDPP: Self = Self {
         binding: "logitech-hidpp-device",
@@ -206,6 +311,7 @@ impl Driver {
         pedal_modes: false,
         centering_spring: false,
         requires_desktop: false,
+        native_rs50: false,
     };
     const DIRECT_DRIVE: Self = Self {
         binding: "logitech-dd",
@@ -214,6 +320,11 @@ impl Driver {
         pedal_modes: false,
         centering_spring: true,
         requires_desktop: true,
+        native_rs50: false,
+    };
+    const DIRECT_DRIVE_NATIVE_RS50: Self = Self {
+        native_rs50: true,
+        ..Self::DIRECT_DRIVE
     };
     const TRUEFORCE_PLAYSTATION: Self = Self {
         binding: "logitech-dd",
@@ -240,6 +351,9 @@ impl Driver {
                 Self::TRUEFORCE_XBOX,
                 Self::TRUEFORCE_XBOX_DD_ENGINE,
             ],
+            "046d:c276" if device.model_id == "rs50_base_drive" => {
+                &[Self::DIRECT_DRIVE_NATIVE_RS50]
+            }
             "046d:c268" | "046d:c272" | "046d:c276"
                 if matches!(
                     device.model_id.as_str(),
@@ -315,6 +429,20 @@ pub(crate) fn readbacks(
                         connection: None,
                         ..first
                     });
+                for kind in TuningKind::ALL {
+                    let control = settings
+                        .tuning
+                        .get(kind)
+                        .zip(other.tuning.get(kind))
+                        .filter(|(first, second)| {
+                            first.value == second.value && first.maximum == second.maximum
+                        })
+                        .map(|(first, _)| TuningControl {
+                            connection: None,
+                            ..first
+                        });
+                    settings.tuning.set(kind, control);
+                }
             }
             Some((device.id.clone(), settings))
         })
@@ -451,6 +579,56 @@ impl<'a> BoundWheel<'a> {
         })
     }
 
+    fn tuning_attribute(&self, kind: TuningKind) -> Option<(PathBuf, u16)> {
+        let root = self.observed.path();
+        let direct_drive =
+            self.driver.binding == "logitech-dd" && self.driver.range_attribute == "wheel_range";
+        let (attribute_name, maximum) = match kind {
+            TuningKind::ForceFeedback
+                if direct_drive && root.join("wheel_strength").try_exists().ok()? =>
+            {
+                ("wheel_strength", 100)
+            }
+            TuningKind::ForceFeedback
+                if matches!(self.driver.binding, "logitech" | "logitech-dd") =>
+            {
+                ("gain", u16::MAX)
+            }
+            // The experimental G923 Xbox engine also exports wheel_range,
+            // but its hardware uses the classic gain feature. The additional
+            // percentage settings are documented for the direct-drive bases.
+            TuningKind::Damping if self.driver.requires_desktop => ("wheel_damping", 100),
+            TuningKind::TrueForce if self.driver.requires_desktop => ("wheel_trueforce", 100),
+            // The compatibility firmware exposes the cached sysfs value but
+            // rejects the response-curve setter. Only native RS50 is supported.
+            TuningKind::Sensitivity if self.driver.native_rs50 => ("wheel_sensitivity", 100),
+            _ => return None,
+        };
+        Some((root.join(attribute_name), maximum))
+    }
+
+    fn tuning_control(&self, kind: TuningKind, desktop_allowed: bool) -> Option<TuningControl> {
+        let (path, maximum) = self.tuning_attribute(kind)?;
+        let reader = attribute(&path, false).ok()?;
+        let value = decimal(&reader).filter(|value| *value <= maximum)?;
+        // Percentage attributes may persist into an onboard slot. Only permit
+        // changes when the driver's desktop mode has been observed explicitly.
+        let writable = desktop_allowed
+            && (maximum == u16::MAX
+                || attribute(&self.observed.path().join("wheel_mode"), false)
+                    .ok()
+                    .and_then(|file| text_value(&file))
+                    .is_some_and(|mode| mode == "desktop"));
+        let connection = writable
+            .then(|| self.writable_connection(&path, &reader))
+            .flatten();
+        Some(TuningControl {
+            value,
+            maximum,
+            connection,
+        })
+    }
+
     fn read(&self) -> Option<Settings> {
         if !self.current() {
             return None;
@@ -470,12 +648,17 @@ impl<'a> BoundWheel<'a> {
                 max_degrees: *self.driver.bounds.end(),
             });
         let centering_spring = self.centering_spring(desktop_allowed);
+        let mut tuning = TuningSettings::default();
+        for kind in TuningKind::ALL {
+            tuning.set(kind, self.tuning_control(kind, desktop_allowed));
+        }
         self.current().then_some(Settings {
             range_degrees,
             pedal_mode: pedals.map(|(mode, _)| mode),
             range_control,
             pedal_control: pedals.and_then(|(_, control)| control),
             centering_spring,
+            tuning,
         })
     }
 }
@@ -557,6 +740,17 @@ fn apply_with_progress(
             wheel.observed.path().join(PEDAL_ATTRIBUTE)
         }
         Adjustment::CenteringSpring(_) => wheel.observed.path().join(CENTERING_ATTRIBUTE),
+        Adjustment::Tuning(change) => {
+            let (path, maximum) = wheel
+                .tuning_attribute(change.kind)
+                .ok_or_else(stale_wheel)?;
+            if change.value > maximum {
+                return Err(Error::Protocol(format!(
+                    "Choose a wheel tuning value from 0 to {maximum}."
+                )));
+            }
+            path
+        }
     };
     let (expected, requested) = change.values();
     if requested == expected {
@@ -695,6 +889,213 @@ pub(crate) mod tests {
         let (devices, connections) = super::super::discover_with_connections(sysfs);
         let settings = readbacks(sysfs, &devices, &connections);
         (devices, settings)
+    }
+
+    #[test]
+    fn wheel_tuning_uses_documented_driver_attributes_and_scales() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let g29 = interface(sysfs, "hidraw1", "1-1", "C24F", "logitech");
+        let g920 = interface(sysfs, "hidraw2", "1-2", "C262", "logitech-hidpp-device");
+        let pro = interface(sysfs, "hidraw3", "1-3", "C272", "logitech-dd");
+        fs::write(
+            pro.parent().unwrap().join("product"),
+            "Logitech PRO Racing Wheel",
+        )
+        .unwrap();
+        let rs50 = interface(sysfs, "hidraw4", "1-4", "C276", "logitech-dd");
+        let compat = interface(sysfs, "hidraw5", "1-5", "C272", "logitech-dd");
+        for path in [&rs50, &compat] {
+            fs::write(
+                path.parent().unwrap().join("product"),
+                "RS50 Base for PlayStation/PC",
+            )
+            .unwrap();
+            fs::write(path.join("wheel_range"), "540\n").unwrap();
+            fs::write(path.join("wheel_mode"), "desktop\n").unwrap();
+            fs::write(path.join("wheel_sensitivity"), "50\n").unwrap();
+        }
+        for path in [&g29, &g920] {
+            fs::write(path.join("range"), "540\n").unwrap();
+            fs::write(path.join("gain"), "32768\n").unwrap();
+        }
+        fs::write(pro.join("wheel_range"), "540\n").unwrap();
+        fs::write(pro.join("wheel_mode"), "desktop\n").unwrap();
+        for (attribute, value) in [
+            ("wheel_strength", 60),
+            ("wheel_damping", 20),
+            ("wheel_trueforce", 30),
+            ("wheel_sensitivity", 50),
+            ("gain", 39321),
+        ] {
+            fs::write(pro.join(attribute), format!("{value}\n")).unwrap();
+        }
+        let (devices, settings) = discover(sysfs);
+        let at = |port: &str| &devices.iter().find(|d| d.id.ends_with(port)).unwrap().id;
+        let gain = settings[at("/1-1")].tuning.force_feedback.unwrap();
+        assert_eq!((gain.value, gain.maximum), (32768, u16::MAX));
+        assert_eq!(settings[at("/1-2")].tuning, TuningSettings::default());
+        assert!(settings[at("/1-1")].tuning.damping.is_none());
+        let gain_change = Adjustment::Tuning(TuningChange {
+            kind: TuningKind::ForceFeedback,
+            connection: gain.connection.unwrap(),
+            expected_value: gain.value,
+            value: 49151,
+        });
+        apply(
+            sysfs,
+            at("/1-1"),
+            gain_change,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(g29.join("gain")).unwrap(), "49151\n");
+        assert!(
+            apply(
+                sysfs,
+                at("/1-1"),
+                gain_change,
+                Instant::now() + Duration::from_secs(2)
+            )
+            .is_err()
+        );
+
+        let pro_id = at("/1-3");
+        for (kind, initial, requested, attribute) in [
+            (TuningKind::ForceFeedback, 60, 75, "wheel_strength"),
+            (TuningKind::Damping, 20, 35, "wheel_damping"),
+            (TuningKind::TrueForce, 30, 45, "wheel_trueforce"),
+        ] {
+            let control = settings[pro_id].tuning.get(kind).unwrap();
+            assert_eq!((control.value, control.maximum), (initial, 100));
+            let change = TuningChange {
+                kind,
+                connection: control.connection.unwrap(),
+                expected_value: initial,
+                value: requested,
+            };
+            assert!(
+                apply(
+                    sysfs,
+                    pro_id,
+                    Adjustment::Tuning(TuningChange {
+                        value: 101,
+                        ..change
+                    }),
+                    Instant::now() + Duration::from_secs(2)
+                )
+                .is_err()
+            );
+            let after = apply(
+                sysfs,
+                pro_id,
+                Adjustment::Tuning(change),
+                Instant::now() + Duration::from_secs(2),
+            )
+            .unwrap();
+            assert_eq!(after.tuning.get(kind).unwrap().value, requested);
+            assert_eq!(
+                fs::read_to_string(pro.join(attribute)).unwrap(),
+                format!("{requested}\n")
+            );
+        }
+        // The driver publishes a cached value even for unsupported compat
+        // response-curve writes. Only the native RS50 may expose sensitivity.
+        assert!(settings[pro_id].tuning.sensitivity.is_none());
+        assert!(settings[at("/1-5")].tuning.sensitivity.is_none());
+        let sensitivity = settings[at("/1-4")].tuning.sensitivity.unwrap();
+        let after = apply(
+            sysfs,
+            at("/1-4"),
+            Adjustment::Tuning(TuningChange {
+                kind: TuningKind::Sensitivity,
+                connection: sensitivity.connection.unwrap(),
+                expected_value: 50,
+                value: 65,
+            }),
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap();
+        assert_eq!(after.tuning.sensitivity.unwrap().value, 65);
+        assert_eq!(
+            fs::read_to_string(rs50.join("wheel_sensitivity")).unwrap(),
+            "65\n"
+        );
+        assert_eq!(
+            fs::read_to_string(pro.join("wheel_sensitivity")).unwrap(),
+            "50\n"
+        );
+        assert_eq!(
+            fs::read_to_string(compat.join("wheel_sensitivity")).unwrap(),
+            "50\n"
+        );
+        // Prefer the percentage strength attribute over its raw gain alias.
+        assert_eq!(fs::read_to_string(pro.join("gain")).unwrap(), "39321\n");
+        fs::remove_file(pro.join("wheel_strength")).unwrap();
+        assert_eq!(
+            discover(sysfs).1[pro_id]
+                .tuning
+                .force_feedback
+                .unwrap()
+                .maximum,
+            u16::MAX
+        );
+    }
+
+    #[test]
+    fn wheel_tuning_refuses_onboard_mode_replaced_attributes_and_ambiguous_interfaces() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let pro = interface(sysfs, "hidraw1", "1-1", "C272", "logitech-dd");
+        fs::write(
+            pro.parent().unwrap().join("product"),
+            "Logitech PRO Racing Wheel",
+        )
+        .unwrap();
+        fs::write(pro.join("wheel_range"), "540\n").unwrap();
+        fs::write(pro.join("wheel_mode"), "desktop\n").unwrap();
+        let path = pro.join("wheel_damping");
+        fs::write(&path, "20\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices[0].id;
+        let control = settings[id].tuning.damping.unwrap();
+        let change = Adjustment::Tuning(TuningChange {
+            kind: TuningKind::Damping,
+            connection: control.connection.unwrap(),
+            expected_value: 20,
+            value: 35,
+        });
+        let apply_now = || apply(sysfs, id, change, Instant::now() + Duration::from_secs(2));
+        fs::write(pro.join("wheel_mode"), "onboard\n").unwrap();
+        assert!(
+            discover(sysfs).1[id]
+                .tuning
+                .damping
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        assert!(apply_now().is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "20\n");
+        fs::write(pro.join("wheel_mode"), "desktop\n").unwrap();
+        fs::rename(&path, pro.join("old_damping")).unwrap();
+        fs::write(&path, "20\n").unwrap();
+        assert!(apply_now().is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "20\n");
+        let extra = interface(sysfs, "hidraw2", "1-1", "C272", "logitech-dd");
+        fs::write(extra.join("wheel_range"), "540\n").unwrap();
+        fs::write(extra.join("wheel_mode"), "desktop\n").unwrap();
+        fs::write(extra.join("wheel_damping"), "20\n").unwrap();
+        assert!(
+            discover(sysfs).1[id]
+                .tuning
+                .damping
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        fs::write(extra.join("wheel_damping"), "30\n").unwrap();
+        assert!(discover(sysfs).1[id].tuning.damping.is_none());
     }
 
     #[test]
@@ -915,6 +1316,11 @@ pub(crate) mod tests {
         fs::write(playstation.join("combine_pedals"), "2").unwrap();
         fs::write(xbox.join("range"), "440").unwrap();
         fs::write(xbox_dd.join("wheel_range"), "900").unwrap();
+        fs::write(xbox_dd.join("wheel_mode"), "desktop").unwrap();
+        fs::write(xbox_dd.join("wheel_strength"), "60").unwrap();
+        for name in ["wheel_damping", "wheel_trueforce", "wheel_sensitivity"] {
+            fs::write(xbox_dd.join(name), "50").unwrap();
+        }
         let (devices, settings) = discover(sysfs);
         assert_eq!(devices.len(), 5);
         assert_eq!(settings.len(), 3);
@@ -933,6 +1339,12 @@ pub(crate) mod tests {
         );
         assert_eq!(at_port("/1-2"), Some((440, None)));
         assert_eq!(at_port("/1-3"), Some((900, None)));
+        let xbox_dd_id = &devices.iter().find(|d| d.id.ends_with("/1-3")).unwrap().id;
+        let tuning = settings[xbox_dd_id].tuning;
+        assert_eq!(tuning.force_feedback.unwrap().value, 60);
+        assert!(
+            tuning.damping.is_none() && tuning.true_force.is_none() && tuning.sensitivity.is_none()
+        );
         fs::write(xbox.join("wheel_range"), "700").unwrap();
         fs::write(xbox_dd.join("wheel_range"), "901").unwrap();
         assert_eq!(discover(sysfs).1.len(), 1);
@@ -1017,6 +1429,8 @@ pub(crate) mod tests {
         fs::write(&range, "540\n").unwrap();
         let pedals = wheel.join(PEDAL_ATTRIBUTE);
         fs::write(&pedals, "0\n").unwrap();
+        let gain = wheel.join("gain");
+        fs::write(&gain, "32768\n").unwrap();
         let exe = std::env::current_exe().unwrap();
         let service = Service::bind_with_platform(&state, exe.clone(), &exe, &sysfs).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
@@ -1043,6 +1457,16 @@ pub(crate) mod tests {
                 connection: start.wheels[&device_id].pedal_control.unwrap().connection,
                 expected_mode: PedalMode::Separate,
                 mode: PedalMode::AcceleratorBrake,
+            }),
+        });
+        let gain_control = start.wheels[&device_id].tuning.force_feedback.unwrap();
+        let changed_gain = client.request(Request::AdjustWheel {
+            device_id: device_id.clone(),
+            change: Adjustment::Tuning(TuningChange {
+                kind: TuningKind::ForceFeedback,
+                connection: gain_control.connection.unwrap(),
+                expected_value: 32768,
+                value: 49151,
             }),
         });
         fs::write(&range, "360\n").unwrap();
@@ -1077,6 +1501,15 @@ pub(crate) mod tests {
                 if &device_id == id && settings.pedal_mode == Some(PedalMode::AcceleratorBrake)
         ));
         assert_eq!(fs::read_to_string(pedals).unwrap(), "1\n");
+        assert!(
+            matches!(changed_gain.unwrap(), Response::WheelSettings { device_id, settings }
+            if &device_id == id && settings.tuning.force_feedback.unwrap().value == 49151)
+        );
+        assert_eq!(fs::read_to_string(gain).unwrap(), "49151\n");
+        assert_eq!(
+            changed.wheels[id].tuning.force_feedback.unwrap().value,
+            49151
+        );
         assert_eq!(changed.wheels[id].range_degrees, 360);
         assert!(disconnected.devices.is_empty());
         assert!(disconnected.wheels.is_empty());

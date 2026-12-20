@@ -1,0 +1,42 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Force feedback and steering","Force feedback strength: 60%","Damping: 20%","TRUEFORCE intensity: 30%","Steering sensitivity: 50%","Read-only driver access"]}
+{"action":"click_text","text":"Apply force feedback strength","offset":[-142,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"75"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply damping","offset":[-96,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"35"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"locate_text","text":"Apply force feedback strength"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-wheel-read-camera"}
+{"action":"connect_fixture_camera","id":"qa-wheel-read-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-wheel-read-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.1}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"release"}
+{"action":"assert_text","contains":["Force feedback strength: 75%","Damping: 20%","35%"],"timeout_seconds":5,"contains_any":[["Driver confirmed force feedback strength on RS50 DRIVE","Driver confirmed force feedback strength on RS5O DRIVE"]]}
+{"action":"click_text","text":"Apply damping","hold_before_release":0.1}
+{"action":"assert_text","contains":["Damping: 35%","Force feedback strength: 75%"],"timeout_seconds":5,"contains_any":[["Driver confirmed damping on RS50 DRIVE","Driver confirmed damping on RS5O DRIVE"]]}
+{"action":"click_text","text":"Apply trueforce intensity","offset":[-125,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"45"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply trueforce intensity","hold_before_release":0.1}
+{"action":"assert_text","contains":["TRUEFORCE intensity: 45%","Steering sensitivity: 50%","Read-only driver access"],"timeout_seconds":5}
+{"action":"fixture","settle_seconds":0.5,"values":{"wheels":{"qa-steering_wheel":{"range_degrees":540,"pedal_mode":null,"tuning":{"force_feedback":{"connection":[1,2,3,4,5,10],"value":75,"maximum":100},"damping":{"connection":[1,2,3,4,5,11],"value":35,"maximum":100},"true_force":{"connection":[1,2,3,4,5,12],"value":45,"maximum":100},"sensitivity":{"connection":[1,2,3,4,5,13],"value":50,"maximum":100}}},"qa-g920":{"range_degrees":900,"pedal_mode":null}}}}
+{"action":"assert_text","contains":["Steering sensitivity: 50%","Apply steering sensitivity"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply steering sensitivity","offset":[-133,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"65"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply steering sensitivity","hold_before_release":0.1}
+{"action":"assert_text","contains":["Steering sensitivity: 65%"],"timeout_seconds":5,"contains_any":[["Driver confirmed steering sensitivity on RS50 DRIVE","Driver confirmed steering sensitivity on RS5O DRIVE"]]}
+{"action":"capture","path":"wheel-tuning.png"}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":4,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["Steering range: 900"],"absent":["Force feedback and steering","Force feedback strength:","Apply damping"]}
+{"action":"quit"}
