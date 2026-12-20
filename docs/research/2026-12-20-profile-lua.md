@@ -24,8 +24,8 @@ An unrelated active playback is not interrupted. `AbortMacro` or leaving the
 profile cancels only the script-owned playback and queued repeats. The helper
 rejects new macro starts during loading or profile deactivation. Delay-only
 macros do not need a virtual input device. Hardware G-key and mouse-button
-callbacks, direct key and mouse APIs, mode events and broader SDK functions
-remain open. The supported lifecycle callbacks are bounded to five seconds
+callbacks, hardware state queries, absolute pointer APIs, mode events and
+broader SDK functions remain open. The supported lifecycle callbacks are bounded to five seconds
 for activation and 200 ms for deactivation.
 
 Profile schema 13 stores the optional Lua source and its opt-in. The service
@@ -58,3 +58,33 @@ The fixtures exercise the UI separately from the actual daemon helper test.
 Physical G-key and mouse scripting remains unverified.
 
 ![Synthetic active Lua script](../images/profile-scripting/active-lua.png)
+
+## Direct keyboard and mouse input
+
+The G-series key names and scan codes in Appendix A translate to Linux key
+codes using a fixed mapping. The keyboard functions accept multiple keys;
+combined press-and-release sends the chord in argument order and releases it
+in reverse. Pointer functions support five documented button numbers, signed
+relative counts and signed wheel steps. Each script helper creates its own
+virtual keyboard and mouse when necessary. It tracks successful or incomplete
+presses, releases held inputs before the final deactivation callback, and
+closes both devices on failure or cancellation. A callback can request up to
+4,096 input actions, including each key edge in a combined press-and-release.
+New input is only allowed in the active profile event. Physical button events
+and device-specific semantics remain separate areas for verification.
+[G-series API](https://douile.com/logitech-toggle-keys/APIDocs.pdf).
+
+Synthetic interpreter tests verify multi-key shortcuts, extended scan codes,
+all five mouse buttons, signed movement and wheel values, event validation,
+partial-write cleanup and the per-callback bound. The private kernel acceptance
+fixture launches a RAM-only guest and activates an enabled saved profile
+through the real unprivileged daemon. It verified ten keyboard reports and
+eleven mouse reports, including synchronization packets, on CachyOS kernel
+7.3.9-2. Switching to a plain profile stopped the script and removed both input
+devices. The exact build passed the native editor on X11 and Weston Wayland,
+with all 18 commands completed in each session. Run the guest fixture with
+
+```sh
+python3 tests/macro_uinput_acceptance.py --profile-lua-input \
+  --binary target/release/logilux --version 0.67.0 --ipc 38
+```

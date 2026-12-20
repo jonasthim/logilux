@@ -55,6 +55,8 @@ int main(void) {
         require(access("/dev/uinput", F_OK) == 0, "missing guest /dev/uinput");
         if (access("/macro_uinput_wayland.py", F_OK) == 0) {
             test = "/macro_uinput_wayland.py";
+        } else if (access("/profile_lua_input_guest.py", F_OK) == 0) {
+            test = "/profile_lua_input_guest.py";
         }
     }
     pid_t child = fork();

@@ -905,7 +905,7 @@ settles and receives `PROFILE_ACTIVATED` and `PROFILE_DEACTIVATED` callbacks
 through `OnEvent(event, arg, family)`. The default template writes the current
 event to the local script log. Imported and copied scripts start disabled.
 
-The first Lua integration supports `OutputLogMessage`, `OutputDebugMessage`,
+The Lua integration supports `OutputLogMessage`, `OutputDebugMessage`,
 `ClearLog`, `Sleep`, `GetRunningTime`, `PlayMacro` and `AbortMacro`. For
 `PlayMacro`, use the exact unique name of an existing saved macro. The script
 uses the same playback and permission checks as the Macro editor. A script
@@ -913,8 +913,16 @@ can repeat its own playing macro through a bounded queue and abort its own
 playback. Leaving the profile cancels that playback and releases pressed keys.
 The script does not interrupt a manually started macro. The interpreter runs
 in an isolated helper with bounded source, memory, output and callback time.
-Hardware G-key and mouse button events, direct input APIs and other SDK calls
-remain in development.
+Scripts can also use `PressKey`, `ReleaseKey`, `PressAndReleaseKey`,
+`PressMouseButton`, `ReleaseMouseButton`, `PressAndReleaseMouseButton`,
+`MoveMouseRelative` and `MoveMouseWheel` from the active profile callback.
+Keyboard functions accept documented G-series key names or scan codes and
+multiple keys for a shortcut. Mouse buttons use 1–5 (left, middle, right,
+back, forward). Relative movement uses signed Linux pointer counts, and
+positive wheel values scroll up. Direct input requires the installed
+`/dev/uinput` permissions. The helper owns and releases its held inputs when
+leaving the profile. Hardware G-key and mouse button callbacks, hardware
+state queries, absolute pointer APIs, and other SDK calls remain in development.
 [Lua scripting verification](docs/research/2026-12-20-profile-lua.md).
 
 ## Profiles, upgrades and diagnostics

@@ -1,3 +1,16 @@
+## Extend profile Lua with keyboard and mouse input
+
+The profile script helper now supports documented keyboard names and scan
+codes, mouse buttons, relative pointer movement and scrolling. Script-owned
+virtual input devices are created lazily and retired on profile exit, including
+partial-write failure cleanup. Synthetic interpreter tests cover exact event
+ordering and mappings, invalid arguments and callback limits. The private
+CachyOS kernel guest verified 21 raw keyboard and mouse reports via an enabled
+saved profile and both devices retired on profile switch. Both native editor
+fixtures completed all 18 commands, and all 1,198 workspace tests passed
+(71 ignored), as did Clippy.
+[Lua verification](research/2026-12-20-profile-lua.md#direct-keyboard-and-mouse-input).
+
 ## Add profile Lua lifecycle and saved macro playback
 
 A profile can save and explicitly enable Lua source. The isolated Rust-hosted
