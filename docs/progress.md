@@ -1,3 +1,15 @@
+## Correct standalone audio navigation and Overview click targets
+
+The generated Yeti Overview showed headset controls and its corrected voice
+shortcut initially ignored a click on the text. Overview now paints its
+shortcut labels inside the button so the full rectangle can activate the
+workspace. A speaker has a stereo EQ shortcut and Speakers workspace without
+onboard EQ. Category-specific schematics replace the headset image for both
+standalone device classes. X11 and Wayland each passed 21 generated desktop
+commands, including one G560 EQ Start and Stop on its associated output and
+direct navigation to the existing StreamCam Image workspace.
+[Audio navigation verification](research/2026-12-20-audio-overview.md).
+
 ## Add Litra white illumination controls
 
 The existing Lighting workspace now uses the discovered HID++ illumination

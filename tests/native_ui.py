@@ -140,7 +140,7 @@ if os.environ.get('QA_MODE')=='shared_usb_identity':
  uncertain=dict(device('046d:c272','UNKNOWN','Test Controller'),
   model_id='',capabilities=[],status='Shared USB ID; exact model unconfirmed')
  snapshot.update(devices=[uncertain,confirmed])
-if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope'):
+if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope', 'audio_overview'):
  yeti=dict(device('b58e:9e84','MICROPHONE','Yeti'),hid_path=None,status='USB audio device detected through ALSA')
  profile['devices'][yeti['id']]=copy.deepcopy(settings)
  usb_sources=[
@@ -153,6 +153,11 @@ if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope
   snapshot['audio_sources'].extend(usb_sources)
  else:
   snapshot.update(devices=[yeti,camera],audio_sources=usb_sources)
+if os.environ.get('QA_MODE')=='audio_overview':
+ speaker=dict(device('046d:0a78','SPEAKER','G560'),hid_path=None,status='USB audio device detected through ALSA')
+ profile['devices'][speaker['id']]=copy.deepcopy(settings)
+ snapshot['devices'].append(speaker)
+ snapshot['audio'].append({'name':'qa_g560_output','description':'G560 playback','volume':65,'muted':False,'device_id':speaker['id'],'volume_target':{'index':8,'serial':92}})
 if os.environ.get('QA_MODE')=='earbuds_audio':
  fits=dict(device('046d:0a7b','EARBUDS','G FITS'),hid_path=None,status='USB audio device detected through ALSA')
  profile['devices'][fits['id']]=copy.deepcopy(settings)
@@ -742,7 +747,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','audio_overview':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  saved_text_targets={}

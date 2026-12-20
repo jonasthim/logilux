@@ -642,7 +642,11 @@ impl App {
                             .stroke(egui::Stroke::NONE),
                     );
                     response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, section.label())
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            section.label(&device.kind),
+                        )
                     });
                     ui.painter().text(
                         response.rect.left_center() + egui::vec2(10., 0.),
@@ -654,7 +658,7 @@ impl App {
                     ui.painter().text(
                         response.rect.left_center() + egui::vec2(38., 0.),
                         egui::Align2::LEFT_CENTER,
-                        section.label(),
+                        section.label(&device.kind),
                         egui::FontId::proportional(13.),
                         if chosen { TEXT } else { MUTED },
                     );

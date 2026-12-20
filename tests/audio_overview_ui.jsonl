@@ -1,0 +1,21 @@
+{"action":"route","query":"yeti overview"}
+{"action":"capture","path":"yeti-overview.png"}
+{"action":"assert_text","contains":["Voice processing"],"absent":["SIDETONE","AUTO-SLEEP","EQUALIZER","Headphones"]}
+{"action":"click_text","text":"Voice processing","hold_before_release":0.08}
+{"action":"assert_text","contains":["Yeti USB input","Start microphone"],"absent":["Playback EQ requires"]}
+{"action":"capture","path":"yeti-microphone.png"}
+{"action":"route","query":"g560 overview"}
+{"action":"capture","path":"g560-overview.png"}
+{"action":"assert_text","contains":["Stereo software EQ","Speakers"],"absent":["SIDETONE","AUTO-SLEEP","Choose voice preset","Headphones"]}
+{"action":"click_text","text":"Stereo software EQ","hold_before_release":0.08}
+{"action":"assert_text","contains":["Speakers","G560 playback","Start EQ"],"absent":["Onboard EQ","Playback format","Sidetone"]}
+{"action":"capture","path":"g560-playback.png"}
+{"action":"click_text","text":"Start EQ","hold_before_release":0.08}
+{"action":"assert_playback","phase":"Running","target":"qa_g560_output","revision":1}
+{"action":"click_text","text":"Stop EQ","hold_before_release":0.08}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"assert_ops","sequence":[],"counts":{"StartPlaybackEq":1,"StopPlaybackEq":1,"StartMicrophone":0,"ApplyDevice":0}}
+{"action":"route","query":"streamcam overview"}
+{"action":"click_text","text":"Exposure","hold_before_release":0.08}
+{"action":"assert_text","contains":["Camera preview","Brightness"]}
+{"action":"quit"}

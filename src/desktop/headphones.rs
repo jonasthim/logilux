@@ -61,7 +61,7 @@ impl App {
         }
         ui.spacing_mut().item_spacing.y = 6.;
         ui.horizontal_wrapped(|ui| {
-            ui.heading("Headphones");
+            ui.heading(presentation::Section::Headphones.label(&d.kind));
             if d.has_pro_x2_hid()
                 && ui
                     .add_enabled(
@@ -73,7 +73,7 @@ impl App {
                 self.read_device(d);
             }
         });
-        if d.kind == "EARBUDS" {
+        if d.kind != "HEADSET" {
             self.headphone_mode = Mode::Playback;
         } else {
             widgets::segmented(
@@ -88,10 +88,7 @@ impl App {
         ui.add_space(12.);
         let width = ui.available_width();
         if d.kind != "HEADSET" {
-            match self.headphone_mode {
-                Mode::Playback => self.playback_equalizer(ui, settings, changed),
-                Mode::Onboard => self.onboard_equalizer(ui, d, settings, changed),
-            }
+            self.playback_equalizer(ui, settings, changed);
             return;
         }
         let inspector = if width > 800. { INSPECTOR - 36. } else { 208. };

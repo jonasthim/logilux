@@ -153,10 +153,17 @@ is visible and the exact catalogue model is unresolved. The device overview's
 [Shared USB ID example](images/shared-usb-model-identity/shared-usb-device.png)
 
 A catalogue USB audio device can appear in Gear through its ALSA card.
-Choose **Microphone** or **Headphones** for the relevant software controls.
+Choose **Microphone**, **Headphones** or **Speakers** for the relevant software controls.
 The input chooser selects an associated PipeWire source when one compatible
 source matches. Processing still starts when you choose **Start microphone**.
 [Synthetic Yeti microphone](images/usb-audio-discovery/yeti-microphone.png)
+
+Standalone microphones offer the voice processing shortcut on Overview. A
+speaker offers stereo playback EQ, and its sidebar and workspace use the
+Speakers label. Both open the associated USB audio route.
+[Synthetic Yeti Overview](images/audio-overview/yeti-overview.png) ·
+[Synthetic G560 Overview](images/audio-overview/g560-overview.png) ·
+[Synthetic G560 playback](images/audio-overview/g560-playback.png).
 
 G FITS earbuds use these same pages for stereo software EQ and microphone
 processing. A unique compatible output or input associated with the selected
