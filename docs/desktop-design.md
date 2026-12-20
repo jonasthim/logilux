@@ -925,6 +925,15 @@ selection accepts streams with side or rear surround channels.
 
 ![Surround output choice with a synthetic headset](images/spatial-playback/headphones-surround-output.png)
 
+The speaker controls appear below **Playback format** for 5.1 and 7.1.
+The numeric field and slider edit the same saved level. The scale uses 0
+for mute, 10 for the original channel level and 11 for a small boost.
+Reset restores the visible speakers only; the two side levels remain saved
+while the 5.1 or stereo format is selected. Save and Update follow the
+existing playback revision behavior.
+
+![Synthetic 7.1 headset speaker level controls](images/surround-speaker-levels/surround-speaker-levels.png)
+
 Headphones shows **Waiting for a matching surround stream** before the first
 stream arrives or after it leaves the selected output. A stereo stream can
 stay on that output while Headphones waits. **Checking the surround connection…**

@@ -1,6 +1,6 @@
 //! Owned playback route factory and teardown, run on the persistent worker thread.
 use super::{
-    PlaybackConfig,
+    PlaybackConfig, PlaybackMix,
     export::InputLayout,
     process::AudioHelper,
     resources::{ExportRecord, RouteDirectory},
@@ -60,7 +60,7 @@ impl OwnedRoute {
         cancel: &AtomicBool,
     ) -> Result<Self> {
         budget(deadline, cancel)?;
-        let transfer = PlaybackTransfer::new(config.layout, config.gains)?;
+        let transfer = PlaybackTransfer::new(config.layout, config.mix())?;
         let setup_end = deadline
             .checked_sub(Duration::from_secs(1))
             .ok_or(Error::Timeout)?;
@@ -191,8 +191,8 @@ impl OwnedRoute {
     pub(super) fn sink(&self) -> &str {
         &self.export.plan.sink
     }
-    pub(super) fn update(&mut self, gains: [f32; 10]) -> Result<()> {
-        self.transfer.update(gains)
+    pub(super) fn update(&mut self, mix: impl Into<PlaybackMix>) -> Result<()> {
+        self.transfer.update(mix)
     }
     pub(super) fn tick(&mut self, cancel: &AtomicBool) -> Result<Progress> {
         let child = self

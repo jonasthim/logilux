@@ -1484,6 +1484,7 @@ impl Service {
             .map(|settings| crate::playback::PlaybackConfig {
                 gains: settings.eq,
                 layout: settings.playback_layout,
+                levels: settings.surround_levels,
                 ..Default::default()
             })
             .unwrap_or_default();
@@ -1648,7 +1649,10 @@ impl Service {
                             device_id: base.device_id.clone(),
                             revision: profile.revision,
                         },
-                        gains: settings.eq,
+                        mix: crate::playback::PlaybackMix {
+                            gains: settings.eq,
+                            levels: settings.surround_levels,
+                        },
                     });
                 }
                 Some(_) => {
@@ -3554,6 +3558,7 @@ impl Service {
                             phase: "Failed".into(),
                             owner: Some(owner),
                             gains: config.gains,
+                            levels: config.levels,
                             layout: config.layout,
                             error: Some(error.to_string()),
                             ..Default::default()
@@ -3589,7 +3594,7 @@ impl Service {
                         "Stop playback and start again to change its format.".into(),
                     ));
                 }
-                job.update(config.gains, owner.revision)?;
+                job.update(config.mix(), owner.revision)?;
                 self.last_playback_status = job.status();
                 return Ok(Response::Playback(self.last_playback_status.clone()));
             }

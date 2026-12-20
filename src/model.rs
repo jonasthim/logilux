@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 15;
+pub const PROFILE_SCHEMA: u32 = 16;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -218,6 +218,26 @@ impl PlaybackLayout {
     }
 }
 
+/// Canonical FL, FR, FC, LFE, RL, RR, SL, SR input levels.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SurroundLevels(pub [u8; 8]);
+
+impl Default for SurroundLevels {
+    fn default() -> Self {
+        Self([10; 8])
+    }
+}
+
+impl SurroundLevels {
+    pub fn valid(self) -> bool {
+        self.0.iter().all(|level| *level <= 11)
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DeviceSettings {
     pub dpi: Vec<u16>,
@@ -232,6 +252,8 @@ pub struct DeviceSettings {
     pub eq: [f32; 10],
     #[serde(default, skip_serializing_if = "PlaybackLayout::is_stereo")]
     pub playback_layout: PlaybackLayout,
+    #[serde(default, skip_serializing_if = "SurroundLevels::is_default")]
+    pub surround_levels: SurroundLevels,
     #[serde(default)]
     pub onboard_eq: Option<[i8; 5]>,
     #[serde(default)]
@@ -253,6 +275,7 @@ impl Default for DeviceSettings {
             headset: HeadsetSettings::default(),
             eq: [0.0; 10],
             playback_layout: PlaybackLayout::Stereo,
+            surround_levels: SurroundLevels::default(),
             onboard_eq: None,
             camera: BTreeMap::new(),
             wheel_range: None,
@@ -290,6 +313,10 @@ impl DeviceSettings {
                 .iter()
                 .all(|v| v.is_finite() && (-12.0..=12.0).contains(v)),
             "EQ gain must be finite and between -12 and +12 dB",
+        )?;
+        require(
+            self.surround_levels.valid(),
+            "Surround speaker levels must be between 0 and 11",
         )?;
         require(
             self.headset.sidetone <= 100

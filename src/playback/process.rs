@@ -288,7 +288,7 @@ impl AudioHelper {
 
     pub(super) fn update_surround(
         &mut self,
-        gains: [f32; 10],
+        mix: super::PlaybackMix,
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<bool> {
@@ -298,11 +298,7 @@ impl AudioHelper {
                 "Surround helper has not acknowledged readiness".into(),
             ));
         }
-        let mut frame = [0; 40];
-        for (bytes, gain) in frame.as_chunks_mut::<4>().0.iter_mut().zip(gains) {
-            *bytes = gain.to_le_bytes();
-        }
-        self.writer()?.write_all(&frame)?;
+        self.writer()?.write_all(&mix.encode())?;
         let verified = super::SURROUND_CURVE_VERIFIED.as_bytes();
         let deferred = super::SURROUND_CURVE_DEFERRED.as_bytes();
         let mut reply = Vec::new();

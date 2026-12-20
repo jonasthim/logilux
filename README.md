@@ -597,6 +597,11 @@ in that app. Logilux sends the binaural mix to the headset's stereo output.
 If direct setup is unavailable, Logilux can also start the virtual output
 after confirming that any attempted direct route closed.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
+The **Surround speaker levels** controls adjust each input independently
+in 5.1 and 7.1. Choose 0 to mute that input, 10 for unity gain, or 11 for
+a small boost. The levels apply before binaural rendering, including the
+subwoofer. Side-channel settings are kept when switching back to 5.1.
+**Reset speaker levels** restores all visible channels to 10.
 Edits and Save leave running audio unchanged; **Update EQ** explicitly applies
 the saved revision. While using the regular headset output for surround, keep
 compatible audio playing through it when you choose **Update EQ**. If the stream
@@ -1008,7 +1013,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current development source uses database and profile schema 15 and service protocol 54. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse. Protocol 54 includes driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–15. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 16 and service protocol 55. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse and schema 16 stores independent surround speaker levels. Protocol 55 includes live surround speaker levels, as well as driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–16. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

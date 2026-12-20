@@ -28,11 +28,73 @@ pub enum SurroundOutput {
     LogiluxHeadphones,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlaybackMix {
+    pub gains: [f32; 10],
+    pub levels: crate::model::SurroundLevels,
+}
+
+impl From<[f32; 10]> for PlaybackMix {
+    fn from(gains: [f32; 10]) -> Self {
+        Self {
+            gains,
+            ..Self::default()
+        }
+    }
+}
+
+impl PlaybackMix {
+    pub fn validate(self) -> crate::error::Result<()> {
+        if self.levels.valid() && self.gains.iter().all(|gain| (-12. ..=12.).contains(gain)) {
+            Ok(())
+        } else {
+            Err(crate::error::Error::Protocol("Invalid playback mix".into()))
+        }
+    }
+
+    pub const FRAME_BYTES: usize = 48;
+
+    pub fn encode(self) -> [u8; Self::FRAME_BYTES] {
+        let mut frame = [0; Self::FRAME_BYTES];
+        for (word, gain) in frame[..40]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(self.gains)
+        {
+            *word = gain.to_le_bytes();
+        }
+        frame[40..].copy_from_slice(&self.levels.0);
+        frame
+    }
+
+    pub fn decode(frame: [u8; Self::FRAME_BYTES]) -> crate::error::Result<Self> {
+        let mix = Self {
+            gains: std::array::from_fn(|band| {
+                f32::from_le_bytes(frame[band * 4..band * 4 + 4].try_into().unwrap())
+            }),
+            levels: crate::model::SurroundLevels(frame[40..].try_into().unwrap()),
+        };
+        mix.validate()?;
+        Ok(mix)
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PlaybackConfig {
     pub gains: [f32; 10],
     pub layout: crate::model::PlaybackLayout,
+    pub levels: crate::model::SurroundLevels,
     pub surround_output: SurroundOutput,
+}
+
+impl PlaybackConfig {
+    pub fn mix(self) -> PlaybackMix {
+        PlaybackMix {
+            gains: self.gains,
+            levels: self.levels,
+        }
+    }
 }
 
 /// Internal wire acknowledgement. Packages must ship the matching helper.

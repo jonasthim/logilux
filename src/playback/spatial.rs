@@ -1,7 +1,7 @@
 //! Convolve multichannel PCM with left/right ear responses measured at 48 kHz.
 use crate::{
     error::{Error, Result},
-    model::PlaybackLayout,
+    model::{PlaybackLayout, SurroundLevels},
 };
 
 const NATIVE_RATE: u32 = 48_000;
@@ -18,6 +18,7 @@ const SURROUND_71: &[usize] = &[0, 1, 2, 7, 8, 5, 6];
 
 pub struct SurroundStream {
     placement: &'static [usize],
+    levels: [f32; 8],
     taps: [[Box<[f32]>; 2]; POSITIONS],
     history: [Box<[f32]>; 7],
     lfe_alpha: f32,
@@ -69,6 +70,7 @@ impl SurroundStream {
         };
         Some(Self {
             placement,
+            levels: [1.; 8],
             taps,
             history: std::array::from_fn(|_| vec![0.0; length * 2].into_boxed_slice()),
             lfe_alpha,
@@ -77,6 +79,14 @@ impl SurroundStream {
             tail: [0; 31],
             tail_len: 0,
         })
+    }
+
+    pub fn set_levels(&mut self, levels: SurroundLevels) -> Result<()> {
+        if !levels.valid() {
+            return Err(Error::Protocol("Invalid surround speaker levels".into()));
+        }
+        self.levels = levels.0.map(|level| f32::from(level) / 10.);
+        Ok(())
     }
 
     pub fn process_pcm(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
@@ -122,7 +132,7 @@ impl SurroundStream {
         for (port, &position) in self.placement.iter().enumerate() {
             let input_port = port + usize::from(port >= 3);
             let history = &mut self.history[port];
-            let sample = input[input_port].clamp(-8.0, 8.0);
+            let sample = (input[input_port] * self.levels[input_port]).clamp(-8.0, 8.0);
             history[self.cursor] = sample;
             history[self.cursor + length] = sample;
             let recent = &history[self.cursor..self.cursor + length];
@@ -131,7 +141,7 @@ impl SurroundStream {
             }
         }
         // A 120 Hz one-pole filter keeps the LFE channel centered and subdued.
-        self.sub += self.lfe_alpha * (input[3].clamp(-8.0, 8.0) - self.sub);
+        self.sub += self.lfe_alpha * ((input[3] * self.levels[3]).clamp(-8.0, 8.0) - self.sub);
         stereo = stereo.map(|sample| sample * 0.5 + self.sub * 0.25);
         let peak = stereo[0].abs().max(stereo[1].abs()).max(1.0);
         stereo.map(|sample| sample / peak)
@@ -199,6 +209,39 @@ fn dot_lanes(recent: &[f32], taps: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speaker_levels_scale_only_the_selected_channel_including_lfe() {
+        for layout in [PlaybackLayout::Surround51, PlaybackLayout::Surround71] {
+            for port in 0..layout.channels() {
+                let mut original = SurroundStream::for_layout(layout).unwrap();
+                let mut adjusted = SurroundStream::for_layout(layout).unwrap();
+                let mut muted = SurroundStream::for_layout(layout).unwrap();
+                let mut levels = SurroundLevels::default();
+                levels.0[port] = 5;
+                adjusted.set_levels(levels).unwrap();
+                levels.0[port] = 0;
+                muted.set_levels(levels).unwrap();
+                let mut input = [0.; 8];
+                input[port] = 0.1;
+                let mut nonzero = false;
+                for frame in 0..512 {
+                    if frame > 0 {
+                        input[port] = 0.;
+                    }
+                    let before = original.render_frame(&input);
+                    let after = adjusted.render_frame(&input);
+                    let silent = muted.render_frame(&input);
+                    for ear in 0..2 {
+                        nonzero |= before[ear] != 0.;
+                        assert!((after[ear] - before[ear] * 0.5).abs() < 1e-8);
+                        assert_eq!(silent[ear], 0.);
+                    }
+                }
+                assert!(nonzero, "missing response for {layout:?} input {port}");
+            }
+        }
+    }
 
     #[test]
     fn resampled_d2_bank_preserves_gain_and_arrival_time() {

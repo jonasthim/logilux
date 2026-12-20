@@ -1,6 +1,6 @@
 //! Service-owned lifetime of a verified in-place PipeWire playback graph.
 use super::{
-    EQ_POLICY, PlaybackConfig, SurroundActivity, SurroundOutput, process,
+    EQ_POLICY, PlaybackConfig, PlaybackMix, SurroundActivity, SurroundOutput, process,
     server::{Control, Pactl},
     target::OutputTarget,
 };
@@ -160,6 +160,7 @@ impl InPlaceRoute {
             "request": Uuid::new_v4(),
             "layout": config.layout,
             "gains": config.gains,
+            "levels": config.levels,
         })
         .to_string();
         let setup_end = now + Duration::from_millis(500);
@@ -241,16 +242,22 @@ impl InPlaceRoute {
 
     pub(super) fn update(
         &mut self,
-        gains: [f32; 10],
+        mix: PlaybackMix,
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<bool> {
         self.child.ensure_live()?;
         if self.surround.is_some() {
-            return self.child.update_surround(gains, deadline, cancel);
+            return self.child.update_surround(mix, deadline, cancel);
         }
         let reply = process::output(
-            command(&self.helper, "set-eq", &self.endpoint, self.instance, gains),
+            command(
+                &self.helper,
+                "set-eq",
+                &self.endpoint,
+                self.instance,
+                mix.gains,
+            ),
             deadline,
             cancel,
         )?;

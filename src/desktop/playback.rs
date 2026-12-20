@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     audio::{AudioSink, VolumeTarget},
-    model::PlaybackLayout,
+    model::{PlaybackLayout, SurroundLevels},
     playback::{
         PlaybackOwner, PlaybackStatus, SurroundActivity, SurroundOutput, target::OutputTarget,
     },
@@ -20,6 +20,7 @@ pub(super) enum Pending {
         expected_output: VolumeTarget,
         owner: PlaybackOwner,
         gains: [f32; 10],
+        levels: SurroundLevels,
         layout: PlaybackLayout,
         surround_output: SurroundOutput,
     },
@@ -28,6 +29,7 @@ pub(super) enum Pending {
         target: Option<OutputTarget>,
         owner: PlaybackOwner,
         gains: [f32; 10],
+        levels: SurroundLevels,
         layout: PlaybackLayout,
     },
     Stop,
@@ -110,6 +112,7 @@ impl Pending {
             Self::Start {
                 owner,
                 gains,
+                levels,
                 sink,
                 expected_output,
                 layout,
@@ -119,6 +122,7 @@ impl Pending {
                     && status.error.is_none()
                     && status.owner.as_ref() == Some(owner)
                     && status.gains == *gains
+                    && status.levels == *levels
                     && status.layout == *layout
                     && !status.output.is_empty()
                     && (*surround_output != SurroundOutput::LogiluxHeadphones
@@ -130,6 +134,7 @@ impl Pending {
             Self::Update {
                 owner,
                 gains,
+                levels,
                 output,
                 target,
                 layout,
@@ -138,6 +143,7 @@ impl Pending {
                     && status.error.is_none()
                     && status.owner.as_ref() == Some(owner)
                     && status.gains == *gains
+                    && status.levels == *levels
                     && status.layout == *layout
                     && status.output == *output
                     && status.target == *target
@@ -525,11 +531,17 @@ impl App {
             device_id: device.id.clone(),
             revision: profile.revision,
         };
-        let (gains, layout) = profile
+        let (gains, layout, levels) = profile
             .devices
             .get(&device.id)
-            .map(|settings| (settings.eq, settings.playback_layout))
-            .unwrap_or(([0.; 10], PlaybackLayout::Stereo));
+            .map(|settings| {
+                (
+                    settings.eq,
+                    settings.playback_layout,
+                    settings.surround_levels,
+                )
+            })
+            .unwrap_or(([0.; 10], PlaybackLayout::Stereo, SurroundLevels::default()));
         if layout != PlaybackLayout::Stereo && device.kind != "HEADSET" {
             return Err("Choose stereo playback for this audio device.".into());
         }
@@ -554,7 +566,10 @@ impl App {
             if let Some(guidance) = surround_wait(active.surround_activity) {
                 return Err(guidance.into());
             }
-            if active.owner.as_ref() == Some(&owner) && active.gains == gains {
+            if active.owner.as_ref() == Some(&owner)
+                && active.gains == gains
+                && active.levels == levels
+            {
                 return Err("The running saved EQ revision is current.".into());
             }
             return Ok(Pending::Update {
@@ -563,6 +578,7 @@ impl App {
                 owner,
                 gains,
                 layout,
+                levels,
             });
         }
         if active.phase == "Recovering" {
@@ -587,6 +603,7 @@ impl App {
             owner,
             gains,
             layout,
+            levels,
             surround_output,
         })
     }

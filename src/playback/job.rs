@@ -1,6 +1,6 @@
 //! Explicit continuous playback job with a persistent owner thread.
 use super::{
-    PLAYBACK_UPDATE_BUDGET, PlaybackConfig, SurroundOutput,
+    PLAYBACK_UPDATE_BUDGET, PlaybackConfig, PlaybackMix, SurroundOutput,
     in_place::{InPlaceRoute, Startup, StereoCleanup},
     processor::StereoEqStream,
     resources::RouteDirectory,
@@ -11,7 +11,7 @@ use super::{
 use crate::{
     audio_update as updates,
     error::{Error, Result},
-    model::PlaybackLayout,
+    model::{PlaybackLayout, SurroundLevels},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -53,6 +53,8 @@ pub struct PlaybackStatus {
     pub started_without_direct_policy: bool,
     pub target: Option<OutputTarget>,
     pub gains: [f32; 10],
+    #[serde(default)]
+    pub levels: SurroundLevels,
     #[serde(default)]
     pub layout: PlaybackLayout,
     pub frames: u64,
@@ -141,16 +143,16 @@ impl Route {
 
 pub struct PlaybackJob {
     shared: Arc<Shared>,
-    updates: SyncSender<updates::Update<([f32; 10], Change)>>,
+    updates: SyncSender<updates::Update<(PlaybackMix, Change)>>,
     worker: Option<JoinHandle<()>>,
-    baseline_gains: [f32; 10],
+    baseline_mix: PlaybackMix,
     follow: updates::FollowState<FollowProfile>,
 }
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct FollowProfile {
     pub owner: PlaybackOwner,
-    pub gains: [f32; 10],
+    pub mix: PlaybackMix,
 }
 
 pub fn recover_orphans(root: &Path) -> Result<()> {
@@ -224,8 +226,9 @@ fn validate_update(status: &PlaybackStatus, shared: &Shared, change: &Change) ->
     }
 }
 
-fn publish_update(status: &mut PlaybackStatus, gains: [f32; 10], change: Change) {
-    status.gains = gains;
+fn publish_update(status: &mut PlaybackStatus, mix: PlaybackMix, change: Change) {
+    status.gains = mix.gains;
+    status.levels = mix.levels;
     match change {
         Change::Manual(revision) => status.owner.as_mut().unwrap().revision = revision,
         Change::Follow(profile) => status.followed_profile = profile,
@@ -235,7 +238,7 @@ fn publish_update(status: &mut PlaybackStatus, gains: [f32; 10], change: Change)
 fn apply_update(
     route: &mut Route,
     shared: &Shared,
-    command: updates::Update<([f32; 10], Change)>,
+    command: updates::Update<(PlaybackMix, Change)>,
 ) -> Result<()> {
     if !command.active() {
         return Ok(());
@@ -249,23 +252,23 @@ fn apply_update(
     match route {
         Route::Virtual(route) => {
             let ready = route.check(Instant::now() + Duration::from_millis(500), &shared.cancel);
-            command.commit(|(gains, change)| {
+            command.commit(|(mix, change)| {
                 if !ready? {
                     return Err(Error::Unavailable("Playback output disconnected".into()));
                 }
                 let mut status = lock_status()?;
                 validate_update(&status, shared, &change)?;
-                route.update(gains)?;
-                publish_update(&mut status, gains, change);
+                route.update(mix)?;
+                publish_update(&mut status, mix, change);
                 Ok(())
             });
         }
         Route::InPlace(route) => {
             let mut failed = None;
-            command.execute_bounded(PLAYBACK_UPDATE_BUDGET, |(gains, change), deadline| {
+            command.execute_bounded(PLAYBACK_UPDATE_BUDGET, |(mix, change), deadline| {
                 validate_update(&shared.status(), shared, &change)?;
                 if !route
-                    .update(gains, deadline, &shared.cancel)
+                    .update(mix, deadline, &shared.cancel)
                     .inspect_err(|error| {
                         failed = Some(error.to_string());
                     })?
@@ -276,7 +279,7 @@ fn apply_update(
                 }
                 let mut status = lock_status()?;
                 validate_update(&status, shared, &change)?;
-                publish_update(&mut status, gains, change);
+                publish_update(&mut status, mix, change);
                 Ok(())
             });
             if let Some(error) = failed {
@@ -289,7 +292,7 @@ fn apply_update(
 fn run_loop(
     route: &mut Route,
     shared: &Shared,
-    commands: Receiver<updates::Update<([f32; 10], Change)>>,
+    commands: Receiver<updates::Update<(PlaybackMix, Change)>>,
     errors: Option<Receiver<String>>,
 ) -> Result<()> {
     while !shared.cancel.load(Ordering::Acquire) {
@@ -383,7 +386,7 @@ struct Start {
 fn worker(
     start: Start,
     shared: &Arc<Shared>,
-    commands: Receiver<updates::Update<([f32; 10], Change)>>,
+    commands: Receiver<updates::Update<(PlaybackMix, Change)>>,
     ready: SyncSender<Result<()>>,
 ) {
     let Start {
@@ -486,6 +489,7 @@ fn worker(
         };
         status.started_without_direct_policy = started_without_direct_policy;
         status.gains = config.gains;
+        status.levels = config.levels;
         status.layout = config.layout;
     }
     if ready.send(Ok(())).is_err() {
@@ -609,6 +613,7 @@ impl PlaybackJob {
                 "Playback requires a valid saved owner revision".into(),
             ));
         }
+        config.mix().validate()?;
         StereoEqStream::new(config.gains)?;
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),
@@ -621,7 +626,7 @@ impl PlaybackJob {
         });
         let (updates, commands) = mpsc::sync_channel(1);
         let (ready, receive) = mpsc::sync_channel(0);
-        let baseline_gains = config.gains;
+        let baseline_mix = config.mix();
         let status = shared.clone();
         let worker = std::thread::Builder::new()
             .name("logilux-playback".into())
@@ -630,7 +635,7 @@ impl PlaybackJob {
             shared,
             updates,
             worker: Some(worker),
-            baseline_gains,
+            baseline_mix,
             follow: Default::default(),
         };
         await_start(job, receive, deadline, pending)
@@ -684,8 +689,10 @@ impl PlaybackJob {
     pub fn status(&self) -> PlaybackStatus {
         self.shared.status()
     }
-    pub fn update(&mut self, gains: [f32; 10], revision: u64) -> Result<()> {
-        StereoEqStream::new(gains)?;
+    pub fn update(&mut self, mix: impl Into<PlaybackMix>, revision: u64) -> Result<()> {
+        let mix = mix.into();
+        mix.validate()?;
+        StereoEqStream::new(mix.gains)?;
         let status = self.status();
         if self.follow.enabled() || status.followed_profile.is_some() {
             return Err(Error::Unavailable(
@@ -702,12 +709,12 @@ impl PlaybackJob {
                 "Playback requires a newer saved revision of its running owner".into(),
             ));
         }
-        let (command, waiter) = updates::pair((gains, Change::Manual(revision)));
+        let (command, waiter) = updates::pair((mix, Change::Manual(revision)));
         self.updates.try_send(command).map_err(|_| {
             Error::Unavailable("Playback update is already pending or its worker ended".into())
         })?;
         waiter.wait(Duration::from_secs(1))?;
-        self.baseline_gains = gains;
+        self.baseline_mix = mix;
         Ok(())
     }
 
@@ -717,9 +724,9 @@ impl PlaybackJob {
             && status.followed_profile.as_ref() != desired.as_ref().map(|profile| &profile.owner);
         self.follow
             .reconcile(desired, now, needs_update, |profile| {
-                let gains = profile.map_or(self.baseline_gains, |profile| profile.gains);
+                let mix = profile.map_or(self.baseline_mix, |profile| profile.mix);
                 let change = Change::Follow(profile.map(|profile| profile.owner.clone()));
-                let (command, pending) = updates::pair((gains, change));
+                let (command, pending) = updates::pair((mix, change));
                 self.updates.try_send(command).map_err(|_| {
                     Error::Unavailable("Playback worker cannot accept a linked EQ update".into())
                 })?;
@@ -782,7 +789,7 @@ mod tests {
             shared,
             updates,
             worker: None,
-            baseline_gains: [0.; 10],
+            baseline_mix: PlaybackMix::default(),
             follow: Default::default(),
         };
         let desired = |gain| FollowProfile {
@@ -790,7 +797,10 @@ mod tests {
                 profile_id: uuid::Uuid::new_v4(),
                 ..current.clone()
             },
-            gains: [gain; 10],
+            mix: PlaybackMix {
+                gains: [gain; 10],
+                levels: SurroundLevels([gain as u8; 8]),
+            },
         };
         let first = desired(3.);
         let second = desired(6.);
@@ -806,7 +816,8 @@ mod tests {
         job.follow_profile(Some(second), now + Duration::from_millis(750));
         let next = commands.try_recv().unwrap();
         assert!(next.active());
-        assert_eq!(next.payload.0, [6.; 10]);
+        assert_eq!(next.payload.0.gains, [6.; 10]);
+        assert_eq!(next.payload.0.levels, SurroundLevels([6; 8]));
     }
 
     #[test]
@@ -838,7 +849,7 @@ mod tests {
             shared,
             updates,
             worker: Some(worker),
-            baseline_gains: [0.; 10],
+            baseline_mix: PlaybackMix::default(),
             follow: Default::default(),
         };
         assert!(

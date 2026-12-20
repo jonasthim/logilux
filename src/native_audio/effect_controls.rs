@@ -9,7 +9,8 @@ use logilux::{
         pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
     },
     error::{Error, Result},
-    model::PlaybackLayout,
+    model::{PlaybackLayout, SurroundLevels},
+    playback::PlaybackMix,
     voice::direct_journal,
 };
 use pipewire_sys as pw;
@@ -67,6 +68,7 @@ pub(super) struct SurroundSpec {
     graph: Uuid,
     gains: [f32; 10],
     layout: PlaybackLayout,
+    levels: SurroundLevels,
     request: Option<Uuid>,
 }
 
@@ -75,22 +77,22 @@ struct SurroundReceipt {
     curve: Uuid,
 }
 
-fn curve_property(revision: Uuid, gains: &[f32]) -> String {
-    serde_json::json!({ "revision": revision.simple().to_string(), "gains": gains }).to_string()
+fn curve_property(revision: Uuid, gains: &[f32], levels: SurroundLevels) -> String {
+    serde_json::json!({ "revision": revision.simple().to_string(), "gains": gains, "levels": levels }).to_string()
 }
 
 struct SurroundInput {
     reader: File,
-    bytes: [u8; 40],
+    bytes: [u8; PlaybackMix::FRAME_BYTES],
     buffered: usize,
-    confirmed: [f32; 10],
+    confirmed: PlaybackMix,
 }
 
 impl SurroundInput {
-    fn new(confirmed: [f32; 10]) -> Result<Self> {
+    fn new(confirmed: PlaybackMix) -> Result<Self> {
         Ok(Self {
             reader: File::from(io::stdin().as_fd().try_clone_to_owned()?),
-            bytes: [0; 40],
+            bytes: [0; PlaybackMix::FRAME_BYTES],
             buffered: 0,
             confirmed,
         })
@@ -110,15 +112,13 @@ impl SurroundInput {
         self.buffered += count;
         if self.buffered == self.bytes.len() {
             self.buffered = 0;
-            let (words, _) = self.bytes.as_chunks();
-            let gains = std::array::from_fn(|band| f32::from_le_bytes(words[band]));
-            let status = if !gains.iter().all(|gain| (-12.0..=12.0).contains(gain)) {
-                "Curve rejected\n"
-            } else if session.update_surround_curve(&gains, &self.confirmed)? {
-                self.confirmed = gains;
-                logilux::playback::SURROUND_CURVE_VERIFIED
-            } else {
-                logilux::playback::SURROUND_CURVE_DEFERRED
+            let status = match PlaybackMix::decode(self.bytes) {
+                Err(_) => "Curve rejected\n",
+                Ok(mix) if session.update_surround_curve(mix, self.confirmed)? => {
+                    self.confirmed = mix;
+                    logilux::playback::SURROUND_CURVE_VERIFIED
+                }
+                Ok(_) => logilux::playback::SURROUND_CURVE_DEFERRED,
             };
             io::stdout().write_all(status.as_bytes())?;
             io::stdout().flush()?;
@@ -135,6 +135,7 @@ enum Kind {
         layout: &'static str,
         request: Uuid,
         challenge: Option<Uuid>,
+        levels: SurroundLevels,
     },
 }
 
@@ -167,7 +168,7 @@ impl Kind {
                 "logilux-in-place-stereo-mic-v1"
             }
             Self::Microphone(_) => "logilux-in-place-mic-v1",
-            Self::Surround { .. } => "logilux-in-place-surround-v1",
+            Self::Surround { .. } => "logilux-in-place-surround-v2",
         }
     }
 }
@@ -293,6 +294,11 @@ impl Effect {
     }
 
     fn surround(spec: SurroundSpec, challenge: Option<Uuid>) -> Result<Self> {
+        PlaybackMix {
+            gains: spec.gains,
+            levels: spec.levels,
+        }
+        .validate()?;
         let request = spec.request.unwrap_or_else(Uuid::new_v4);
         if request.is_nil() {
             return Err(Error::Protocol("Invalid direct surround request ID".into()));
@@ -314,6 +320,7 @@ impl Effect {
             layout,
             request,
             challenge,
+            levels: spec.levels,
         };
         Ok(effect)
     }
@@ -419,6 +426,7 @@ fn connect_effect(
                 layout,
                 request,
                 challenge: Some(challenge),
+                levels,
             },
             _,
         ) => Some(Properties::new(&[
@@ -434,7 +442,7 @@ fn connect_effect(
             ("logilux.surround.challenge", challenge.simple().to_string()),
             (
                 "logilux.surround.curve",
-                curve_property(challenge, &effect.expected),
+                curve_property(challenge, &effect.expected, levels),
             ),
         ])?),
         (
@@ -580,7 +588,10 @@ pub(super) fn verify_microphone_detached(spec: MicrophoneSpec) -> Result<()> {
 }
 
 pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
-    let confirmed = spec.gains;
+    let confirmed = PlaybackMix {
+        gains: spec.gains,
+        levels: spec.levels,
+    };
     let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;
     session.bind_target()?;
@@ -1823,13 +1834,13 @@ impl Session {
         }
     }
 
-    fn update_surround_curve(&mut self, gains: &[f32; 10], previous: &[f32; 10]) -> Result<bool> {
+    fn update_surround_curve(&mut self, mix: PlaybackMix, previous: PlaybackMix) -> Result<bool> {
         // The helper owns both requests. Keep time for restoring the curve
         // and for returning the reply before the service's update expires.
         let deadline =
             Instant::now() + logilux::playback::PLAYBACK_UPDATE_BUDGET - Duration::from_millis(50);
         let draft_deadline = deadline - Duration::from_millis(150);
-        if self.request_surround_curve(gains, draft_deadline)? {
+        if self.request_surround_curve(mix, draft_deadline)? {
             return Ok(true);
         }
         // The stream moved during the update. Restore the last verified
@@ -1843,10 +1854,12 @@ impl Session {
         Ok(false)
     }
 
-    fn request_surround_curve(&mut self, gains: &[f32; 10], deadline: Instant) -> Result<bool> {
+    fn request_surround_curve(&mut self, mix: PlaybackMix, deadline: Instant) -> Result<bool> {
         let revision = Uuid::new_v4();
-        let properties =
-            Properties::new(&[("logilux.surround.curve", curve_property(revision, gains))])?;
+        let properties = Properties::new(&[(
+            "logilux.surround.curve",
+            curve_property(revision, &mix.gains, mix.levels),
+        )])?;
         unsafe { properties.update_core(self.core)? };
         while Instant::now() < deadline {
             self.watch_receipt()?;

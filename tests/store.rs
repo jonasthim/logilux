@@ -112,6 +112,44 @@ fn saved_lighting_zones_roundtrip_and_reject_invalid_settings() {
 }
 
 #[test]
+fn surround_levels_roundtrip_validate_and_default_for_previous_profiles() {
+    use logilux::model::{PlaybackLayout, SurroundLevels};
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Surround").unwrap();
+    profile.schema_version = PROFILE_SCHEMA - 1;
+    profile
+        .devices
+        .insert("headset".into(), DeviceSettings::default());
+    let json = serde_json::to_value(&profile).unwrap();
+    assert!(json["devices"]["headset"].get("surround_levels").is_none());
+    let mut saved = store
+        .import_profile(&serde_json::to_vec(&json).unwrap())
+        .unwrap();
+    assert_eq!(
+        saved.devices["headset"].surround_levels,
+        SurroundLevels::default()
+    );
+    let settings = saved.devices.get_mut("headset").unwrap();
+    settings.playback_layout = PlaybackLayout::Surround51;
+    let levels = SurroundLevels([0, 3, 10, 11, 6, 8, 2, 9]);
+    settings.surround_levels = levels;
+    let saved = store.save_profile(&saved, saved.revision).unwrap();
+    let exported = store.export_profile(saved.id).unwrap();
+    let mut imported = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let restored = imported.import_profile(&exported).unwrap();
+    assert_eq!(restored.devices["headset"].surround_levels, levels);
+    let mut invalid = saved.clone();
+    invalid
+        .devices
+        .get_mut("headset")
+        .unwrap()
+        .surround_levels
+        .0[0] = 12;
+    assert!(store.save_profile(&invalid, saved.revision).is_err());
+    assert_eq!(store.profile(saved.id).unwrap(), saved);
+}
+
+#[test]
 fn deleting_selected_profile_clears_selection() {
     let mut s = Store::open(std::path::Path::new(":memory:")).unwrap();
     let p = s

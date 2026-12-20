@@ -10,7 +10,7 @@ use logilux::{
             supports_direct_microphone_rate, voice_config,
         },
     },
-    model::PlaybackLayout,
+    model::{PlaybackLayout, SurroundLevels},
     playback::SurroundStream,
 };
 use std::{mem::size_of, ptr, slice};
@@ -31,8 +31,8 @@ const STEREO_VOICE_PORTS: usize =
 const EQ_PORTS: usize = AUDIO_PORTS + EQ_C_NAMES.len();
 const SURROUND_51_CHANNELS: usize = 6;
 const SURROUND_71_CHANNELS: usize = 8;
-const SURROUND_51_PORTS: usize = SURROUND_51_CHANNELS + 2;
-const SURROUND_71_PORTS: usize = SURROUND_71_CHANNELS + 2;
+const SURROUND_51_PORTS: usize = 2 * SURROUND_51_CHANNELS + 2;
+const SURROUND_71_PORTS: usize = 2 * SURROUND_71_CHANNELS + 2;
 
 type Handle = *mut c_void;
 
@@ -96,20 +96,39 @@ const fn port_descriptors<const N: usize>() -> [c_int; N] {
 }
 const fn surround_names<const N: usize>() -> PortNames<N> {
     let channels = [c"FL", c"FR", c"FC", c"LFE", c"RL", c"RR", c"SL", c"SR"];
-    let mut names = [c"Right".as_ptr(); N];
-    names[N - 2] = c"Left".as_ptr();
+    let controls = [
+        c"FL level",
+        c"FR level",
+        c"FC level",
+        c"LFE level",
+        c"RL level",
+        c"RR level",
+        c"SL level",
+        c"SR level",
+    ];
+    let count = (N - 2) / 2;
+    let mut names = [ptr::null(); N];
+    names[count] = c"Left".as_ptr();
+    names[count + 1] = c"Right".as_ptr();
     let mut port = 0;
-    while port < N - 2 {
+    while port < count {
         names[port] = channels[port].as_ptr();
+        names[count + 2 + port] = controls[port].as_ptr();
         port += 1;
     }
     PortNames(names)
 }
 
 const fn surround_descriptors<const N: usize>() -> [c_int; N] {
-    let mut ports = [INPUT_AUDIO; N];
-    ports[N - 2] = OUTPUT_AUDIO;
-    ports[N - 1] = OUTPUT_AUDIO;
+    let count = (N - 2) / 2;
+    let mut ports = [INPUT_CONTROL; N];
+    let mut port = 0;
+    while port < count {
+        ports[port] = INPUT_AUDIO;
+        port += 1;
+    }
+    ports[count] = OUTPUT_AUDIO;
+    ports[count + 1] = OUTPUT_AUDIO;
     ports
 }
 
@@ -217,14 +236,14 @@ static EQ: Descriptor = descriptor(
 );
 static SURROUND_51: Descriptor = descriptor(
     SURROUND_51_ID,
-    c"logilux_surround_51".as_ptr(),
+    c"logilux_surround_51_mixer".as_ptr(),
     c"Logilux 5.1 binaural render".as_ptr(),
     &SURROUND_51_NAMES,
     &SURROUND_51_DESCRIPTORS,
 );
 static SURROUND_71: Descriptor = descriptor(
     SURROUND_71_ID,
-    c"logilux_surround_71".as_ptr(),
+    c"logilux_surround_71_mixer".as_ptr(),
     c"Logilux 7.1 binaural render".as_ptr(),
     &SURROUND_71_NAMES,
     &SURROUND_71_DESCRIPTORS,
@@ -382,6 +401,16 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
         };
         let (input, rest) = instance.ports.split_at(*channels);
         let output = &rest[..2];
+        let mut levels = SurroundLevels::default();
+        for (port, level) in rest[2..2 + *channels].iter().zip(&mut levels.0) {
+            if let Some(value) = unsafe { port.as_ref() }
+                && (0. ..=11.).contains(value)
+                && value.fract() == 0.
+            {
+                *level = *value as u8;
+            }
+        }
+        let _ = renderer.set_levels(levels);
         for frame in 0..count {
             // Read all ports for this frame before writing any potentially aliased output.
             let mut frame_samples = [0.; 8];
@@ -919,7 +948,7 @@ mod tests {
                 SURROUND_71_CHANNELS,
             ),
         ] {
-            assert_eq!(descriptor.port_count as usize, channels + 2);
+            assert_eq!(descriptor.port_count as usize, 2 * channels + 2);
             assert!(unsafe { (descriptor.instantiate)(descriptor, 32000) }.is_null());
             for rate in [44_100, 48_000, 88_200, 96_000, 176_400, 192_000] {
                 let mut planar: Vec<_> = (0..channels)
@@ -938,17 +967,39 @@ mod tests {
                     .flatten()
                     .collect();
                 let mut reference = SurroundStream::at_rate(layout, rate).unwrap();
-                let expected: Vec<_> = input
-                    .chunks(251 * channels * 4)
-                    .flat_map(|block| reference.process_pcm(block).unwrap())
-                    .collect();
+                let blocks = [(0, 251), (251, 257), (508, 129)];
+                let changed = SurroundLevels([3, 7, 0, 11, 5, 2, 9, 1]);
+                let mut expected = Vec::new();
+                for (offset, frames) in blocks {
+                    if offset == 251 {
+                        reference.set_levels(changed).unwrap();
+                    }
+                    for block in input[offset * channels * 4..(offset + frames) * channels * 4]
+                        .chunks(251 * channels * 4)
+                    {
+                        expected.extend(reference.process_pcm(block).unwrap());
+                    }
+                }
                 // The test host reuses Front Left/Right for output and connects each
                 // plane for the duration of a complete run callback.
                 unsafe {
                     let handle = (descriptor.instantiate)(descriptor, rate as c_ulong);
                     assert!(!handle.is_null());
                     descriptor.activate.unwrap()(handle);
-                    for (offset, frames) in [(0, 251), (251, 257), (508, 129)] {
+                    let mut controls = [10.; 8];
+                    for (offset, frames) in blocks {
+                        if offset == 251 {
+                            for (level, new) in controls.iter_mut().zip(changed.0) {
+                                *level = f32::from(new);
+                            }
+                        }
+                        for (port, level) in controls[..channels].iter_mut().enumerate() {
+                            (descriptor.connect_port)(
+                                handle,
+                                (channels + 2 + port) as c_ulong,
+                                level,
+                            );
+                        }
                         for (port, plane) in planar.iter_mut().enumerate() {
                             (descriptor.connect_port)(
                                 handle,
