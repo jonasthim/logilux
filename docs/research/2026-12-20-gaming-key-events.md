@@ -68,3 +68,5 @@ and newer gaming-key transports remain open. See [mouse-button callbacks](2026-1
 ![Synthetic gaming-key script selection](../images/profile-scripting/active-gaming-keys.png)
 
 Receiver identity verification has a bounded deferral when another process holds the command lock. A displaced original keyboard retains its recovery record until the verified unit returns. The fixture checks recovery after switching away from the scripted profile.
+
+The extended kernel fixture holds a callback in flight while later button events queue, verifies their order after completion, fills the 64-event queue and checks that the next edge stops the helper and retires its held input.

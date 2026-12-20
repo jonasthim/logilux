@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import select
 import subprocess
+import time
 
 from macro_uinput_guest import APP, AS_USER, BUILD, PROTOCOL, STATE, USER, prepare_uinput, request, until, read_events, pair
 from profile_lua_input_guest import device, profile, save
@@ -135,6 +136,11 @@ function OnEvent(event, arg, family)
         if event == 'G_PRESSED' and arg == 1 then PressKey('lctrl') end
         if event == 'G_RELEASED' and arg == 1 then ReleaseKey('lctrl') end
         if event == 'G_PRESSED' and arg == 2 then while true do end end
+        if event == 'G_PRESSED' and arg == 3 then
+            OutputLogMessage('delayed begin\\n')
+            Sleep(700)
+            OutputLogMessage('delayed end\\n')
+        end
     end
 end
 '''
@@ -223,12 +229,54 @@ end
             assert 'Ok' in request('SelectProfile', {'id': scripted['id']})
             until(lambda: script_status().get('gaming_keys_active'), 'G-key reactivation after timeout', timeout=8)
             assert routing(emulator) == (1, 6, 5)
+
+            # A second callback must wait for the first EventFinished reply.
+            assert command(emulator, 'g 4') == 'ok'
+            delayed = 'PROFILE_ACTIVATED\nG_PRESSED 3 kb\ndelayed begin\n'
+            until(lambda: script_status().get('log') == delayed, 'first callback in flight')
+            assert command(emulator, 'm 2') == 'ok'
+            assert command(emulator, 'm 0') == 'ok'
+            assert command(emulator, 'g 0') == 'ok'
+            assert script_status().get('log') == delayed
+            delayed += 'delayed end\nM_PRESSED 2 kb\nM_RELEASED 2 kb\nG_RELEASED 3 kb\n'
+            until(lambda: script_status().get('log') == delayed, 'queued callbacks completed in order')
+
+            # Keep one callback in flight and hold a real virtual key. Exactly
+            # 64 subsequent edges fit; the 65th must stop the helper and release
+            # its input rather than silently dropping a release.
+            assert command(emulator, 'g 1') == 'ok'
+            keyboard = until(lambda: device('Logilux script keyboard'), 'keyboard before callback overflow')
+            keyboard_fd = os.open(keyboard, os.O_RDONLY | os.O_NONBLOCK)
+            assert read_events(keyboard_fd, 2) == pair(29, True)
+            assert command(emulator, 'g 3') == 'ok'
+            in_flight = delayed + 'G_PRESSED 1 kb\nG_PRESSED 2 kb\n'
+            until(lambda: script_status().get('log') == in_flight, 'overflow callback in flight')
+            for i in range(64):
+                assert command(emulator, f'm {1 if i % 2 == 0 else 0}') == 'ok'
+                time.sleep(0.025)
+            time.sleep(0.05)
+            assert script_status().get('phase') == 'active'
+            assert script_status().get('log') == in_flight
+            assert command(emulator, 'm 1') == 'ok'
+            until(lambda: script_status().get('phase') == 'failed', '65th queued event stopped helper', timeout=4)
+            assert 'queue is full' in script_status()['error'], script_status()
+            assert 'M_PRESSED 1 kb' not in script_status()['log']
+            until(lambda: routing(emulator) == (0, 6, 6), 'routing restored after event overflow')
+            until(lambda: not keyboard.exists(), 'held input retired after event overflow')
+            os.close(keyboard_fd)
+            keyboard_fd = None
+            assert 'Ok' in request('SelectProfile', {'id': plain['id']})
+            assert 'Ok' in request('SelectProfile', {'id': scripted['id']})
+            until(lambda: script_status().get('gaming_keys_active'), 'G-key reactivation after overflow', timeout=8)
+            assert routing(emulator) == (1, 7, 6)
+            assert script_status()['log'] == 'PROFILE_ACTIVATED\n'
             assert 'Ok' in request('Shutdown')
             assert daemon.wait(timeout=5) == 0
-            assert routing(emulator) == (0, 6, 6)
+            assert routing(emulator) == (0, 7, 7)
             print(json.dumps(dict(build=BUILD, protocol=PROTOCOL, kernel=os.uname().release,
                                   callback_edges=4, repeated_state_suppressed=True, recovered_crash=True,
-                                  lost_reply_restored=True, callback_timeout_restored=True, routing_restored_on_shutdown=True)))
+                                  lost_reply_restored=True, callback_timeout_restored=True, routing_restored_on_shutdown=True,
+                                 single_flight_callbacks=True, queued_edges_before_overflow=64, overflow_released_input=True)))
         finally:
             if keyboard_fd is not None:
                 os.close(keyboard_fd)
