@@ -354,7 +354,13 @@ impl App {
         );
     }
     fn firmware_versions(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        if !crate::devices::firmware::supported(device) {
+        let driver_versions = self
+            .editor
+            .snapshot
+            .wheels
+            .get(&device.id)
+            .is_some_and(|wheel| wheel.firmware_access.is_some());
+        if !crate::devices::firmware::supported(device) && !driver_versions {
             return;
         }
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
@@ -3557,6 +3563,7 @@ mod tests {
             lighting_slot: None,
             pedal_curve_access: [None; 3],
             accessory_access: None,
+            firmware_access: None,
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),

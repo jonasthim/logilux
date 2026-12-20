@@ -5,8 +5,10 @@ pub use accessory::{
     AccessoryChange, AccessoryControl, AccessoryMode, AccessoryState, HandbrakeCurve, ModeReading,
 };
 pub mod axes;
+mod firmware;
 mod lighting;
 mod pedal_curve;
+pub(crate) use firmware::{firmware_candidate, firmware_versions};
 pub use lighting::{LightingSlot, LightingSlotChange, SlotEdit, SlotName, SlotPattern};
 pub use pedal_curve::{
     Deadzone, PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit, Sensitivity,
@@ -54,6 +56,8 @@ pub struct Settings {
     pub pedal_curve_access: [Option<[u64; 6]>; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accessory_access: Option<[u64; 6]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware_access: Option<[u64; 6]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -728,6 +732,7 @@ pub(crate) fn readbacks(
         .filter_map(|device| {
             let mut readings = observations(sysfs, device, connections);
             let (_, mut settings) = readings.next()?;
+            let mut firmware_candidates = usize::from(settings.firmware_access.is_some());
             for (_, other) in readings {
                 if other.range_degrees != settings.range_degrees
                     || other.pedal_mode != settings.pedal_mode
@@ -742,6 +747,10 @@ pub(crate) fn readbacks(
                 settings.lighting_slot = None;
                 settings.pedal_curve_access = [None; 3];
                 settings.accessory_access = None;
+                if let Some(access) = other.firmware_access {
+                    firmware_candidates += 1;
+                    settings.firmware_access = (firmware_candidates == 1).then_some(access);
+                }
                 settings.lighting_effect = settings
                     .lighting_effect
                     .zip(other.lighting_effect)
@@ -1216,6 +1225,7 @@ impl<'a> BoundWheel<'a> {
             lighting_slot,
             pedal_curve_access: self.pedal_curve_access(profile),
             accessory_access: self.accessory_access(),
+            firmware_access: self.firmware_access(),
         })
     }
 }

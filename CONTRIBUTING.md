@@ -1306,6 +1306,8 @@ cargo test --locked --lib devices::firmware
 cargo build --locked --bin logilux
 LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
 LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+QA_MODE=wheel_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/wheel-firmware-x11" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
+QA_MODE=wheel_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-firmware-wayland" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
 ```
 
 The desktop scenario uses a synthetic receiver, an offline headset and a

@@ -15,6 +15,8 @@ pub enum Component {
     Device,
     Receiver,
     Headset,
+    WheelBase,
+    WheelMotor,
 }
 
 impl Component {
@@ -23,6 +25,8 @@ impl Component {
             Self::Device => "Device",
             Self::Receiver => "USB receiver",
             Self::Headset => "Headset",
+            Self::WheelBase => "Wheel base",
+            Self::WheelMotor => "Motor unit",
         }
     }
 }
@@ -104,6 +108,14 @@ pub(crate) fn read(
     connections: &Connections,
     device: &Device,
 ) -> Result<Vec<Versions>> {
+    if let Some(versions) = super::wheel::firmware_versions(sysfs, device, connections)? {
+        return Ok(versions);
+    }
+    if !supported(device) {
+        return Err(Error::Unavailable(
+            "Installed firmware versions are unavailable for this connection.".into(),
+        ));
+    }
     let deadline = Instant::now() + Duration::from_secs(3);
     if device.usb_id == "046d:0af7" {
         Centurion::with_current(sysfs, connections, device, deadline, |client| {

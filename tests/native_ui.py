@@ -118,12 +118,12 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory','wheel_firmware'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
- if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory'):
+ if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory','wheel_firmware'):
   g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
- if os.environ.get('QA_MODE') in ('wheel_filter','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory'):
+ if os.environ.get('QA_MODE') in ('wheel_filter','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory','wheel_firmware'):
   g920=dict(device('046d:c272','STEERING_WHEEL','PRO Racing Wheel'),id='qa-g920',model_id='pro_racing_wheel',capabilities=[])
  if os.environ.get('QA_MODE')=='wheel_brake_force':
   g920=dict(device('046d:c272','STEERING_WHEEL','RS50 compatibility'),id='qa-g920',model_id='rs50_base_drive',capabilities=[])
@@ -158,6 +158,9 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   pedal_curves={'throttle':{'connection':curve_access[0],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':[1,2,3,4,5,74]},'deadzone':{'lower':0,'upper':0,'connection':[1,2,3,4,5,75]}},'brake':{'connection':curve_access[1],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':None},'deadzone':{'lower':0,'upper':0,'connection':[1,2,3,4,5,76]}},'clutch':None}
   pedal_curve_edits=[]
   pedal_curve_busy=['brake']
+ if os.environ.get('QA_MODE')=='wheel_firmware':
+  snapshot['wheels'][g29['id']].update(pedal_mode=None,firmware_access=[1,2,3,4,5,91])
+  snapshot['wheels'][g920['id']].update(pedal_mode=None,firmware_access=[1,2,3,4,6,91])
  if os.environ.get('QA_MODE')=='wheel_accessory':
   accessory_access=[1,2,3,4,5,81]
   snapshot['wheels'][g29['id']].update(pedal_mode=None,accessory_access=accessory_access)
@@ -406,6 +409,11 @@ def serve():
       assert camera['usb_id']=='046d:0893'
       result={'FirmwareVersions':{'device_id':camera['id'],'versions':[
        {'component':'Device','entities':[{'kind':0,'name':'','version':'2.7.605'}],'issue':None}]}}
+     elif os.environ.get('QA_MODE')=='wheel_firmware':
+      assert target['device_id'] in (g29['id'],g920['id'])
+      base='U1 65.03.B0038' if target['device_id']==g29['id'] else 'U2 10.02.B0009'
+      motor=({'component':'WheelMotor','entities':[{'kind':0,'name':'','version':'SC 02.01.B0042'}],'issue':None} if target['device_id']==g29['id'] else {'component':'WheelMotor','entities':[],'issue':'The driver did not report this version.'})
+      result={'FirmwareVersions':{'device_id':target['device_id'],'versions':[{'component':'WheelBase','entities':[{'kind':0,'name':'','version':base}],'issue':None},motor]}}
      elif os.environ.get('QA_MODE')=='onboard_profiles':
       assert target['device_id']==mouse['id']
       result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}

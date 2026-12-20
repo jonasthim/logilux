@@ -521,3 +521,11 @@ accessory polls on leaving the device. After review, the value editor is disable
 
 ![Synthetic sequential shifter settings](../images/wheel-accessory/wheel-accessory-shifter.png)
 ![Synthetic analog handbrake settings](../images/wheel-accessory/wheel-accessory-handbrake.png)
+
+## Direct-drive wheel firmware versions
+
+The [driver’s identity ABI](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_firmware) exposes installed main and motor firmware versions on the read-only `wheel_firmware` attribute. The [pinned implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c#L14150-L14193) reads DeviceInfo at driver initialization and uses a question mark for a missing component. The service uses this path on an identified, currently bound direct-drive driver, checks the selected wheel and exact attribute identity before and after the read, and rejects multiple candidates and malformed reports. The ordinary HID++ firmware request remains available when the attribute is absent. The desktop and the existing `logilux firmware DEVICE_ID` command share the read-only result. The inventory discovers the readable attribute without querying firmware; a partial result leaves the other component visible. Refresh after reconnecting the wheel to update the driver's cache. Physical RS50 or G PRO firmware readback and firmware installation remain open.
+
+The parser tests preserve exact versions, individual unavailable components and reject oversized or malformed data. The service test reads two different synthetic physical wheel connections without raw HID access, then verifies ambiguity when a second interface reports an identity. The full workspace passed 1,245 tests (71 ignored), formatting and Clippy. Two native fixtures completed 28 commands and 12 requests without errors, physical writes or retained fixture state.
+
+![Synthetic wheel firmware versions](../images/wheel-firmware/wheel-firmware.png)
