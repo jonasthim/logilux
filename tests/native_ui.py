@@ -983,6 +983,7 @@ try:
    script=profile.get('script')
    if command.get('removed'):assert script is None,script
    else:assert script and script['enabled']==command['enabled'] and 'PROFILE_ACTIVATED' in script['source'],script
+   if 'source' in command:assert script['source']==command['source'],script
    continue
   if action=='assert_profile_activation':
    profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])

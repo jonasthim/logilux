@@ -159,7 +159,7 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
         })
         .unwrap();
     first.script.as_mut().unwrap().enabled = true;
-    save(&client, first);
+    first = save(&client, first);
     let result = wait_for(&client, |s| {
         s.script_status
             .as_ref()
@@ -167,6 +167,32 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
     });
     assert!(result.macro_status.unwrap().contains("starting / running"));
     client.request(Request::CancelMacro).unwrap();
+
+    // A non-returning deactivation callback is stopped and reported, without
+    // preventing the next profile or service shutdown.
+    first.script.as_mut().unwrap().source = "function OnEvent(event) if event == 'PROFILE_ACTIVATED' then OutputLogMessage('timeout fixture') else while true do end end end".into();
+    save(&client, first);
+    wait_for(&client, |s| {
+        s.script_status
+            .as_ref()
+            .is_some_and(|x| x.phase == ScriptPhase::Active && x.log == "timeout fixture")
+    });
+    client
+        .request(Request::SelectProfile { id: second.id })
+        .unwrap();
+    let failed = wait_for(&client, |s| {
+        s.script_status
+            .as_ref()
+            .is_some_and(|x| x.phase == ScriptPhase::Failed)
+    });
+    assert!(
+        failed
+            .script_status
+            .unwrap()
+            .error
+            .unwrap()
+            .contains("time limit")
+    );
     client.request(Request::Shutdown).unwrap();
     assert!(daemon.0.wait().unwrap().success());
 }

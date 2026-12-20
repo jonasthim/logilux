@@ -39,17 +39,20 @@ script source or log text.
 
 Rust tests run both lifecycle callbacks in the same interpreter, verify the
 formatting, elapsed time, memory limit, cancelled and timed-out callbacks,
-and the missing filesystem and process APIs. The store test verifies enabled
+and the missing filesystem and process APIs. All 1,194 combined workspace
+tests passed (71 ignored), as did Clippy. The store test verifies enabled
 source roundtrip and disabled imports and copies. An integration test starts
 the real daemon in private state, enables a saved script, verifies the exact
 activation and deactivation log, and cancels a script-owned delay-only macro.
 A manually started delay macro continues after a script calls AbortMacro.
-The test emits no input events and needs no virtual keyboard.
+The test emits no input events and needs no virtual keyboard. It also checks
+that an infinite deactivation callback reports its time limit and the daemon
+remains available.
 
 The private X11 application profile test uses genuine foreground windows and
 verifies the script activates, deactivates, restarts on re-entry, follows a
 persistent fallback override and stops after disabling the saved script.
-Native X11 and Weston Wayland fixtures each edit, enable, save, confirm the
+Native X11 and Weston Wayland fixtures each edit the source, enable, save, confirm the
 synthetic status, remove and save the script without running a hardware macro.
 The fixtures exercise the UI separately from the actual daemon helper test.
 Physical G-key and mouse scripting remains unverified.

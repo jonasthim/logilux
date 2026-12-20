@@ -142,6 +142,7 @@ impl LightingEffect {
 }
 
 impl LightingZone {
+    #[cfg(feature = "desktop")]
     pub(crate) fn supports_effect(&self, effect: LightingEffect) -> bool {
         self.resolve_effect(effect).is_some()
     }

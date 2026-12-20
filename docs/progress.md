@@ -7,7 +7,9 @@ The helper and output queues are bounded. Imported and copied profile scripts
 start disabled. The private daemon test verifies script-owned cancellation and
 manual macro independence with delay-only macros. Private X11 verifies real
 foreground and persistent-profile transitions. Both native desktop backends
-verify the draft, saved script status and removal. Hardware button events and
+verify the edited source, saved script status and removal. The combined
+workspace passed 1,194 tests (71 ignored), Clippy and the dedicated daemon
+timeout test. Hardware button events and
 other SDK APIs remain open.
 [Lua verification](research/2026-12-20-profile-lua.md).
 

@@ -256,7 +256,11 @@ fn send(output: ScriptOutput) -> mlua::Result<()> {
 pub fn run_helper() -> Result<()> {
     // The parent also arms its death signal before exec. Disable core dumps in
     // this interpreter and limit address space independently of Lua's allocator.
-    for (resource, maximum) in [(libc::RLIMIT_AS, 512 * 1024 * 1024), (libc::RLIMIT_CORE, 0)] {
+    for (resource, maximum) in [
+        (libc::RLIMIT_AS, 512 * 1024 * 1024),
+        (libc::RLIMIT_CORE, 0),
+        (libc::RLIMIT_CPU, 10),
+    ] {
         let limit = libc::rlimit {
             rlim_cur: maximum,
             rlim_max: maximum,
