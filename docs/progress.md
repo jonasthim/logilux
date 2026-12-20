@@ -11,6 +11,14 @@ with ALSA; no writes or capture were requested. Physical acceptance of other
 models remains open.
 [USB mixer verification](research/2026-12-20-usb-microphone-levels.md).
 
+The hosted microphone settings workflow exceeded its 15-second held-response
+window while reading full screenshots. The duplicate-Stop check now reads
+the pending controls from small screenshot regions and checks the exact
+request count before releasing the held response. The original full-flow
+checks still verify the final stopped state.
+Both corrected flows passed using the exact hosted desktop executable, with
+75 requests on X11 and 82 on Wayland, one Stop each and zero fixture errors.
+
 ## Correct standalone audio navigation and Overview click targets
 
 The generated Yeti Overview showed headset controls and its corrected voice
