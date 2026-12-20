@@ -72,7 +72,6 @@ pub(super) struct SurroundSpec {
     layout: PlaybackLayout,
     levels: SurroundLevels,
     room: SurroundRoom,
-    stereo_presentation: StereoPresentation,
     request: Option<Uuid>,
 }
 
@@ -312,7 +311,7 @@ impl Effect {
             gains: spec.gains,
             levels: spec.levels,
             room: spec.room,
-            stereo_presentation: spec.stereo_presentation,
+            stereo_presentation: StereoPresentation::Off,
         }
         .validate()?;
         let request = spec.request.unwrap_or_else(Uuid::new_v4);
@@ -612,7 +611,7 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
         gains: spec.gains,
         levels: spec.levels,
         room: spec.room,
-        stereo_presentation: spec.stereo_presentation,
+        stereo_presentation: StereoPresentation::Off,
     };
     let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;

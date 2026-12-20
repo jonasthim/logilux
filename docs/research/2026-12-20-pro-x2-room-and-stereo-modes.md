@@ -151,4 +151,16 @@ fitted near/far gain ratios. These are aggregate measurements and independent
 approximations of the presentation controls. Full perceptual equivalence
 requires physical listening and additional reference measurements.
 
+The stereo renderer is shared between the two-channel LADSPA effect on the
+regular output and the fallback playback processor. The policy marker identifies
+the new stereo graph, and its presentation control is included in the live
+revision readback and in policy recovery. The multichannel helper keeps its
+existing control frame, which contains only the active surround controls.
+Private pipe-sink fixtures measure the rendered signal after the physical-output
+adapter simulated by PipeWire, including Front, Wide, Traditional and Off.
+The direct and fallback tests preserve the running output and target. Three
+further private regressions confirm the acknowledged stereo mode through a
+WirePlumber restart, live multichannel updates, and 5.1 policy recovery. All
+five sessions passed with zero hardware devices and unchanged defaults.
+
 ![Synthetic Stereo presentation selector](../images/stereo-presentation/stereo-presentation.png)

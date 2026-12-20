@@ -56,7 +56,8 @@ impl PlaybackMix {
         }
     }
 
-    pub const FRAME_BYTES: usize = 50;
+    // The multichannel helper receives the active surround controls only.
+    pub const FRAME_BYTES: usize = 49;
 
     pub fn encode(self) -> [u8; Self::FRAME_BYTES] {
         let mut frame = [0; Self::FRAME_BYTES];
@@ -70,7 +71,6 @@ impl PlaybackMix {
         }
         frame[40..48].copy_from_slice(&self.levels.0);
         frame[48] = self.room as u8;
-        frame[49] = self.stereo_presentation as u8;
         frame
     }
 
@@ -82,10 +82,7 @@ impl PlaybackMix {
             levels: crate::model::SurroundLevels(frame[40..48].try_into().unwrap()),
             room: crate::model::SurroundRoom::from_selector(frame[48])
                 .ok_or_else(|| crate::error::Error::Protocol("Invalid surround room".into()))?,
-            stereo_presentation: crate::model::StereoPresentation::from_selector(frame[49])
-                .ok_or_else(|| {
-                    crate::error::Error::Protocol("Invalid stereo presentation".into())
-                })?,
+            stereo_presentation: crate::model::StereoPresentation::Off,
         };
         mix.validate()?;
         Ok(mix)
@@ -126,4 +123,26 @@ pub const EQ_POLICY: &str = concat!("EQ_POLICY ", env!("CARGO_PKG_VERSION"), " 1
 /// Installed binaries and the portable AppDir keep the helper beside the app.
 pub fn audio_helper_path() -> crate::error::Result<std::path::PathBuf> {
     Ok(std::env::current_exe()?.with_file_name("logilux-audio"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{StereoPresentation, SurroundLevels, SurroundRoom};
+
+    #[test]
+    fn multichannel_helper_frame_contains_only_active_surround_controls() {
+        let mix = PlaybackMix {
+            gains: [3.; 10],
+            levels: SurroundLevels([1, 2, 3, 4, 5, 6, 7, 8]),
+            room: SurroundRoom::Sports,
+            stereo_presentation: StereoPresentation::Wide,
+        };
+        let surround_mix = PlaybackMix {
+            stereo_presentation: StereoPresentation::Off,
+            ..mix
+        };
+        assert_eq!(mix.encode(), surround_mix.encode());
+        assert_eq!(PlaybackMix::decode(mix.encode()).unwrap(), surround_mix);
+    }
 }
