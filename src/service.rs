@@ -1699,7 +1699,8 @@ impl Service {
                 return Outcome::ConnectionChanged;
             }
             return match (result, attempted) {
-                (Ok(true), _) => Outcome::Verified(LiveValue::Illumination(target)),
+                (Ok(true), Some(_)) => Outcome::Verified(LiveValue::Illumination(target)),
+                (Ok(true), None) => Outcome::Applied,
                 (Ok(false), _) => Outcome::Relinquished,
                 (Err(error), Some((before, requested, before_owned))) => Outcome::WriteUncertain {
                     before,
@@ -4151,19 +4152,81 @@ printf 'Detached\n'
             brightness_lm: 100,
             temperature_kelvin: 4600,
         };
-        for (lose, external, maximum, replacement, expected_apply, expected_restored) in [
-            (None, false, 250, false, true, true),
-            (None, true, 250, false, true, false),
-            (Some((9, false)), false, 250, false, false, true),
-            (Some((9, true)), false, 250, false, false, true),
-            (Some((4, false)), false, 250, false, false, false),
-            (Some((4, true)), false, 250, false, false, true),
-            (None, false, 80, false, false, false),
-            (None, false, 250, true, false, false),
+        for (
+            lose,
+            external,
+            maximum,
+            replacement,
+            already_target,
+            retry,
+            expected_apply,
+            expected_restored,
+        ) in [
+            (None, false, 250, false, false, false, true, true),
+            (None, true, 250, false, false, false, true, false),
+            (
+                Some((9, false)),
+                false,
+                250,
+                false,
+                false,
+                false,
+                false,
+                true,
+            ),
+            (
+                Some((9, true)),
+                false,
+                250,
+                false,
+                false,
+                false,
+                false,
+                true,
+            ),
+            (
+                Some((4, false)),
+                false,
+                250,
+                false,
+                false,
+                false,
+                false,
+                false,
+            ),
+            (
+                Some((4, true)),
+                false,
+                250,
+                false,
+                false,
+                false,
+                false,
+                true,
+            ),
+            (None, false, 80, false, false, false, false, false),
+            (None, false, 250, true, false, false, false, false),
+            (None, false, 250, false, true, false, false, false),
+            (Some((4, true)), true, 250, false, false, true, false, false),
+            (Some((4, true)), false, 250, false, false, true, false, true),
+            (
+                Some((4, false)),
+                false,
+                250,
+                false,
+                false,
+                true,
+                false,
+                false,
+            ),
         ] {
-            let initial = IlluminationSettings {
-                brightness_lm: 60,
-                ..baseline
+            let initial = if already_target {
+                target
+            } else {
+                IlluminationSettings {
+                    brightness_lm: 60,
+                    ..baseline
+                }
             };
             let state = Rc::new(RefCell::new(Light {
                 current: initial,
@@ -4213,6 +4276,7 @@ printf 'Detached\n'
                 Ok(!replacement || state.borrow().writes.is_empty())
             });
             assert_eq!(matches!(outcome, Outcome::Verified(_)), expected_apply);
+            assert_eq!(matches!(outcome, Outcome::Applied), already_target);
             assert_eq!(matches!(outcome, Outcome::ConnectionChanged), replacement);
             controller.record(action, outcome, now);
             if expected_apply {
@@ -4222,6 +4286,25 @@ printf 'Detached\n'
             if external {
                 state.borrow_mut().current.temperature_kelvin = 4000;
             }
+            let now = if retry {
+                let now = now + Duration::from_secs(3);
+                let writes = state.borrow().writes.clone();
+                let action = controller.next(now).unwrap();
+                let mut client = connect();
+                let outcome = Service::apply_profile_hidpp(&mut client, &action, |_| Ok(true));
+                if expected_restored {
+                    assert!(matches!(outcome, Outcome::Verified(_)));
+                    assert_eq!(state.borrow().current, target);
+                } else {
+                    assert!(matches!(outcome, Outcome::Relinquished));
+                    assert_eq!(state.borrow().writes, writes);
+                }
+                controller.record(action, outcome, now);
+                assert!(controller.next(now + Duration::from_secs(3)).is_none());
+                now
+            } else {
+                now
+            };
             let before_release = state.borrow().current;
             controller.release(now);
             if let Some(action) = controller.next(now) {
@@ -4241,7 +4324,7 @@ printf 'Detached\n'
             if expected_apply && !external {
                 assert_eq!(state.borrow().writes, [4, 9, 1, 1, 4, 9]);
             }
-            if maximum == 80 {
+            if maximum == 80 || already_target {
                 assert!(state.borrow().writes.is_empty());
             }
             if replacement {

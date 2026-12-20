@@ -5,8 +5,9 @@ temperature after focus settles and restore the validated desktop fallback.
 The shared HID++ setter preflights both saved settings and keeps the safe power
 ordering. The automatic controller checks the final state and connection,
 retains ownership of confirmed partial changes after lost acknowledgments,
-and leaves externally changed or replaced lights alone. Eight generated
-foreground cases passed, as did 1,189 workspace tests (71 ignored), Clippy
+and leaves externally changed or replaced lights alone. Review extended the
+fixture to twelve foreground cases covering matching preset state and guarded
+retry ownership; all passed, as did 1,189 workspace tests (71 ignored), Clippy
 and both native profile and manual light flows on X11 and Weston Wayland. Physical light testing remains open.
 [Litra verification](research/2026-12-20-litra-light.md#foreground-profile-switching).
 

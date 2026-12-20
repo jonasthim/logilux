@@ -82,12 +82,18 @@ only while the light still reports a state that the service may have set.
 An observed external change relinquishes the override. An interrupted write
 retains ownership of the exact last attempted state and any confirmed preceding
 partial change, so a failed multi-setting transaction can restore its fallback
-on the same unit. A replaced connection never receives that restoration.
+on the same unit. A delayed retry accepts only a state the interrupted operation
+could own. If a manual adjustment intervenes, the controller relinquishes the
+target until the active saved values change. An already matching light is
+validated without acquiring new restoration ownership. A replaced connection
+never receives restoration.
 
 The Rust foreground fixture uses the real controller and HID++ setter for
-eight scenarios, including power ordering in both directions, a changed light,
+twelve scenarios, including power ordering in both directions, a changed light,
 a reduced effective maximum, a replacement after the first setter, and lost
-acknowledgments before or after a first or later setter takes effect. All
+acknowledgments before or after a first or later setter takes effect. The four
+additional scenarios confirm already matching settings, successful owned retries,
+and suppression of retries after unowned or externally changed settings. All
 cases passed. The manual white and RGB light adapter cases passed in the full
 657-test library run. The native application-profile and Litra Lighting flows
 also passed on X11 and Weston Wayland with one saved profile per flow, and the
