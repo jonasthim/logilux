@@ -5,8 +5,8 @@ USB microphone, earbud and headset capture cards. It reads mono or stereo
 control IDs and values, supports independent gain and mute availability, and
 rechecks the connection, range and individual channel values for an edit.
 Protocol 36 carries the full observed mixer state. Twelve generated desktop
-flows passed on X11 and Wayland, including independent Yeti and G FITS
-fixtures and the existing receiver workflow. The physical PRO X 2 read agreed
+flows passed on X11 and Wayland, including same-average stereo equalization,
+independent Yeti and G FITS fixtures and the existing receiver workflow. The physical PRO X 2 read agreed
 with ALSA; no writes or capture were requested. Physical acceptance of other
 models remains open.
 [USB mixer verification](research/2026-12-20-usb-microphone-levels.md).

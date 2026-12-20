@@ -394,7 +394,7 @@ impl App {
                                 }
                                 if ui
                                     .add_enabled(
-                                        gain != current_gain,
+                                        levels.gain_needs_apply(gain),
                                         egui::Button::new("Apply input gain"),
                                     )
                                     .clicked()

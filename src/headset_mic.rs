@@ -25,6 +25,13 @@ pub struct State {
     pub partly_muted: bool,
 }
 
+impl State {
+    pub(crate) fn gain_needs_apply(self, percent: u8) -> bool {
+        self.gain_raw
+            .is_some_and(|reading| reading.differs_from(reading.raw_for_percent(percent)))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub enum Change {
     Gain(u8),
@@ -188,12 +195,11 @@ fn transaction(
             Change::Gain(percent) if percent <= 100 => {
                 let gain =
                     gain.ok_or_else(|| Error::Unavailable("Input gain is unavailable".into()))?;
-                let steps = (gain.max - gain.min) / gain.step;
-                let raw = gain.min + gain.step * ((steps * i32::from(percent) + 50) / 100);
-                if before
+                let reading = before
                     .gain_raw
-                    .is_some_and(|reading| reading.values().iter().any(|value| *value != raw))
-                {
+                    .ok_or_else(|| Error::Unavailable("Input gain is unavailable".into()))?;
+                let raw = reading.raw_for_percent(percent);
+                if before.gain_needs_apply(percent) {
                     gain.write(control, raw)?;
                 }
             }

@@ -284,7 +284,7 @@ The **Microphone** page shows hardware input gain and capture mute when a
 unique USB capture mixer exposes the corresponding controls. The PRO X 2 uses
 **Receiver microphone**; other supported devices use **USB microphone levels**.
 **Apply input gain** sends the selected level to all exposed mono or stereo
-channels. **Mute input** and **Unmute input** update capture switches. A mixed
+channels, including when unequal stereo levels already average to that value. **Mute input** and **Unmute input** update capture switches. A mixed
 stereo mute reads **Input partly muted**. An unavailable gain or mute control
 has its own status. A click can queue behind a background device read. A
 failure clears the displayed readback and offers a refresh. Reconnects and

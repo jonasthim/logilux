@@ -165,6 +165,15 @@ impl Reading {
         &self.raw[..usize::from(self.count).min(self.raw.len())]
     }
 
+    pub fn raw_for_percent(self, percent: u8) -> i32 {
+        let steps = (self.max - self.min) / self.step;
+        self.min + self.step * ((steps * i32::from(percent) + 50) / 100)
+    }
+
+    pub fn differs_from(self, value: i32) -> bool {
+        self.values().iter().any(|observed| *observed != value)
+    }
+
     pub fn percent(self) -> u8 {
         let span = self.max - self.min;
         let count = i32::from(self.count);
@@ -177,9 +186,9 @@ impl Reading {
 pub(super) struct Element {
     id: ElementId,
     count: u8,
-    pub min: i32,
-    pub max: i32,
-    pub step: i32,
+    min: i32,
+    max: i32,
+    step: i32,
 }
 
 impl Element {
@@ -507,6 +516,23 @@ mod tests {
             transaction(&mixer, identity, Some((gain, Change::Mute(true))), || true).unwrap();
         assert_eq!((muted.muted, muted.partly_muted), (Some(true), false));
         assert_eq!(*mixer.writes.borrow(), [(6, [37, 37]), (5, [0, 0])]);
+    }
+
+    #[test]
+    fn equal_average_gain_can_equalize_stereo_channels() {
+        use crate::headset_mic::{Change, transaction};
+        let mixer = Mixer::default();
+        mixer.stereo.set(true);
+        mixer.gain.set([0, 74]);
+        let identity = [2, 4, 6];
+        let before = transaction(&mixer, identity, None, || true).unwrap();
+        assert_eq!(before.gain, Some(50));
+        assert!(before.gain_needs_apply(50));
+        let equalized =
+            transaction(&mixer, identity, Some((before, Change::Gain(50))), || true).unwrap();
+        assert_eq!(equalized.gain, Some(50));
+        assert!(!equalized.gain_needs_apply(50));
+        assert_eq!(*mixer.writes.borrow(), [(6, [37, 37])]);
     }
 
     #[test]

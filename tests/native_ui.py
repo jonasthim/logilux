@@ -461,6 +461,7 @@ def serve():
        state={'connection':[7,44,29712],'gain_raw':mixer_reading(6,1,74,[37,0]),'switch_raw':None,'gain':50,'muted':None,'partly_muted':False}
       else:
        state={'connection':[7,43,29711],'gain_raw':mixer_reading(6,2,74,[37,74]),'switch_raw':mixer_reading(5,2,1,[0,1]),'gain':75,'muted':False,'partly_muted':True}
+       if os.environ.get('QA_MODE')=='usb_mic_levels':state.update(gain_raw=mixer_reading(6,2,74,[0,74]),gain=50)
       usb_mic_levels[owner['id']]=state
      if target['change'] is not None:
       expected, change=target['change'];assert expected==state

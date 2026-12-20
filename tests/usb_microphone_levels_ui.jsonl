@@ -1,22 +1,24 @@
 {"action":"route","query":"yeti microphone"}
-{"action":"assert_text","contains":["USB microphone levels","75%","Input partly muted","Mute input"]}
+{"action":"assert_text","contains":["USB microphone levels","50%","Input partly muted","Mute input"]}
 {"action":"capture","path":"yeti-stereo-levels.png"}
+{"action":"click_text","text":"Apply input gain","hold_before_release":0.08}
+{"action":"assert_headset_microphone","device_id":"qa-microphone","values":{"gain":50,"muted":false,"partly_muted":true},"raw_gain":[37,37]}
 {"action":"click_text","text":"Mute input","hold_before_release":0.08}
 {"action":"assert_text","contains":["Input muted","Unmute input"]}
-{"action":"assert_headset_microphone","device_id":"qa-microphone","values":{"gain":75,"muted":true,"partly_muted":false},"raw_gain":[37,74]}
-{"action":"drag_from_text","text":"75%","drag_by":[-45,0]}
+{"action":"assert_headset_microphone","device_id":"qa-microphone","values":{"gain":50,"muted":true,"partly_muted":false},"raw_gain":[37,37]}
+{"action":"drag_from_text","text":"50%","drag_by":[-45,0]}
 {"action":"route","query":"g fits microphone"}
 {"action":"assert_text","contains":["USB microphone levels","50%","Hardware capture mute unavailable"],"absent":["Unmute input","Input partly muted"]}
 {"action":"capture","path":"g-fits-gain-only.png"}
 {"action":"drag_from_text","text":"50%","drag_by":[55,0]}
 {"action":"click_text","text":"Apply input gain","hold_before_release":0.08}
-{"action":"assert_headset_microphone","device_id":"qa-microphone","values":{"gain":75,"muted":true},"raw_gain":[37,74]}
+{"action":"assert_headset_microphone","device_id":"qa-microphone","values":{"gain":50,"muted":true},"raw_gain":[37,37]}
 {"action":"assert_headset_microphone","device_id":"qa-earbuds","values":{"muted":null},"gain_min":51}
-{"action":"assert_ops","sequence":["HeadsetMic","HeadsetMic","HeadsetMic","HeadsetMic"],"counts":{"HeadsetMic":4,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"assert_ops","sequence":["HeadsetMic","HeadsetMic","HeadsetMic","HeadsetMic"],"counts":{"HeadsetMic":5,"ApplyDevice":0,"SaveProfile":0}}
 {"action":"route","query":"yeti microphone"}
-{"action":"assert_text","contains":["75%","Input muted"]}
-{"action":"drag_from_text","text":"75%","drag_by":[-60,0]}
+{"action":"assert_text","contains":["50%","Input muted"]}
+{"action":"drag_from_text","text":"50%","drag_by":[-60,0]}
 {"action":"click_text","text":"Apply input gain","hold_before_release":0.08}
-{"action":"assert_headset_microphone","device_id":"qa-microphone","values":{"muted":true},"gain_max":74}
-{"action":"assert_ops","sequence":["HeadsetMic"],"counts":{"HeadsetMic":6,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"assert_headset_microphone","device_id":"qa-microphone","values":{"muted":true},"gain_max":49}
+{"action":"assert_ops","sequence":["HeadsetMic"],"counts":{"HeadsetMic":7,"ApplyDevice":0,"SaveProfile":0}}
 {"action":"quit"}
