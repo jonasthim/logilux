@@ -942,8 +942,10 @@ fn verify_cleanup_live_edits(
     assert!(before > 24000 && pcm.len() > after + 24000);
     let baseline = rms(&pcm[before - 24000..before - 4800]);
     let updated = rms(&pcm[after + 4800..after + 24000]);
+    // A reset limiter has a 160-frame startup delay at 48 kHz. A shorter
+    // window detects the resulting dropout even within surrounding noise.
     let continuous = pcm[before - 4800..after + 4800]
-        .windows(720)
+        .windows(64)
         .all(|window| rms(window) > 0.0001);
     eprintln!(
         "live limiter PCM: before={baseline}, after={updated}, update_frames={}, continuous={continuous}",
