@@ -43,6 +43,7 @@ struct Listener {
     events: Receiver<Vec<GamingKeyEvent>>,
     pending: Option<Vec<GamingKeyEvent>>,
     check_at: Instant,
+    verification_deferred_since: Option<Instant>,
 }
 
 impl Listener {
@@ -74,6 +75,7 @@ impl Listener {
             events,
             pending: None,
             check_at: Instant::now(),
+            verification_deferred_since: None,
         }
     }
 
@@ -114,8 +116,17 @@ impl Listener {
                 &self.device,
                 now + COMMAND_BUDGET,
             ) {
-                Ok(_) => self.check_at = now + Duration::from_millis(250),
-                Err(Error::HidBusy) => return Ok(None),
+                Ok(_) => {
+                    self.check_at = now + Duration::from_millis(250);
+                    self.verification_deferred_since = None;
+                }
+                Err(Error::HidBusy) => {
+                    let since = self.verification_deferred_since.get_or_insert(now);
+                    if now.duration_since(*since) >= COMMAND_BUDGET {
+                        return Err(Error::Timeout);
+                    }
+                    return Ok(None);
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -157,7 +168,7 @@ impl Service {
             Instant::now() + COMMAND_BUDGET,
             || Ok(()),
         ) {
-            Ok(()) | Err(Error::HidDeviceChanged(_)) => self.store.clear_gaming_key_diversion()?,
+            Ok(()) => self.store.clear_gaming_key_diversion()?,
             Err(error) => return Err(error),
         }
         Ok(())
