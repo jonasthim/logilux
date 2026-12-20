@@ -11,7 +11,7 @@ use super::{
 use crate::{
     audio_update as updates,
     error::{Error, Result},
-    model::{PlaybackLayout, SurroundLevels, SurroundRoom},
+    model::{PlaybackLayout, StereoPresentation, SurroundLevels, SurroundRoom},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -57,6 +57,8 @@ pub struct PlaybackStatus {
     pub levels: SurroundLevels,
     #[serde(default)]
     pub room: SurroundRoom,
+    #[serde(default)]
+    pub stereo_presentation: StereoPresentation,
     #[serde(default)]
     pub layout: PlaybackLayout,
     pub frames: u64,
@@ -232,6 +234,7 @@ fn publish_update(status: &mut PlaybackStatus, mix: PlaybackMix, change: Change)
     status.gains = mix.gains;
     status.levels = mix.levels;
     status.room = mix.room;
+    status.stereo_presentation = mix.stereo_presentation;
     match change {
         Change::Manual(revision) => status.owner.as_mut().unwrap().revision = revision,
         Change::Follow(profile) => status.followed_profile = profile,
@@ -336,7 +339,7 @@ fn run_loop(
                     if !ended {
                         return Err(error);
                     }
-                    let gains = {
+                    let mix = {
                         let mut status = shared.status.lock().map_err(|_| {
                             Error::Unavailable("Playback status is unavailable".into())
                         })?;
@@ -344,9 +347,14 @@ fn run_loop(
                             break;
                         }
                         status.phase = "Recovering".into();
-                        status.gains
+                        PlaybackMix {
+                            gains: status.gains,
+                            levels: status.levels,
+                            room: status.room,
+                            stereo_presentation: status.stereo_presentation,
+                        }
                     };
-                    let result = route.restore_stereo(gains, &shared.cancel);
+                    let result = route.restore_stereo(mix, &shared.cancel);
                     if shared.cancel.load(Ordering::Acquire) {
                         break;
                     }
@@ -494,6 +502,7 @@ fn worker(
         status.gains = config.gains;
         status.levels = config.levels;
         status.room = config.room;
+        status.stereo_presentation = config.stereo_presentation;
         status.layout = config.layout;
     }
     if ready.send(Ok(())).is_err() {
@@ -805,6 +814,7 @@ mod tests {
                 gains: [gain; 10],
                 levels: SurroundLevels([gain as u8; 8]),
                 room: SurroundRoom::Sports,
+                stereo_presentation: StereoPresentation::Wide,
             },
         };
         let first = desired(3.);
@@ -824,6 +834,7 @@ mod tests {
         assert_eq!(next.payload.0.gains, [6.; 10]);
         assert_eq!(next.payload.0.levels, SurroundLevels([6; 8]));
         assert_eq!(next.payload.0.room, SurroundRoom::Sports);
+        assert_eq!(next.payload.0.stereo_presentation, StereoPresentation::Wide);
     }
 
     #[test]

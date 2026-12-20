@@ -1,3 +1,8 @@
+## Implement measured stereo presentation modes
+
+Stereo profiles store Off, Super Stereo Front, Super Stereo Wide and Traditional. Two independent 80-case tone measurements established steady-state reference balances. Front and Wide use SADIE-II speaker-position convolution with near/far gain fits, and Traditional uses independent octave EQ voicing without cross-channel mixing. The regular headset output has a two-channel LADSPA graph with mode readback; the fallback route uses the same Rust renderer. Mode changes fade smoothly and preserve the running output. The private direct fixture reads PCM from an associated pipe sink after the output filter, and the fallback fixture also verifies PCM at the sink. X11 and Wayland workflows completed 76 commands and 43 requests with no errors, physical writes or retained fixture state. Physical listening and complete vendor processing equivalence remain open.
+[Stereo mode evidence](research/2026-12-20-pro-x2-room-and-stereo-modes.md#stereo-presentation-frequency-measurements).
+
 ## Implement measured surround room balances
 
 The full integrated workspace passed 1,254 tests (71 ignored), formatting and Clippy. Four additional private audio sessions measured linked Gaming → Sports → Gaming with identical EQ and speaker levels on the same export, and verified the applied Sports center level after 5.1 and 7.1 policy restarts and all six supported graph rates on the regular output. The schema-16 fixture explicitly omits the room field. All four sessions retained system defaults and used zero hardware devices.

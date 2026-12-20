@@ -20,7 +20,7 @@ from microphone_release_handoff import spectrum, wait_for
 
 COMPONENT = Path(__file__).resolve().parents[1] / 'packaging/wireplumber/eq-leases.lua'
 MARKERS = {
-    'logilux-in-place-eq-v1',
+    'logilux-in-place-eq-v2',
     'logilux-in-place-mic-v1',
     'logilux-in-place-stereo-mic-v1',
     'logilux-in-place-mic-retirement-v1',

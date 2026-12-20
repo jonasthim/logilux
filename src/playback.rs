@@ -10,12 +10,14 @@ mod resources;
 mod route;
 mod server;
 mod spatial;
+mod stereo_presentation;
 pub mod target;
 mod transfer;
 pub(crate) use in_place::StereoCleanup;
 pub(crate) use job::FollowProfile;
 pub use job::{PlaybackJob, PlaybackOwner, PlaybackStatus, SurroundActivity, recover_orphans};
 pub use spatial::SurroundStream;
+pub use stereo_presentation::StereoPresentationStream;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SurroundOutput {
@@ -33,6 +35,7 @@ pub struct PlaybackMix {
     pub gains: [f32; 10],
     pub levels: crate::model::SurroundLevels,
     pub room: crate::model::SurroundRoom,
+    pub stereo_presentation: crate::model::StereoPresentation,
 }
 
 impl From<[f32; 10]> for PlaybackMix {
@@ -53,7 +56,7 @@ impl PlaybackMix {
         }
     }
 
-    pub const FRAME_BYTES: usize = 49;
+    pub const FRAME_BYTES: usize = 50;
 
     pub fn encode(self) -> [u8; Self::FRAME_BYTES] {
         let mut frame = [0; Self::FRAME_BYTES];
@@ -67,6 +70,7 @@ impl PlaybackMix {
         }
         frame[40..48].copy_from_slice(&self.levels.0);
         frame[48] = self.room as u8;
+        frame[49] = self.stereo_presentation as u8;
         frame
     }
 
@@ -78,6 +82,10 @@ impl PlaybackMix {
             levels: crate::model::SurroundLevels(frame[40..48].try_into().unwrap()),
             room: crate::model::SurroundRoom::from_selector(frame[48])
                 .ok_or_else(|| crate::error::Error::Protocol("Invalid surround room".into()))?,
+            stereo_presentation: crate::model::StereoPresentation::from_selector(frame[49])
+                .ok_or_else(|| {
+                    crate::error::Error::Protocol("Invalid stereo presentation".into())
+                })?,
         };
         mix.validate()?;
         Ok(mix)
@@ -90,6 +98,7 @@ pub(crate) struct PlaybackConfig {
     pub layout: crate::model::PlaybackLayout,
     pub levels: crate::model::SurroundLevels,
     pub room: crate::model::SurroundRoom,
+    pub stereo_presentation: crate::model::StereoPresentation,
     pub surround_output: SurroundOutput,
 }
 
@@ -99,6 +108,7 @@ impl PlaybackConfig {
             gains: self.gains,
             levels: self.levels,
             room: self.room,
+            stereo_presentation: self.stereo_presentation,
         }
     }
 }

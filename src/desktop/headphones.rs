@@ -427,6 +427,33 @@ impl App {
                         }
                     });
                 *changed |= previous != s.playback_layout;
+                if s.playback_layout == PlaybackLayout::Stereo {
+                    use crate::model::StereoPresentation;
+                    let previous = s.stereo_presentation;
+                    let choices = [
+                        (StereoPresentation::Off, "Off"),
+                        (StereoPresentation::Front, "Super Stereo Front"),
+                        (StereoPresentation::Wide, "Super Stereo Wide"),
+                        (StereoPresentation::Traditional, "Traditional"),
+                    ];
+                    let description = ui.label("Stereo presentation");
+                    egui::ComboBox::from_id_salt("stereo-presentation")
+                        .selected_text(
+                            choices
+                                .iter()
+                                .find(|(mode, _)| *mode == previous)
+                                .unwrap()
+                                .1,
+                        )
+                        .show_ui(ui, |ui| {
+                            for (mode, name) in choices {
+                                ui.selectable_value(&mut s.stereo_presentation, mode, name);
+                            }
+                        })
+                        .response
+                        .labelled_by(description.id);
+                    *changed |= previous != s.stereo_presentation;
+                }
             } else if s.playback_layout != crate::model::PlaybackLayout::Stereo {
                 ui.label("This device uses stereo playback.");
                 if ui.button("Use stereo").clicked() {

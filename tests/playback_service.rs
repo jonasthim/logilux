@@ -41,12 +41,16 @@ impl RunningService {
     }
 
     fn start_with_helper(helper: &Path) -> Self {
+        let platform =
+            (std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref() == Ok("1")).then(Platform::new);
+        Self::start_with_platform(helper, platform)
+    }
+
+    fn start_with_platform(helper: &Path, platform: Option<Platform>) -> Self {
         let state = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .unwrap();
-        let platform =
-            (std::env::var("LOGILUX_PRIVATE_AUDIO").as_deref() == Ok("1")).then(Platform::new);
         let server = match &platform {
             Some(platform) => Service::bind_with_platform(
                 state.path(),
@@ -502,6 +506,182 @@ fn service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output
 
 #[test]
 #[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
+fn direct_stereo_presentation_changes_live_pcm_without_replacing_the_output() {
+    verify_stereo_presentation(true);
+}
+
+#[test]
+#[ignore = "requires tests/private_audio.py"]
+fn exported_stereo_presentation_changes_live_pcm_without_replacing_the_output() {
+    verify_stereo_presentation(false);
+}
+
+fn verify_stereo_presentation(direct: bool) {
+    use logilux::{model::StereoPresentation, playback::StereoPresentationStream};
+    use std::{
+        process::{Command, Stdio},
+        time::{Duration, Instant},
+    };
+    let _serial = SERIAL.lock().unwrap();
+    assert_private_audio();
+    assert_eq!(
+        std::env::var("LOGILUX_PRIVATE_EQ_LEASES").ok().as_deref() == Some("1"),
+        direct
+    );
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap();
+    let fifo_dir = tempfile::tempdir_in(runtime).unwrap();
+    let fifo = fifo_dir.path().join("sink.fifo");
+    let platform = Platform::new_with_pipe_sink(&fifo);
+    let server = RunningService::start_with_platform(
+        Path::new(env!("CARGO_BIN_EXE_logilux-audio")),
+        Some(platform),
+    );
+    let client = server.client();
+    let mut profile = Profile::new("Stereo presentation").unwrap();
+    profile
+        .devices
+        .insert(DEVICE_ID.into(), DeviceSettings::default());
+    let mut profile = save(&client, profile);
+    let outputs = || {
+        let mut names: Vec<_> = logilux::audio::sinks()
+            .unwrap()
+            .into_iter()
+            .map(|sink| sink.name)
+            .collect();
+        names.sort();
+        names
+    };
+    let before = outputs();
+    let tone = server.state.path().join("stereo-tone.f32");
+    let capture = server.state.path().join("stereo-sink.s16le");
+    let signal = |frame: usize| 0.1 * (std::f32::consts::TAU * 1000. * frame as f32 / 48000.).sin();
+    let samples: Vec<_> = (0..48000 * 16)
+        .flat_map(|frame| [signal(frame), 0.].into_iter().flat_map(f32::to_le_bytes))
+        .collect();
+    fs::write(&tone, samples).unwrap();
+    let _recorder = AudioChild(
+        Command::new("cat")
+            .arg(&fifo)
+            .stdout(fs::File::create(&capture).unwrap())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let launch_player = |output: &str| {
+        AudioChild(
+            Command::new("pacat")
+                .args([
+                    "--playback",
+                    "--raw",
+                    "--format=float32le",
+                    "--rate=48000",
+                    "--channels=2",
+                    "--channel-map=front-left,front-right",
+                    "--latency-msec=10",
+                    "--device",
+                    output,
+                ])
+                .arg(&tone)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let mut player = direct.then(|| launch_player(server.output()));
+    if direct {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while fs::metadata(&capture).unwrap().len() < 4800 {
+            assert!(
+                Instant::now() < deadline,
+                "Pipe sink did not receive PCM before graph setup"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let initial = playback(start(&client, &profile, DEVICE_ID, server.output()).unwrap());
+    assert_eq!(initial.in_place, direct);
+    assert_eq!(initial.stereo_presentation, StereoPresentation::Off);
+    if direct {
+        assert_eq!(initial.output, server.output());
+    }
+    let running_outputs = outputs();
+    if player.is_none() {
+        player = Some(launch_player(&initial.output));
+    }
+    let _player = player;
+    let measure = |mode: StereoPresentation, after: usize| {
+        let mut renderer = StereoPresentationStream::new(48000, mode).unwrap();
+        let mut expected = [0.; 2];
+        for frame in 0..12000 {
+            let rendered = renderer.render_frame([signal(frame), 0.]);
+            if frame >= 6000 {
+                for (sum, sample) in expected.iter_mut().zip(rendered) {
+                    *sum += sample * sample;
+                }
+            }
+        }
+        let expected = expected.map(|energy: f32| (energy / 6000.).sqrt());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let bytes = fs::read(&capture).unwrap();
+            let complete_frames = bytes.len() / 4;
+            if complete_frames >= after + 12000 {
+                let mut energy = [0.; 2];
+                for frame in bytes[(complete_frames - 6000) * 4..complete_frames * 4]
+                    .as_chunks::<4>()
+                    .0
+                {
+                    for (sum, word) in energy.iter_mut().zip(frame.as_chunks::<2>().0) {
+                        *sum += (f32::from(i16::from_le_bytes(*word)) / 32768.).powi(2);
+                    }
+                }
+                let actual = energy.map(|power: f32| (power / 6000.).sqrt());
+                if actual.into_iter().zip(expected).all(|(value, reference)| {
+                    (value - reference).abs() <= (0.12 * reference).max(0.001)
+                }) {
+                    return;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "{mode:?} measured {actual:?}, expected {expected:?}"
+                );
+            }
+            assert!(Instant::now() < deadline, "No steady PCM for {mode:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    measure(
+        StereoPresentation::Off,
+        fs::metadata(&capture).unwrap().len() as usize / 4,
+    );
+    for mode in [
+        StereoPresentation::Front,
+        StereoPresentation::Wide,
+        StereoPresentation::Traditional,
+        StereoPresentation::Off,
+    ] {
+        profile
+            .devices
+            .get_mut(DEVICE_ID)
+            .unwrap()
+            .stereo_presentation = mode;
+        profile = save(&client, profile);
+        let applied = playback(update(&client, &profile, DEVICE_ID).unwrap());
+        assert_eq!(applied.stereo_presentation, mode);
+        assert_eq!(applied.gains, [0.; 10]);
+        assert_eq!(applied.target, initial.target);
+        assert_eq!(applied.output, initial.output);
+        assert_eq!(outputs(), running_outputs);
+        measure(mode, fs::metadata(&capture).unwrap().len() as usize / 4);
+    }
+    let stopped = playback(client.request(Request::StopPlaybackEq).unwrap());
+    assert_eq!(stopped.phase, "Stopped");
+    assert_eq!(outputs(), before);
+}
+
+#[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases and the built LADSPA module"]
 fn earbuds_can_start_and_stop_stereo_eq_on_their_original_output() {
     assert_eq!(
         std::env::var("LOGILUX_PRIVATE_EQ_LEASES").as_deref(),
@@ -640,6 +820,7 @@ fn direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart() {
 root=${0%/*}
 case "$1" in
     start-eq)
+        printf '%s\n' "$2" > "$root/last-start-spec.json"
         "$root/native" "$@"
         result=$?
         if [ "$result" -ne 0 ]; then sleep 0.1; fi
@@ -736,10 +917,20 @@ exec "$root/native" "$@"
     assert_eq!(initial_player.1, started.target.unwrap().index);
 
     profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
+    profile
+        .devices
+        .get_mut(DEVICE_ID)
+        .unwrap()
+        .stereo_presentation = logilux::model::StereoPresentation::Wide;
     profile = save(&client, profile);
     let applied = playback(update(&client, &profile, DEVICE_ID).unwrap());
     assert_eq!(applied.gains[5], 6.);
     profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+    profile
+        .devices
+        .get_mut(DEVICE_ID)
+        .unwrap()
+        .stereo_presentation = logilux::model::StereoPresentation::Traditional;
     let updated = save(&client, profile);
     fs::File::create(fixture.path().join("interrupt-update")).unwrap();
     let error = update(&client, &updated, DEVICE_ID).unwrap_err();
@@ -761,6 +952,16 @@ exec "$root/native" "$@"
             assert_eq!(status.target, applied.target);
             assert_eq!(status.owner, applied.owner);
             assert_eq!(status.gains, applied.gains);
+            assert_eq!(
+                status.stereo_presentation,
+                logilux::model::StereoPresentation::Wide
+            );
+            let restored: serde_json::Value = serde_json::from_slice(
+                &fs::read(fixture.path().join("last-start-spec.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(restored["stereo_presentation"], "Wide");
+            assert_eq!(restored["gains"][5], 6.);
             assert_eq!(routes(), initial_routes);
             break;
         }

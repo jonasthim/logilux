@@ -1486,6 +1486,7 @@ impl Service {
                 layout: settings.playback_layout,
                 levels: settings.surround_levels,
                 room: settings.surround_room,
+                stereo_presentation: settings.stereo_presentation,
                 ..Default::default()
             })
             .unwrap_or_default();
@@ -1654,6 +1655,7 @@ impl Service {
                             gains: settings.eq,
                             levels: settings.surround_levels,
                             room: settings.surround_room,
+                            stereo_presentation: settings.stereo_presentation,
                         },
                     });
                 }
@@ -3562,6 +3564,7 @@ impl Service {
                             gains: config.gains,
                             levels: config.levels,
                             room: config.room,
+                            stereo_presentation: config.stereo_presentation,
                             layout: config.layout,
                             error: Some(error.to_string()),
                             ..Default::default()

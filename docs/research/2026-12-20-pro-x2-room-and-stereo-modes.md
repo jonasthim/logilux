@@ -57,8 +57,8 @@ are not proof of full room impulse response or physical acoustic equivalence.
 For stereo, Off has no opposite-ear response in these impulses, Front and
 Wide both produce clear cross-ear signal with different relative energy,
 and Traditional produces very little cross-ear signal while coloring
-and increasing the near-ear response. The stereo modes need independent
-implementation and stereo route verification. No physical listening or
+and increasing the near-ear response. These impulse measurements established the
+initial target for independent stereo implementation and route verification. No physical listening or
 real Windows device-property editing was performed in this increment.
 
 REA receipt SHA-256 values:
@@ -115,3 +115,40 @@ Update, and switching to a new format after Stop. All completed without
 errors, physical writes or retained fixture state.
 
 ![Synthetic headset room selection](../images/surround-room-presets/surround-room-presets.png)
+
+## Stereo presentation frequency measurements
+
+Two fresh isolated reference runs exercised 80 stereo cases each, covering
+both input slots, all four selectors and ten single-tone frequencies at
+48 kHz. Each 0.1-amplitude signal used 256-frame blocks, with aggregate energy
+measured over the final 16,384 frames after settling. Both runs completed
+with intact guards and identical receipt SHA-256
+`e95a837f02a63c3354c0a488553dce8575fa11eed26e49de7f207ac615f44d46`.
+The following near/far amplitude ratios are relative to Off and grouped by
+left/right counterpart. No sample arrays or vendor filter coefficients are
+included in Logilux.
+
+| Frequency (Hz) | Front near/far | Wide near/far | Traditional near/far |
+| ---: | ---: | ---: | ---: |
+| 63 | 0.736 / 0.586 | 0.784 / 0.591 | 1.105 / 0.000 |
+| 125 | 0.608 / 0.322 | 0.961 / 0.754 | 1.194 / 0.000 |
+| 250 | 0.665 / 0.533 | 0.494 / 0.390 | 0.796 / 0.000 |
+| 500 | 0.619 / 0.397 | 0.689 / 0.226 | 0.793 / 0.000 |
+| 1,000 | 0.681 / 0.398 | 1.140 / 0.636 | 0.768 / 0.000 |
+| 2,000 | 1.045 / 0.344 | 0.976 / 0.130 | 0.768 / 0.000 |
+| 4,000 | 0.822 / 0.267 | 0.864 / 0.314 | 0.768 / 0.000 |
+| 8,000 | 0.592 / 0.102 | 0.412 / 0.065 | 0.768 / 0.000 |
+| 12,000 | 1.061 / 0.231 | 0.802 / 0.233 | 0.768 / 0.000 |
+| 16,000 | 0.304 / 0.227 | 0.347 / 0.136 | 0.768 / 0.000 |
+
+Traditional's steady-state opposite-ear signal is below the displayed
+precision, despite a small nonzero transient in the earlier impulses. The
+low-frequency response is elevated relative to its broad high-frequency
+attenuation. The independent Rust renderer uses the existing octave EQ with
+fitted low-band settings and a 0.768 gain. Front and Wide use the public
+SADIE-II ±30° and ±90° speaker positions, respectively, and their separately
+fitted near/far gain ratios. These are aggregate measurements and independent
+approximations of the presentation controls. Full perceptual equivalence
+requires physical listening and additional reference measurements.
+
+![Synthetic Stereo presentation selector](../images/stereo-presentation/stereo-presentation.png)

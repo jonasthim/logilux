@@ -6,10 +6,10 @@ use logilux::{
     dsp::{
         VoiceConfig, VoiceStream,
         direct_meter::{Activation, Meter, graph_is_active},
-        pipewire::{self, EQ_NAMES, VOICE_CONTROL_NAMES},
+        pipewire::{self, EQ_NAMES, STEREO_EQ_NAMES, VOICE_CONTROL_NAMES},
     },
     error::{Error, Result},
-    model::{PlaybackLayout, SurroundLevels, SurroundRoom},
+    model::{PlaybackLayout, StereoPresentation, SurroundLevels, SurroundRoom},
     playback::PlaybackMix,
     voice::direct_journal,
 };
@@ -42,6 +42,8 @@ pub(super) struct Spec {
     serial: u64,
     graph: Uuid,
     gains: [f32; 10],
+    #[serde(default)]
+    stereo_presentation: StereoPresentation,
 }
 
 #[derive(Clone, Deserialize)]
@@ -70,6 +72,7 @@ pub(super) struct SurroundSpec {
     layout: PlaybackLayout,
     levels: SurroundLevels,
     room: SurroundRoom,
+    stereo_presentation: StereoPresentation,
     request: Option<Uuid>,
 }
 
@@ -170,7 +173,7 @@ impl Kind {
 
     fn marker(self) -> &'static str {
         match self {
-            Self::Playback => "logilux-in-place-eq-v1",
+            Self::Playback => "logilux-in-place-eq-v2",
             Self::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo) => {
                 "logilux-in-place-stereo-mic-v1"
             }
@@ -271,7 +274,11 @@ impl Effect {
             serial: spec.serial,
             graph: spec.graph,
             kind: Kind::Playback,
-            expected: spec.gains.into(),
+            expected: spec
+                .gains
+                .into_iter()
+                .chain([spec.stereo_presentation as u8 as f32])
+                .collect(),
             meter: false,
             receipt_required: false,
         })
@@ -305,6 +312,7 @@ impl Effect {
             gains: spec.gains,
             levels: spec.levels,
             room: spec.room,
+            stereo_presentation: spec.stereo_presentation,
         }
         .validate()?;
         let request = spec.request.unwrap_or_else(Uuid::new_v4);
@@ -323,7 +331,9 @@ impl Effect {
             serial: spec.serial,
             graph: spec.graph,
             gains: spec.gains,
+            stereo_presentation: StereoPresentation::Off,
         })?;
+        effect.expected.truncate(EQ_NAMES.len());
         effect.kind = Kind::Surround {
             layout,
             request,
@@ -398,7 +408,7 @@ fn connect_effect(
     let (graph_name, names): (String, &[&str]) = match effect.kind {
         Kind::Playback => (
             pipewire::equalizer_instance_name(effect.graph),
-            EQ_NAMES.as_slice(),
+            STEREO_EQ_NAMES.as_slice(),
         ),
         Kind::Microphone(_) => (
             pipewire::microphone_instance_name(effect.graph),
@@ -602,6 +612,7 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
         gains: spec.gains,
         levels: spec.levels,
         room: spec.room,
+        stereo_presentation: spec.stereo_presentation,
     };
     let effect = Effect::surround(spec, Some(Uuid::new_v4()))?;
     let mut session = connect(effect.clone(), true)?;

@@ -22,7 +22,7 @@ def until(predicate, message):
 
 def marker():
     for entry in re.split(r"^[ \t]*id ", command("pw-cli", "ls", "Metadata"), flags=re.MULTILINE):
-        if 'metadata.name = "logilux-in-place-eq-v1"' in entry:
+        if 'metadata.name = "logilux-in-place-eq-v2"' in entry:
             return re.search(r'object.serial = "(\d+)"', entry)[1]
     return None
 

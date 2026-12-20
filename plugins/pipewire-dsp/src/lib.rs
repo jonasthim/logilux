@@ -10,8 +10,8 @@ use logilux::{
             supports_direct_microphone_rate, voice_config,
         },
     },
-    model::{PlaybackLayout, SurroundLevels, SurroundRoom},
-    playback::SurroundStream,
+    model::{PlaybackLayout, StereoPresentation, SurroundLevels, SurroundRoom},
+    playback::{StereoPresentationStream, SurroundStream},
 };
 use std::{mem::size_of, ptr, slice};
 
@@ -20,6 +20,7 @@ const OUTPUT_AUDIO: c_int = 0x2 | 0x8;
 const INPUT_CONTROL: c_int = 0x1 | 0x4;
 const VOICE_ID: c_ulong = 0x4c5801;
 const EQ_ID: c_ulong = 0x4c5802;
+const STEREO_EQ_ID: c_ulong = 0x4c5808;
 const SURROUND_51_ID: c_ulong = 0x4c5806;
 const SURROUND_71_ID: c_ulong = 0x4c5807;
 const STEREO_VOICE_ID: c_ulong = 0x4c5805;
@@ -29,6 +30,7 @@ const STEREO_VOICE_AUDIO_PORTS: usize = 4;
 const STEREO_VOICE_PORTS: usize =
     STEREO_VOICE_AUDIO_PORTS + VOICE_CONTROL_COUNT + direct_meter::PORTS.len();
 const EQ_PORTS: usize = AUDIO_PORTS + EQ_C_NAMES.len();
+const STEREO_EQ_PORTS: usize = 4 + EQ_C_NAMES.len() + 1;
 const SURROUND_51_CHANNELS: usize = 6;
 const SURROUND_71_CHANNELS: usize = 8;
 const SURROUND_51_PORTS: usize = 2 * SURROUND_51_CHANNELS + 3;
@@ -159,8 +161,8 @@ const fn voice_names<const N: usize>(stereo: bool) -> PortNames<N> {
     PortNames(names)
 }
 
-const fn stereo_voice_descriptors() -> [c_int; STEREO_VOICE_PORTS] {
-    let mut ports = [INPUT_CONTROL; STEREO_VOICE_PORTS];
+const fn stereo_descriptors<const N: usize>() -> [c_int; N] {
+    let mut ports = [INPUT_CONTROL; N];
     ports[0] = INPUT_AUDIO;
     ports[1] = INPUT_AUDIO;
     ports[2] = OUTPUT_AUDIO;
@@ -170,8 +172,24 @@ const fn stereo_voice_descriptors() -> [c_int; STEREO_VOICE_PORTS] {
 
 static VOICE_NAMES: PortNames<VOICE_PORTS> = voice_names(false);
 static STEREO_VOICE_NAMES: PortNames<STEREO_VOICE_PORTS> = voice_names(true);
-static STEREO_VOICE_DESCRIPTORS: [c_int; STEREO_VOICE_PORTS] = stereo_voice_descriptors();
+static STEREO_VOICE_DESCRIPTORS: [c_int; STEREO_VOICE_PORTS] = stereo_descriptors();
 static EQUALIZER_NAMES: PortNames<EQ_PORTS> = port_names(&EQ_C_NAMES);
+static STEREO_EQ_NAMES: PortNames<STEREO_EQ_PORTS> = {
+    let mut names = [ptr::null(); STEREO_EQ_PORTS];
+    names[0] = c"Left In".as_ptr();
+    names[1] = c"Right In".as_ptr();
+    names[2] = c"Left Out".as_ptr();
+    names[3] = c"Right Out".as_ptr();
+    let mut index = 0;
+    while index < EQ_C_NAMES.len() {
+        names[4 + index] = EQ_C_NAMES[index];
+        index += 1;
+    }
+    names[STEREO_EQ_PORTS - 1] = c"presentation".as_ptr();
+    PortNames(names)
+};
+static STEREO_EQ_DESCRIPTORS: [c_int; STEREO_EQ_PORTS] = stereo_descriptors();
+
 static VOICE_DESCRIPTORS: [c_int; VOICE_PORTS] = port_descriptors();
 static EQ_DESCRIPTORS: [c_int; EQ_PORTS] = port_descriptors();
 static SURROUND_51_NAMES: PortNames<SURROUND_51_PORTS> = surround_names();
@@ -235,6 +253,13 @@ static EQ: Descriptor = descriptor(
     &EQUALIZER_NAMES,
     &EQ_DESCRIPTORS,
 );
+static STEREO_EQ: Descriptor = descriptor(
+    STEREO_EQ_ID,
+    c"logilux_stereo_equalizer".as_ptr(),
+    c"Logilux stereo equalizer and presentation".as_ptr(),
+    &STEREO_EQ_NAMES,
+    &STEREO_EQ_DESCRIPTORS,
+);
 static SURROUND_51: Descriptor = descriptor(
     SURROUND_51_ID,
     c"logilux_surround_51_room".as_ptr(),
@@ -259,6 +284,7 @@ pub extern "C" fn ladspa_descriptor(index: c_ulong) -> *const Descriptor {
         2 => &SURROUND_51,
         3 => &SURROUND_71,
         4 => &STEREO_VOICE,
+        5 => &STEREO_EQ,
         _ => ptr::null(),
     }
 }
@@ -267,7 +293,13 @@ enum Processor {
     Voice(Box<VoiceStream>),
     ResampledVoice(Box<voice_rate::ResampledVoice>),
     Eq(Box<SmoothEqualizer>),
+    StereoEq(Box<StereoEqProcessor>),
     Surround(Box<SurroundStream>, usize),
+}
+
+struct StereoEqProcessor {
+    eq: SmoothEqualizer,
+    presentation: StereoPresentationStream,
 }
 
 struct Instance {
@@ -287,6 +319,8 @@ unsafe extern "C" fn instantiate(descriptor: *const Descriptor, rate: c_ulong) -
         STEREO_VOICE_ID
     } else if ptr::eq(descriptor, &EQ) && Equalizer::supports_rate(rate as f64) {
         EQ_ID
+    } else if ptr::eq(descriptor, &STEREO_EQ) && Equalizer::supports_rate(rate as f64) {
+        STEREO_EQ_ID
     } else if ptr::eq(descriptor, &SURROUND_51) && surround_rate {
         SURROUND_51_ID
     } else if ptr::eq(descriptor, &SURROUND_71) && surround_rate {
@@ -365,6 +399,17 @@ unsafe extern "C" fn activate(handle: Handle) {
             .and_then(|values| SmoothEqualizer::new(rate, 1, values).ok())
             .or_else(|| SmoothEqualizer::new(rate, 1, [0.; 10]).ok())
             .map(|equalizer| Processor::Eq(Box::new(equalizer)))
+    } else if instance.id == STEREO_EQ_ID {
+        let controls = unsafe { read_controls::<10>(&instance.ports[4..STEREO_EQ_PORTS - 1]) };
+        let rate = instance.rate as f64;
+        let eq = controls
+            .and_then(|values| SmoothEqualizer::new(rate, 2, values).ok())
+            .or_else(|| SmoothEqualizer::new(rate, 2, [0.; 10]).ok());
+        let mode = unsafe { presentation_control(instance) }.unwrap_or_default();
+        let presentation = StereoPresentationStream::new(instance.rate as u32, mode).ok();
+        eq.zip(presentation).map(|(eq, presentation)| {
+            Processor::StereoEq(Box::new(StereoEqProcessor { eq, presentation }))
+        })
     } else {
         let (layout, channels) = if instance.id == SURROUND_51_ID {
             (PlaybackLayout::Surround51, SURROUND_51_CHANNELS)
@@ -394,6 +439,10 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     }
     if instance.id == STEREO_VOICE_ID {
         unsafe { run_stereo_voice(instance, count) };
+        return;
+    }
+    if instance.id == STEREO_EQ_ID {
+        unsafe { run_stereo_eq(instance, count) };
         return;
     }
     if matches!(instance.id, SURROUND_51_ID | SURROUND_71_ID) {
@@ -472,7 +521,7 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
             eq.process_in_place(samples)
         }
         None => Ok(()),
-        Some(Processor::Surround(..)) => return,
+        Some(Processor::Surround(..) | Processor::StereoEq(_)) => return,
     };
     if result.is_err() {
         samples.fill(0.);
@@ -480,6 +529,55 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
     if let Some(meter) = &instance.meter {
         let peak = samples.iter().map(|sample| sample.abs()).fold(0., f32::max);
         meter.publish(count, peak);
+    }
+}
+
+unsafe fn presentation_control(instance: &Instance) -> Option<StereoPresentation> {
+    unsafe { instance.ports[STEREO_EQ_PORTS - 1].as_ref() }
+        .copied()
+        .filter(|value| (0. ..=3.).contains(value) && value.fract() == 0.)
+        .and_then(|value| StereoPresentation::from_selector(value as u8))
+}
+
+unsafe fn run_stereo_eq(instance: &mut Instance, count: usize) {
+    let mode = unsafe { presentation_control(instance) };
+    let controls = unsafe { read_controls::<10>(&instance.ports[4..STEREO_EQ_PORTS - 1]) };
+    let Some(Processor::StereoEq(processor)) = &mut instance.processor else {
+        return;
+    };
+    if let Some(mode) = mode {
+        processor.presentation.set_presentation(mode);
+    }
+    if let Some(gains) = controls {
+        let _ = processor.eq.update(gains);
+    }
+    let inputs = &instance.ports[..2];
+    let outputs = &instance.ports[2..4];
+    let mut buffer = [0.; 128];
+    for first in (0..count).step_by(buffer.len() / 2) {
+        let frames = (count - first).min(buffer.len() / 2);
+        let samples = &mut buffer[..frames * 2];
+        for (frame, samples) in samples.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            for (sample, &input) in samples.iter_mut().zip(inputs) {
+                let value = if input.is_null() {
+                    0.
+                } else {
+                    unsafe { *input.add(first + frame) }
+                };
+                *sample = if value.is_finite() { value } else { 0. };
+            }
+            *samples = processor.presentation.render_frame(*samples);
+        }
+        if processor.eq.process_in_place(samples).is_err() {
+            samples.fill(0.);
+        }
+        for (frame, samples) in samples.as_chunks::<2>().0.iter().enumerate() {
+            for (&sample, &output) in samples.iter().zip(outputs) {
+                if !output.is_null() {
+                    unsafe { *output.add(first + frame) = sample };
+                }
+            }
+        }
     }
 }
 
@@ -936,7 +1034,61 @@ mod tests {
     fn unsupported_voice_rate_does_not_instantiate() {
         let invalid = unsafe { (VOICE.instantiate)(&VOICE, 12000) };
         assert!(invalid.is_null());
-        assert!(ladspa_descriptor(5).is_null());
+        assert_eq!(ladspa_descriptor(5), &STEREO_EQ as *const Descriptor);
+        assert!(ladspa_descriptor(6).is_null());
+    }
+
+    #[test]
+    fn stereo_presentation_matches_the_renderer_with_aliased_ports_and_live_controls() {
+        const FRAMES: usize = 637;
+        for rate in [44_100, 48_000, 88_200, 96_000, 176_400, 192_000] {
+            let mut controls = [0.; 11];
+            controls[10] = StereoPresentation::Front as u8 as f32;
+            let mut reference =
+                StereoPresentationStream::new(rate, StereoPresentation::Front).unwrap();
+            let mut channels = [[0.; FRAMES]; 2];
+            unsafe {
+                let handle = (STEREO_EQ.instantiate)(&STEREO_EQ, rate.into());
+                assert!(!handle.is_null());
+                for (port, control) in controls.iter_mut().enumerate() {
+                    (STEREO_EQ.connect_port)(handle, (4 + port) as c_ulong, control);
+                }
+                for (index, channel) in channels.iter_mut().enumerate() {
+                    (STEREO_EQ.connect_port)(handle, index as c_ulong, channel.as_mut_ptr());
+                    (STEREO_EQ.connect_port)(handle, (2 + index) as c_ulong, channel.as_mut_ptr());
+                }
+                (STEREO_EQ.activate.unwrap())(handle);
+                for (block, control) in [1., 2., 99., 3., 0.].into_iter().enumerate() {
+                    controls[10] = control;
+                    if let Some(mode) = StereoPresentation::from_selector(control as u8) {
+                        reference.set_presentation(mode);
+                    }
+                    let mut expected = [[0.; FRAMES]; 2];
+                    for frame in 0..FRAMES {
+                        let position = (block * FRAMES + frame) as f32;
+                        let input = [
+                            0.2 * (std::f32::consts::TAU * 900. * position / rate as f32).sin(),
+                            0.1 * (std::f32::consts::TAU * 400. * position / rate as f32).sin(),
+                        ];
+                        let output = reference.render_frame(input);
+                        for ear in 0..2 {
+                            channels[ear][frame] = input[ear];
+                            expected[ear][frame] = output[ear];
+                        }
+                    }
+                    (STEREO_EQ.run)(handle, FRAMES as c_ulong);
+                    for (actual, expected) in
+                        channels.iter().flatten().zip(expected.iter().flatten())
+                    {
+                        assert!(
+                            (actual - expected).abs() < 1e-6,
+                            "{rate} Hz, selector {control}"
+                        );
+                    }
+                }
+                (STEREO_EQ.cleanup)(handle);
+            }
+        }
     }
 
     #[test]

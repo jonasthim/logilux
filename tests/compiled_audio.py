@@ -33,6 +33,7 @@ EXPECTED = {'native_capture_helper': ['capture_monitor_receives_normalized_stere
                     'process_crash_stops_playback_and_next_start_recovers_only_its_state',
                     'blocked_playback_child_is_reaped_without_stranding_export'],
  'playback_service': ['a_disconnected_device_cannot_start_eq_or_allocate_an_export',
+                      'exported_stereo_presentation_changes_live_pcm_without_replacing_the_output',
                       'saved_surround_formats_render_directional_pcm_and_require_restart',
                       'saved_surround_formats_fall_back_after_the_late_helper_releases',
                       'a_connected_device_rejects_an_unassociated_output_before_allocating_audio',
@@ -68,6 +69,7 @@ EXPECTED_IN_PLACE = {
     'playback_route': ['direct_eq_stops_on_output_replacement_and_allows_explicit_retry'],
     'playback_service': [
         'service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output',
+        'direct_stereo_presentation_changes_live_pcm_without_replacing_the_output',
         'earbuds_can_start_and_stop_stereo_eq_on_their_original_output',
         'direct_eq_stop_verifies_a_graph_left_by_a_crashed_helper',
         'saved_surround_formats_use_existing_multichannel_streams_and_update_live',

@@ -932,6 +932,8 @@ levels share the saved playback revision and Update control.
 
 ![Synthetic headset room selection with Sports active](images/surround-room-presets/surround-room-presets.png)
 
+For Stereo, the headset lists **Stereo presentation** beside the format. Off, Super Stereo Front, Super Stereo Wide and Traditional are saved with the profile. Save and Update EQ changes the selected presentation through the active playback route; switching the format still requires Stop and Start. [Synthetic stereo presentation](images/stereo-presentation/stereo-presentation.png).
+
 The speaker controls appear below **Playback format** for 5.1 and 7.1.
 The numeric field and slider edit the same saved level. The scale uses 0
 for mute, 10 for the original channel level and 11 for a small boost.
