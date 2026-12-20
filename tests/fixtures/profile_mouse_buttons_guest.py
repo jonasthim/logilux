@@ -1,5 +1,6 @@
 """Exercise simultaneous Lua keyboard and mouse subscriptions in a disposable guest."""
 
+import fcntl
 import json
 import os
 import subprocess
@@ -18,6 +19,7 @@ def permit(serial):
     raw = until(lambda: find_hidraw(serial), f'emulated {serial}')
     os.chown(raw, USER, USER)
     os.chmod(raw, 0o600)
+    return raw
 
 
 def active():
@@ -30,7 +32,7 @@ def test_mouse_receiver(source):
         daemon = None
         keyboard_fd = None
         try:
-            permit('logilux-mouse-button-fixture')
+            raw = permit('logilux-mouse-button-fixture')
             daemon = start_daemon()
             parent = next(row for row in request('Snapshot')['Ok']['Snapshot']['devices']
                           if row['usb_id'] == '046d:c539')
@@ -48,21 +50,43 @@ def test_mouse_receiver(source):
             output = until(lambda: device('Logilux script keyboard'), 'held output from paired mouse')
             keyboard_fd = os.open(output, os.O_RDONLY | os.O_NONBLOCK)
             assert read_events(keyboard_fd, 2) == pair(29, True)
+            with raw.open('rb') as locked:
+                fcntl.flock(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                assert command(mouse, 'b 0') == 'ok'
+                until(lambda: not output.exists(), 'busy receiver retired held mouse output', timeout=5)
+            os.close(keyboard_fd)
+            keyboard_fd = None
+            until(lambda: script_status().get('mouse_buttons_active'), 'busy mouse recovered', timeout=8)
+            assert command(mouse, 'b 2') == 'ok'
+            assert command(mouse, 'b 0') == 'ok'
+            until(lambda: 'MOUSE_BUTTON_RELEASED 3 mouse' in script_status().get('log', ''), 'primary reporting reenabled')
+            assert command(mouse, 'b 1') == 'ok'
+            output = until(lambda: device('Logilux script keyboard'), 'held output from rearmed mouse')
+            keyboard_fd = os.open(output, os.O_RDONLY | os.O_NONBLOCK)
+            assert read_events(keyboard_fd, 2) == pair(29, True)
+            before_replace = routing(mouse)
             assert command(mouse, 'replace') == 'ok'
             assert command(mouse, 'b 3') == 'ok'
             until(lambda: not output.exists(), 'replacement stopped script-owned input', timeout=5)
             os.close(keyboard_fd)
             keyboard_fd = None
             until(lambda: bool(script_status().get('mouse_buttons_error')), 'paired replacement rejected')
-            assert routing(mouse) == (1, 1, 0)
+            assert routing(mouse) == before_replace
+            plain = save(profile(4, 'Receiver plain'))
+            assert 'Ok' in request('SelectProfile', {'id': plain['id']})
+            assert routing(mouse) == before_replace
             assert command(mouse, 'original') == 'ok'
+            until(lambda: routing(mouse) == (0, before_replace[1], before_replace[2] + 1),
+                  'original mouse restored after profile exit', timeout=8)
+            assert 'Ok' in request('SelectProfile', {'id': scripted['id']})
             until(lambda: script_status().get('mouse_buttons_active'), 'original paired mouse rearmed', timeout=8)
-            assert routing(mouse) == (1, 2, 0)
+            assert routing(mouse) == (1, before_replace[1] + 1, before_replace[2] + 1)
             assert 'Ok' in request('Shutdown')
             assert daemon.wait(timeout=5) == 0
-            assert routing(mouse) == (0, 2, 1)
+            assert routing(mouse) == (0, before_replace[1] + 1, before_replace[2] + 2)
             print(json.dumps(dict(mouse_receiver_replacement_rejected=True,
-                                  original_mouse_rearmed=True, replacement_spy_preserved=True)))
+                                  original_mouse_rearmed=True, replacement_spy_preserved=True,
+                                  busy_receiver_released=True, original_restored_after_profile_exit=True)))
         finally:
             if keyboard_fd is not None:
                 os.close(keyboard_fd)

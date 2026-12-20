@@ -55,3 +55,5 @@ python3 tests/macro_uinput_acceptance.py --profile-mouse-buttons --binary /path/
 
 Physical acceptance of wired and receiver mice and verification of button
 numbering on other models remain open.
+
+The shared receiver listener bounds command-lock verification deferral. It retains the original unit’s journal while a replacement occupies its slot and resumes cleanup when the original returns, even if the script was disabled meanwhile.
