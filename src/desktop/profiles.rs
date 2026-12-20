@@ -292,7 +292,7 @@ impl App {
                 if !crate::profile_script::valid_source(&script.source) {
                     ui.colored_label(CAUTION, "Enter Lua source up to 64 KiB before saving.");
                 }
-                ui.label(RichText::new("Available: profile activation and deactivation, named macros, log messages and Sleep.").small().color(MUTED));
+                ui.label(RichText::new("Available: profile events, named macros, key and mouse input, logging and Sleep.").small().color(MUTED));
                 if let Some(status) = self.editor.snapshot.script_status.as_ref().filter(|status| status.profile_id == p.id) {
                     use crate::profile_script::ScriptPhase;
                     let (state, color) = match status.phase {

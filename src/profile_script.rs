@@ -5,7 +5,7 @@ use mlua::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     io::{BufRead, BufReader, Read, Write},
     rc::Rc,
     sync::{
@@ -14,6 +14,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
+
+mod direct_input;
 
 pub(crate) const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const MAX_MEMORY: usize = 8 * 1024 * 1024;
@@ -43,6 +45,7 @@ struct Budget {
     started: Instant,
     deadline: Cell<Instant>,
     outputs: Cell<usize>,
+    input_actions: Cell<usize>,
     cancelled: Arc<AtomicBool>,
     deactivating: Cell<bool>,
     event_running: Cell<bool>,
@@ -70,10 +73,27 @@ impl Budget {
         self.outputs.set(count + 1);
         Ok(())
     }
+    fn input_action(&self, creates_input: bool, actions: usize) -> mlua::Result<()> {
+        self.check()?;
+        if !self.event_running.get() || (creates_input && self.deactivating.get()) {
+            return Err(mlua::Error::runtime(
+                "Send inputs from an active profile event",
+            ));
+        }
+        let count = self.input_actions.get();
+        if count + actions > 4096 {
+            return Err(mlua::Error::runtime(
+                "Profile script callback exceeded its input action limit",
+            ));
+        }
+        self.input_actions.set(count + actions);
+        Ok(())
+    }
     fn callback(&self, deactivating: bool) {
         self.deactivating.set(deactivating);
         self.event_running.set(true);
         self.outputs.set(0);
+        self.input_actions.set(0);
         self.deadline.set(
             Instant::now()
                 + if deactivating {
@@ -88,11 +108,20 @@ impl Budget {
 struct Interpreter {
     lua: Lua,
     budget: Rc<Budget>,
+    input: Rc<RefCell<direct_input::DirectInput>>,
 }
 impl Interpreter {
     fn new(
         cancelled: Arc<AtomicBool>,
         emit: impl Fn(ScriptOutput) -> mlua::Result<()> + 'static,
+    ) -> mlua::Result<Self> {
+        Self::with_input(cancelled, emit, direct_input::DirectInput::native())
+    }
+
+    fn with_input(
+        cancelled: Arc<AtomicBool>,
+        emit: impl Fn(ScriptOutput) -> mlua::Result<()> + 'static,
+        input: direct_input::DirectInput,
     ) -> mlua::Result<Self> {
         let lua = Lua::new_with(
             StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
@@ -123,6 +152,7 @@ impl Interpreter {
             started,
             deadline: Cell::new(started + ACTIVATION_LIMIT),
             outputs: Cell::new(0),
+            input_actions: Cell::new(0),
             cancelled,
             deactivating: Cell::new(false),
             event_running: Cell::new(false),
@@ -212,8 +242,10 @@ impl Interpreter {
                     .min(u128::from(u64::MAX)) as u64)
             })?,
         )?;
+        let input = Rc::new(RefCell::new(input));
+        direct_input::install(&lua, input.clone(), budget.clone())?;
         drop(globals);
-        Ok(Self { lua, budget })
+        Ok(Self { lua, budget, input })
     }
 
     fn load(&self, source: &str) -> mlua::Result<()> {
@@ -251,7 +283,8 @@ fn send(output: ScriptOutput) -> mlua::Result<()> {
 }
 
 /// Private helper entry point. The parent supplies one JSON source line and
-/// closes stdin to deactivate it. No device or profile storage is opened here.
+/// closes stdin to deactivate it. The helper does not open profile storage or
+/// physical devices. Explicit input calls use its owned virtual input devices.
 pub fn run_helper() -> Result<()> {
     // The parent also arms its death signal before exec. Disable core dumps in
     // this interpreter and limit address space independently of Lua's allocator.
@@ -302,7 +335,14 @@ pub fn run_helper() -> Result<()> {
         } else if !cancelled.load(Ordering::Relaxed) {
             return result;
         }
-        interpreter.event("PROFILE_DEACTIVATED", true)?;
+        // Release all virtual input before giving deactivation code a final callback.
+        let released = interpreter
+            .input
+            .borrow_mut()
+            .release()
+            .map_err(mlua::Error::external);
+        let deactivated = interpreter.event("PROFILE_DEACTIVATED", true);
+        released.and(deactivated)?;
         send(ScriptOutput::Deactivated)
     };
     if let Err(error) = run() {
