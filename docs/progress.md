@@ -6330,3 +6330,16 @@ now waits up to four seconds for 72,000 additional recorded frames at each
 setting and retains its continuity, response and endpoint assertions.
 The revised microphone case passed all 23 rate/channel trials in 84.41
 seconds, with unchanged defaults and all four private servers still alive.
+
+### 2026-12-21 — Keep playback actions available during inventory refresh
+
+A hosted Wayland surround-room run saved the correct 7.1 room profile and
+showed Start EQ, but a concurrent read-only inventory refresh could block
+the button before the click reached the service. The audio intent now
+accounts for explicit pending snapshots along with background device reads.
+The service still validates the selected output and saved revision when it
+executes the queued request. Foreground operations and topology changes
+continue to gate playback starts and updates. The corrected build passed
+1,275 workspace tests, strict Clippy and the desktop build. The surround-room
+scenario completed all 37 commands and 20 requests on each of X11 and
+Wayland without fixture errors.
