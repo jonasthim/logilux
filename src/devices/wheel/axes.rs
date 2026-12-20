@@ -210,8 +210,27 @@ impl Layout {
     }
 }
 
-fn pedal_state(wheel: &BoundWheel<'_>, profile: Option<super::WheelProfile>) -> Pedals {
-    if wheel.driver.requires_desktop && profile.is_some_and(|profile| profile.slot > 0) {
+fn pedal_state(
+    wheel: &BoundWheel<'_>,
+    profile: Option<super::WheelProfile>,
+    combined: Option<super::CombinedPedals>,
+) -> Pedals {
+    if wheel.driver.requires_desktop {
+        if profile.is_some_and(|profile| profile.slot > 0) {
+            return Pedals::UnknownMode;
+        }
+        if let Some(state) =
+            combined.filter(|state| wheel.combined_pedal_access(profile) == Some(state.connection))
+        {
+            return match state.mode {
+                PedalMode::Separate => Pedals::Separate,
+                PedalMode::AcceleratorBrake => Pedals::Combined,
+                PedalMode::AcceleratorClutch => Pedals::UnknownMode,
+            };
+        }
+        // A direct-drive wheel can combine accelerator and brake in firmware.
+        // Without a current driver reading, the axes cannot be identified as
+        // independent pedals, including on an older driver with no mode API.
         return Pedals::UnknownMode;
     }
     if !wheel.driver.pedal_modes {
@@ -229,6 +248,7 @@ fn pedal_state(wheel: &BoundWheel<'_>, profile: Option<super::WheelProfile>) -> 
 }
 
 const INPUT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
+const COMBINED_MODE_LIFETIME: Duration = Duration::from_secs(3);
 
 struct OpenInput {
     endpoint: Endpoint,
@@ -239,11 +259,28 @@ struct OpenInput {
 #[derive(Default)]
 pub(crate) struct Inputs {
     open: BTreeMap<String, OpenInput>,
+    combined_modes: BTreeMap<String, (super::CombinedPedals, Instant)>,
 }
 
 impl Inputs {
     pub(crate) fn expire(&mut self, now: Instant) {
         self.open.retain(|_, reader| reader.expires > now);
+        self.combined_modes.retain(|_, (_, expiry)| *expiry > now);
+    }
+
+    pub(crate) fn clear_combined_pedals(&mut self, device_id: &str) {
+        self.combined_modes.remove(device_id);
+    }
+
+    pub(crate) fn remember_combined_pedals(
+        &mut self,
+        device_id: &str,
+        state: super::CombinedPedals,
+    ) {
+        self.combined_modes.insert(
+            device_id.to_owned(),
+            (state, Instant::now() + COMBINED_MODE_LIFETIME),
+        );
     }
 
     pub(crate) fn read(
@@ -273,7 +310,12 @@ impl Inputs {
         // The USB HID driver may only collect reports while evdev is open.
         // Retain the verified input across polls while the panel is sampling.
         let mut selected = None;
-        let sample = read_with(sysfs, device, connections, |endpoint, codes| {
+        let combined = self
+            .combined_modes
+            .get(id)
+            .filter(|(_, expiry)| *expiry > Instant::now())
+            .map(|(state, _)| *state);
+        let sample = read_with(sysfs, device, connections, combined, |endpoint, codes| {
             let cached = previous
                 .take_if(|input| &input.endpoint == endpoint)
                 .map(|input| input.file);
@@ -291,7 +333,15 @@ impl Inputs {
                 });
             }
             Ok(reading)
-        })?;
+        });
+        if sample.as_ref().is_err()
+            || sample
+                .as_ref()
+                .is_ok_and(|sample| sample.pedals == Pedals::UnknownMode)
+        {
+            self.combined_modes.remove(id);
+        }
+        let sample = sample?;
         if let Some(selected) = selected {
             self.open.insert(id.to_owned(), selected);
         }
@@ -303,6 +353,7 @@ fn read_with(
     sysfs: &Path,
     device: &Device,
     connections: &Connections,
+    combined: Option<super::CombinedPedals>,
     mut sample: impl FnMut(&Endpoint, &[u8]) -> io::Result<InputState>,
 ) -> Result<Sample> {
     let layout = Layout::for_device(device).ok_or_else(unavailable)?;
@@ -323,7 +374,7 @@ fn read_with(
         .filter(|(wheel, _)| observed_interfaces.insert(wheel.observed.path()))
         .collect();
     for (wheel, profile) in &wheels {
-        let pedals = pedal_state(wheel, *profile);
+        let pedals = pedal_state(wheel, *profile, combined);
         let all_codes = [ABS_X, layout.pedals[0], layout.pedals[1], layout.pedals[2]];
         let codes = if pedals == Pedals::Separate {
             &all_codes[..]
@@ -366,7 +417,7 @@ fn read_with(
             if !wheel.current()
                 || !endpoint.current()
                 || wheel.profile() != *profile
-                || pedal_state(wheel, *profile) != pedals
+                || pedal_state(wheel, *profile, combined) != pedals
             {
                 return Err(changed());
             }
@@ -402,7 +453,7 @@ fn read_with(
         || !wheel.current()
         || wheel.profile() != profile
         || (profile.is_none() && !wheel.desktop_allowed(profile))
-        || pedal_state(wheel, profile) != sample.pedals
+        || pedal_state(wheel, profile, combined) != sample.pedals
     {
         return Err(changed());
     }
@@ -558,7 +609,7 @@ mod tests {
             .unwrap();
 
         fs::write(wheel.join(super::super::PEDAL_ATTRIBUTE), "0\n").unwrap();
-        let separate = read_with(sysfs, selected, &connections, |endpoint, codes| {
+        let separate = read_with(sysfs, selected, &connections, None, |endpoint, codes| {
             assert_eq!(endpoint.name, "event2");
             assert_eq!(codes, [ABS_X, ABS_Z, ABS_RZ, ABS_Y]);
             axes_only(vec![
@@ -593,7 +644,7 @@ mod tests {
         );
 
         fs::write(wheel.join(super::super::PEDAL_ATTRIBUTE), "2\n").unwrap();
-        let combined = read_with(sysfs, selected, &connections, |endpoint, codes| {
+        let combined = read_with(sysfs, selected, &connections, None, |endpoint, codes| {
             assert_eq!(endpoint.name, "event2");
             assert_eq!(codes, [ABS_X]);
             axes_only(vec![Some(reading(75, 0, 100))])
@@ -610,6 +661,74 @@ mod tests {
                 buttons: None,
             }
         );
+    }
+
+    #[test]
+    fn direct_drive_inputs_require_an_unexpired_observed_combined_pedal_mode() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = super::super::tests::interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        endpoint(sysfs, &wheel, "event2");
+        fs::write(wheel.join("wheel_profile"), "0\n").unwrap();
+        fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
+        fs::write(wheel.join("wheel_range"), "540\n").unwrap();
+        let attribute = wheel.join(super::super::COMBINED_PEDAL_ATTRIBUTE);
+        fs::write(&attribute, "0\n").unwrap();
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let id = &devices[0].id;
+        let proof = super::super::readbacks(sysfs, &devices, &connections)[id]
+            .combined_pedal_access
+            .unwrap();
+        let mut inputs = Inputs::default();
+        let sample = |inputs: &mut Inputs, expected: &[u8]| {
+            inputs
+                .read_with_sampler(sysfs, &devices, &connections, id, |_, cached, codes| {
+                    assert_eq!(codes, expected);
+                    Ok((
+                        axes_only(codes.iter().map(|_| Some(reading(50, 0, 100))).collect())?,
+                        cached.unwrap_or(tempfile::tempfile()?),
+                    ))
+                })
+                .unwrap()
+        };
+        assert_eq!(sample(&mut inputs, &[ABS_X]).pedals, Pedals::UnknownMode);
+        let state = super::super::CombinedPedals {
+            connection: proof,
+            mode: PedalMode::Separate,
+            writable: true,
+        };
+        inputs.remember_combined_pedals(id, state);
+        let separate = sample(&mut inputs, &[ABS_X, ABS_RX, ABS_RY, ABS_RZ]);
+        assert_eq!(separate.pedals, Pedals::Separate);
+        assert_eq!(separate.axes.len(), 4);
+        inputs.expire(Instant::now() + COMBINED_MODE_LIFETIME);
+        assert_eq!(sample(&mut inputs, &[ABS_X]).pedals, Pedals::UnknownMode);
+        inputs.remember_combined_pedals(
+            id,
+            super::super::CombinedPedals {
+                mode: PedalMode::AcceleratorBrake,
+                ..state
+            },
+        );
+        assert_eq!(sample(&mut inputs, &[ABS_X]).pedals, Pedals::Combined);
+        fs::write(wheel.join("wheel_profile"), "3\n").unwrap();
+        fs::write(wheel.join("wheel_mode"), "onboard\n").unwrap();
+        assert_eq!(sample(&mut inputs, &[ABS_X]).pedals, Pedals::UnknownMode);
+        fs::write(wheel.join("wheel_profile"), "0\n").unwrap();
+        fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
+        assert_eq!(sample(&mut inputs, &[ABS_X]).pedals, Pedals::UnknownMode);
+        inputs.remember_combined_pedals(id, state);
+        fs::rename(&attribute, wheel.join("former-pedals")).unwrap();
+        fs::write(&attribute, "0\n").unwrap();
+        assert_eq!(sample(&mut inputs, &[ABS_X]).pedals, Pedals::UnknownMode);
+        assert!(inputs.combined_modes.is_empty());
+        fs::remove_file(&attribute).unwrap();
+        assert_eq!(sample(&mut inputs, &[ABS_X]).pedals, Pedals::UnknownMode);
     }
 
     #[test]
@@ -635,7 +754,7 @@ mod tests {
                 buttons: Some(vec![Button::Number(2)]),
             })
         };
-        let sample = read_with(sysfs, selected, &connections, read).unwrap();
+        let sample = read_with(sysfs, selected, &connections, None, read).unwrap();
         assert_eq!(sample.pedals, Pedals::UnknownMode);
         assert_eq!(sample.buttons, Some(vec![Button::Number(2)]));
         assert_eq!(
@@ -645,13 +764,13 @@ mod tests {
                 percent: 50
             }]
         );
-        let switched = read_with(sysfs, selected, &connections, |endpoint, codes| {
+        let switched = read_with(sysfs, selected, &connections, None, |endpoint, codes| {
             fs::write(wheel.join("wheel_profile"), "4\n").unwrap();
             read(endpoint, codes)
         });
         assert!(matches!(switched, Err(Error::HidDeviceChanged(_))));
         fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
-        assert!(read_with(sysfs, selected, &connections, |_, _| unreachable!()).is_err());
+        assert!(read_with(sysfs, selected, &connections, None, |_, _| unreachable!()).is_err());
     }
 
     #[test]
@@ -662,7 +781,7 @@ mod tests {
         endpoint(sysfs, &wheel, "event2");
         let (devices, connections) = crate::devices::discover_with_connections(sysfs);
         let mut reads = 0;
-        let result = read_with(sysfs, &devices[0], &connections, |endpoint, codes| {
+        let result = read_with(sysfs, &devices[0], &connections, None, |endpoint, codes| {
             assert_eq!(endpoint.name, "event2");
             assert_eq!(codes, [ABS_X, ABS_Y, ABS_Z, ABS_RZ]);
             reads += 1;
@@ -697,13 +816,13 @@ mod tests {
         let event = endpoint(sysfs, &wheel, "event2");
         let (devices, connections) = crate::devices::discover_with_connections(sysfs);
         let selected = &devices[0];
-        let denied = read_with(sysfs, selected, &connections, |_, _| {
+        let denied = read_with(sysfs, selected, &connections, None, |_, _| {
             Err(io::Error::from_raw_os_error(libc::EACCES))
         })
         .unwrap_err();
         assert!(denied.to_string().contains("permission"));
 
-        let replaced = read_with(sysfs, selected, &connections, |_, codes| {
+        let replaced = read_with(sysfs, selected, &connections, None, |_, codes| {
             assert_eq!(codes, [ABS_X, ABS_Y, ABS_Z, ABS_RZ]);
             fs::rename(&event, event.with_extension("former")).unwrap();
             fs::create_dir(&event).unwrap();
@@ -713,7 +832,7 @@ mod tests {
         assert!(matches!(replaced, Err(Error::HidDeviceChanged(_))));
 
         endpoint(sysfs, &wheel, "event7");
-        let ambiguous = read_with(sysfs, selected, &connections, |_, _| {
+        let ambiguous = read_with(sysfs, selected, &connections, None, |_, _| {
             axes_only(vec![Some(reading(100, 0, 100))])
         })
         .unwrap_err();

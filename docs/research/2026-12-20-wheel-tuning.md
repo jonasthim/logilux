@@ -282,3 +282,44 @@ expired requests and application ownership. The input fixture checks steering,
 buttons, slot changes and contradictory mode. The worker regression checks that a connection change during calibration invalidates the response. The desktop workflow checks cancel, leaving the page, the explicit confirmation request and the steering panel. The calibration, wheel-input and onboard-tuning workflows passed on X11 and Wayland. All six fixture runs completed 220 commands and 147 requests with no errors, physical writes or retained fixture state. The workspace passed 1,220 tests (71 ignored), formatting and Clippy; the additional hotplug regression passed separately. No physical wheel was calibrated.
 
 ![Synthetic centre calibration confirmation](../images/wheel-calibration/wheel-calibration-confirmation.png)
+
+## Direct-drive combined pedals
+
+The pinned driver's `wheel_combined_pedals` attribute uses a live HID++ GET
+and SET for the desktop-mode combined accelerator/brake flag. Its documentation
+records RS50 input behaviour with a centred combined `ABS_RX` axis and the
+separate brake axis inactive when combined mode is enabled. The setter is
+Boolean. The code checks for the corresponding feature at runtime.
+[Driver API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_combined_pedals) ·
+[Driver implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
+
+Inventory checks for a readable attribute on one matching direct-drive
+interface in desktop mode, without issuing the live GET. Opening the Device
+page or refreshing the wheel schedules its bounded read; an edit submits the selected Boolean using
+the existing pedal-mode draft workflow. The service re-reads the baseline,
+checks device and attribute identity, rejects an unsupported accelerator/clutch
+mode, writes the requested value, and verifies a fresh live read afterward.
+An uncertain update requires refreshing the pedal mode.
+
+The input service remembers the successful mode for up to three seconds,
+validates its observed attribute identity and retires it when the profile
+changes, an operation fails or the sample detects a mismatch. The desktop
+refreshes every two seconds while the input panel is visible, including after
+a transient failed read. A retry sends a read-only request. The unverified
+state continues to suppress the individual pedal meters. This avoids
+issuing a live HID++ GET on each steering sample. The recorded mode can lag
+an outside application changing the device until the next refresh. When the
+mode is combined or unknown, only steering and wheel buttons are shown. Older
+direct-drive drivers without this read API cannot establish independent pedal
+axes. Physical driver and pedal acceptance remain open.
+
+Generated sysfs and service tests check native and compatible recognition,
+invalid mode values, desktop-only access, stale expected mode and attribute,
+expired requests, conflicting interfaces, unsupported clutch combination and
+readback. A deterministic write fixture also checks a driver returning the old mode after an accepted write, a short write, and a mode switch before final readback; each produces the refresh warning. Input tests exercise mode expiry, slot changes and attribute replacement.
+The native fixture verifies the initial read, edit without writes, explicit
+Apply, a combined pedal sample and an outside mode change refreshed while the
+panel is visible, including recovery from a single transient mode read failure. Both native backends passed the direct-drive, existing pedal mode and wheel input workflows. Six runs completed 162 commands and 171 requests with no errors, physical writes or retained fixture state. The workspace passed 1,226 tests (71 ignored), formatting and Clippy. After the retry correction, both direct-drive fixtures additionally passed 52 commands and 81 requests, including the failed read and automatic recovery. The full workspace and Clippy passed again.
+
+![Synthetic direct-drive pedal draft](../images/wheel-combined-pedals/wheel-combined-pedals-draft.png)
+![Synthetic combined mode input panel](../images/wheel-combined-pedals/wheel-combined-pedals-live.png)

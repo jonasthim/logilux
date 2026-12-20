@@ -143,6 +143,8 @@ struct App {
     wheel_profile_name_draft: Option<(String, u64, crate::devices::wheel::ProfileNameChange)>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
     wheel_pedal_draft: Option<(String, crate::devices::wheel::PedalChange)>,
+    wheel_combined_pedals: device_controls::ConnectionRead<crate::devices::wheel::CombinedPedals>,
+    wheel_combined_pedals_read_at: Option<(std::time::Instant, [u64; 6])>,
     wheel_centering_draft: Option<(String, crate::devices::wheel::CenteringSpringChange)>,
     wheel_filter_draft: Option<(String, crate::devices::wheel::FilterPairChange)>,
     wheel_tuning_drafts: std::collections::BTreeMap<
@@ -680,6 +682,58 @@ impl App {
                 }
                 continue;
             }
+            if let Some(Request::WheelCombinedPedals {
+                device_id,
+                connection_epoch,
+                connection,
+                change,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch)
+                    && !self.topology_pending
+                    && self
+                        .editor
+                        .snapshot
+                        .wheels
+                        .get(device_id)
+                        .is_some_and(|settings| settings.combined_pedal_access == Some(*connection))
+                {
+                    let state = match &result {
+                        Ok(Response::WheelCombinedPedals {
+                            device_id: returned,
+                            state,
+                        }) if returned == device_id
+                            && state.connection == *connection
+                            && change.is_none_or(|change| state.mode == change.mode) =>
+                        {
+                            Ok(*state)
+                        }
+                        Ok(_) => Err("The pedal mode reply did not match this wheel.".into()),
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    let changed = self
+                        .wheel_combined_pedals
+                        .result(device_id, *connection_epoch)
+                        != Some(&state);
+                    if changed || change.is_some() {
+                        self.wheel_inputs.reading.clear(device_id);
+                    }
+                    if change.is_some() {
+                        self.wheel_pedal_draft = None;
+                        self.notice = Some(match &state {
+                            Ok(_) => ("Driver confirmed pedal mode.".into(), false),
+                            Err(issue) => (issue.clone(), true),
+                        });
+                    }
+                    self.wheel_combined_pedals_read_at =
+                        Some((std::time::Instant::now(), *connection));
+                    self.wheel_combined_pedals
+                        .complete(device_id, *connection_epoch, state);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             if let Some(Request::WheelProfileNames {
                 device_id,
                 connection_epoch,
@@ -880,6 +934,8 @@ impl App {
                         self.wheel_profile_draft = None;
                         self.wheel_range_draft = None;
                         self.wheel_pedal_draft = None;
+                        self.wheel_combined_pedals.clear(device_id);
+                        self.wheel_inputs.reading.clear(device_id);
                         self.wheel_centering_draft = None;
                         self.wheel_tuning_drafts.clear();
                         self.wheel_filter_draft = None;
@@ -1201,6 +1257,7 @@ impl App {
                         | Response::WheelSettings { .. }
                         | Response::WheelProfileChangeRejected { .. }
                         | Response::WheelAxes { .. }
+                        | Response::WheelCombinedPedals { .. }
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }
@@ -1646,6 +1703,8 @@ impl eframe::App for App {
             || self.topology_pending
         {
             self.wheel_calibration_confirmation = None;
+            self.wheel_combined_pedals = Default::default();
+            self.wheel_combined_pedals_read_at = None;
         }
         self.record_macro_input(ui.ctx());
         self.capture_assignment_keys(ui.ctx());

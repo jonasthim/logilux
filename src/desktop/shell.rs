@@ -78,6 +78,8 @@ impl App {
             wheel_profile_name_draft: None,
             wheel_range_draft: None,
             wheel_pedal_draft: None,
+            wheel_combined_pedals: Default::default(),
+            wheel_combined_pedals_read_at: None,
             wheel_centering_draft: None,
             wheel_tuning_drafts: Default::default(),
             wheel_filter_draft: None,
@@ -171,6 +173,8 @@ impl App {
     }
     pub(super) fn open_device(&mut self, id: String, mut section: Section) {
         self.wheel_calibration_confirmation = None;
+        self.wheel_combined_pedals = Default::default();
+        self.wheel_combined_pedals_read_at = None;
         if let Some(d) = self.editor.snapshot.devices.iter().find(|d| d.id == id) {
             self.last_device = Some(d.clone());
             if matches!(section, Section::Headphones | Section::SoftwareEq)
@@ -208,6 +212,8 @@ impl App {
         self.pairing_confirmation = None;
         self.firmware_confirmation = None;
         self.wheel_calibration_confirmation = None;
+        self.wheel_combined_pedals = Default::default();
+        self.wheel_combined_pedals_read_at = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {

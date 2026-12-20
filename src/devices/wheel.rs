@@ -34,6 +34,8 @@ pub struct Settings {
     pub profile: Option<WheelProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration: Option<[u64; 6]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combined_pedal_access: Option<[u64; 6]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -54,7 +56,7 @@ pub struct RangeChange {
     pub degrees: u16,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PedalMode {
     Separate,
@@ -101,6 +103,14 @@ pub struct PedalChange {
     pub connection: [u64; 6],
     pub expected_mode: PedalMode,
     pub mode: PedalMode,
+}
+
+/// Live setting from the direct-drive wheel's combined-pedal feature.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CombinedPedals {
+    pub connection: [u64; 6],
+    pub mode: PedalMode,
+    pub writable: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -458,6 +468,7 @@ impl Adjustment {
 }
 
 const PEDAL_ATTRIBUTE: &str = "combine_pedals";
+const COMBINED_PEDAL_ATTRIBUTE: &str = "wheel_combined_pedals";
 const CENTERING_ATTRIBUTE: &str = "autocenter";
 const PROFILE_ATTRIBUTE: &str = "wheel_profile";
 const PROFILE_NAMES_ATTRIBUTE: &str = "wheel_profile_names";
@@ -608,6 +619,7 @@ pub(crate) fn readbacks(
                 settings.pedal_control = None;
                 settings.tuning.onboard_filter = None;
                 settings.calibration = None;
+                settings.combined_pedal_access = None;
                 settings.profile = settings
                     .profile
                     .zip(other.profile)
@@ -893,6 +905,16 @@ impl<'a> BoundWheel<'a> {
         })
     }
 
+    fn combined_pedal_access(&self, profile: Option<WheelProfile>) -> Option<[u64; 6]> {
+        if !self.driver.requires_desktop || !self.desktop_allowed(profile) {
+            return None;
+        }
+        // Opening the attribute checks its identity without issuing the live
+        // HID++ GET. Inventory and input polling must not send that command.
+        let reader = attribute(&self.observed.path().join(COMBINED_PEDAL_ATTRIBUTE), false).ok()?;
+        self.connection(&reader)
+    }
+
     fn calibration(&self) -> Option<[u64; 6]> {
         if !self.driver.requires_desktop {
             return None;
@@ -993,6 +1015,7 @@ impl<'a> BoundWheel<'a> {
             tuning,
             profile,
             calibration: self.calibration(),
+            combined_pedal_access: self.combined_pedal_access(profile),
         })
     }
 }
@@ -1232,6 +1255,116 @@ fn apply_filter_pair(
     Ok(after)
 }
 
+fn read_combined_pedals(
+    wheel: &BoundWheel<'_>,
+    profile: Option<WheelProfile>,
+    connection: [u64; 6],
+    deadline: Instant,
+) -> Result<CombinedPedals> {
+    let path = wheel.observed.path().join(COMBINED_PEDAL_ATTRIBUTE);
+    let reader = attribute(&path, false)?;
+    if wheel.connection(&reader) != Some(connection)
+        || wheel.combined_pedal_access(profile) != Some(connection)
+        || wheel.profile() != profile
+        || !wheel.current()
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    let mode = match decimal(&reader) {
+        Some(0) => PedalMode::Separate,
+        Some(1) => PedalMode::AcceleratorBrake,
+        _ => {
+            return Err(Error::Unavailable(
+                "The driver did not report a combined pedal mode.".into(),
+            ));
+        }
+    };
+    let writable = wheel.writable_connection(&path, &reader) == Some(connection);
+    if wheel.combined_pedal_access(profile) != Some(connection)
+        || wheel.profile() != profile
+        || !wheel.current()
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    Ok(CombinedPedals {
+        connection,
+        mode,
+        writable,
+    })
+}
+
+fn combined_pedals(
+    sysfs: &Path,
+    device_id: &str,
+    connection: [u64; 6],
+    change: Option<PedalChange>,
+    deadline: Instant,
+) -> Result<CombinedPedals> {
+    combined_pedals_with_write(sysfs, device_id, connection, change, deadline, File::write)
+}
+
+fn combined_pedals_with_write(
+    sysfs: &Path,
+    device_id: &str,
+    connection: [u64; 6],
+    change: Option<PedalChange>,
+    deadline: Instant,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<usize>,
+) -> Result<CombinedPedals> {
+    let (devices, connections) = super::discover_with_connections(sysfs);
+    let device = devices
+        .iter()
+        .find(|device| device.id == device_id)
+        .ok_or_else(stale_wheel)?;
+    let mut candidates = observations(sysfs, device, &connections);
+    let (wheel, settings) = candidates.next().ok_or_else(stale_wheel)?;
+    if candidates.next().is_some() || settings.combined_pedal_access != Some(connection) {
+        return Err(stale_wheel());
+    }
+    let profile = settings.profile;
+    let before = read_combined_pedals(&wheel, profile, connection, deadline)?;
+    let Some(change) = change else {
+        return Ok(before);
+    };
+    if change.connection != connection || change.expected_mode != before.mode || !before.writable {
+        return Err(stale_wheel());
+    }
+    if change.mode == PedalMode::AcceleratorClutch {
+        return Err(Error::Protocol(
+            "This wheel combines accelerator and brake only.".into(),
+        ));
+    }
+    if change.mode == before.mode {
+        return Ok(before);
+    }
+    let mut writer = attribute(&wheel.observed.path().join(COMBINED_PEDAL_ATTRIBUTE), true)?;
+    if wheel.connection(&writer) != Some(connection)
+        || wheel.combined_pedal_access(profile) != Some(connection)
+        || wheel.profile() != profile
+        || !wheel.current()
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    let uncertain = || {
+        Error::Unavailable(
+            "The combined pedal mode may have changed. Refresh pedal mode before retrying.".into(),
+        )
+    };
+    let value = format!("{}\n", change.mode.driver_value());
+    if write(&mut writer, value.as_bytes()).map_err(|_| uncertain())? != value.len() {
+        return Err(uncertain());
+    }
+    let after =
+        read_combined_pedals(&wheel, profile, connection, deadline).map_err(|_| uncertain())?;
+    if after.mode != change.mode {
+        return Err(uncertain());
+    }
+    Ok(after)
+}
+
 fn calibrate_here(
     sysfs: &Path,
     device_id: &str,
@@ -1464,6 +1597,38 @@ impl AdjustmentWorker {
             },
         );
         (result, started.load(Ordering::SeqCst))
+    }
+
+    pub fn combined_pedals(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        connection: [u64; 6],
+        change: Option<PedalChange>,
+        client_deadline: Option<Instant>,
+    ) -> Result<CombinedPedals> {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(if change.is_some() { 6 } else { 3 });
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.exchange(
+            "wheel-combined-pedals",
+            "Wait for the previous wheel operation before reading pedal mode.",
+            "The pedal mode operation is still pending. Refresh before retrying.",
+            budget,
+            move |worker_deadline| {
+                combined_pedals(
+                    &sysfs,
+                    &device_id,
+                    connection,
+                    change,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
     }
 
     pub fn calibrate(
@@ -1921,6 +2086,210 @@ pub(crate) mod tests {
         assert!(desktop.tuning.onboard_filter.is_none());
         assert!(desktop.tuning.sensitivity.unwrap().connection.is_some());
         assert!(plan_saved_range(sysfs, &devices, &connections, id, 540, None).is_ok());
+    }
+
+    #[test]
+    fn direct_drive_combined_pedals_require_a_live_desktop_baseline_and_exact_attribute() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let native = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        let other = interface(sysfs, "hidraw2", "1-2", "C272", "logitech-dd");
+        let old = interface(sysfs, "hidraw3", "1-3", "C24F", "logitech");
+        fs::write(
+            native.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        fs::write(
+            other.parent().unwrap().join("product"),
+            "Logitech PRO Racing Wheel",
+        )
+        .unwrap();
+        for path in [&native, &other] {
+            fs::write(path.join("wheel_range"), "540\n").unwrap();
+            fs::write(path.join("wheel_mode"), "desktop\n").unwrap();
+            fs::write(path.join("wheel_profile"), "0\n").unwrap();
+            fs::write(path.join(COMBINED_PEDAL_ATTRIBUTE), "0\n").unwrap();
+        }
+        fs::write(old.join("range"), "540\n").unwrap();
+        fs::write(old.join(COMBINED_PEDAL_ATTRIBUTE), "0\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-1"))
+            .unwrap()
+            .id;
+        let other_id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-2"))
+            .unwrap()
+            .id;
+        let old_id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-3"))
+            .unwrap()
+            .id;
+        let proof = settings[id].combined_pedal_access.unwrap();
+        assert!(settings[old_id].combined_pedal_access.is_none());
+        assert!(settings[id].pedal_mode.is_none());
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        let change = PedalChange {
+            connection: proof,
+            expected_mode: PedalMode::Separate,
+            mode: PedalMode::AcceleratorBrake,
+        };
+        let path = native.join(COMBINED_PEDAL_ATTRIBUTE);
+        assert!(combined_pedals(sysfs, other_id, proof, Some(change), deadline()).is_err());
+        assert!(combined_pedals(sysfs, id, proof, Some(change), Instant::now()).is_err());
+        for invalid in ["2\n", "bad\n", "-1\n"] {
+            fs::write(&path, invalid).unwrap();
+            assert_eq!(discover(sysfs).1[id].combined_pedal_access, Some(proof));
+            assert!(combined_pedals(sysfs, id, proof, None, deadline()).is_err());
+        }
+        fs::write(&path, "0\n").unwrap();
+        let before = combined_pedals(sysfs, id, proof, None, deadline()).unwrap();
+        assert_eq!(before.mode, PedalMode::Separate);
+        assert!(before.writable);
+        assert!(
+            combined_pedals(
+                sysfs,
+                id,
+                proof,
+                Some(PedalChange {
+                    mode: PedalMode::AcceleratorClutch,
+                    ..change
+                }),
+                deadline()
+            )
+            .is_err()
+        );
+        fs::write(native.join("wheel_profile"), "3\n").unwrap();
+        fs::write(native.join("wheel_mode"), "onboard\n").unwrap();
+        assert!(discover(sysfs).1[id].combined_pedal_access.is_none());
+        assert!(combined_pedals(sysfs, id, proof, Some(change), deadline()).is_err());
+        fs::write(native.join("wheel_profile"), "0\n").unwrap();
+        fs::write(native.join("wheel_mode"), "desktop\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "0\n");
+        let mut worker = AdjustmentWorker::default();
+        let after = worker
+            .combined_pedals(
+                sysfs.to_owned(),
+                id.clone(),
+                proof,
+                Some(change),
+                Some(deadline()),
+            )
+            .unwrap();
+        assert_eq!(after.mode, PedalMode::AcceleratorBrake);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n");
+        assert_eq!(
+            fs::read_to_string(other.join(COMBINED_PEDAL_ATTRIBUTE)).unwrap(),
+            "0\n"
+        );
+        assert!(combined_pedals(sysfs, id, proof, Some(change), deadline()).is_err());
+        fs::rename(&path, native.join("former-pedals")).unwrap();
+        fs::write(&path, "1\n").unwrap();
+        let reverse = PedalChange {
+            connection: proof,
+            expected_mode: PedalMode::AcceleratorBrake,
+            mode: PedalMode::Separate,
+        };
+        assert!(combined_pedals(sysfs, id, proof, Some(reverse), deadline()).is_err());
+        let new_proof = discover(sysfs).1[id].combined_pedal_access.unwrap();
+        let duplicate = interface(sysfs, "hidraw4", "1-1", "C276", "logitech-dd");
+        fs::write(duplicate.join("wheel_range"), "540\n").unwrap();
+        fs::write(duplicate.join("wheel_mode"), "desktop\n").unwrap();
+        fs::write(duplicate.join(COMBINED_PEDAL_ATTRIBUTE), "1\n").unwrap();
+        assert!(discover(sysfs).1[id].combined_pedal_access.is_none());
+        assert!(
+            combined_pedals(
+                sysfs,
+                id,
+                new_proof,
+                Some(PedalChange {
+                    connection: new_proof,
+                    ..reverse
+                }),
+                deadline()
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n");
+    }
+
+    #[test]
+    fn combined_pedal_write_requires_matching_live_readback() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        fs::write(wheel.join("wheel_range"), "540\n").unwrap();
+        fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
+        fs::write(wheel.join("wheel_profile"), "0\n").unwrap();
+        let path = wheel.join(COMBINED_PEDAL_ATTRIBUTE);
+        fs::write(&path, "0\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices[0].id;
+        let connection = settings[id].combined_pedal_access.unwrap();
+        let change = PedalChange {
+            connection,
+            expected_mode: PedalMode::Separate,
+            mode: PedalMode::AcceleratorBrake,
+        };
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        let ignored = combined_pedals_with_write(
+            sysfs,
+            id,
+            connection,
+            Some(change),
+            deadline(),
+            |_, bytes| {
+                assert_eq!(bytes, b"1\n");
+                // A driver can accept a command without returning the desired mode.
+                Ok(bytes.len())
+            },
+        );
+        assert!(
+            ignored
+                .unwrap_err()
+                .to_string()
+                .contains("may have changed. Refresh pedal mode")
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "0\n");
+        let short =
+            combined_pedals_with_write(sysfs, id, connection, Some(change), deadline(), |_, _| {
+                Ok(1)
+            });
+        assert!(
+            short
+                .unwrap_err()
+                .to_string()
+                .contains("may have changed. Refresh pedal mode")
+        );
+        let changed_mode = combined_pedals_with_write(
+            sysfs,
+            id,
+            connection,
+            Some(change),
+            deadline(),
+            |file, bytes| {
+                let written = file.write(bytes)?;
+                fs::write(wheel.join("wheel_profile"), "3\n")?;
+                fs::write(wheel.join("wheel_mode"), "onboard\n")?;
+                Ok(written)
+            },
+        );
+        assert!(
+            changed_mode
+                .unwrap_err()
+                .to_string()
+                .contains("may have changed. Refresh pedal mode")
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n");
     }
 
     #[test]

@@ -724,6 +724,8 @@ impl App {
                 )
                 .clicked()
             {
+                self.wheel_combined_pedals.clear(&device.id);
+                self.wheel_combined_pedals_read_at = None;
                 self.send(Request::Snapshot);
             }
         });
@@ -768,13 +770,19 @@ impl App {
             }
             self.wheel_profile_range(ui, &device.id);
             self.wheel_calibration_editor(ui, device, settings.calibration);
-            if let Some((mode, control)) = settings.pedal_mode.zip(settings.pedal_control) {
-                self.wheel_pedal_editor(ui, &device.id, mode, control);
+            if let Some(connection) = settings.combined_pedal_access {
+                self.wheel_combined_pedal_editor(ui, device, connection);
             } else {
-                self.wheel_pedal_draft = None;
+                self.wheel_combined_pedals.clear(&device.id);
+                if let Some((mode, control)) = settings.pedal_mode.zip(settings.pedal_control) {
+                    self.wheel_pedal_editor(ui, &device.id, mode, control, None);
+                } else {
+                    self.wheel_pedal_draft = None;
+                }
             }
         } else {
             self.wheel_calibration_confirmation = None;
+            self.wheel_combined_pedals.clear(&device.id);
             ui.colored_label(CAUTION, "Steering range unavailable from the Linux driver.");
         }
         ui.label(
@@ -1498,6 +1506,35 @@ impl App {
         if !visible || self.wheel_inputs.pending {
             return;
         }
+        if self.pending == 0
+            && let Some(connection) = self
+                .editor
+                .snapshot
+                .wheels
+                .get(&device.id)
+                .and_then(|wheel| wheel.combined_pedal_access)
+            && self
+                .wheel_combined_pedals
+                .result(&device.id, epoch)
+                .is_some_and(|reading| {
+                    reading
+                        .as_ref()
+                        .map_or(true, |state| state.connection == connection)
+                })
+            && self
+                .wheel_combined_pedals_read_at
+                .is_some_and(|(at, proof)| {
+                    proof == connection && now.duration_since(at) >= Duration::from_secs(2)
+                })
+        {
+            self.send(Request::WheelCombinedPedals {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                connection,
+                change: None,
+            });
+            return;
+        }
         if reading.is_some()
             && let Some(next) = self.wheel_inputs.next.filter(|next| *next > now)
         {
@@ -1624,12 +1661,84 @@ impl App {
         }
     }
 
+    fn wheel_combined_pedal_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        connection: [u64; 6],
+    ) {
+        use crate::devices::wheel::{PedalControl, PedalMode};
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        if self
+            .wheel_combined_pedals_read_at
+            .is_some_and(|(_, proof)| proof != connection)
+        {
+            self.wheel_combined_pedals.clear(&device.id);
+            self.wheel_combined_pedals_read_at = None;
+        }
+        let reading = self.wheel_combined_pedals.result(&device.id, epoch);
+        let state = reading
+            .and_then(|result| result.as_ref().ok())
+            .copied()
+            .filter(|state| state.connection == connection);
+        let needs_read =
+            reading.is_none() || reading.is_some_and(|reading| reading.is_ok() && state.is_none());
+        let refresh = ui
+            .add_enabled(
+                self.foreground_idle(),
+                egui::Button::new("Refresh pedal mode"),
+            )
+            .clicked();
+        match (state, reading) {
+            (Some(state), _) => {
+                ui.label(match state.mode {
+                    PedalMode::Separate => "Pedal axes separate",
+                    _ => "Accelerator and brake combined",
+                });
+                if state.writable {
+                    self.wheel_pedal_editor(
+                        ui,
+                        &device.id,
+                        state.mode,
+                        PedalControl {
+                            connection,
+                            accelerator_clutch: false,
+                        },
+                        Some(epoch),
+                    );
+                } else {
+                    self.wheel_pedal_draft = None;
+                    ui.label("Read-only pedal mode access.");
+                }
+            }
+            (_, Some(Err(issue))) => {
+                self.wheel_pedal_draft = None;
+                ui.colored_label(CAUTION, issue);
+            }
+            _ => {
+                self.wheel_pedal_draft = None;
+                ui.label("Reading pedal mode…");
+            }
+        }
+        if self.foreground_idle() && (needs_read || refresh) {
+            self.send(Request::WheelCombinedPedals {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                connection,
+                change: None,
+            });
+        }
+    }
+
     fn wheel_pedal_editor(
         &mut self,
         ui: &mut egui::Ui,
         device_id: &str,
         current: crate::devices::wheel::PedalMode,
         control: crate::devices::wheel::PedalControl,
+        combined_epoch: Option<u64>,
     ) {
         use crate::devices::wheel::{Adjustment, PedalChange, PedalMode};
         if self.wheel_pedal_draft.as_ref().is_none_or(|(id, change)| {
@@ -1656,21 +1765,24 @@ impl App {
             .horizontal_wrapped(|ui| {
                 ui.label("Pedal mode");
                 ui.add_enabled_ui(ready, |ui| {
-                    egui::ComboBox::from_id_salt(("pedal-mode", device_id))
-                        .selected_text(change.mode.label())
-                        .show_ui(ui, |ui| {
-                            for mode in [
-                                PedalMode::Separate,
-                                PedalMode::AcceleratorBrake,
-                                PedalMode::AcceleratorClutch,
-                            ] {
-                                if mode != PedalMode::AcceleratorClutch
-                                    || control.accelerator_clutch
-                                {
-                                    ui.selectable_value(&mut change.mode, mode, mode.label());
-                                }
+                    egui::ComboBox::from_id_salt((
+                        "pedal-mode",
+                        device_id,
+                        control.connection,
+                        current,
+                    ))
+                    .selected_text(change.mode.label())
+                    .show_ui(ui, |ui| {
+                        for mode in [
+                            PedalMode::Separate,
+                            PedalMode::AcceleratorBrake,
+                            PedalMode::AcceleratorClutch,
+                        ] {
+                            if mode != PedalMode::AcceleratorClutch || control.accelerator_clutch {
+                                ui.selectable_value(&mut change.mode, mode, mode.label());
                             }
-                        });
+                        }
+                    });
                 });
                 ui.add_enabled(
                     ready && change.mode != current,
@@ -1680,11 +1792,20 @@ impl App {
             })
             .inner;
         if submit {
-            let change = Adjustment::Pedals(*change);
-            self.send(Request::AdjustWheel {
-                device_id: device_id.into(),
-                change,
-            });
+            let change = *change;
+            if let Some(epoch) = combined_epoch {
+                self.send(Request::WheelCombinedPedals {
+                    device_id: device_id.into(),
+                    connection_epoch: epoch,
+                    connection: change.connection,
+                    change: Some(change),
+                });
+            } else {
+                self.send(Request::AdjustWheel {
+                    device_id: device_id.into(),
+                    change: Adjustment::Pedals(change),
+                });
+            }
         }
     }
 
@@ -2578,6 +2699,7 @@ mod tests {
             centering_spring: None,
             tuning: Default::default(),
             calibration: None,
+            combined_pedal_access: None,
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),

@@ -1,3 +1,12 @@
+## Edit the direct-drive combined-pedal setting
+
+Supported RS50 and G PRO drivers expose a desktop-mode accelerator/brake
+Boolean read from live hardware. The Device page automatically reads it and
+uses explicit Apply with a live baseline and readback. Input sampling uses a
+short-lived observed mode, refreshed periodically while the panel is visible,
+to avoid presenting a combined axis as an independent pedal. Read-only refreshes retry a transient failed mode read while the input panel is visible. Six native workflows on X11 and Wayland passed 162 commands and 171 requests. The workspace passed 1,226 tests (71 ignored), formatting and Clippy. The updated retry fixtures additionally passed 52 commands and 81 requests, and the full workspace passed again. Physical pedal
+acceptance remains open. [Combined pedal evidence](research/2026-12-20-wheel-tuning.md#direct-drive-combined-pedals).
+
 ## Calibrate a supported direct-drive wheel centre
 
 The Device page offers a separately confirmed, connection-bound calibration

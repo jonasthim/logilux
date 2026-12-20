@@ -2308,6 +2308,7 @@ impl Service {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
             | Request::WheelAxes { device_id, .. }
+            | Request::WheelCombinedPedals { device_id, .. }
             | Request::CalibrateWheel { device_id, .. }
             | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
@@ -2994,6 +2995,24 @@ impl Service {
                         .read(&self.sysfs, &devices, &connections, &device_id)?;
                 return Ok(Response::WheelAxes { device_id, sample });
             }
+            Request::WheelCombinedPedals {
+                device_id,
+                connection,
+                change,
+                ..
+            } => {
+                self.wheel_inputs.clear_combined_pedals(&device_id);
+                let state = self.wheel_adjustment.combined_pedals(
+                    self.sysfs.clone(),
+                    device_id.clone(),
+                    connection,
+                    change,
+                    client_deadline,
+                )?;
+                self.wheel_inputs
+                    .remember_combined_pedals(&device_id, state);
+                return Ok(Response::WheelCombinedPedals { device_id, state });
+            }
             Request::CalibrateWheel {
                 device_id,
                 connection,
@@ -3055,6 +3074,9 @@ impl Service {
                         change,
                         deadline,
                     );
+                    if writing || result.is_ok() {
+                        self.wheel_inputs.clear_combined_pedals(&device_id);
+                    }
                     match result {
                         Err(error) if !writing => {
                             return Ok(Response::WheelProfileChangeRejected {
@@ -6068,6 +6090,60 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         service.decorate_headset_batteries(&connections, &mut devices);
         assert_eq!(devices[0].battery, None);
         assert!(service.headset_batteries.is_empty());
+    }
+
+    #[test]
+    fn direct_drive_combined_pedal_requests_read_and_verify_live_driver_state() {
+        use crate::devices::wheel::{PedalChange, PedalMode, tests::interface};
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C272", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "Logitech PRO Racing Wheel",
+        )
+        .unwrap();
+        fs::write(wheel.join("wheel_range"), "540\n").unwrap();
+        fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
+        let attribute = wheel.join("wheel_combined_pedals");
+        fs::write(&attribute, "0\n").unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let access = service.snapshot().unwrap().wheels[&id]
+            .combined_pedal_access
+            .unwrap();
+        let request = |change| Request::WheelCombinedPedals {
+            device_id: id.clone(),
+            connection_epoch: 1,
+            connection: access,
+            change,
+        };
+        assert!(
+            matches!(service.dispatch(request(None)).unwrap(), Response::WheelCombinedPedals { device_id, state } if device_id == id && state.mode == PedalMode::Separate && state.connection == access && state.writable)
+        );
+        let change = PedalChange {
+            connection: access,
+            expected_mode: PedalMode::Separate,
+            mode: PedalMode::AcceleratorBrake,
+        };
+        assert!(
+            service
+                .dispatch_until(request(Some(change)), Some(Instant::now()))
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&attribute).unwrap(), "0\n");
+        assert!(
+            matches!(service.dispatch(request(Some(change))).unwrap(), Response::WheelCombinedPedals {device_id, state} if device_id == id && state.mode == PedalMode::AcceleratorBrake)
+        );
+        assert_eq!(fs::read_to_string(&attribute).unwrap(), "1\n");
+        assert!(service.dispatch(request(Some(change))).is_err());
+        fs::write(&attribute, "0\n").unwrap();
+        assert!(
+            matches!(service.dispatch(request(None)).unwrap(), Response::WheelCombinedPedals {state, ..} if state.mode == PedalMode::Separate)
+        );
     }
 
     #[test]

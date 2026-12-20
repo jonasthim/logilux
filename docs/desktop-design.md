@@ -290,6 +290,14 @@ The receipt reports driver acceptance. **Wheel inputs** can display steering
 and button readings in a reported onboard slot as well as desktop mode. Onboard
 pedal readings are withheld when the mode is unknown. [Synthetic calibration](images/wheel-calibration/wheel-calibration-confirmation.png)
 
+For a direct-drive wheel exposing the driver's desktop combined-pedal setting,
+**Pedal mode** automatically reads the current hardware state. The separate
+and accelerator/brake options use the same draft and explicit Apply workflow
+as the older wheel pedal controls. **Refresh pedal mode** rereads the hardware.
+When the input panel is visible, the app refreshes the state periodically and
+withholds separate pedal meters if the setting is combined or unknown. [Synthetic pedal editor](images/wheel-combined-pedals/wheel-combined-pedals-draft.png) ·
+[Combined mode input panel](images/wheel-combined-pedals/wheel-combined-pedals-live.png)
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live
 reading stays visible while you edit and

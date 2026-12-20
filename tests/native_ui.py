@@ -118,9 +118,9 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
- if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration'):
+ if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals'):
   g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  if os.environ.get('QA_MODE')=='wheel_filter':
@@ -135,6 +135,10 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
+ if os.environ.get('QA_MODE')=='wheel_combined_pedals':
+  snapshot['wheels'][g29['id']].update(pedal_mode=None,combined_pedal_access=[1,2,3,4,5,51])
+  snapshot['combined_pedal_fixture']={'mode':'separate'}
+  snapshot['wheel_input_fixture']={g29['id']:{'pedals':'UnknownMode','axes':[{'axis':'Steering','percent':50}],'buttons':[]}}
  if os.environ.get('QA_MODE')=='wheel_calibration':
   snapshot['wheels'][g29['id']].update(pedal_mode=None,calibration=[1,2,3,4,5,50])
   snapshot['wheel_input_fixture']={g29['id']:{'pedals':'UnknownMode','axes':[{'axis':'Steering','percent':50}],'buttons':[]}}
@@ -472,10 +476,26 @@ def serve():
      assignment_mapping['flags']=0
      result={'Message':'Fixture button restored'}
     elif op=='WheelAxes':
-     assert os.environ.get('QA_MODE') in ('wheel_inputs','wheel_calibration')
+     assert os.environ.get('QA_MODE') in ('wheel_inputs','wheel_calibration','wheel_combined_pedals')
      target=req['request']['data'];assert target['connection_epoch']>0
      sample=snapshot['wheel_input_fixture'][target['device_id']]
      result={'WheelAxes':{'device_id':target['device_id'],'sample':sample}}
+    elif op=='WheelCombinedPedals':
+     assert os.environ.get('QA_MODE')=='wheel_combined_pedals'
+     target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0
+     proof=snapshot['wheels'][g29['id']]['combined_pedal_access'];assert target['connection']==proof
+     state=snapshot['combined_pedal_fixture'];change=target['change']
+     if change is None and state.pop('fail_read_once',False):
+      snapshot['wheel_input_fixture'][g29['id']]={'pedals':'UnknownMode','axes':[{'axis':'Steering','percent':50}],'buttons':[]}
+      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: transient pedal mode read failed'}}}).encode()+b'\n');continue
+     if change is not None:
+      assert change['connection']==proof and change['expected_mode']==state['mode'] and change['mode'] in ('separate','accelerator_brake')
+      state['mode']=change['mode']
+     separate=state['mode']=='separate'
+     axes=[{'axis':'Steering','percent':50}]
+     if separate:axes.extend([{'axis':'Accelerator','percent':0},{'axis':'Brake','percent':56},{'axis':'Clutch','percent':0}])
+     snapshot['wheel_input_fixture'][g29['id']]={'pedals':'Separate' if separate else 'Combined','axes':axes,'buttons':[]}
+     result={'WheelCombinedPedals':{'device_id':g29['id'],'state':{'connection':proof,'mode':state['mode'],'writable':True}}}
     elif op=='WheelProfileNames':
      assert os.environ.get('QA_MODE') in ('wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning')
      target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0
@@ -1035,6 +1055,9 @@ try:
     time.sleep(quiet_for)
     assert before=={op:requests.count(op) for op in before},(before,requests)
    if 'voice_input' in command:assert snapshot['voice']['input']==command['voice_input'],snapshot['voice']
+   if 'combined_pedal_changes' in command:
+    actual=[row['data']['change']['mode'] for row in request_details if row['op']=='WheelCombinedPedals' and row['data']['change'] is not None]
+    assert actual==command['combined_pedal_changes'],actual
    if 'volume_requests' in command:
     actual=[row['data'] for row in request_details if row['op']=='SetAudioVolume']
     assert actual==command['volume_requests'],actual
