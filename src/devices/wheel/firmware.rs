@@ -79,6 +79,19 @@ fn unreported(component: Component) -> Versions {
     }
 }
 
+fn valid_version(value: &str) -> bool {
+    // DeviceInfo contributes at most three printable name bytes followed
+    // by four two-digit hexadecimal version bytes.
+    let (name, number) = value.rsplit_once(' ').unwrap_or(("", value));
+    let [a, b, b'.', c, d, b'.', b'B', e, f, g, h] = number.as_bytes() else {
+        return false;
+    };
+    name.len() <= 3
+        && [a, b, c, d, e, f, g, h]
+            .iter()
+            .all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn parse_report(report: &str) -> Result<Vec<Versions>> {
     let invalid = || Error::Protocol("Invalid wheel firmware version report.".into());
     if report.len() as u64 > MAX_REPORT_BYTES || !report.ends_with('\n') {
@@ -103,6 +116,7 @@ fn parse_report(report: &str) -> Result<Vec<Versions>> {
                     .bytes()
                     .all(|byte| byte.is_ascii_graphic() || byte == b' ')
                 || value.trim_end() != value
+                || !valid_version(value)
             {
                 return Err(invalid());
             }
@@ -138,6 +152,9 @@ mod tests {
         let unnamed = parse_report("base:  65.03.B0038\nmotor: SC 02.01.B0042\n").unwrap();
         assert_eq!(unnamed[0].entities[0].version, "65.03.B0038");
         assert_eq!(unnamed[1].entities[0].version, "SC 02.01.B0042");
+        let hex = parse_report("base: A B 6a.f0.B0cde\nmotor:  ff.02.B000a\n").unwrap();
+        assert_eq!(hex[0].entities[0].version, "A B 6a.f0.B0cde");
+        assert_eq!(hex[1].entities[0].version, "ff.02.B000a");
         let partial = parse_report("base: ?\nmotor: SC 02.01.B0042\n").unwrap();
         assert!(partial[0].entities.is_empty());
         assert!(partial[0].issue.is_some());
@@ -148,6 +165,12 @@ mod tests {
             "base: ?\nbase: ?\n",
             "base: \nmotor: ?\n",
             "base: U1 65.03.B0038 \nmotor: ?\n",
+            "base: invalid\nmotor: ?\n",
+            "base: U1 65.03.B003\nmotor: ?\n",
+            "base: U1 65.03.B00xz\nmotor: ?\n",
+            "base: U1 65.03.0038\nmotor: ?\n",
+            "base: LONG 65.03.B0038\nmotor: ?\n",
+            "base: ?\nmotor: 03.1.B0000\n",
             "base: U1\u{001b}[3m\nmotor: ?\n",
             "base: ?\nmotor: ?\nextra: ?\n",
         ] {
