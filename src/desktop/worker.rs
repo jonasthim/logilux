@@ -402,6 +402,7 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::PairingStart { .. }
                     | Request::PairingRemove { .. }
                     | Request::AdjustWheel { .. }
+                    | Request::CalibrateWheel { .. }
                     | Request::WheelProfileNames {
                         change: Some(_),
                         ..

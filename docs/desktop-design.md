@@ -282,6 +282,14 @@ remains independent, and copying an onboard range into it is disabled. Steering
 sensitivity remains desktop-only. [Synthetic onboard tuning](images/wheel-onboard-tuning/wheel-onboard-tuning.png)
 
 
+Supported RS50 and G PRO drivers expose **Calibrate wheel centre** after the
+steering range controls. A separate confirmation identifies the wheel and
+instructs the user to close the game and hold the desired physical centre.
+**Confirm centre calibration** invokes the driver's current-encoder action.
+The receipt reports driver acceptance. **Wheel inputs** can display steering
+and button readings in a reported onboard slot as well as desktop mode. Onboard
+pedal readings are withheld when the mode is unknown. [Synthetic calibration](images/wheel-calibration/wheel-calibration-confirmation.png)
+
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live
 reading stays visible while you edit and

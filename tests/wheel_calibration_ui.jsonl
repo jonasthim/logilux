@@ -1,0 +1,25 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
+{"action":"assert_text","contains":["Steering range: 540","Calibrate wheel centre"],"timeout_seconds":5}
+{"action":"click_text","text":"Calibrate wheel centre","hold_before_release":0.1}
+{"action":"assert_text","contains":["Set the current physical position","Cancel calibration","Confirm centre calibration"]}
+{"action":"assert_ops","sequence":[],"counts":{"CalibrateWheel":0}}
+{"action":"click_text","text":"Cancel calibration","hold_before_release":0.1}
+{"action":"assert_text","contains":["Calibrate wheel centre"],"absent":["Confirm centre calibration"]}
+{"action":"click_text","text":"Calibrate wheel centre","hold_before_release":0.1}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["Steering range: 900"],"absent":["Calibrate wheel centre","Confirm centre calibration"],"timeout_seconds":5}
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
+{"action":"assert_text","contains":["Calibrate wheel centre"],"absent":["Confirm centre calibration"]}
+{"action":"click_text","text":"Calibrate wheel centre","hold_before_release":0.1}
+{"action":"capture","path":"wheel-calibration-confirmation.png"}
+{"action":"assert_ops","sequence":[],"counts":{"CalibrateWheel":0}}
+{"action":"click_text","text":"Confirm centre calibration","hold_before_release":0.1}
+{"action":"assert_text","contains":["Driver accepted the new wheel centre","Check steering in Wheel inputs"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["CalibrateWheel"],"counts":{"CalibrateWheel":1,"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"CalibrateWheel":["qa-steering_wheel"]}}
+{"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
+{"action":"assert_text","contains":["Steering","50%","driver hasn't reported the pedal mode"],"timeout_seconds":5}
+{"action":"quit"}

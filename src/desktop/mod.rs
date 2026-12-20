@@ -138,6 +138,7 @@ struct App {
     headset_mic_gain: Option<(String, u64, u8)>,
     wheel_inputs: device_controls::WheelInputs,
     wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
+    wheel_calibration_confirmation: Option<(String, u64, [u64; 6])>,
     wheel_profile_names: device_controls::ConnectionRead<crate::devices::wheel::ProfileNames>,
     wheel_profile_name_draft: Option<(String, u64, crate::devices::wheel::ProfileNameChange)>,
     wheel_range_draft: Option<(String, crate::devices::wheel::RangeChange)>,
@@ -825,6 +826,38 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::CalibrateWheel {
+                device_id,
+                connection_epoch,
+                connection,
+            }) = &request
+            {
+                self.wheel_calibration_confirmation = None;
+                self.wheel_inputs.reading.clear(device_id);
+                if let Ok(response) = &result {
+                    let confirmed = matches!(response, Response::WheelCalibrated { device_id: returned, connection: proof } if returned == device_id && proof == connection)
+                        && !self.topology_pending
+                        && self.readings.connection_epoch(device_id) == Some(*connection_epoch)
+                        && self
+                            .editor
+                            .snapshot
+                            .wheels
+                            .get(device_id)
+                            .is_some_and(|settings| settings.calibration == Some(*connection));
+                    self.notice = Some(if confirmed {
+                        (
+                            "Driver accepted the new wheel centre. Check steering in Wheel inputs."
+                                .into(),
+                            false,
+                        )
+                    } else {
+                        ("Wheel calibration could not be matched. Check the physical centre before retrying.".into(), true)
+                    });
+                    self.connected = true;
+                    self.upgrade = None;
+                    continue;
+                }
+            }
             if let Some(Request::AdjustWheel { device_id, change }) = &request {
                 use crate::devices::wheel::Adjustment;
                 if matches!(change, Adjustment::Profile(_))
@@ -1168,6 +1201,7 @@ impl App {
                         | Response::WheelSettings { .. }
                         | Response::WheelProfileChangeRejected { .. }
                         | Response::WheelAxes { .. }
+                        | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }
                         | Response::AssignmentReporting { .. } => {}
@@ -1606,6 +1640,13 @@ impl eframe::App for App {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.receive();
+        if self.page != Page::Device
+            || self.tab != DeviceTab::Identity
+            || !self.connected
+            || self.topology_pending
+        {
+            self.wheel_calibration_confirmation = None;
+        }
         self.record_macro_input(ui.ctx());
         self.capture_assignment_keys(ui.ctx());
         if self.macro_recording.is_none() {

@@ -118,9 +118,9 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
- if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning'):
+ if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration'):
   g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
  if os.environ.get('QA_MODE')=='wheel_filter':
@@ -135,6 +135,9 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']]['range_control']={'connection':[1,2,3,4,5,6],'min_degrees':40,'max_degrees':900}
  if os.environ.get('QA_MODE')=='wheel_pedals':
   snapshot['wheels'][g29['id']]['pedal_control']={'connection':[1,2,3,4,5,7],'accelerator_clutch':True}
+ if os.environ.get('QA_MODE')=='wheel_calibration':
+  snapshot['wheels'][g29['id']].update(pedal_mode=None,calibration=[1,2,3,4,5,50])
+  snapshot['wheel_input_fixture']={g29['id']:{'pedals':'UnknownMode','axes':[{'axis':'Steering','percent':50}],'buttons':[]}}
  if os.environ.get('QA_MODE')=='wheel_centering':
   snapshot['wheels'][g29['id']]['centering_spring']={'connection':[1,2,3,4,5,8],'strength':16384}
  if os.environ.get('QA_MODE')=='wheel_tuning':
@@ -469,7 +472,7 @@ def serve():
      assignment_mapping['flags']=0
      result={'Message':'Fixture button restored'}
     elif op=='WheelAxes':
-     assert os.environ.get('QA_MODE')=='wheel_inputs'
+     assert os.environ.get('QA_MODE') in ('wheel_inputs','wheel_calibration')
      target=req['request']['data'];assert target['connection_epoch']>0
      sample=snapshot['wheel_input_fixture'][target['device_id']]
      result={'WheelAxes':{'device_id':target['device_id'],'sample':sample}}
@@ -484,6 +487,10 @@ def serve():
       assert change['expected_name']==entry['name'] and change['name']=='racing'
       entry['name']=change['name'].upper()
      result={'WheelProfileNames':{'device_id':target['device_id'],'names':wheel_profile_names}}
+    elif op=='CalibrateWheel':
+     target=req['request']['data'];assert os.environ.get('QA_MODE')=='wheel_calibration' and target['device_id']==g29['id'] and target['connection_epoch']>0
+     assert target['connection']==snapshot['wheels'][g29['id']]['calibration']
+     result={'WheelCalibrated':{'device_id':target['device_id'],'connection':target['connection']}}
     elif op=='AdjustWheel':
      target=req['request']['data'];[(kind,change)]=target['change'].items()
      assert target['device_id']==g29['id']
