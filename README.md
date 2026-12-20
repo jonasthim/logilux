@@ -937,10 +937,15 @@ The script observes physical buttons while their saved native behavior continues
 Left, middle and right use Lua numbers 1, 2 and 3. Other buttons use their
 reported physical slot number. Primary button callbacks are disabled by default;
 call `EnablePrimaryMouseButtonEvents(true)` to receive them. A reported primary
-press always gets its matching release. Leaving the profile automatically
-stops the selected mouse's event subscription. Physical keyboard, mouse and
-receiver acceptance, hardware state queries, absolute pointer APIs and other
-SDK calls remain in development.
+press always gets its matching release. `IsMouseButtonPressed(1–5)` reads the
+latest reported state of the selected mouse and buttons held by the script's
+virtual mouse. It can observe a primary-button release during a running
+callback even when primary events are disabled. The selected mouse begins
+with an empty state until its first report. Existing callback time limits
+still apply. Leaving the profile automatically stops the selected mouse's
+event subscription. Physical keyboard, mouse and receiver acceptance, other
+hardware state queries, absolute pointer APIs and other SDK calls remain in
+development.
 [Mouse-button verification](docs/research/2026-12-20-mouse-button-events.md).
 [Lua scripting verification](docs/research/2026-12-20-profile-lua.md).
 

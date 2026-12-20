@@ -17,7 +17,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU16, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -44,6 +44,25 @@ pub enum ScriptOutput {
     EventFinished,
     Deactivated,
     Failed(String),
+}
+
+/// State frames may arrive during a callback. Only event frames enter the
+/// single-flight Lua dispatch queue.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+enum HelperInput {
+    Event(ScriptInputEvent),
+    MouseButtons(u16),
+}
+
+// Physical slots 2 and 3 use the reverse order from the G-series Lua API.
+// This conversion works in both directions.
+fn mouse_button_number(button: u8) -> mlua::Result<u8> {
+    match button {
+        2 => Ok(3),
+        3 => Ok(2),
+        n if (1..=16).contains(&n) => Ok(n),
+        _ => Err(mlua::Error::runtime("Invalid mouse-button callback number")),
+    }
 }
 
 pub(crate) fn valid_source(source: &str) -> bool {
@@ -124,13 +143,20 @@ struct Interpreter {
 impl Interpreter {
     fn new(
         cancelled: Arc<AtomicBool>,
+        mouse_buttons: Arc<AtomicU16>,
         emit: impl Fn(ScriptOutput) -> mlua::Result<()> + 'static,
     ) -> mlua::Result<Self> {
-        Self::with_input(cancelled, emit, direct_input::DirectInput::native())
+        Self::with_input(
+            cancelled,
+            mouse_buttons,
+            emit,
+            direct_input::DirectInput::native(),
+        )
     }
 
     fn with_input(
         cancelled: Arc<AtomicBool>,
+        mouse_buttons: Arc<AtomicU16>,
         emit: impl Fn(ScriptOutput) -> mlua::Result<()> + 'static,
         input: direct_input::DirectInput,
     ) -> mlua::Result<Self> {
@@ -266,6 +292,17 @@ impl Interpreter {
         )?;
         let input = Rc::new(RefCell::new(input));
         direct_input::install(&lua, input.clone(), budget.clone())?;
+        let query_input = input.clone();
+        let query_budget = budget.clone();
+        globals.set(
+            "IsMouseButtonPressed",
+            lua.create_function(move |_, button: u8| {
+                query_budget.check()?;
+                let synthetic = query_input.borrow().mouse_pressed(button)?;
+                let slot = mouse_button_number(button)?;
+                Ok(synthetic || mouse_buttons.load(Ordering::Relaxed) & (1 << (slot - 1)) != 0)
+            })?,
+        )?;
         drop(globals);
         Ok(Self {
             lua,
@@ -309,12 +346,7 @@ impl Interpreter {
             ScriptInputEvent::Mouse(event) => {
                 // The physical HID bitmap orders the first three slots as
                 // left, right, middle. The G-series Lua API uses left, middle, right.
-                let number = match event.button {
-                    2 => 3,
-                    3 => 2,
-                    n if (1..=16).contains(&n) => n,
-                    _ => return Err(mlua::Error::runtime("Invalid mouse-button callback number")),
-                };
+                let number = mouse_button_number(event.button)?;
                 if number == 1 {
                     let report = if event.pressed {
                         let enabled = self.primary_enabled.get();
@@ -393,6 +425,8 @@ pub fn run_helper() -> Result<()> {
     let stop = cancelled.clone();
     let input_failed = Arc::new(AtomicBool::new(false));
     let failed = input_failed.clone();
+    let mouse_buttons = Arc::new(AtomicU16::new(0));
+    let reader_mouse_buttons = mouse_buttons.clone();
     // Only one callback may be in flight. A second queued event or a malformed
     // private frame terminates the script instead of losing button releases.
     let (send_event, receive_event) = std::sync::mpsc::sync_channel::<ScriptInputEvent>(1);
@@ -403,22 +437,28 @@ pub fn run_helper() -> Result<()> {
             line.clear();
             match (&mut input).take(1024).read_until(b'\n', &mut line) {
                 Ok(0) => break,
-                Ok(_)
-                    if line.last() == Some(&b'\n')
-                        && serde_json::from_slice::<ScriptInputEvent>(&line)
-                            .is_ok_and(|event| send_event.try_send(event).is_ok()) =>
-                {
-                    continue;
+                Ok(_) if line.last() == Some(&b'\n') => {
+                    match serde_json::from_slice::<HelperInput>(&line) {
+                        Ok(HelperInput::Event(event)) if send_event.try_send(event).is_ok() => {
+                            continue;
+                        }
+                        Ok(HelperInput::MouseButtons(mask)) => {
+                            reader_mouse_buttons.store(mask, Ordering::Relaxed);
+                            continue;
+                        }
+                        _ => {}
+                    }
                 }
                 _ => {}
             }
             failed.store(true, Ordering::Relaxed);
             break;
         }
+        reader_mouse_buttons.store(0, Ordering::Relaxed);
         stop.store(true, Ordering::Relaxed);
     });
     let run = || -> mlua::Result<()> {
-        let interpreter = Interpreter::new(cancelled.clone(), send)?;
+        let interpreter = Interpreter::new(cancelled.clone(), mouse_buttons, send)?;
         if let Err(error) = interpreter.load(&source) {
             return if cancelled.load(Ordering::Relaxed) {
                 if input_failed.load(Ordering::Relaxed) {
@@ -481,10 +521,14 @@ mod tests {
     fn profile_callbacks_keep_state_and_emit_supported_commands() {
         let outputs = Rc::new(RefCell::new(Vec::new()));
         let observed = outputs.clone();
-        let lua = Interpreter::new(Arc::new(AtomicBool::new(false)), move |output| {
-            observed.borrow_mut().push(output);
-            Ok(())
-        })
+        let lua = Interpreter::new(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicU16::new(0)),
+            move |output| {
+                observed.borrow_mut().push(output);
+                Ok(())
+            },
+        )
         .unwrap();
         lua.load(
             r#"
@@ -523,10 +567,14 @@ mod tests {
         use crate::devices::mouse_buttons::MouseButtonEvent;
         let outputs = Rc::new(RefCell::new(Vec::new()));
         let observed = outputs.clone();
-        let lua = Interpreter::new(Arc::new(AtomicBool::new(false)), move |output| {
-            observed.borrow_mut().push(output);
-            Ok(())
-        })
+        let lua = Interpreter::new(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicU16::new(0)),
+            move |output| {
+                observed.borrow_mut().push(output);
+                Ok(())
+            },
+        )
         .unwrap();
         lua.load(
             r#"
@@ -593,9 +641,42 @@ mod tests {
     }
 
     #[test]
+    fn mouse_state_query_uses_lua_numbering_and_rejects_invalid_buttons() {
+        let buttons = Arc::new(AtomicU16::new(0b11));
+        let lua = Interpreter::new(
+            Arc::new(AtomicBool::new(false)),
+            buttons.clone(),
+            |_| Ok(()),
+        )
+        .unwrap();
+        lua.load(
+            r#"
+            function OnEvent(event)
+                if event == 'PROFILE_ACTIVATED' then
+                    assert(IsMouseButtonPressed(1))
+                    assert(IsMouseButtonPressed(3))
+                    assert(not IsMouseButtonPressed(2))
+                else
+                    assert(not IsMouseButtonPressed(1))
+                    assert(IsMouseButtonPressed(2))
+                    assert(not IsMouseButtonPressed(3))
+                end
+            end
+        "#,
+        )
+        .unwrap();
+        lua.event("PROFILE_ACTIVATED", false).unwrap();
+        buttons.store(0b100, Ordering::Relaxed);
+        lua.event("PROFILE_DEACTIVATED", true).unwrap();
+        lua.load("function OnEvent() IsMouseButtonPressed(6) end")
+            .unwrap();
+        assert!(lua.event("PROFILE_ACTIVATED", false).is_err());
+    }
+
+    #[test]
     fn profile_script_limits_and_environment() {
         let flag = Arc::new(AtomicBool::new(false));
-        let lua = Interpreter::new(flag.clone(), |_| Ok(())).unwrap();
+        let lua = Interpreter::new(flag.clone(), Arc::new(AtomicU16::new(0)), |_| Ok(())).unwrap();
         lua.load(
             r#"
             assert(io == nil and os == nil and package == nil and debug == nil)
@@ -608,7 +689,12 @@ mod tests {
         flag.store(true, Ordering::Relaxed);
         assert!(lua.event("PROFILE_ACTIVATED", false).is_err());
         assert!(lua.event("PROFILE_DEACTIVATED", true).is_err());
-        let lua = Interpreter::new(Arc::new(AtomicBool::new(false)), |_| Ok(())).unwrap();
+        let lua = Interpreter::new(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicU16::new(0)),
+            |_| Ok(()),
+        )
+        .unwrap();
         assert!(
             lua.load("local huge = string.rep('x', 100 * 1024 * 1024)")
                 .is_err()
@@ -627,8 +713,9 @@ mod tests {
 /// script stuck inside a Lua library call rather than its instruction hook.
 pub(crate) struct Process {
     child: crate::camera::control_helper::ControlChild,
-    events: Option<std::sync::mpsc::SyncSender<ScriptInputEvent>>,
+    events: Option<std::sync::mpsc::SyncSender<HelperInput>>,
     event_queue: VecDeque<ScriptInputEvent>,
+    mouse_buttons: u16,
     event_deadline: Option<Instant>,
     stopping: Arc<AtomicBool>,
     input: Option<std::thread::JoinHandle<()>>,
@@ -654,7 +741,7 @@ impl Process {
             ));
         };
         let source = serde_json::to_string(source)?;
-        let (events, incoming) = std::sync::mpsc::sync_channel::<ScriptInputEvent>(1);
+        let (events, incoming) = std::sync::mpsc::sync_channel::<HelperInput>(EVENT_CAPACITY + 1);
         let stopping = Arc::new(AtomicBool::new(false));
         let writer_stopping = stopping.clone();
         let failed_transport = Arc::new(AtomicBool::new(false));
@@ -713,6 +800,7 @@ impl Process {
             child,
             events: Some(events),
             event_queue: VecDeque::new(),
+            mouse_buttons: 0,
             event_deadline: None,
             stopping,
             input: Some(input),
@@ -736,15 +824,39 @@ impl Process {
     }
 
     fn enqueue(&mut self, events: impl IntoIterator<Item = ScriptInputEvent>) -> Result<()> {
+        let previous_mouse_buttons = self.mouse_buttons;
         for event in events {
             if self.event_queue.len() >= EVENT_CAPACITY {
                 return Err(Error::Unavailable(
                     "Profile script input event queue is full".into(),
                 ));
             }
+            if let ScriptInputEvent::Mouse(event) = event {
+                let bit = event
+                    .button
+                    .checked_sub(1)
+                    .and_then(|slot| 1u16.checked_shl(u32::from(slot)))
+                    .ok_or_else(|| Error::Protocol("Invalid mouse-button state update".into()))?;
+                if event.pressed {
+                    self.mouse_buttons |= bit;
+                } else {
+                    self.mouse_buttons &= !bit;
+                }
+            }
             self.event_queue.push_back(event);
         }
+        if self.mouse_buttons != previous_mouse_buttons {
+            self.send_input(HelperInput::MouseButtons(self.mouse_buttons))?;
+        }
         Ok(())
+    }
+
+    fn send_input(&self, input: HelperInput) -> Result<()> {
+        self.events
+            .as_ref()
+            .ok_or_else(|| Error::Unavailable("Profile script stopped".into()))?
+            .try_send(input)
+            .map_err(|_| Error::Unavailable("Profile script input transport failed".into()))
     }
 
     fn dispatch_event(&mut self) -> Result<()> {
@@ -752,11 +864,7 @@ impl Process {
             && self.event_deadline.is_none()
             && let Some(event) = self.event_queue.pop_front()
         {
-            self.events
-                .as_ref()
-                .ok_or_else(|| Error::Unavailable("Profile script stopped".into()))?
-                .try_send(event)
-                .map_err(|_| Error::Unavailable("Profile script event transport failed".into()))?;
+            self.send_input(HelperInput::Event(event))?;
             self.event_deadline = Some(Instant::now() + ACTIVATION_LIMIT + Duration::from_secs(2));
         }
         Ok(())
