@@ -298,6 +298,17 @@ When the input panel is visible, the app refreshes the state periodically and
 withholds separate pedal meters if the setting is combined or unknown. [Synthetic pedal editor](images/wheel-combined-pedals/wheel-combined-pedals-draft.png) ·
 [Combined mode input panel](images/wheel-combined-pedals/wheel-combined-pedals-live.png)
 
+**Pedal response** appears on a compatible desktop-mode wheel and reads each
+available driver axis on opening Device. An unsupported or absent pedal has no
+editable row. Each available row shows the live point count, cached sensitivity
+and the selected generator. Sensitivity and deadzone are mutually exclusive
+actions on that axis because both driver operations replace its only curve.
+The **Apply sensitivity curve** and **Apply deadzone curve** actions use the
+reported connection and baseline even if the cached value already matches.
+Values stay in the draft until Apply. Refresh and mode changes invalidate
+stale reads; an unconfirmed update requires a refresh.
+[Synthetic pedal response editor](images/wheel-pedal-curve/wheel-pedal-curve.png).
+
 **Wheel lighting** shows the driver's global brightness and, on recognized
 RGB-equipped RS50 devices, the current effect. Desktop choices include four
 animations and five stored custom slots. Native onboard profile choices include

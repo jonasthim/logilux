@@ -261,6 +261,35 @@ impl<T> ConnectionRead<T> {
 }
 
 #[derive(Default)]
+pub(super) struct WheelPedalCurves {
+    access: [Option<[u64; 6]>; 3],
+    pub readings: std::collections::BTreeMap<
+        crate::devices::wheel::PedalAxis,
+        ConnectionRead<Option<crate::devices::wheel::PedalCurve>>,
+    >,
+    drafts: std::collections::BTreeMap<crate::devices::wheel::PedalAxis, PedalCurveDraft>,
+}
+
+struct PedalCurveDraft {
+    device_id: String,
+    epoch: u64,
+    expected: crate::devices::wheel::PedalCurve,
+    edit: crate::devices::wheel::PedalCurveEdit,
+}
+
+impl WheelPedalCurves {
+    fn update_access(&mut self, access: [Option<[u64; 6]>; 3]) {
+        for axis in crate::devices::wheel::PedalAxis::ALL {
+            if self.access[axis.index()] != access[axis.index()] {
+                self.readings.remove(&axis);
+                self.drafts.remove(&axis);
+            }
+        }
+        self.access = access;
+    }
+}
+
+#[derive(Default)]
 pub(super) struct WheelInputs {
     pub pending: bool,
     pub next: Option<std::time::Instant>,
@@ -771,6 +800,7 @@ impl App {
             {
                 self.wheel_combined_pedals.clear(&device.id);
                 self.wheel_combined_pedals_read_at = None;
+                self.wheel_pedal_curves = Default::default();
                 self.send(Request::Snapshot);
             }
         });
@@ -933,6 +963,23 @@ impl App {
             self.wheel_filter_draft = None;
             self.wheel_lighting_draft = None;
             self.wheel_lighting_slot_draft = None;
+        }
+        let pedal_curve_access = self
+            .editor
+            .snapshot
+            .wheels
+            .get(&device.id)
+            .map(|wheel| wheel.pedal_curve_access)
+            .unwrap_or_default();
+        if ready
+            && pedal_curve_access
+                .into_iter()
+                .any(|access| access.is_some())
+        {
+            self.wheel_pedal_curve_editor(ui, device, pedal_curve_access);
+            ui.separator();
+        } else {
+            self.wheel_pedal_curves = Default::default();
         }
         egui::CollapsingHeader::new("Wheel inputs")
             .id_salt(&device.id)
@@ -2045,6 +2092,212 @@ impl App {
         }
     }
 
+    fn wheel_pedal_curve_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        access: [Option<[u64; 6]>; 3],
+    ) {
+        use crate::devices::wheel::{PedalAxis, PedalCurveChange, PedalCurveEdit};
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.foreground_idle();
+        self.wheel_pedal_curves.update_access(access);
+        let mut action = None;
+        let mut initial = None;
+        let mut available = false;
+        let mut pending = false;
+        let mut failed = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(title("Pedal response", 16.));
+            if ui
+                .add_enabled(ready, egui::Button::new("Refresh pedal response"))
+                .clicked()
+            {
+                self.wheel_pedal_curves.readings.clear();
+                self.wheel_pedal_curves.drafts.clear();
+            }
+        });
+        for axis in PedalAxis::ALL {
+            let Some(connection) = access[axis.index()] else {
+                continue;
+            };
+            let reading = self
+                .wheel_pedal_curves
+                .readings
+                .get(&axis)
+                .and_then(|read| read.result(&device.id, epoch));
+            match reading {
+                Some(Ok(Some(curve))) if curve.connection == connection => {
+                    if !available {
+                        ui.label(RichText::new("Applying sensitivity or deadzone replaces this pedal's curve. Slider values are driver-cached.").small().color(MUTED));
+                    }
+                    available = true;
+                    let curve = *curve;
+                    ui.label(title(axis.label(), 14.));
+                    ui.label(
+                        RichText::new(if curve.loaded_points == 0 {
+                            "Built-in curve".into()
+                        } else {
+                            format!(
+                                "{} / {} curve points loaded",
+                                curve.loaded_points, curve.maximum_points
+                            )
+                        })
+                        .small()
+                        .color(MUTED),
+                    );
+                    let sensitivity = curve.sensitivity.filter(|value| value.connection.is_some());
+                    let deadzone = curve.deadzone.filter(|value| value.connection.is_some());
+                    if sensitivity.is_none() && deadzone.is_none() {
+                        ui.label("Read-only pedal response.");
+                        if let Some(value) = curve.sensitivity {
+                            ui.label(format!("Cached sensitivity: {}", value.value));
+                        }
+                        if let Some(value) = curve.deadzone {
+                            ui.label(format!(
+                                "Cached deadzone: {}% lower, {}% upper",
+                                value.lower, value.upper
+                            ));
+                        }
+                        continue;
+                    }
+                    let default_edit = sensitivity
+                        .map(|value| PedalCurveEdit::Sensitivity(value.value))
+                        .or_else(|| {
+                            deadzone.map(|value| PedalCurveEdit::Deadzone {
+                                lower: value.lower,
+                                upper: value.upper,
+                            })
+                        })
+                        .expect("one writable generator");
+                    let draft =
+                        self.wheel_pedal_curves
+                            .drafts
+                            .entry(axis)
+                            .or_insert(PedalCurveDraft {
+                                device_id: device.id.clone(),
+                                epoch,
+                                expected: curve,
+                                edit: default_edit,
+                            });
+                    if draft.device_id != device.id
+                        || draft.epoch != epoch
+                        || draft.expected != curve
+                    {
+                        let edit = if draft.device_id == device.id
+                            && draft.epoch == epoch
+                            && draft.expected.connection == curve.connection
+                            && matches!(draft.edit, PedalCurveEdit::Deadzone { .. })
+                        {
+                            deadzone
+                                .map(|value| PedalCurveEdit::Deadzone {
+                                    lower: value.lower,
+                                    upper: value.upper,
+                                })
+                                .unwrap_or(default_edit)
+                        } else {
+                            default_edit
+                        };
+                        *draft = PedalCurveDraft {
+                            device_id: device.id.clone(),
+                            epoch,
+                            expected: curve,
+                            edit,
+                        };
+                    }
+                    ui.add_enabled_ui(ready, |ui| {
+                        ui.horizontal(|ui| {
+                            if let Some(sensitivity) = sensitivity
+                                && ui
+                                    .selectable_label(
+                                        matches!(draft.edit, PedalCurveEdit::Sensitivity(_)),
+                                        "Sensitivity",
+                                    )
+                                    .clicked()
+                            {
+                                draft.edit = PedalCurveEdit::Sensitivity(sensitivity.value);
+                            }
+                            if let Some(deadzone) = deadzone
+                                && ui
+                                    .selectable_label(
+                                        matches!(draft.edit, PedalCurveEdit::Deadzone { .. }),
+                                        "Deadzone",
+                                    )
+                                    .clicked()
+                            {
+                                draft.edit = PedalCurveEdit::Deadzone {
+                                    lower: deadzone.lower,
+                                    upper: deadzone.upper,
+                                };
+                            }
+                        });
+                        let (valid, label) = match &mut draft.edit {
+                            PedalCurveEdit::Sensitivity(value) => {
+                                ui.horizontal(|ui| {
+                                    ui.label("Sensitivity");
+                                    ui.add(egui::Slider::new(value, 0..=100).show_value(true));
+                                });
+                                (true, "Apply sensitivity curve")
+                            }
+                            PedalCurveEdit::Deadzone { lower, upper } => {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Lower deadzone");
+                                    ui.add(egui::DragValue::new(lower).range(0..=99).suffix("%"));
+                                    ui.label("Upper deadzone");
+                                    ui.add(egui::DragValue::new(upper).range(0..=99).suffix("%"));
+                                });
+                                let valid = u16::from(*lower) + u16::from(*upper) < 100;
+                                if !valid {
+                                    ui.colored_label(
+                                        CAUTION,
+                                        "Combined deadzones must be below 100%.",
+                                    );
+                                }
+                                (valid, "Apply deadzone curve")
+                            }
+                        };
+                        if ui.add_enabled(valid, egui::Button::new(label)).clicked() {
+                            action = Some((
+                                axis,
+                                connection,
+                                Some(Box::new(PedalCurveChange {
+                                    expected: curve,
+                                    edit: draft.edit,
+                                })),
+                            ));
+                        }
+                    });
+                }
+                Some(Ok(None)) => {}
+                Some(Err(issue)) => {
+                    failed = true;
+                    ui.colored_label(CAUTION, format!("{}: {issue}", axis.label()));
+                }
+                _ => {
+                    pending = true;
+                    initial.get_or_insert((axis, connection, None));
+                }
+            }
+        }
+        if pending {
+            ui.label("Reading pedal response…");
+        }
+        if !available && !pending && !failed {
+            ui.label("No connected pedals reported by the driver.");
+        }
+        if ready && let Some((axis, connection, change)) = action.or(initial) {
+            self.send(Request::WheelPedalCurve {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                axis,
+                connection,
+                change,
+            });
+        }
+    }
+
     fn wheel_pedal_editor(
         &mut self,
         ui: &mut egui::Ui,
@@ -3015,6 +3268,7 @@ mod tests {
             combined_pedal_access: None,
             lighting_effect: None,
             lighting_slot: None,
+            pedal_curve_access: [None; 3],
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),

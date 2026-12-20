@@ -2309,6 +2309,7 @@ impl Service {
             | Request::ProbeDevice { device_id }
             | Request::WheelAxes { device_id, .. }
             | Request::WheelCombinedPedals { device_id, .. }
+            | Request::WheelPedalCurve { device_id, .. }
             | Request::CalibrateWheel { device_id, .. }
             | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
@@ -3012,6 +3013,27 @@ impl Service {
                 self.wheel_inputs
                     .remember_combined_pedals(&device_id, state);
                 return Ok(Response::WheelCombinedPedals { device_id, state });
+            }
+            Request::WheelPedalCurve {
+                device_id,
+                axis,
+                connection,
+                change,
+                ..
+            } => {
+                let state = self.wheel_adjustment.pedal_curve(
+                    self.sysfs.clone(),
+                    device_id.clone(),
+                    axis,
+                    connection,
+                    change.map(|change| *change),
+                    client_deadline,
+                )?;
+                return Ok(Response::WheelPedalCurve {
+                    device_id,
+                    axis,
+                    state: state.map(Box::new),
+                });
             }
             Request::CalibrateWheel {
                 device_id,
@@ -6249,6 +6271,109 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             fs::read_to_string(wheel.join("wheel_led_slot")).unwrap(),
             "1\n"
         );
+    }
+
+    #[test]
+    fn pedal_curve_service_requests_keep_axes_independent() {
+        use crate::devices::wheel::{
+            PedalAxis, PedalCurveChange, PedalCurveEdit, tests::interface,
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        for (file, value) in [
+            ("wheel_range", "540\n"),
+            ("wheel_mode", "desktop\n"),
+            ("wheel_profile", "0\n"),
+            (
+                "wheel_throttle_curve",
+                "64/64 points loaded (0 = built-in curve)\n",
+            ),
+            ("wheel_throttle_sensitivity", "55\n"),
+            ("wheel_throttle_deadzone", "0 0\n"),
+            (
+                "wheel_brake_curve",
+                "0/64 points loaded (0 = built-in curve)\n",
+            ),
+            ("wheel_brake_sensitivity", "50\n"),
+        ] {
+            fs::write(wheel.join(file), value).unwrap();
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let access = service.snapshot().unwrap().wheels[&id].pedal_curve_access;
+        let request = |axis: PedalAxis, change| Request::WheelPedalCurve {
+            device_id: id.clone(),
+            connection_epoch: 1,
+            axis,
+            connection: access[axis.index()].unwrap(),
+            change,
+        };
+        let Response::WheelPedalCurve {
+            device_id,
+            axis,
+            state: Some(state),
+        } = service
+            .dispatch(request(PedalAxis::Throttle, None))
+            .unwrap()
+        else {
+            panic!("expected pedal response")
+        };
+        assert_eq!(device_id, id);
+        assert_eq!(axis, PedalAxis::Throttle);
+        let change = PedalCurveChange {
+            expected: *state,
+            edit: PedalCurveEdit::Sensitivity(65),
+        };
+        let Response::WheelPedalCurve {
+            state: Some(after), ..
+        } = service
+            .dispatch(request(PedalAxis::Throttle, Some(Box::new(change))))
+            .unwrap()
+        else {
+            panic!("expected pedal adjustment")
+        };
+        assert!(change.matches_after(*after));
+        let change = PedalCurveChange {
+            expected: *after,
+            edit: PedalCurveEdit::Deadzone {
+                lower: 5,
+                upper: 10,
+            },
+        };
+        let Response::WheelPedalCurve {
+            state: Some(after), ..
+        } = service
+            .dispatch(request(PedalAxis::Throttle, Some(Box::new(change))))
+            .unwrap()
+        else {
+            panic!("expected deadzone adjustment")
+        };
+        assert!(change.matches_after(*after));
+        assert!(
+            service
+                .dispatch(request(PedalAxis::Throttle, Some(Box::new(change))))
+                .is_err()
+        );
+        let Response::WheelPedalCurve {
+            state: Some(brake),
+            axis: PedalAxis::Brake,
+            ..
+        } = service.dispatch(request(PedalAxis::Brake, None)).unwrap()
+        else {
+            panic!("expected brake response")
+        };
+        assert_eq!(brake.loaded_points, 0);
+        assert_eq!(brake.sensitivity.unwrap().value, 50);
+        assert!(brake.deadzone.is_none());
     }
 
     #[test]

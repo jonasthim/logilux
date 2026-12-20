@@ -407,6 +407,10 @@ fn run_worker<M: DeviceMonitor>(
                         change: Some(_),
                         ..
                     }
+                    | Request::WheelPedalCurve {
+                        change: Some(_),
+                        ..
+                    }
                     | Request::WheelProfileNames {
                         change: Some(_),
                         ..
@@ -439,6 +443,7 @@ fn run_worker<M: DeviceMonitor>(
                         | Request::HeadsetMic { .. }
                         | Request::WheelAxes { .. }
                         | Request::WheelCombinedPedals { .. }
+                        | Request::WheelPedalCurve { .. }
                         | Request::WheelProfileNames { .. }
                         | Request::CameraControls { .. }
                         | Request::AutomaticReadDevice { .. }
@@ -1120,6 +1125,27 @@ mod tests {
                 expected_mode: PedalMode::Separate,
                 mode: PedalMode::AcceleratorBrake,
             }),
+        });
+    }
+
+    #[test]
+    fn hotplug_during_pedal_curve_adjustment_invalidates_before_its_reply() {
+        use crate::devices::wheel::{PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit};
+        blocked_device_operation_is_fenced(Request::WheelPedalCurve {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            axis: PedalAxis::Throttle,
+            connection: [1, 2, 3, 4, 5, 6],
+            change: Some(Box::new(PedalCurveChange {
+                expected: PedalCurve {
+                    connection: [1, 2, 3, 4, 5, 6],
+                    loaded_points: 0,
+                    maximum_points: 64,
+                    sensitivity: None,
+                    deadzone: None,
+                },
+                edit: PedalCurveEdit::Sensitivity(65),
+            })),
         });
     }
 

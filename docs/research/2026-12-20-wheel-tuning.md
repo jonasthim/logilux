@@ -418,3 +418,46 @@ Together with the existing lighting regression, four native runs completed
 fixture state.
 
 ![Synthetic desktop RGB slot editor](../images/wheel-rgb-slot/wheel-rgb-slot.png)
+
+## Desktop pedal response curves
+
+The [pinned TrueForce driver implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c)
+exposes the throttle, brake and clutch response curves on base feature 0x80A4,
+axes 1–3. The driver gates each pedal operation on successful pedal-unit
+discovery; a base feature alone does not establish pedal presence. The source
+also describes the hardware experiment that found uploading to the pedal MCU
+accepted curve data without changing the reported physical axis. The supported
+`wheel_<pedal>_sensitivity` and `wheel_<pedal>_deadzone` generators instead
+write the base axis. A non-neutral setting uploads 64 points, while sensitivity
+50 and zero deadzones revert to the built-in curve. Deadzone values are lower
+and upper percentages with a combined maximum of 99. Editing requires
+reported capacity for at least 64 points.
+
+Each generator writes the same single device curve. The driver's cached
+sensitivity and deadzone values are independent historical settings, so Logilux
+exposes them as alternative actions, displays the live loaded/max point count
+and never infers which generator is active from an old slider cache. Apply
+checks the observed desktop driver, axis attribute identities, live count and
+cached baseline. It sends one explicit generator command even when the new
+value equals the driver cache, because another generator may have replaced
+the active curve. Confirmation checks the updated cached setting, unchanged
+sibling cache and expected live count. Driver rejection or unconfirmed
+readback requires a refresh. The service uses the same bounded wheel worker
+as other wheel operations; initial inventory opens attribute identities without
+issuing live curve requests. The Device page reads available axes automatically.
+
+The driver does not expose curve samples for readback, so the count and cached
+slider match establish the command's reported result. The pedal curves are
+stored on the base, and the exposed interface does not identify a particular
+attached pedal set independently. Physical travel and firmware persistence
+remain open. The unit test exercises built-in reset, replacing the same curve
+with each generator, reapplying a previously cached slider value, invalid
+deadzone bounds, replaced attributes and stale desktop mode. The service test
+verifies per-axis requests and the desktop worker fences a hotplug mutation.
+
+The full workspace passed 1,236 tests (71 ignored), formatting and Clippy.
+The final four native pedal-curve and combined-pedal regression workflows
+completed 118 commands and 103 requests on X11 and Wayland without errors,
+physical writes or retained fixture state.
+
+![Synthetic pedal response editor](../images/wheel-pedal-curve/wheel-pedal-curve.png)

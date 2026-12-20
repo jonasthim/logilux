@@ -1,3 +1,16 @@
+## Adjust direct-drive pedal response curves
+
+Compatible desktop-mode wheels read each available pedal axis automatically.
+The sensitivity and deadzone generators are alternative actions on the same
+reported device curve. Apply validates the exact axis, attribute and baseline,
+replaces that curve even if its requested slider matches the driver's cache,
+and verifies the reported slider and live point count. The tests cover the
+built-in reset, invalid bounds, stale selection and per-axis isolation. The
+full workspace passed 1,236 tests (71 ignored), formatting and Clippy. Four
+X11 and Wayland pedal curve and combined-pedal workflows completed 118
+commands and 103 requests without errors, physical writes or retained fixture
+state. Physical travel and stored-curve equivalence remain open. [Pedal response evidence](research/2026-12-20-wheel-tuning.md#desktop-pedal-response-curves).
+
 ## Edit the RS50 custom RGB slot configuration
 
 The active desktop RS50 custom slot exposes its name, direction and ten LED

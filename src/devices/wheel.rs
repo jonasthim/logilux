@@ -2,7 +2,11 @@
 
 pub mod axes;
 mod lighting;
+mod pedal_curve;
 pub use lighting::{LightingSlot, LightingSlotChange, SlotEdit, SlotName, SlotPattern};
+pub use pedal_curve::{
+    Deadzone, PedalAxis, PedalCurve, PedalCurveChange, PedalCurveEdit, Sensitivity,
+};
 
 use super::{Connections, Device, observation::Hid};
 use crate::error::{Error, Result};
@@ -42,6 +46,8 @@ pub struct Settings {
     pub lighting_effect: Option<LightingEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting_slot: Option<LightingSlot>,
+    #[serde(default)]
+    pub pedal_curve_access: [Option<[u64; 6]>; 3],
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -728,6 +734,7 @@ pub(crate) fn readbacks(
                 settings.calibration = None;
                 settings.combined_pedal_access = None;
                 settings.lighting_slot = None;
+                settings.pedal_curve_access = [None; 3];
                 settings.lighting_effect = settings
                     .lighting_effect
                     .zip(other.lighting_effect)
@@ -1200,6 +1207,7 @@ impl<'a> BoundWheel<'a> {
             combined_pedal_access: self.combined_pedal_access(profile),
             lighting_effect,
             lighting_slot,
+            pedal_curve_access: self.pedal_curve_access(profile),
         })
     }
 }
@@ -1910,6 +1918,40 @@ impl AdjustmentWorker {
                 combined_pedals(
                     &sysfs,
                     &device_id,
+                    connection,
+                    change,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
+    }
+
+    pub fn pedal_curve(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        axis: PedalAxis,
+        connection: [u64; 6],
+        change: Option<PedalCurveChange>,
+        client_deadline: Option<Instant>,
+    ) -> Result<Option<PedalCurve>> {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(if change.is_some() { 12 } else { 3 });
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.exchange(
+            "wheel-pedal-curve",
+            "Wait for the previous wheel operation before editing pedal response.",
+            "The pedal curve operation is still pending. Refresh before retrying.",
+            budget,
+            move |worker_deadline| {
+                pedal_curve::pedal_curve(
+                    &sysfs,
+                    &device_id,
+                    axis,
                     connection,
                     change,
                     deadline.min(worker_deadline),
