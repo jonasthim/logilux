@@ -195,8 +195,8 @@ impl ResampledVoice {
         }
     }
 
-    pub(super) fn set_noise_attenuation(&mut self, maximum_db: f32) -> bool {
-        self.voice.set_noise_attenuation(maximum_db)
+    pub(super) fn update_live(&mut self, config: &logilux::dsp::VoiceConfig) -> bool {
+        self.voice.update_live(config)
     }
 
     pub(super) fn process(&mut self, samples: &mut [f32]) -> Result<()> {

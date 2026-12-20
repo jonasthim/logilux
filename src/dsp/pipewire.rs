@@ -231,34 +231,15 @@ pub fn lease_order(instance: Uuid) -> i32 {
     -268_435_456 - (instance.as_u128() >> 100) as i32
 }
 
-/// A live reduction-depth edit can retain the existing microphone processor.
+/// A compatible control edit retains the existing microphone processor.
 /// Structural edits continue through the verified graph-replacement path.
-pub fn noise_attenuation_edit(previous: &[f32], next: &[f32]) -> Option<f32> {
-    if previous.len() != VOICE_CONTROL_COUNT || next.len() != VOICE_CONTROL_COUNT {
+pub fn live_voice_edit(previous: &[f32], next: &[f32]) -> Option<VoiceConfig> {
+    if previous.first() != next.first() || previous == next {
         return None;
     }
-    let index = |name| {
-        VOICE_CONTROL_NAMES
-            .iter()
-            .position(|&control| control == name)
-            .unwrap()
-    };
-    let attenuation = index("bv_noise_attenuation");
-    let value = next[attenuation];
-    if !(-60. ..=0.).contains(&value)
-        || previous[attenuation] == value
-        || next[index("bypass")] != 0.
-        || next[index("blue_voice")] != 1.
-        || next[index("bv_noise_reduction")] != 1.
-        || previous
-            .iter()
-            .zip(next)
-            .enumerate()
-            .any(|(i, (old, new))| i != attenuation && old != new)
-    {
-        return None;
-    }
-    Some(value)
+    let previous = voice_config(previous)?;
+    let next = voice_config(next)?;
+    (previous != next && previous.can_update_live(&next)).then_some(next)
 }
 
 pub fn microphone_control_object(values: &[f32]) -> serde_json::Map<String, Value> {
@@ -331,6 +312,57 @@ mod tests {
                 assert_eq!(voice_config(&voice_controls(&expected)), Some(expected));
             }
         }
+    }
+
+    #[test]
+    fn live_edit_accepts_only_valid_enabled_noise_and_eq_controls() {
+        let mut settings = bluevoice::presets()[0].settings.clone();
+        settings.noise_reduction.enabled = true;
+        settings.multi_band_eq.enabled = true;
+        let base = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        let previous = voice_controls(&base);
+        let mut next = base.clone();
+        let settings = next.blue_voice.as_mut().unwrap();
+        settings.noise_reduction.max_attenuation = -20.;
+        settings.multi_band_eq.low_band_filter.frequency = 180.;
+        settings.multi_band_eq.mid_band_filter.gain = 4.;
+        settings.multi_band_eq.high_band_filter.q = 4.;
+        let controls = voice_controls(&next);
+        assert_eq!(live_voice_edit(&previous, &controls), Some(next));
+        assert!(live_voice_edit(&previous, &previous).is_none());
+        for (name, value) in [
+            ("bv_eq_low_hz", 4.),
+            ("bv_eq_mid_db", 13.),
+            ("bv_eq_high_q", f32::NAN),
+            ("bv_noise_attenuation", -61.),
+            ("bv_eq", 0.),
+            ("bypass", 1.),
+            ("character", 3.),
+            ("bv_gate_threshold", -40.),
+            ("control_version", RECEIPT_CONTROL_VERSION),
+        ] {
+            let index = VOICE_CONTROL_NAMES
+                .iter()
+                .position(|&control| control == name)
+                .unwrap();
+            let mut invalid = controls;
+            invalid[index] = value;
+            assert!(live_voice_edit(&previous, &invalid).is_none(), "{name}");
+        }
+        let mut inactive = base.clone();
+        inactive.blue_voice.as_mut().unwrap().multi_band_eq.enabled = false;
+        let mut changed = inactive.clone();
+        changed
+            .blue_voice
+            .as_mut()
+            .unwrap()
+            .multi_band_eq
+            .low_band_filter
+            .gain = 5.;
+        assert!(live_voice_edit(&voice_controls(&inactive), &voice_controls(&changed)).is_none());
     }
 
     #[test]

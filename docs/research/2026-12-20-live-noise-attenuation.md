@@ -78,6 +78,9 @@ by the live path. The linked-profile fixture verifies that identical settings
 and an attenuation-only change retain the current processor. Physical speech
 and live equivalence for other controls remain open.
 
+The subsequent [live EQ implementation](2026-12-20-live-voice-eq.md) extends
+compatible updates to enabled EQ frequency, gain and Q.
+
 ## Package upgrade policy
 
 The microphone policy advertises compatible mono and stereo capabilities for

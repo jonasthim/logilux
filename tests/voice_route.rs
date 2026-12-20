@@ -519,7 +519,7 @@ with open(sys.argv[1], 'wb', buffering=0) as out:
     assert!(!current.effects_bypassed);
     assert_eq!(current.applied_character, updated.applied_character);
     if verify_live {
-        verify_noise_depth_edit(&client, source, device_id, &lease, daemon.child.id());
+        verify_cleanup_live_edits(&client, source, device_id, &lease, daemon.child.id());
     }
     let mut profile = Profile::new("Microphone effects off").unwrap();
     let mut cleanup = logilux::dsp::bluevoice::presets()[0].settings.clone();
@@ -570,7 +570,7 @@ with open(sys.argv[1], 'wb', buffering=0) as out:
     assert_eq!(source_names(), before);
 }
 
-fn verify_noise_depth_edit(
+fn verify_cleanup_live_edits(
     client: &logilux::client::Client,
     source: &str,
     device_id: &str,
@@ -581,7 +581,7 @@ fn verify_noise_depth_edit(
         model::{DeviceSettings, Profile},
         protocol::{Request, Response},
     };
-    let mut profile = Profile::new("Noise attenuation live").unwrap();
+    let mut profile = Profile::new("Live microphone cleanup").unwrap();
     let mut cleanup = logilux::dsp::bluevoice::presets()[0].settings.clone();
     cleanup.high_pass_filter.enabled = false;
     cleanup.multi_band_eq.enabled = false;
@@ -694,8 +694,6 @@ fn verify_noise_depth_edit(
         ],
     };
     std::thread::sleep(Duration::from_secs(2));
-    next.children[0].kill().unwrap();
-    next.children[0].wait().unwrap();
     let bytes = std::fs::read(next_recording.path()).unwrap();
     let pcm = bytes
         .as_chunks::<4>()
@@ -711,6 +709,77 @@ fn verify_noise_depth_edit(
         "live attenuation was lost when the input reopened"
     );
     assert_eq!(native_child(daemon, "start-mic"), lease);
+
+    // Enable a flat EQ first, then edit its frequency, gain and Q through
+    // the same saved-profile route while the second recorder remains open.
+    profile.revision = 2;
+    let eq = &mut profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap()
+        .multi_band_eq;
+    eq.enabled = true;
+    eq.low_band_filter.gain = 0.;
+    eq.mid_band_filter.gain = 0.;
+    eq.high_band_filter.gain = 0.;
+    save(&profile, 2);
+    restart(3);
+    std::thread::sleep(Duration::from_secs(2));
+    let before = next_recording.as_file().metadata().unwrap().len() as usize / 4;
+    profile.revision = 3;
+    let eq = &mut profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap()
+        .multi_band_eq;
+    eq.low_band_filter = logilux::dsp::bluevoice::EqBand {
+        frequency: 180.,
+        gain: 6.,
+        q: 1.,
+    };
+    eq.mid_band_filter = logilux::dsp::bluevoice::EqBand {
+        frequency: 1250.,
+        gain: 6.,
+        q: 0.8,
+    };
+    eq.high_band_filter = logilux::dsp::bluevoice::EqBand {
+        frequency: 6500.,
+        gain: 8.,
+        q: 0.7,
+    };
+    save(&profile, 3);
+    restart(4);
+    let after = next_recording.as_file().metadata().unwrap().len() as usize / 4;
+    std::thread::sleep(Duration::from_secs(1));
+    next.children[0].kill().unwrap();
+    next.children[0].wait().unwrap();
+    let bytes = std::fs::read(next_recording.path()).unwrap();
+    let pcm = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|sample| f32::from_le_bytes(*sample))
+        .collect::<Vec<_>>();
+    assert!(pcm.len() > after + 24000 && before > 24000);
+    let baseline = rms(&pcm[before - 24000..before - 4800]);
+    let updated = rms(&pcm[after + 4800..after + 24000]);
+    let silence = pcm[before - 4800..after + 4800]
+        .windows(720)
+        .any(|samples| rms(samples) < 0.00001);
+    eprintln!(
+        "live voice EQ PCM: before={baseline}, after={updated}, update_frames={}, silent_window={silence}",
+        after - before
+    );
+    assert!(baseline > 0.0001 && updated > baseline * 1.35);
+    assert!(!silence, "live EQ discarded buffered audio");
 }
 
 impl Drop for Daemon {

@@ -92,9 +92,10 @@ mod tests {
     use std::{sync::mpsc, time::Duration};
 
     #[test]
-    fn identical_and_noise_depth_switches_keep_the_current_processor() {
+    fn identical_and_compatible_cleanup_switches_keep_the_current_processor() {
         let mut settings = crate::dsp::bluevoice::presets()[0].settings.clone();
         settings.noise_reduction.enabled = true;
+        settings.multi_band_eq.enabled = true;
         settings.noise_reduction.max_attenuation = -10.;
         let mut config = VoiceConfig {
             blue_voice: Some(settings),
@@ -120,7 +121,14 @@ mod tests {
                         .unwrap()
                         .noise_reduction
                         .max_attenuation = -20.;
-                    assert!(reference.set_noise_attenuation(-20.));
+                    config
+                        .blue_voice
+                        .as_mut()
+                        .unwrap()
+                        .multi_band_eq
+                        .low_band_filter
+                        .gain = -6.;
+                    assert!(reference.update_live(&config));
                 }
                 let (command, pending) = audio_update::pair(Switch {
                     processor: VoiceStream::new(&config).unwrap(),

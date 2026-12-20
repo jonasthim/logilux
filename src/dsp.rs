@@ -44,6 +44,32 @@ impl Default for VoiceConfig {
     }
 }
 impl VoiceConfig {
+    fn can_update_live(&self, next: &Self) -> bool {
+        if self == next {
+            return true;
+        }
+        if self.bypass || next.bypass {
+            return false;
+        }
+        let mut compatible = self.clone();
+        let (Some(previous), Some(desired)) = (&mut compatible.blue_voice, &next.blue_voice) else {
+            return false;
+        };
+        if previous.noise_reduction.enabled
+            && desired.noise_reduction.enabled
+            && (-60. ..=0.).contains(&desired.noise_reduction.max_attenuation)
+        {
+            previous.noise_reduction.max_attenuation = desired.noise_reduction.max_attenuation;
+        }
+        if previous.multi_band_eq.enabled
+            && desired.multi_band_eq.enabled
+            && desired.multi_band_eq.valid_live_ranges()
+        {
+            previous.multi_band_eq = desired.multi_band_eq.clone();
+        }
+        compatible == *next
+    }
+
     pub(crate) fn applied_character(&self) -> character::CharacterVoice {
         if self.bypass {
             character::CharacterVoice::Off
@@ -112,37 +138,31 @@ impl VoiceStream {
         })
     }
 
-    /// Update the reduction depth without discarding the learned noise floor,
-    /// the transform overlap, or any of the other cleanup stages.
-    pub fn set_noise_attenuation(&mut self, maximum_db: f32) -> bool {
-        if self.bypass
-            || !self
-                .blue_voice
-                .as_mut()
-                .is_some_and(|blue| blue.set_noise_attenuation(maximum_db))
-        {
+    /// Update compatible enabled cleanup controls without rebuilding the
+    /// processor or losing its noise estimator and filter history.
+    pub fn update_live(&mut self, config: &VoiceConfig) -> bool {
+        if self.config == *config {
+            return true;
+        }
+        if !self.config.can_update_live(config) {
             return false;
         }
-        if let Some(settings) = &mut self.config.blue_voice {
-            settings.noise_reduction.max_attenuation = maximum_db;
+        let (Some(previous), Some(next), Some(processor)) = (
+            &self.config.blue_voice,
+            &config.blue_voice,
+            &mut self.blue_voice,
+        ) else {
+            return false;
+        };
+        if !processor.update_live(previous, next) {
+            return false;
         }
+        self.config = config.clone();
         true
     }
 
     pub(crate) fn update_compatible(&mut self, other: &Self) -> bool {
-        if self.config == other.config {
-            return true;
-        }
-        let Some(settings) = &other.config.blue_voice else {
-            return false;
-        };
-        let maximum_db = settings.noise_reduction.max_attenuation;
-        let mut expected = self.config.clone();
-        let Some(previous) = &mut expected.blue_voice else {
-            return false;
-        };
-        previous.noise_reduction.max_attenuation = maximum_db;
-        expected == other.config && self.set_noise_attenuation(maximum_db)
+        self.update_live(&other.config)
     }
 
     pub(crate) fn effects_bypassed(&self) -> bool {

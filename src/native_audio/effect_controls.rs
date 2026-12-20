@@ -174,9 +174,9 @@ impl Kind {
         match self {
             Self::Playback => "logilux-in-place-eq-v2",
             Self::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo) => {
-                "logilux-in-place-stereo-mic-v2"
+                "logilux-in-place-stereo-mic-v3"
             }
-            Self::Microphone(_) => "logilux-in-place-mic-v2",
+            Self::Microphone(_) => "logilux-in-place-mic-v3",
             Self::Surround { .. } => "logilux-in-place-surround-v3",
         }
     }
@@ -730,17 +730,13 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     };
     let expected = session.state.effect.expected.clone();
     if previous != expected {
-        let live = if pipewire::noise_attenuation_edit(&previous, &expected).is_some() {
-            // Give the running DSP time to accept the scalar edit while retaining
+        let live = if pipewire::live_voice_edit(&previous, &expected).is_some() {
+            // Give the running DSP time to accept the compatible edit while retaining
             // the remaining request budget for verified graph replacement.
             let deadline = session.deadline;
             session.deadline = deadline.min(Instant::now() + Duration::from_millis(300));
-            let attenuation = pipewire::VOICE_CONTROL_NAMES
-                .iter()
-                .position(|&name| name == "bv_noise_attenuation")
-                .unwrap();
             let result = session
-                .write_params(None, Some(attenuation))
+                .write_params(None, Some(&previous))
                 .and_then(|_| session.verify_values(&expected));
             session.deadline = deadline;
             result.is_ok()
@@ -1923,7 +1919,7 @@ impl Session {
         self.write_params(Some(&graph), None)
     }
 
-    fn write_params(&mut self, graph: Option<&CStr>, control: Option<usize>) -> Result<()> {
+    fn write_params(&mut self, graph: Option<&CStr>, previous: Option<&[f32]>) -> Result<()> {
         // The aligned stack storage and all strings live until the native
         // client has copied the request.
         let mut storage = [0u64; 512];
@@ -1960,7 +1956,7 @@ impl Session {
                     .zip(&self.state.effect.expected)
                     .enumerate()
                 {
-                    if control.is_some_and(|selected| selected != index) {
+                    if previous.is_some_and(|values| values[index] == *gain) {
                         continue;
                     }
                     ffi::checked(spa::spa_pod_builder_string(&mut builder, name.as_ptr()))?;
