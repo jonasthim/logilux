@@ -1,0 +1,25 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":2}
+{"action":"assert_text","contains":["Steering range: 540","Pedal axes separate","Apply pedal mode","Refresh pedal mode"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["WheelCombinedPedals"],"counts":{"WheelCombinedPedals":1},"combined_pedal_changes":[]}
+{"action":"click_text","text":"Refresh wheel","hold_before_release":0.1}
+{"action":"assert_text","contains":["Pedal axes separate","Apply pedal mode"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["WheelCombinedPedals","WheelCombinedPedals"],"counts":{"WheelCombinedPedals":2},"combined_pedal_changes":[]}
+{"action":"click_text","text":"Separate pedal axes","hold_before_release":0.1}
+{"action":"click_text","text":"Combine accelerator and brake","hold_before_release":0.1}
+{"action":"assert_text","contains":["Combine accelerator and brake","Pedal axes separate"],"absent":["Combine accelerator and clutch"]}
+{"action":"capture","path":"wheel-combined-pedals-draft.png"}
+{"action":"assert_ops","sequence":[],"combined_pedal_changes":[]}
+{"action":"click_text","text":"Apply pedal mode","hold_before_release":0.1}
+{"action":"assert_text","contains":["Accelerator and brake combined","Driver confirmed pedal mode"],"timeout_seconds":5}
+{"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
+{"action":"assert_text","contains":["Steering","50%","Switch to separate pedals"],"absent":["56%"],"timeout_seconds":5}
+{"action":"capture","path":"wheel-combined-pedals-live.png"}
+{"action":"fixture","settle_seconds":0.5,"values":{"combined_pedal_fixture":{"mode":"separate"}}}
+{"action":"assert_text","contains":["Pedal axes separate","Steering","Brake","56%"],"absent":["Switch to separate pedals"],"timeout_seconds":7}
+{"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
+{"action":"assert_ops","sequence":["WheelCombinedPedals","WheelCombinedPedals","WheelAxes","WheelCombinedPedals"],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0},"combined_pedal_changes":["accelerator_brake"],"quiet_ops":["WheelAxes","WheelCombinedPedals"],"quiet_for":0.8}
+{"action":"route","query":"g920 device"}
+{"action":"assert_text","contains":["Steering range: 900"],"absent":["Apply pedal mode","Refresh pedal mode"]}
+{"action":"quit"}

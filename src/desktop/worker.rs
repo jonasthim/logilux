@@ -403,6 +403,10 @@ fn run_worker<M: DeviceMonitor>(
                     | Request::PairingRemove { .. }
                     | Request::AdjustWheel { .. }
                     | Request::CalibrateWheel { .. }
+                    | Request::WheelCombinedPedals {
+                        change: Some(_),
+                        ..
+                    }
                     | Request::WheelProfileNames {
                         change: Some(_),
                         ..
@@ -434,6 +438,7 @@ fn run_worker<M: DeviceMonitor>(
                         | Request::AssignmentReporting { .. }
                         | Request::HeadsetMic { .. }
                         | Request::WheelAxes { .. }
+                        | Request::WheelCombinedPedals { .. }
                         | Request::WheelProfileNames { .. }
                         | Request::CameraControls { .. }
                         | Request::AutomaticReadDevice { .. }
@@ -1100,6 +1105,21 @@ mod tests {
             device_id: "fixture".into(),
             connection_epoch: 1,
             connection: [1, 2, 3, 4, 5, 6],
+        });
+    }
+
+    #[test]
+    fn hotplug_during_combined_pedal_adjustment_invalidates_before_its_reply() {
+        use crate::devices::wheel::{PedalChange, PedalMode};
+        blocked_device_operation_is_fenced(Request::WheelCombinedPedals {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            connection: [1, 2, 3, 4, 5, 6],
+            change: Some(PedalChange {
+                connection: [1, 2, 3, 4, 5, 6],
+                expected_mode: PedalMode::Separate,
+                mode: PedalMode::AcceleratorBrake,
+            }),
         });
     }
 
