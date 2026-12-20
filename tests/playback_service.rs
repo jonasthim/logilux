@@ -531,7 +531,15 @@ fn verify_stereo_presentation(direct: bool) {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap();
     let fifo_dir = tempfile::tempdir_in(runtime).unwrap();
     let fifo = fifo_dir.path().join("sink.fifo");
-    let platform = Platform::new_with_pipe_sink(&fifo);
+    // Older PipeWire's pipe sink does not retain association properties.
+    // The exported route processes PCM before delivery to an ordinary sink,
+    // so its monitor can observe the processed signal. The in-place route
+    // requires a pipe sink to observe PCM after the adapter's filter graph.
+    let platform = if direct {
+        Platform::new_with_pipe_sink(&fifo)
+    } else {
+        Platform::new()
+    };
     let server = RunningService::start_with_platform(
         Path::new(env!("CARGO_BIN_EXE_logilux-audio")),
         Some(platform),
@@ -559,9 +567,26 @@ fn verify_stereo_presentation(direct: bool) {
         .flat_map(|frame| [signal(frame), 0.].into_iter().flat_map(f32::to_le_bytes))
         .collect();
     fs::write(&tone, samples).unwrap();
+    let mut recorder = if direct {
+        let mut command = Command::new("cat");
+        command.arg(&fifo);
+        command
+    } else {
+        let mut command = Command::new("parec");
+        command.args([
+            "--raw",
+            "--format=s16le",
+            "--rate=48000",
+            "--channels=2",
+            "--channel-map=front-left,front-right",
+            "--latency-msec=10",
+            "--device",
+            &format!("{}.monitor", server.output()),
+        ]);
+        command
+    };
     let _recorder = AudioChild(
-        Command::new("cat")
-            .arg(&fifo)
+        recorder
             .stdout(fs::File::create(&capture).unwrap())
             .stderr(Stdio::null())
             .spawn()
