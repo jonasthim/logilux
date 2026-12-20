@@ -1563,6 +1563,7 @@ impl Service {
                 (Err(error), true) => Outcome::WriteUncertain {
                     before,
                     requested,
+                    before_owned: false,
                     error: format!("Steering range: {error}"),
                 },
                 (Err(error), false) => Outcome::Unavailable(format!("Steering range: {error}")),
@@ -1581,7 +1582,7 @@ impl Service {
             )
         {
             return unavailable(Error::Unavailable(
-                "HID++ mouse or keyboard controls are unavailable".into(),
+                "HID++ profile controls are unavailable".into(),
             ));
         }
         let Some(connection) = connections.observed_hid(&device) else {
@@ -1596,9 +1597,14 @@ impl Service {
                 &device,
                 deadline,
             )?;
+            if matches!(action.value, Value::Illumination(_)) && device.kind == "ILLUMINATION_LIGHT"
+            {
+                return Ok(client);
+            }
             let observed_kind = client.device_kind()?;
             let kind = observed_kind.as_deref().unwrap_or(&device.kind);
-            if !matches!(kind, "MOUSE" | "KEYBOARD")
+            if matches!(action.value, Value::Illumination(_))
+                || !matches!(kind, "MOUSE" | "KEYBOARD")
                 || (matches!(&action.value, Value::Dpi(_)) && kind != "MOUSE")
             {
                 return Err(Error::Unavailable(
@@ -1639,6 +1645,71 @@ impl Service {
         mut check_connection: impl FnMut(&mut crate::devices::hidpp::Hidpp<T>) -> Result<bool>,
     ) -> profile_device_settings::Outcome {
         use profile_device_settings::{LiveValue, Outcome, Value};
+
+        if let (Value::Illumination(target), Value::Illumination(fallback)) =
+            (&action.value, &action.restore)
+        {
+            let mut connection_changed = false;
+            let mut verify = |client: &mut crate::devices::hidpp::Hidpp<T>| {
+                if !check_connection(client)? {
+                    connection_changed = true;
+                    return Err(Error::Unavailable("HID++ light connection changed".into()));
+                }
+                Ok(())
+            };
+            let mut attempted = None;
+            let target = *target;
+            let result = client
+                .set_illumination_guarded(
+                    target,
+                    Some(*fallback),
+                    &mut crate::devices::ApplyReport::default(),
+                    &mut verify,
+                    |current| {
+                        action.permits_write(
+                            LiveValue::Illumination(current),
+                            LiveValue::Illumination(target),
+                        )
+                    },
+                    |before, requested| {
+                        let before_owned = attempted.is_some();
+                        attempted = Some((
+                            LiveValue::Illumination(before),
+                            LiveValue::Illumination(requested),
+                            before_owned,
+                        ));
+                    },
+                )
+                .and_then(|written| {
+                    if written {
+                        verify(client)?;
+                        if client
+                            .illumination()?
+                            .is_none_or(|state| state.current != target)
+                        {
+                            return Err(Error::Unavailable(
+                                "Final illumination readback differs".into(),
+                            ));
+                        }
+                        verify(client)?;
+                    }
+                    Ok(written)
+                });
+            if connection_changed {
+                return Outcome::ConnectionChanged;
+            }
+            return match (result, attempted) {
+                (Ok(true), _) => Outcome::Verified(LiveValue::Illumination(target)),
+                (Ok(false), _) => Outcome::Relinquished,
+                (Err(error), Some((before, requested, before_owned))) => Outcome::WriteUncertain {
+                    before,
+                    requested,
+                    before_owned,
+                    error: format!("White illumination: {error}"),
+                },
+                (Err(error), None) => Outcome::Unavailable(format!("White illumination: {error}")),
+            };
+        }
 
         let mut connection_changed = false;
         let mut write_started = false;
@@ -1694,6 +1765,7 @@ impl Service {
             Value::Lighting(lighting, zones) => client
                 .set_lighting_guarded(lighting, zones, &mut verify)
                 .map(|_| true),
+            Value::Illumination(_) => unreachable!("illumination uses its own guarded transaction"),
             Value::WheelRange(_) => unreachable!("wheel adjustments use the wheel driver"),
         };
         let result = result.and_then(|written| {
@@ -1713,6 +1785,7 @@ impl Service {
             (Err(error), Some((before, requested))) => Outcome::WriteUncertain {
                 before,
                 requested,
+                before_owned: false,
                 error: format!("{label}: {error}"),
             },
             (Err(error), None) if write_started => {
@@ -3997,6 +4070,187 @@ printf 'Detached\n'
     }
 
     #[test]
+    fn foreground_litra_restores_only_verified_or_partially_owned_settings() {
+        use crate::devices::{
+            hidpp::{Hidpp, ReportSupport},
+            transport::Transport,
+        };
+        use crate::model::{DeviceSettings, IlluminationSettings, Profile};
+        use profile_device_settings::{Controller, Outcome};
+        use std::{cell::RefCell, rc::Rc};
+        struct Light {
+            current: IlluminationSettings,
+            writes: Vec<u8>,
+            maximum: u16,
+            lose: Option<(u8, bool)>,
+        }
+        struct LightHid {
+            state: Rc<RefCell<Light>>,
+            reply: Option<Vec<u8>>,
+        }
+        impl Transport for LightHid {
+            fn send(&mut self, data: &[u8]) -> Result<()> {
+                let mut state = self.state.borrow_mut();
+                let function = data[3] >> 4;
+                let payload = match (data[2], function) {
+                    (0, 1) => vec![2, 0, data[6]],
+                    (0, 0) => {
+                        assert_eq!(&data[4..6], &[0x19, 0x90]);
+                        vec![6, 0, 1]
+                    }
+                    (6, 0) => vec![u8::from(state.current.enabled)],
+                    (6, 2) => vec![3, 0, 20, 0, 250, 0, 1],
+                    (6, 7) => vec![3, 0x0a, 0x8c, 0x19, 0x64, 0, 100],
+                    (6, 3) => state.current.brightness_lm.to_be_bytes().to_vec(),
+                    (6, 8) => state.current.temperature_kelvin.to_be_bytes().to_vec(),
+                    (6, 12) => state.maximum.to_be_bytes().to_vec(),
+                    (6, 1 | 4 | 9) => {
+                        state.writes.push(function);
+                        let lose = state.lose.filter(|(command, _)| *command == function);
+                        if lose.is_some() {
+                            state.lose = None;
+                        }
+                        if lose == Some((function, false)) {
+                            return Ok(());
+                        }
+                        match function {
+                            1 => state.current.enabled = data[4] != 0,
+                            4 => {
+                                state.current.brightness_lm = u16::from_be_bytes([data[4], data[5]])
+                            }
+                            9 => {
+                                state.current.temperature_kelvin =
+                                    u16::from_be_bytes([data[4], data[5]])
+                            }
+                            _ => unreachable!(),
+                        }
+                        if lose == Some((function, true)) {
+                            return Ok(());
+                        }
+                        vec![]
+                    }
+                    _ => panic!("Unexpected illumination request {data:?}"),
+                };
+                let mut reply = data[..4].to_vec();
+                reply.extend(payload);
+                reply.resize(20, 0);
+                self.reply = Some(reply);
+                Ok(())
+            }
+            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+                self.reply.take().ok_or(Error::Timeout)
+            }
+        }
+        let baseline = IlluminationSettings {
+            enabled: false,
+            brightness_lm: 45,
+            temperature_kelvin: 3500,
+        };
+        let target = IlluminationSettings {
+            enabled: true,
+            brightness_lm: 100,
+            temperature_kelvin: 4600,
+        };
+        for (lose, external, maximum, replacement, expected_apply, expected_restored) in [
+            (None, false, 250, false, true, true),
+            (None, true, 250, false, true, false),
+            (Some((9, false)), false, 250, false, false, true),
+            (Some((9, true)), false, 250, false, false, true),
+            (Some((4, false)), false, 250, false, false, false),
+            (Some((4, true)), false, 250, false, false, true),
+            (None, false, 80, false, false, false),
+            (None, false, 250, true, false, false),
+        ] {
+            let initial = IlluminationSettings {
+                brightness_lm: 60,
+                ..baseline
+            };
+            let state = Rc::new(RefCell::new(Light {
+                current: initial,
+                writes: vec![],
+                maximum,
+                lose,
+            }));
+            let connect = || {
+                Hidpp::connect(
+                    LightHid {
+                        state: state.clone(),
+                        reply: None,
+                    },
+                    255,
+                    ReportSupport {
+                        short: false,
+                        long: true,
+                        very_long: false,
+                    },
+                )
+                .unwrap()
+            };
+            let mut client = connect();
+            let mut desktop = Profile::new("Desktop").unwrap();
+            desktop.devices.insert(
+                "light".into(),
+                DeviceSettings {
+                    illumination: Some(baseline),
+                    ..Default::default()
+                },
+            );
+            let mut linked = Profile::new("Meeting").unwrap();
+            linked.apply_on_activation = true;
+            linked.devices.insert(
+                "light".into(),
+                DeviceSettings {
+                    illumination: Some(target),
+                    ..Default::default()
+                },
+            );
+            let mut controller = Controller::default();
+            let now = Instant::now();
+            controller.update(Some(&linked), Some(&desktop), now);
+            let now = now + Duration::from_secs(1);
+            let action = controller.next(now).unwrap();
+            let outcome = Service::apply_profile_hidpp(&mut client, &action, |_| {
+                Ok(!replacement || state.borrow().writes.is_empty())
+            });
+            assert_eq!(matches!(outcome, Outcome::Verified(_)), expected_apply);
+            assert_eq!(matches!(outcome, Outcome::ConnectionChanged), replacement);
+            controller.record(action, outcome, now);
+            if expected_apply {
+                assert_eq!(state.borrow().current, target);
+                assert_eq!(state.borrow().writes, [4, 9, 1]);
+            }
+            if external {
+                state.borrow_mut().current.temperature_kelvin = 4000;
+            }
+            let before_release = state.borrow().current;
+            controller.release(now);
+            if let Some(action) = controller.next(now) {
+                let mut client = connect();
+                let outcome = Service::apply_profile_hidpp(&mut client, &action, |_| Ok(true));
+                controller.record(action, outcome, now);
+            }
+            assert_eq!(
+                state.borrow().current,
+                if expected_restored {
+                    baseline
+                } else {
+                    before_release
+                }
+            );
+            assert!(!controller.has_work());
+            if expected_apply && !external {
+                assert_eq!(state.borrow().writes, [4, 9, 1, 1, 4, 9]);
+            }
+            if maximum == 80 {
+                assert!(state.borrow().writes.is_empty());
+            }
+            if replacement {
+                assert_eq!(state.borrow().writes, [4]);
+            }
+        }
+    }
+
+    #[test]
     fn foreground_mouse_restores_only_still_owned_axes_and_polling_rate() {
         use crate::model::{DeviceSettings, Profile};
         use profile_device_settings::{Controller, Outcome};
@@ -4217,7 +4471,7 @@ printf 'Detached\n'
                 Control::Dpi => changed.active_dpi = 2,
                 Control::ReportRate => changed.report_rate = 500,
                 Control::Lighting => changed.lighting.effect = LightingEffect::Off,
-                Control::WheelRange => unreachable!(),
+                Control::Illumination | Control::WheelRange => unreachable!(),
             }
             linked.devices.insert("mouse".into(), changed);
             linked.apply_on_activation = true;

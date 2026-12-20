@@ -1360,15 +1360,15 @@ per-user extension. The confirmation explains how to activate it after signing
 in again. When the service detects foreground apps, the setup button is hidden.
 [GNOME profile setup with synthetic data](images/gnome-foreground/gnome-setup.png)
 
-Linked profiles offer **Apply mouse and keyboard settings when active**. The checkbox
+Linked profiles offer **Apply device settings when active**. The checkbox
 edits the draft. Save the profile to enable automatic changes to supported
-HID++ mouse and keyboard settings. Both profiles need saved values for the
-device. A brief focus change leaves the hardware alone. HID++ settings and
+HID++ mouse, keyboard and white light settings. Both profiles need saved
+values for the device. A brief focus change leaves the hardware alone. HID++ settings and
 saved steering range restore the desktop profile on the connection that took
 the override. If that connection was replaced, an active linked profile can
 apply its saved values after verifying the new connection.
-If another tool changes the live steering range during a linked session,
-leaving the app or stopping the service keeps the other tool's setting.
+If another tool changes the live steering range or white light during a linked
+session, leaving the app or stopping the service keeps the other tool's setting.
 
 **Use saved playback EQ when active** follows a linked profile on an already
 running playback route for the same device and format. The playback status
@@ -1387,9 +1387,9 @@ the remaining settings after it confirms the same connection and checks control
 mode again. A connection change stops the remaining writes. Refresh the device
 before trying Apply again.
 
-**Apply mouse and keyboard settings when active** checks the same HID++
-connection after the last reply for each automatic DPI, polling rate or lighting
-change. If the device changed during the command, leaving the linked app
+**Apply device settings when active** checks the same HID++
+connection after the last reply for each automatic DPI, polling rate, RGB
+lighting or white light change. If the device changed during the command, leaving the linked app
 does not schedule a fallback write for the displaced device.
 
 **Apply saved camera settings when active** uses the linked profile's saved

@@ -116,6 +116,106 @@ impl<T: Transport> Hidpp<T> {
         self.read_illumination(feature).map(Some)
     }
 
+    pub(crate) fn set_illumination_guarded(
+        &mut self,
+        target: IlluminationSettings,
+        fallback: Option<IlluminationSettings>,
+        report: &mut ApplyReport,
+        mut verify: impl FnMut(&mut Self) -> Result<()>,
+        permit: impl FnOnce(IlluminationSettings) -> bool,
+        mut attempt: impl FnMut(IlluminationSettings, IlluminationSettings),
+    ) -> Result<bool> {
+        verify(self)?;
+        let feature = self
+            .illumination_feature()?
+            .ok_or_else(|| Error::Unavailable("White illumination is not advertised".into()))?;
+        let index = feature.index;
+        let observed = self.read_illumination(feature)?;
+        let valid = |value: IlluminationSettings| {
+            observed.brightness.contains(value.brightness_lm)
+                && observed.temperature.contains(value.temperature_kelvin)
+        };
+        if !valid(target) || fallback.is_some_and(|value| !valid(value)) {
+            return Err(Error::Unavailable(
+                "Saved illumination is outside the current device range. Review the Lighting page."
+                    .into(),
+            ));
+        }
+        if !permit(observed.current) {
+            return Ok(false);
+        }
+        let mut current = observed.current;
+        // Confirm levels before turning on, and turn off before changing an on light.
+        if current.enabled && !target.enabled {
+            verify(self)?;
+            let next = IlluminationSettings {
+                enabled: false,
+                ..current
+            };
+            attempt(current, next);
+            self.request(index, 1, &[0])?;
+            if self.request(index, 0, &[])?[0] & 1 != 0 {
+                return Err(malformed("Illumination power readback differs"));
+            }
+            verify(self)?;
+            current = next;
+            report.applied.push("Light off (readback verified)".into());
+        }
+        for (name, setter, getter, next, value) in [
+            (
+                "Brightness",
+                4,
+                3,
+                IlluminationSettings {
+                    brightness_lm: target.brightness_lm,
+                    ..current
+                },
+                target.brightness_lm,
+            ),
+            (
+                "Color temperature",
+                9,
+                8,
+                IlluminationSettings {
+                    brightness_lm: target.brightness_lm,
+                    temperature_kelvin: target.temperature_kelvin,
+                    ..current
+                },
+                target.temperature_kelvin,
+            ),
+        ] {
+            if current == next {
+                continue;
+            }
+            verify(self)?;
+            attempt(current, next);
+            self.request(index, setter, &value.to_be_bytes())?;
+            if self.light_word(index, getter)? != value {
+                return Err(malformed("Illumination value readback differs"));
+            }
+            verify(self)?;
+            current = next;
+            report.applied.push(format!("{name} (readback verified)"));
+        }
+        if !current.enabled && target.enabled {
+            verify(self)?;
+            attempt(current, target);
+            self.request(index, 1, &[1])?;
+            if self.request(index, 0, &[])?[0] & 1 == 0 {
+                return Err(malformed("Illumination power readback differs"));
+            }
+            verify(self)?;
+            report.applied.push("Light on (readback verified)".into());
+        }
+        if report.applied.is_empty() {
+            verify(self)?;
+            report
+                .applied
+                .push("Illumination settings already match (readback verified)".into());
+        }
+        Ok(true)
+    }
+
     pub(crate) fn apply_light_guarded(
         &mut self,
         saved: &DeviceSettings,
@@ -123,69 +223,7 @@ impl<T: Transport> Hidpp<T> {
         mut verify: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<()> {
         if let Some(target) = saved.illumination {
-            verify(self)?;
-            let feature = self
-                .illumination_feature()?
-                .ok_or_else(|| Error::Unavailable("White illumination is not advertised".into()))?;
-            let index = feature.index;
-            let observed = self.read_illumination(feature)?;
-            if !observed.brightness.contains(target.brightness_lm)
-                || !observed.temperature.contains(target.temperature_kelvin)
-            {
-                return Err(Error::Unavailable("Saved illumination is outside the current device range. Review the Lighting page.".into()));
-            }
-            // Turn off before changing an on light, and turn on only after the new levels are confirmed.
-            if observed.current.enabled && !target.enabled {
-                verify(self)?;
-                self.request(index, 1, &[0])?;
-                if self.request(index, 0, &[])?[0] & 1 != 0 {
-                    return Err(malformed("Illumination power readback differs"));
-                }
-                verify(self)?;
-                report.applied.push("Light off (readback verified)".into());
-            }
-            for (name, setter, getter, before, value) in [
-                (
-                    "Brightness",
-                    4,
-                    3,
-                    observed.current.brightness_lm,
-                    target.brightness_lm,
-                ),
-                (
-                    "Color temperature",
-                    9,
-                    8,
-                    observed.current.temperature_kelvin,
-                    target.temperature_kelvin,
-                ),
-            ] {
-                if before == value {
-                    continue;
-                }
-                verify(self)?;
-                self.request(index, setter, &value.to_be_bytes())?;
-                if self.light_word(index, getter)? != value {
-                    return Err(malformed("Illumination value readback differs"));
-                }
-                verify(self)?;
-                report.applied.push(format!("{name} (readback verified)"));
-            }
-            if !observed.current.enabled && target.enabled {
-                verify(self)?;
-                self.request(index, 1, &[1])?;
-                if self.request(index, 0, &[])?[0] & 1 == 0 {
-                    return Err(malformed("Illumination power readback differs"));
-                }
-                verify(self)?;
-                report.applied.push("Light on (readback verified)".into());
-            }
-            if report.applied.is_empty() {
-                verify(self)?;
-                report
-                    .applied
-                    .push("Illumination settings already match (readback verified)".into());
-            }
+            self.set_illumination_guarded(target, None, report, &mut verify, |_| true, |_, _| {})?;
         }
         // Devices such as Beam LX also advertise an independent RGB zone feature.
         // Only use the existing RGB adapter when that feature has usable zones.

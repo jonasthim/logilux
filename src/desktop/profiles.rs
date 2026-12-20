@@ -233,8 +233,8 @@ impl App {
                 ui.label(RichText::new("Enter an absolute path or a Steam link such as steam:730.").small().color(CAUTION));
             }
             if p.application.is_some() {
-                changed |= ui.checkbox(&mut p.apply_on_activation, "Apply mouse and keyboard settings when active")
-                    .on_hover_text("Switch HID++ DPI, polling rate and lighting for devices saved in this profile and the fallback profile.")
+                changed |= ui.checkbox(&mut p.apply_on_activation, "Apply device settings when active")
+                    .on_hover_text("Switch HID++ mouse and keyboard settings and white light power, brightness and temperature when both profiles have saved values.")
                     .changed();
                 changed |= ui.checkbox(&mut p.follow_playback_eq, "Use saved playback EQ when active")
                     .on_hover_text("Switch a running EQ to this profile's saved curve when the output and audio format match.")

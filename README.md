@@ -301,16 +301,16 @@ settings passed readback. If a hardware request times out, Logilux can try the
 remaining settings after rechecking the same connection. The timed-out setting
 requires a new Apply. To switch settings automatically on a supported HID++
 mouse or keyboard, save settings for that device in both profiles, set the
-fallback with **Make active**, then enable **Apply mouse and keyboard settings when active**
-on the linked profile and save. This applies differences in DPI, polling rate and
-lighting after focus settles, and restores the fallback values when leaving the
-linked app. Automatic HID++ controls and steering range restore only on the
+fallback with **Make active**, then enable **Apply device settings when active**
+on the linked profile and save. This applies differences in mouse DPI, polling rate, RGB lighting and
+compatible Litra white light power, brightness and temperature after focus
+settles. It restores saved fallback values when leaving the linked app. Automatic HID++ controls and steering range restore only on the
 connection they changed. If that connection was replaced, an active linked
 profile can apply its saved values once the new connection is verified.
-Logilux rechecks the mouse or keyboard after the final settings reply before
-recording an automatic change.
-Logilux preserves DPI, polling rate and steering range changes made by another
-tool while the linked profile is active.
+Logilux rechecks the HID++ device connection after the final settings reply
+before recording an automatic change.
+Logilux preserves DPI, polling rate, white light and steering range changes
+made by another tool while the linked profile is active.
 Imported and duplicated profiles start with automatic application off.
 Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the
