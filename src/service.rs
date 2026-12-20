@@ -6535,9 +6535,8 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(service.dispatch(request(rs50_id)).is_err());
         // A second candidate on the same physical wheel must not supply an arbitrary version.
         let other = interface(&sysfs, "hidraw3", "3-2", "C272", "logitech-dd");
-        fs::write(other.join("wheel_range"), "540\n").unwrap();
-        fs::write(other.join("wheel_mode"), "desktop\n").unwrap();
-        fs::write(other.join("wheel_profile"), "0\n").unwrap();
+        // The extra firmware interface does not expose a range. It still
+        // makes the firmware identity ambiguous.
         assert!(
             service.snapshot().unwrap().wheels[pro_id]
                 .firmware_access

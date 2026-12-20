@@ -972,7 +972,7 @@ reports its camera application version. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
 contact. **Hardware revision · Device code** displays the raw hexadecimal
 value from Device Information when available. A connection change
-invalidates the displayed result. Wheel driver attribute identity changes also retire the displayed version. [Synthetic wheel firmware versions](images/wheel-firmware/wheel-firmware.png).
+invalidates the displayed result. Wheel driver attribute identity changes also retire the displayed version. A second firmware-reporting interface invalidates the displayed version even if that interface has no range control. [Synthetic wheel firmware versions](images/wheel-firmware/wheel-firmware.png).
 
 On eligible direct USB devices, **Check for updates** reads fwupd’s current
 inventory and upgrade metadata. The button for that device shows

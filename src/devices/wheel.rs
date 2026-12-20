@@ -732,7 +732,6 @@ pub(crate) fn readbacks(
         .filter_map(|device| {
             let mut readings = observations(sysfs, device, connections);
             let (_, mut settings) = readings.next()?;
-            let mut firmware_candidates = usize::from(settings.firmware_access.is_some());
             for (_, other) in readings {
                 if other.range_degrees != settings.range_degrees
                     || other.pedal_mode != settings.pedal_mode
@@ -747,10 +746,6 @@ pub(crate) fn readbacks(
                 settings.lighting_slot = None;
                 settings.pedal_curve_access = [None; 3];
                 settings.accessory_access = None;
-                if let Some(access) = other.firmware_access {
-                    firmware_candidates += 1;
-                    settings.firmware_access = (firmware_candidates == 1).then_some(access);
-                }
                 settings.lighting_effect = settings
                     .lighting_effect
                     .zip(other.lighting_effect)
@@ -797,6 +792,7 @@ pub(crate) fn readbacks(
                     settings.tuning.set(kind, control);
                 }
             }
+            settings.firmware_access = firmware::firmware_access(sysfs, device, connections);
             Some((device.id.clone(), settings))
         })
         .collect()
@@ -1273,7 +1269,20 @@ fn apply_with_progress(
         .iter()
         .find(|device| device.id == device_id)
         .ok_or_else(stale_wheel)?;
-    let mut candidates = observations(sysfs, device, &connections);
+    let mut settings = apply_current_wheel(sysfs, device, &connections, change, deadline, writing)?;
+    settings.firmware_access = firmware::firmware_access(sysfs, device, &connections);
+    Ok(settings)
+}
+
+fn apply_current_wheel(
+    sysfs: &Path,
+    device: &Device,
+    connections: &Connections,
+    change: Adjustment,
+    deadline: Instant,
+    writing: impl FnOnce(),
+) -> Result<Settings> {
+    let mut candidates = observations(sysfs, device, connections);
     let (wheel, before) = candidates.next().ok_or_else(stale_wheel)?;
     if candidates.next().is_some() {
         return Err(Error::Unavailable(
