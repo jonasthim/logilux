@@ -1,5 +1,5 @@
 //! Bounded nonblocking transfer from the virtual sink to its playback child.
-use super::{export::InputLayout, processor::StereoEqStream, spatial::SurroundStream};
+use super::{PlaybackMix, export::InputLayout, processor::StereoEqStream, spatial::SurroundStream};
 use crate::error::{Error, Result};
 use std::{
     io::{self, Read, Write},
@@ -47,16 +47,28 @@ fn ready(fd: i32, events: i16, cancel: &AtomicBool) -> Result<bool> {
     Ok(poll.revents & events != 0)
 }
 impl PlaybackTransfer {
-    pub(super) fn new(layout: InputLayout, gains: [f32; 10]) -> Result<Self> {
+    pub(super) fn new(layout: InputLayout, mix: impl Into<PlaybackMix>) -> Result<Self> {
+        let mix = mix.into();
+        mix.validate()?;
+        let mut surround = SurroundStream::for_layout(layout);
+        if let Some(renderer) = &mut surround {
+            renderer.set_levels(mix.levels)?;
+        }
         Ok(Self {
-            processor: StereoEqStream::new(gains)?,
-            surround: SurroundStream::for_layout(layout),
+            processor: StereoEqStream::new(mix.gains)?,
+            surround,
             pending: Vec::new(),
             written: 0,
         })
     }
-    pub(super) fn update(&mut self, gains: [f32; 10]) -> Result<()> {
-        self.processor.update(gains)
+    pub(super) fn update(&mut self, mix: impl Into<PlaybackMix>) -> Result<()> {
+        let mix = mix.into();
+        mix.validate()?;
+        self.processor.update(mix.gains)?;
+        if let Some(renderer) = &mut self.surround {
+            renderer.set_levels(mix.levels)?;
+        }
+        Ok(())
     }
     /// Both descriptors must be owned and nonblocking. Queue at most one8KiB
     /// processed block; cancellation is checked before each I/O and after poll.

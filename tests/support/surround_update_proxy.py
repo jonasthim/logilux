@@ -27,8 +27,8 @@ def main():
     with subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as helper:
         sys.stdout.buffer.write(helper.stdout.readline())
         sys.stdout.buffer.flush()
-        while frame := sys.stdin.buffer.read(40):
-            assert len(frame) == 40
+        while frame := sys.stdin.buffer.read(48):
+            assert len(frame) == 48
             if marker.exists():
                 stream, sink = json.loads(marker.read_text())
                 move_stream(stream, sink)

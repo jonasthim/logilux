@@ -325,7 +325,7 @@ do
   local programmed = {}
   local graph_formats = {}
   local lease, receipt
-  local marker = ImplMetadata("logilux-in-place-surround-v1")
+  local marker = ImplMetadata("logilux-in-place-surround-v2")
   local installed = 0
   local ready, scheduled = false, false
   local eq_names = {
@@ -336,6 +336,7 @@ do
     ["5.1"] = { "FL", "FR", "FC", "LFE", "RL", "RR" },
     ["7.1"] = { "FL", "FR", "FC", "LFE", "SL", "SR", "RL", "RR" },
   }
+  local level_names = { "FL level", "FR level", "FC level", "LFE level", "RL level", "RR level", "SL level", "SR level" }
   local side_channels_51 = { "FL", "FR", "FC", "LFE", "SL", "SR" }
   local streams = ObjectManager { Interest {
     type = "node",
@@ -396,19 +397,20 @@ do
     end
   end
 
-  local function build_graph(layout, input, instance, gains)
+  local function build_graph(layout, input, instance, curve)
     local positions = layouts[layout]
-    local label = layout == "5.1" and "logilux_surround_51" or "logilux_surround_71"
+    local label = layout == "5.1" and "logilux_surround_51_mixer" or "logilux_surround_71_mixer"
     local name = label .. "_" .. instance
     local left, right = name .. "_left_eq", name .. "_right_eq"
     local plugin = "liblogilux_pipewire_dsp"
-    local controls, inputs = {}, {}
-    for index, key in ipairs(eq_names) do controls[key] = gains[index] end
+    local controls, inputs, levels = {}, {}, {}
+    for index, key in ipairs(eq_names) do controls[key] = curve.gains[index] end
+    for index = 1, #positions do levels[level_names[index]] = curve.levels[index] end
     -- Both 5.1 masks use the same DSP ports for the surround pair.
     for index, channel in ipairs(positions) do inputs[index] = name .. ":" .. channel end
     return Json.Object {
       nodes = Json.Array {
-        Json.Object { type = "ladspa", name = name, label = label, plugin = plugin },
+        Json.Object { type = "ladspa", name = name, label = label, plugin = plugin, control = Json.Object(levels) },
         Json.Object { type = "ladspa", name = left, label = "logilux_equalizer",
           plugin = plugin, control = Json.Object(controls) },
         Json.Object { type = "ladspa", name = right, label = "logilux_equalizer",
@@ -445,12 +447,20 @@ do
     for _, gain in ipairs(curve.gains) do
       if type(gain) ~= "number" or not (gain >= -12 and gain <= 12) then return nil end
     end
+    if type(curve.levels) ~= "table" or #curve.levels ~= #level_names then return nil end
+    for _, level in ipairs(curve.levels) do
+      if type(level) ~= "number" or not (level >= 0 and level <= 11) or level % 1 ~= 0 then return nil end
+    end
     return curve
   end
 
   local function curve_controls(lease)
-    local label = lease.layout == "5.1" and "logilux_surround_51" or "logilux_surround_71"
+    local label = lease.layout == "5.1" and "logilux_surround_51_mixer" or "logilux_surround_71_mixer"
     local controls = {}
+    local name = label .. "_" .. lease.instance
+    for index = 1, #layouts[lease.layout] do
+      controls[name .. ":" .. level_names[index]] = lease.curve.levels[index]
+    end
     for _, side in ipairs({ "left", "right" }) do
       local prefix = label .. "_" .. lease.instance .. "_" .. side .. "_eq:"
       for index, key in ipairs(eq_names) do controls[prefix .. key] = lease.curve.gains[index] end
@@ -470,6 +480,8 @@ do
   end
 
   local function graph_readback(node, controls)
+    local expected_count = 0
+    for _ in pairs(controls) do expected_count = expected_count + 1 end
     for pod in node:iterate_params("Props") do
       local parsed = pod:parse()
       local params = parsed and parsed.properties and parsed.properties.params
@@ -485,7 +497,7 @@ do
             verified = verified and type(value) == "number" and math.abs(value - expected) < 0.0001
           end
         end
-        if found == 2 * #eq_names then return true, verified end
+        if found == expected_count then return true, verified end
       end
     end
     return false, false
@@ -510,7 +522,7 @@ do
   end
 
   local function program_graph(node, serial, positions, rate)
-    set_graph(node, lease.instance, build_graph(lease.layout, positions, lease.instance, lease.curve.gains))
+    set_graph(node, lease.instance, build_graph(lease.layout, positions, lease.instance, lease.curve))
     programmed[serial] = lease.curve.revision
     graph_formats[serial] = { positions = positions, rate = rate }
   end

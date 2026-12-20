@@ -235,6 +235,23 @@ python3 tests/private_audio.py --out target/private-playback-service -- \
 The playback service suite measures continuous surround audio at a forced
 server quantum. The optimized Rust build keeps up with the PCM stream.
 
+The surround service fixtures verify saved per-speaker levels at initial
+playback and after live updates on both the physical-output graph and the
+multichannel export. Use the optimized matching LADSPA module for the direct
+test, and keep both runs inside the private audio harness.
+
+```sh
+cargo build --release --locked --package logilux-pipewire-dsp
+LADSPA_PATH="$(realpath target/release)" python3 tests/private_audio.py \
+  --out target/private-surround-levels --wireplumber-eq-leases -- \
+  cargo test --release --locked --no-default-features --test playback_service \
+  saved_surround_formats_use_existing_multichannel_streams_and_update_live -- --ignored --exact
+```
+
+The desktop fixture `tests/playback_surround_levels_ui.jsonl` covers the
+5.1 and 7.1 speaker editor, Save, Update, and a stopped-format change on
+both native backends.
+
 Exercise direct microphone startup and restart at different source and graph
 rates with the matching LADSPA module in a second private audio session.
 The service test includes generated mono and stereo inputs at 16, 22.05,

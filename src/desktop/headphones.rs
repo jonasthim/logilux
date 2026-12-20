@@ -435,5 +435,50 @@ impl App {
                 }
             }
         });
+        let channel_count = match s.playback_layout {
+            crate::model::PlaybackLayout::Stereo => 0,
+            crate::model::PlaybackLayout::Surround51 => 6,
+            crate::model::PlaybackLayout::Surround71 => 8,
+        };
+        if channel_count > 0 {
+            ui.add_space(12.);
+            ui.heading("Surround speaker levels");
+            ui.label("0 mutes the channel. 10 is the original level.");
+            let slider_width = (ui.available_width() - 150.).clamp(72., 240.);
+            egui::Grid::new("surround-speaker-levels")
+                .spacing([16., 8.])
+                .show(ui, |ui| {
+                    let names = [
+                        "Front left",
+                        "Front right",
+                        "Center",
+                        "Subwoofer",
+                        "Rear left",
+                        "Rear right",
+                        "Side left",
+                        "Side right",
+                    ];
+                    for (name, level) in names
+                        .into_iter()
+                        .zip(&mut s.surround_levels.0[..channel_count])
+                    {
+                        let description = ui.label(name);
+                        let id = ui.make_persistent_id(("surround-level", name));
+                        ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+                            ui.spacing_mut().slider_width = slider_width;
+                            *changed |= ui
+                                .add(egui::Slider::new(level, 0..=11))
+                                .labelled_by(description.id)
+                                .changed();
+                        });
+                        ui.end_row();
+                    }
+                });
+            if ui.button("Reset speaker levels").clicked() {
+                let levels = &mut s.surround_levels.0[..channel_count];
+                *changed |= levels.iter().any(|level| *level != 10);
+                levels.fill(10);
+            }
+        }
     }
 }

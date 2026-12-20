@@ -1,0 +1,45 @@
+{"action":"route","query":"pro x 2 headphones"}
+{"action":"click_text","text":"PLAYBACK FORMAT","offset":[100,0]}
+{"action":"click_text","text":"5.1 surround"}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"assert_text","contains":["Surround speaker levels","Rear right","Reset speaker levels"]}
+{"action":"click_text","text":"Rear right","offset":[322,0]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"0"}
+{"action":"key","keys":["Return"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Surround51","gains":[0,0,0,0,0,0,0,0,0,0],"levels":[10,10,10,10,10,0,10,10]}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","revision":2,"layout":"Surround51","levels":[10,10,10,10,10,0,10,10]}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"click_text","text":"Reset speaker levels"}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback","phase":"Running","revision":2,"levels":[10,10,10,10,10,0,10,10]}
+{"action":"click_text","text":"Update EQ"}
+{"action":"assert_playback","phase":"Running","revision":3,"layout":"Surround51","levels":[10,10,10,10,10,10,10,10]}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"click_text","text":"PLAYBACK FORMAT","offset":[100,0]}
+{"action":"click_text","text":"Stereo","offset":[0,84]}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"assert_text","contains":["Surround speaker levels","Side left","Side right"]}
+{"action":"click_text","text":"Side right","offset":[322,0]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"0"}
+{"action":"key","keys":["Return"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_playback_eq","layout":"Surround71","gains":[0,0,0,0,0,0,0,0,0,0],"levels":[10,10,10,10,10,10,10,0]}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"click_text","text":"Start EQ"}
+{"action":"assert_playback","phase":"Running","revision":4,"layout":"Surround71","levels":[10,10,10,10,10,10,10,0]}
+{"action":"move","x":975,"y":620}
+{"action":"scroll","count":12}
+{"action":"capture","path":"surround-speaker-levels.png"}
+{"action":"click_text","text":"Stop EQ"}
+{"action":"assert_playback","phase":"Stopped"}
+{"action":"assert_ops","sequence":["SaveProfile","StartPlaybackEq","SaveProfile","UpdatePlaybackEq","SaveProfile","StopPlaybackEq","StartPlaybackEq","StopPlaybackEq"],"counts":{"StartPlaybackEq":2,"UpdatePlaybackEq":1,"StopPlaybackEq":2,"ApplyDevice":0}}
+{"action":"quit"}
