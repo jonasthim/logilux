@@ -124,7 +124,7 @@ impl BoundWheel<'_> {
     }
 }
 
-fn points(value: &str) -> Option<(u16, u16)> {
+pub(super) fn points(value: &str) -> Option<(u16, u16)> {
     let (loaded, maximum) = value
         .trim()
         .strip_suffix(" points loaded (0 = built-in curve)")?

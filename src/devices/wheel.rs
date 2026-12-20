@@ -1,5 +1,9 @@
 //! Observe and adjust settings exported by the bound Linux wheel driver.
 
+mod accessory;
+pub use accessory::{
+    AccessoryChange, AccessoryControl, AccessoryMode, AccessoryState, HandbrakeCurve, ModeReading,
+};
 pub mod axes;
 mod lighting;
 mod pedal_curve;
@@ -48,6 +52,8 @@ pub struct Settings {
     pub lighting_slot: Option<LightingSlot>,
     #[serde(default)]
     pub pedal_curve_access: [Option<[u64; 6]>; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accessory_access: Option<[u64; 6]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -735,6 +741,7 @@ pub(crate) fn readbacks(
                 settings.combined_pedal_access = None;
                 settings.lighting_slot = None;
                 settings.pedal_curve_access = [None; 3];
+                settings.accessory_access = None;
                 settings.lighting_effect = settings
                     .lighting_effect
                     .zip(other.lighting_effect)
@@ -1208,6 +1215,7 @@ impl<'a> BoundWheel<'a> {
             lighting_effect,
             lighting_slot,
             pedal_curve_access: self.pedal_curve_access(profile),
+            accessory_access: self.accessory_access(),
         })
     }
 }
@@ -1844,6 +1852,25 @@ fn profile_names(
     Ok(after)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ReadKind {
+    Pedal {
+        axis: PedalAxis,
+        connection: [u64; 6],
+    },
+    Accessory {
+        connection: [u64; 6],
+    },
+}
+
+pub(crate) enum ReadResult {
+    Pedal {
+        axis: PedalAxis,
+        state: Option<PedalCurve>,
+    },
+    Accessory(AccessoryState),
+}
+
 #[derive(Default)]
 pub(crate) struct AdjustmentWorker(crate::device_operation::Worker);
 
@@ -1964,37 +1991,78 @@ impl AdjustmentWorker {
         )
     }
 
-    pub fn start_pedal_curve_read(
+    pub fn accessory(
         &mut self,
         sysfs: PathBuf,
         device_id: String,
-        axis: PedalAxis,
         connection: [u64; 6],
+        change: Option<AccessoryChange>,
         client_deadline: Option<Instant>,
-    ) -> Result<(
-        std::sync::mpsc::Receiver<Result<Option<PedalCurve>>>,
-        Instant,
-    )> {
+    ) -> Result<AccessoryState> {
         let now = Instant::now();
-        let deadline = now + Duration::from_secs(6);
+        let deadline = now + Duration::from_secs(if change.is_some() { 24 } else { 16 });
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.exchange(
+            "wheel-accessory",
+            "Wait for the previous wheel operation before editing an accessory.",
+            if change.is_some() {
+                "The accessory setting may have changed. Wait for the operation to finish, then choose Refresh wheel before retrying."
+            } else {
+                "The accessory read is still pending. Choose Refresh wheel when it finishes."
+            },
+            budget,
+            move |worker_deadline| {
+                accessory::accessory(
+                    &sysfs,
+                    &device_id,
+                    connection,
+                    change,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
+    }
+
+    pub fn start_read(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        kind: ReadKind,
+        client_deadline: Option<Instant>,
+    ) -> Result<(std::sync::mpsc::Receiver<Result<ReadResult>>, Instant)> {
+        let now = Instant::now();
+        let duration = match kind {
+            ReadKind::Pedal { .. } => Duration::from_secs(6),
+            ReadKind::Accessory { .. } => Duration::from_secs(16),
+        };
+        let deadline = now + duration;
         let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
         let budget = deadline.saturating_duration_since(now);
         if budget.is_zero() {
             return Err(Error::Timeout);
         }
         self.0.start(
-            "wheel-pedal-curve",
-            "Wait for the previous wheel operation before reading pedal response.",
+            "wheel-driver-read",
+            "Wait for the previous wheel operation before reading settings.",
             budget,
             move |worker_deadline| {
-                pedal_curve::pedal_curve(
-                    &sysfs,
-                    &device_id,
-                    axis,
-                    connection,
-                    None,
-                    deadline.min(worker_deadline),
-                )
+                let deadline = deadline.min(worker_deadline);
+                match kind {
+                    ReadKind::Pedal { axis, connection } => {
+                        let state = pedal_curve::pedal_curve(
+                            &sysfs, &device_id, axis, connection, None, deadline,
+                        )?;
+                        Ok(ReadResult::Pedal { axis, state })
+                    }
+                    ReadKind::Accessory { connection } => {
+                        accessory::accessory(&sysfs, &device_id, connection, None, deadline)
+                            .map(ReadResult::Accessory)
+                    }
+                }
             },
         )
     }
@@ -2063,7 +2131,7 @@ impl AdjustmentWorker {
     pub(crate) fn hold_test_read(
         &mut self,
         released: std::sync::mpsc::Receiver<()>,
-    ) -> std::sync::mpsc::Receiver<Result<Option<PedalCurve>>> {
+    ) -> std::sync::mpsc::Receiver<Result<ReadResult>> {
         self.0
             .start(
                 "held-test-read",
@@ -2071,7 +2139,10 @@ impl AdjustmentWorker {
                 Duration::from_secs(6),
                 move |_| {
                     released.recv().unwrap();
-                    Ok(None)
+                    Ok(ReadResult::Pedal {
+                        axis: PedalAxis::Brake,
+                        state: None,
+                    })
                 },
             )
             .unwrap()

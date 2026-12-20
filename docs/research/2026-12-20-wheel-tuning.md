@@ -469,3 +469,55 @@ values and a held Apply without an old confirmation. All completed without
 errors, physical writes or retained fixture state. After deferring read-only socket replies and separating the foreground request queue, 1,239 workspace tests passed with 71 ignored. Two further X11 and Wayland fixtures completed 80 commands and 33 requests without errors or retained state. The existing synthetic screenshot matched byte for byte. Final Clippy passed with the pedal-specific accessible Apply names. The further review validated releasing completed read ownership before replying, a bounded wait before restoring an application-controlled range, and topology-invalidated replies retrying without caching a driver error. The exact workspace passed 1,241 tests (71 ignored), formatting and Clippy. Four native pedal and RGB workflows completed 178 commands and 68 requests across X11 and Wayland, with no errors, physical writes or retained state.
 
 ![Synthetic pedal response editor](../images/wheel-pedal-curve/wheel-pedal-curve.png)
+
+## Racing accessory mode and actuation
+
+The [pinned TrueForce driver source](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c)
+reports cached accessory names through `wheel_accessory` and schedules a
+rate-limited presence rescan when that attribute is read. The live
+`wheel_accessory_mode` read queries feature 0x1B30 fn2 on the RS Shifter &
+Handbrake. The returned mode values map to sequential shifter (0), analog
+handbrake (1) and digital handbrake (2). The names may also contain an RS
+H-Shifter or Racing Adapter; these have no documented mode controls in
+this interface. Logilux never infers an editable mode from a listed name.
+
+Sequential and digital actuation are 1–100 through the driver’s 0x80B1 banded
+axis feature. Its sequential setter writes both bands and the show handler
+reads only the negative band's magnitude. The digital setter uses the full
+signed 32-bit actuation position. The driver documents the vendor's 16-bit
+wrap above roughly 69% and deliberately retains the full monotonic mapping
+through 100%. Analog handbrake sensitivity uses the base response curve
+feature 0x80A4, with 64 uploaded points and a revert at 50. Its slider read
+is cached while the loaded/max point count is read from the wheel.
+
+The service reads the current switch mode around its setting read, validates
+exact driver attribute identity, rechecks desktop mode and live switch mode
+before an explicit Apply and verifies the returned setting and analog point
+count. An attempted shifter adjustment is sent even when the displayed band
+already matches, because it may need to update the other direction. A mode
+change or unconfirmed write requires refresh. The driver can reject or
+partially execute a multi-command adjustment, and its interface does not
+expose independently addressable accessory connection identities or both
+sequential bands to the frontend. The app reports driver confirmation and
+records physical travel, independent band verification and persistent curve
+content as open. Reads are issued from Device, not inventory or axis polling;
+visible idle controls refresh every two seconds to follow the physical switch.
+Periodic reads pause for a changed draft and Apply still rereads mode. The
+worker allows a 16-second read window for up to three live mode/setting queries
+and a bounded 24-second change window, retaining the operation owner if a
+driver call outlasts the caller’s deadline. The service delivers read-only accessory replies asynchronously through the same wheel worker used by pedal response, while the desktop permits one foreground action before the next automatic read. Busy and topology-invalidated reads retry after one second. A timed-out accessory write explains that the setting may have changed and names Refresh wheel. A driver mode or value change during an edit retires that stale draft and displays a review notice.
+
+The synthetic tests cover all three mode-specific actions, repeated actuation,
+analog curve reset, mode changes, replaced attributes, invalid bounds, partial
+or unconfirmed feedback and read-only onboard access. The service verifies
+normal mode-specific requests and the desktop worker fences hotplug changes.
+
+The full workspace passed 1,242 tests (71 ignored), formatting and Clippy.
+Four final accessory and pedal curve workflows completed 164 commands and
+79 requests on X11 and Wayland without errors, physical writes or retained
+fixture state. The accessory fixtures verify automatic mode updates, a quiet
+changed draft, all three adjustment modes, an analog reset and stopping
+accessory polls on leaving the device. After review, the value editor is disabled during pending Apply. Updated X11 and Wayland fixtures attempt to enter a second value during a held 55% write and confirm the draft stays at 55%. They completed 98 commands and 48 requests without errors, physical writes or retained fixture state. The integrated workspace passed 1,243 tests (71 ignored), formatting and Clippy. The deferred-read version passed 1,245 tests (71 ignored), formatting and Clippy. Two further desktop fixtures completed 118 commands and 54 requests. The held automatic read accepted one queued range Apply before the busy accessory reply was retried. They also confirmed mode changes and all three write modes, without errors, physical writes or retained fixture state.
+
+![Synthetic sequential shifter settings](../images/wheel-accessory/wheel-accessory-shifter.png)
+![Synthetic analog handbrake settings](../images/wheel-accessory/wheel-accessory-handbrake.png)

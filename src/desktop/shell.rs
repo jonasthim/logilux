@@ -73,6 +73,8 @@ impl App {
             headset_mic_gain: None,
             wheel_inputs: Default::default(),
             wheel_pedal_curves: Default::default(),
+            wheel_accessory: Default::default(),
+            wheel_accessory_read_pending: false,
             wheel_pedal_curve_read_pending: false,
             wheel_pedal_notice: None,
             wheel_profile_draft: None,
@@ -181,6 +183,7 @@ impl App {
         self.wheel_combined_pedals = Default::default();
         self.wheel_combined_pedals_read_at = None;
         self.wheel_pedal_curves = Default::default();
+        self.wheel_accessory = Default::default();
         if let Some(d) = self.editor.snapshot.devices.iter().find(|d| d.id == id) {
             self.last_device = Some(d.clone());
             if matches!(section, Section::Headphones | Section::SoftwareEq)
@@ -221,6 +224,7 @@ impl App {
         self.wheel_combined_pedals = Default::default();
         self.wheel_combined_pedals_read_at = None;
         self.wheel_pedal_curves = Default::default();
+        self.wheel_accessory = Default::default();
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {

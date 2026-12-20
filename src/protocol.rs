@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 52;
+pub const VERSION: u32 = 53;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -298,6 +298,12 @@ pub enum Request {
         connection: [u64; 6],
         change: Option<Box<crate::devices::wheel::PedalCurveChange>>,
     },
+    WheelAccessory {
+        device_id: String,
+        connection_epoch: u64,
+        connection: [u64; 6],
+        change: Option<Box<crate::devices::wheel::AccessoryChange>>,
+    },
     CalibrateWheel {
         device_id: String,
         connection_epoch: u64,
@@ -495,6 +501,14 @@ pub enum Response {
         device_id: String,
         axis: crate::devices::wheel::PedalAxis,
         state: Option<Box<crate::devices::wheel::PedalCurve>>,
+    },
+    WheelAccessory {
+        device_id: String,
+        state: Box<crate::devices::wheel::AccessoryState>,
+    },
+    WheelAccessoryBusy {
+        device_id: String,
+        connection: [u64; 6],
     },
     WheelPedalCurveBusy {
         device_id: String,

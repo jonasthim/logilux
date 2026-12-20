@@ -65,11 +65,10 @@ struct PendingFirmwareCheck {
     expires: Instant,
 }
 
-struct PendingPedalCurveRead {
+struct PendingWheelRead {
     reply: Option<(UnixStream, u64, u32)>,
     device_id: String,
-    axis: crate::devices::wheel::PedalAxis,
-    result: mpsc::Receiver<Result<Option<crate::devices::wheel::PedalCurve>>>,
+    result: mpsc::Receiver<Result<crate::devices::wheel::ReadResult>>,
     expires: Instant,
 }
 
@@ -233,7 +232,7 @@ pub struct Service {
     headset_batteries: BTreeMap<String, HeadsetBattery>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
-    pedal_curve_read: Option<PendingPedalCurveRead>,
+    wheel_read: Option<PendingWheelRead>,
     wheel_inputs: crate::devices::wheel::axes::Inputs,
     device_registry: crate::devices::registry::DeviceRegistry,
     firmware_check: Option<PendingFirmwareCheck>,
@@ -374,7 +373,7 @@ impl Service {
             headset_batteries: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
-            pedal_curve_read: None,
+            wheel_read: None,
             wheel_inputs: Default::default(),
             device_registry: Default::default(),
             firmware_check: None,
@@ -450,8 +449,8 @@ impl Service {
             if stopping && !installing {
                 break;
             }
-            if let Err(error) = self.poll_pedal_curve_read() {
-                eprintln!("Pedal response reply: {error}");
+            if let Err(error) = self.poll_wheel_read() {
+                eprintln!("Wheel settings reply: {error}");
             }
             let now = Instant::now();
             self.wheel_inputs.expire(now);
@@ -480,7 +479,7 @@ impl Service {
             if incoming.len()
                 + self.replies.len()
                 + usize::from(firmware_reader)
-                + usize::from(self.pedal_curve_read.is_some())
+                + usize::from(self.wheel_read.is_some())
                 < MAX_OPEN_CLIENTS
             {
                 match self.listener.accept() {
@@ -2086,8 +2085,8 @@ impl Service {
             // profile retry interval exceeds the shutdown budget.
             if matches!(action.value, profile_device_settings::Value::WheelRange(_)) {
                 while self.wheel_adjustment.active() && Instant::now() < deadline {
-                    if let Err(error) = self.poll_pedal_curve_read() {
-                        eprintln!("Pedal response read: {error}");
+                    if let Err(error) = self.poll_wheel_read() {
+                        eprintln!("Wheel settings read: {error}");
                     }
                     if self.wheel_adjustment.active() {
                         std::thread::sleep(Duration::from_millis(5));
@@ -2351,6 +2350,7 @@ impl Service {
             | Request::WheelAxes { device_id, .. }
             | Request::WheelCombinedPedals { device_id, .. }
             | Request::WheelPedalCurve { device_id, .. }
+            | Request::WheelAccessory { device_id, .. }
             | Request::CalibrateWheel { device_id, .. }
             | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
@@ -3083,6 +3083,24 @@ impl Service {
                     state: state.map(Box::new),
                 });
             }
+            Request::WheelAccessory {
+                device_id,
+                connection,
+                change,
+                ..
+            } => {
+                let state = self.wheel_adjustment.accessory(
+                    self.sysfs.clone(),
+                    device_id.clone(),
+                    connection,
+                    change.map(|change| *change),
+                    client_deadline,
+                )?;
+                return Ok(Response::WheelAccessory {
+                    device_id,
+                    state: Box::new(state),
+                });
+            }
             Request::CalibrateWheel {
                 device_id,
                 connection,
@@ -3777,8 +3795,9 @@ impl Service {
         Ok(())
     }
 
-    fn poll_pedal_curve_read(&mut self) -> Result<()> {
-        let Some(pending) = &mut self.pedal_curve_read else {
+    fn poll_wheel_read(&mut self) -> Result<()> {
+        use crate::devices::wheel::ReadResult;
+        let Some(pending) = &mut self.wheel_read else {
             return Ok(());
         };
         let result = match pending.result.try_recv() {
@@ -3789,7 +3808,7 @@ impl Service {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.wheel_adjustment.abandon_read();
                 Err(Error::Unavailable(
-                    "The pedal response read ended early.".into(),
+                    "The wheel settings read ended early.".into(),
                 ))
             }
             Err(mpsc::TryRecvError::Empty) => {
@@ -3802,16 +3821,72 @@ impl Service {
                 return Ok(());
             }
         };
-        let pending = self.pedal_curve_read.take().expect("pending pedal read");
-        if let Some((stream, id, version)) = pending.reply {
-            let response = result.map(|state| Response::WheelPedalCurve {
+        let pending = self.wheel_read.take().expect("pending wheel read");
+        let Some((stream, id, version)) = pending.reply else {
+            return Ok(());
+        };
+        let response = result.map(|reading| match reading {
+            ReadResult::Pedal { axis, state } => Response::WheelPedalCurve {
                 device_id: pending.device_id,
-                axis: pending.axis,
+                axis,
                 state: state.map(Box::new),
-            });
-            self.send_reply(stream, id, version, response)?;
+            },
+            ReadResult::Accessory(state) => Response::WheelAccessory {
+                device_id: pending.device_id,
+                state: Box::new(state),
+            },
+        });
+        self.send_reply(stream, id, version, response)
+    }
+
+    fn start_wheel_read(
+        &mut self,
+        reply: (UnixStream, u64, u32),
+        device_id: String,
+        kind: crate::devices::wheel::ReadKind,
+        deadline: Option<Instant>,
+    ) -> Result<()> {
+        use crate::devices::wheel::ReadKind;
+        let (stream, id, version) = reply;
+        self.firmware_install.poll();
+        let result = if self.firmware_install.active() {
+            Err(Error::Unavailable(
+                "A firmware installation is running. Keep the device connected until it finishes."
+                    .into(),
+            ))
+        } else if self.pairing.blocks(&device_id) {
+            Err(Error::Unavailable(
+                "Finish pairing before using other controls on this receiver".into(),
+            ))
+        } else if self.wheel_read.is_some() || self.wheel_adjustment.active() {
+            let response = match kind {
+                ReadKind::Pedal { axis, connection } => Response::WheelPedalCurveBusy {
+                    device_id,
+                    axis,
+                    connection,
+                },
+                ReadKind::Accessory { connection } => Response::WheelAccessoryBusy {
+                    device_id,
+                    connection,
+                },
+            };
+            return self.send_reply(stream, id, version, Ok(response));
+        } else {
+            self.wheel_adjustment
+                .start_read(self.sysfs.clone(), device_id.clone(), kind, deadline)
+        };
+        match result {
+            Ok((result, expires)) => {
+                self.wheel_read = Some(PendingWheelRead {
+                    reply: Some((stream, id, version)),
+                    device_id,
+                    result,
+                    expires,
+                });
+                Ok(())
+            }
+            Err(error) => self.send_reply(stream, id, version, Err(error)),
         }
-        Ok(())
     }
 
     fn handle_request(&mut self, stream: UnixStream, message: Result<Vec<u8>>) -> Result<()> {
@@ -3848,48 +3923,26 @@ impl Service {
                     ..
                 },
                 deadline,
-            )) => {
-                self.firmware_install.poll();
-                let result = if self.firmware_install.active() {
-                    Err(Error::Unavailable("A firmware installation is running. Keep the device connected until it finishes.".into()))
-                } else if self.pairing.blocks(&device_id) {
-                    Err(Error::Unavailable(
-                        "Finish pairing before using other controls on this receiver".into(),
-                    ))
-                } else if self.pedal_curve_read.is_some() || self.wheel_adjustment.active() {
-                    return self.send_reply(
-                        stream,
-                        id,
-                        response_version,
-                        Ok(Response::WheelPedalCurveBusy {
-                            device_id,
-                            axis,
-                            connection,
-                        }),
-                    );
-                } else {
-                    self.wheel_adjustment.start_pedal_curve_read(
-                        self.sysfs.clone(),
-                        device_id.clone(),
-                        axis,
-                        connection,
-                        deadline,
-                    )
-                };
-                match result {
-                    Ok((result, expires)) => {
-                        self.pedal_curve_read = Some(PendingPedalCurveRead {
-                            reply: Some((stream, id, response_version)),
-                            device_id,
-                            axis,
-                            result,
-                            expires,
-                        });
-                        Ok(())
-                    }
-                    Err(error) => self.send_reply(stream, id, response_version, Err(error)),
-                }
-            }
+            )) => self.start_wheel_read(
+                (stream, id, response_version),
+                device_id,
+                crate::devices::wheel::ReadKind::Pedal { axis, connection },
+                deadline,
+            ),
+            Ok((
+                Request::WheelAccessory {
+                    device_id,
+                    connection,
+                    change: None,
+                    ..
+                },
+                deadline,
+            )) => self.start_wheel_read(
+                (stream, id, response_version),
+                device_id,
+                crate::devices::wheel::ReadKind::Accessory { connection },
+                deadline,
+            ),
             Ok((request, deadline)) => {
                 let result = self.dispatch_until(request, deadline);
                 self.send_reply(stream, id, response_version, result)
@@ -6410,6 +6463,152 @@ print(json.dumps(dict(command=request, outcome=outcome)))
     }
 
     #[test]
+    fn wheel_accessory_requests_confirm_mode_specific_controls() {
+        use crate::devices::wheel::{AccessoryChange, AccessoryMode, tests::interface};
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        for (file, value) in [
+            ("wheel_range", "540\n"),
+            ("wheel_mode", "desktop\n"),
+            ("wheel_profile", "0\n"),
+            ("wheel_accessory", "RS Shifter & Handbrake\n"),
+            ("wheel_accessory_mode", "shifter\n"),
+            ("wheel_shift_actuation", "40\n"),
+            ("wheel_handbrake_actuation", "45\n"),
+        ] {
+            fs::write(wheel.join(file), value).unwrap();
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let connection = service.snapshot().unwrap().wheels[&id]
+            .accessory_access
+            .unwrap();
+        let request = |change| Request::WheelAccessory {
+            device_id: id.clone(),
+            connection_epoch: 1,
+            connection,
+            change,
+        };
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        let wire = WireRequest {
+            client_version: Some(BUILD_VERSION.into()),
+            deadline_monotonic_ns: None,
+            version: VERSION,
+            id: 1,
+            request: request(None),
+        };
+        serde_json::to_writer(&mut client, &wire).unwrap();
+        client.write_all(b"\n").unwrap();
+        dispatch_preloaded(&mut service, stream);
+        assert!(service.wheel_read.is_some());
+        assert!(matches!(
+            service.dispatch(Request::Snapshot).unwrap(),
+            Response::Snapshot(_)
+        ));
+        for (request, request_id) in [
+            (request(None), 2),
+            (
+                Request::WheelPedalCurve {
+                    device_id: id.clone(),
+                    connection_epoch: 1,
+                    axis: crate::devices::wheel::PedalAxis::Throttle,
+                    connection,
+                    change: None,
+                },
+                3,
+            ),
+        ] {
+            let (mut second, stream) = UnixStream::pair().unwrap();
+            serde_json::to_writer(
+                &mut second,
+                &WireRequest {
+                    id: request_id,
+                    request,
+                    client_version: Some(BUILD_VERSION.into()),
+                    deadline_monotonic_ns: None,
+                    version: VERSION,
+                },
+            )
+            .unwrap();
+            second.write_all(b"\n").unwrap();
+            dispatch_preloaded(&mut service, stream);
+            let reply: WireResponse =
+                serde_json::from_slice(&read_message(BufReader::new(second)).unwrap()).unwrap();
+            assert!(match reply.result.unwrap() {
+                Response::WheelAccessoryBusy {
+                    device_id,
+                    connection: reported,
+                } => request_id == 2 && device_id == id && reported == connection,
+                Response::WheelPedalCurveBusy {
+                    device_id,
+                    connection: reported,
+                    ..
+                } => request_id == 3 && device_id == id && reported == connection,
+                _ => false,
+            });
+        }
+        let until = Instant::now() + Duration::from_secs(2);
+        while service.wheel_read.is_some() && Instant::now() < until {
+            service.poll_wheel_read().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(service.wheel_read.is_none());
+        let reply: WireResponse =
+            serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
+        let Response::WheelAccessory { device_id, state } = reply.result.unwrap() else {
+            panic!("expected accessory state");
+        };
+        assert_eq!(device_id, id);
+        assert_eq!(state.mode.unwrap().mode, AccessoryMode::Shifter);
+        let change = AccessoryChange {
+            expected: *state,
+            value: 55,
+        };
+        let Response::WheelAccessory { state, .. } = service
+            .dispatch(request(Some(Box::new(change.clone()))))
+            .unwrap()
+        else {
+            panic!("expected shifter adjustment")
+        };
+        assert!(change.matches_after(&state));
+        let stale = AccessoryChange {
+            expected: *state,
+            value: 60,
+        };
+        fs::write(wheel.join("wheel_accessory_mode"), "digital-handbrake\n").unwrap();
+        assert!(service.dispatch(request(Some(Box::new(stale)))).is_err());
+        let Response::WheelAccessory { state, .. } = service.dispatch(request(None)).unwrap()
+        else {
+            panic!("expected accessory state")
+        };
+        assert_eq!(state.mode.unwrap().mode, AccessoryMode::DigitalHandbrake);
+        let change = AccessoryChange {
+            expected: *state,
+            value: 75,
+        };
+        let Response::WheelAccessory { state, .. } = service
+            .dispatch(request(Some(Box::new(change.clone()))))
+            .unwrap()
+        else {
+            panic!("expected handbrake adjustment")
+        };
+        assert!(change.matches_after(&state));
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_shift_actuation")).unwrap(),
+            "55\n"
+        );
+    }
+
+    #[test]
     fn pedal_curve_service_requests_keep_axes_independent() {
         use crate::devices::wheel::{
             PedalAxis, PedalCurveChange, PedalCurveEdit, tests::interface,
@@ -6464,7 +6663,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         serde_json::to_writer(&mut client, &wire).unwrap();
         client.write_all(b"\n").unwrap();
         dispatch_preloaded(&mut service, stream);
-        assert!(service.pedal_curve_read.is_some());
+        assert!(service.wheel_read.is_some());
         assert!(matches!(
             service.dispatch(Request::Snapshot).unwrap(),
             Response::Snapshot(_)
@@ -6491,11 +6690,11 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             }
         ));
         let until = Instant::now() + Duration::from_secs(2);
-        while service.pedal_curve_read.is_some() && Instant::now() < until {
-            service.poll_pedal_curve_read().unwrap();
+        while service.wheel_read.is_some() && Instant::now() < until {
+            service.poll_wheel_read().unwrap();
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(service.pedal_curve_read.is_none());
+        assert!(service.wheel_read.is_none());
         let reply: WireResponse =
             serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();
         let Response::WheelPedalCurve {
@@ -6557,10 +6756,9 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         // With no settings to restore, shutdown need not await a driver read.
         let (release, held) = mpsc::channel();
         let result = service.wheel_adjustment.hold_test_read(held);
-        service.pedal_curve_read = Some(PendingPedalCurveRead {
+        service.wheel_read = Some(PendingWheelRead {
             reply: None,
             device_id: id.clone(),
-            axis: PedalAxis::Brake,
             result,
             expires: Instant::now() + Duration::from_secs(6),
         });
@@ -6568,11 +6766,11 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(service.wheel_adjustment.active());
         release.send(()).unwrap();
         let until = Instant::now() + Duration::from_secs(2);
-        while service.pedal_curve_read.is_some() && Instant::now() < until {
-            service.poll_pedal_curve_read().unwrap();
+        while service.wheel_read.is_some() && Instant::now() < until {
+            service.poll_wheel_read().unwrap();
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(service.pedal_curve_read.is_none());
+        assert!(service.wheel_read.is_none());
 
         // A timed-out automatic read retains ownership until the driver returns.
         // Shutdown must still restore the fallback if it returns in time.
@@ -6611,15 +6809,14 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let (client, stream) = UnixStream::pair().unwrap();
         let (release, held) = mpsc::channel();
         let result = service.wheel_adjustment.hold_test_read(held);
-        service.pedal_curve_read = Some(PendingPedalCurveRead {
+        service.wheel_read = Some(PendingWheelRead {
             reply: Some((stream, 3, VERSION)),
             device_id: id.clone(),
-            axis: PedalAxis::Brake,
             result,
             expires: Instant::now(),
         });
-        service.poll_pedal_curve_read().unwrap();
-        assert!(service.pedal_curve_read.as_ref().unwrap().reply.is_none());
+        service.poll_wheel_read().unwrap();
+        assert!(service.wheel_read.as_ref().unwrap().reply.is_none());
         assert!(service.wheel_adjustment.active());
         let reply: WireResponse =
             serde_json::from_slice(&read_message(BufReader::new(client)).unwrap()).unwrap();

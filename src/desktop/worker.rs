@@ -413,6 +413,10 @@ fn run_worker<M: DeviceMonitor>(
                         change: Some(_),
                         ..
                     }
+                    | Request::WheelAccessory {
+                        change: Some(_),
+                        ..
+                    }
                     | Request::WheelPedalCurve {
                         change: Some(_),
                         ..
@@ -450,6 +454,7 @@ fn run_worker<M: DeviceMonitor>(
                         | Request::WheelAxes { .. }
                         | Request::WheelCombinedPedals { .. }
                         | Request::WheelPedalCurve { .. }
+                        | Request::WheelAccessory { .. }
                         | Request::WheelProfileNames { .. }
                         | Request::CameraControls { .. }
                         | Request::AutomaticReadDevice { .. }
@@ -1176,6 +1181,26 @@ mod tests {
         });
     }
 
+    #[test]
+    fn hotplug_during_wheel_accessory_adjustment_invalidates_before_its_reply() {
+        use crate::devices::wheel::{AccessoryChange, AccessoryState};
+        blocked_device_operation_is_fenced(Request::WheelAccessory {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            connection: [1, 2, 3, 4, 5, 6],
+            change: Some(Box::new(AccessoryChange {
+                expected: AccessoryState {
+                    connection: [1, 2, 3, 4, 5, 6],
+                    connected: None,
+                    mode: None,
+                    desktop: true,
+                    control: None,
+                },
+                value: 55,
+            })),
+        });
+    }
+
     fn wheel_range_request() -> Request {
         Request::AdjustWheel {
             device_id: "fixture".into(),
@@ -1190,6 +1215,7 @@ mod tests {
     fn blocked_device_operation_is_fenced(operation: Request) {
         let expected_dispatch = match &operation {
             Request::WheelPedalCurve { change, .. } => Some(change.as_ref().map(|_| true)),
+            Request::WheelAccessory { change, .. } => Some(change.as_ref().map(|_| true)),
             _ => None,
         };
         let (tx, rx, wake) = request_channel().unwrap();
