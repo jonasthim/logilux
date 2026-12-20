@@ -728,6 +728,7 @@ impl App {
             }
         });
         if !ready {
+            self.wheel_calibration_confirmation = None;
             ui.label("Waiting for device inventory…");
         } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id).copied() {
             if let Some(profile) = settings.profile {
@@ -766,12 +767,14 @@ impl App {
                 );
             }
             self.wheel_profile_range(ui, &device.id);
+            self.wheel_calibration_editor(ui, device, settings.calibration);
             if let Some((mode, control)) = settings.pedal_mode.zip(settings.pedal_control) {
                 self.wheel_pedal_editor(ui, &device.id, mode, control);
             } else {
                 self.wheel_pedal_draft = None;
             }
         } else {
+            self.wheel_calibration_confirmation = None;
             ui.colored_label(CAUTION, "Steering range unavailable from the Linux driver.");
         }
         ui.label(
@@ -845,6 +848,58 @@ impl App {
             .id_salt(&device.id)
             .show(ui, |ui| self.wheel_input_panel(ui, device));
         ui.separator();
+    }
+
+    fn wheel_calibration_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        connection: Option<[u64; 6]>,
+    ) {
+        let Some((connection, epoch)) = connection.zip(self.readings.connection_epoch(&device.id))
+        else {
+            self.wheel_calibration_confirmation = None;
+            return;
+        };
+        let ready = self.foreground_idle();
+        let target = (device.id.clone(), epoch, connection);
+        if self
+            .wheel_calibration_confirmation
+            .as_ref()
+            .is_some_and(|confirmed| confirmed != &target)
+        {
+            self.wheel_calibration_confirmation = None;
+        }
+        if self.wheel_calibration_confirmation.is_none() {
+            if ui
+                .add_enabled(ready, egui::Button::new("Calibrate wheel centre"))
+                .clicked()
+            {
+                self.wheel_calibration_confirmation = Some(target);
+            }
+            return;
+        }
+        ui.label(format!(
+            "Set the current physical position of {} as its new centre?",
+            device.name
+        ));
+        ui.label(RichText::new("Close the game and hold the wheel at the desired centre. This setting persists in the wheel.").small().color(MUTED));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Cancel calibration").clicked() {
+                self.wheel_calibration_confirmation = None;
+            }
+            if ui
+                .add_enabled(ready, egui::Button::new("Confirm centre calibration"))
+                .clicked()
+            {
+                self.wheel_calibration_confirmation = None;
+                self.send(Request::CalibrateWheel {
+                    device_id: device.id.clone(),
+                    connection_epoch: epoch,
+                    connection,
+                });
+            }
+        });
     }
 
     fn wheel_profile_editor(
@@ -2522,6 +2577,7 @@ mod tests {
             pedal_control: None,
             centering_spring: None,
             tuning: Default::default(),
+            calibration: None,
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),

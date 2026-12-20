@@ -1,3 +1,13 @@
+## Calibrate a supported direct-drive wheel centre
+
+The Device page offers a separately confirmed, connection-bound calibration
+for the documented `wheel_calibrate_here` driver action. The service rejects
+ambiguous, stale or expired requests and an active application range owner. It
+reports driver acceptance without claiming independent stored-centre readback.
+The input panel supports steering and buttons in reported onboard slots, checks
+slot continuity during sampling, and withholds unknown onboard pedal modes.
+The workspace passed 1,220 tests (71 ignored), formatting and Clippy; the additional hotplug regression passed separately. Six native calibration, wheel-input and onboard-tuning workflows passed 220 commands and 147 requests without errors, physical writes or retained fixture state. Physical calibration remains open. [Centre calibration evidence](research/2026-12-20-wheel-tuning.md#steering-centre-calibration).
+
 ## Edit both native RS50 onboard filter values
 
 The paired editor binds the reported slot and both cached level and automatic

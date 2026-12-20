@@ -2308,6 +2308,7 @@ impl Service {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
             | Request::WheelAxes { device_id, .. }
+            | Request::CalibrateWheel { device_id, .. }
             | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
@@ -2992,6 +2993,28 @@ impl Service {
                     self.wheel_inputs
                         .read(&self.sysfs, &devices, &connections, &device_id)?;
                 return Ok(Response::WheelAxes { device_id, sample });
+            }
+            Request::CalibrateWheel {
+                device_id,
+                connection,
+                ..
+            } => {
+                if self.profile_devices.owns_wheel_range(&device_id) {
+                    return Err(Error::Unavailable(
+                        "Close the application controlling the wheel range before calibrating."
+                            .into(),
+                    ));
+                }
+                self.wheel_adjustment.calibrate(
+                    self.sysfs.clone(),
+                    device_id.clone(),
+                    connection,
+                    client_deadline,
+                )?;
+                return Ok(Response::WheelCalibrated {
+                    device_id,
+                    connection,
+                });
             }
             Request::WheelProfileNames {
                 device_id, change, ..
@@ -6048,6 +6071,45 @@ print(json.dumps(dict(command=request, outcome=outcome)))
     }
 
     #[test]
+    fn calibrate_wheel_request_uses_the_observed_write_only_attribute() {
+        use crate::devices::wheel::tests::interface;
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C272", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "Logitech PRO Racing Wheel",
+        )
+        .unwrap();
+        fs::write(wheel.join("wheel_range"), "540\n").unwrap();
+        fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
+        let attribute = wheel.join("wheel_calibrate_here");
+        fs::write(&attribute, "0\n").unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let connection = service.snapshot().unwrap().wheels[&id].calibration.unwrap();
+        let request = |connection| Request::CalibrateWheel {
+            device_id: id.clone(),
+            connection_epoch: 1,
+            connection,
+        };
+        assert!(
+            service
+                .dispatch_until(request(connection), Some(Instant::now()))
+                .is_err()
+        );
+        assert!(service.dispatch(request([0; 6])).is_err());
+        assert_eq!(fs::read_to_string(&attribute).unwrap(), "0\n");
+        assert!(
+            matches!(service.dispatch(request(connection)).unwrap(), Response::WheelCalibrated {device_id, connection: reported} if device_id == id && reported == connection)
+        );
+        assert_eq!(fs::read_to_string(&attribute).unwrap(), "1\n");
+    }
+
+    #[test]
     fn saved_wheel_range_applies_manually_and_restores_the_fallback_after_focus_loss() {
         use crate::devices::wheel::{Adjustment, RangeChange, tests::interface};
         use crate::model::{DeviceSettings, Profile};
@@ -6143,6 +6205,17 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 .unwrap_err()
                 .to_string()
                 .contains("application profile")
+        );
+        assert!(
+            service
+                .dispatch(Request::CalibrateWheel {
+                    device_id: id.clone(),
+                    connection_epoch: 1,
+                    connection: [0; 6]
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("application controlling")
         );
         let onboard = Request::AdjustWheel {
             device_id: id.clone(),

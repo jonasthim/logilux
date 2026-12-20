@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 47;
+pub const VERSION: u32 = 48;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -285,6 +285,11 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    CalibrateWheel {
+        device_id: String,
+        connection_epoch: u64,
+        connection: [u64; 6],
+    },
     WheelProfileNames {
         device_id: String,
         connection_epoch: u64,
@@ -468,6 +473,10 @@ pub enum Response {
     WheelProfileChangeRejected {
         device_id: String,
         message: String,
+    },
+    WheelCalibrated {
+        device_id: String,
+        connection: [u64; 6],
     },
     WheelAxes {
         device_id: String,

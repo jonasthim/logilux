@@ -252,3 +252,33 @@ mode. A second matching HID interface withholds the paired editor in both identi
 until Apply, and that the paired request targets the selected device and slot. The native fixtures on X11 and Wayland completed 122 commands and 45 requests, with no errors, physical writes or retained fixture state.
 
 ![Synthetic onboard filter editor](../images/wheel-onboard-tuning/wheel-onboard-tuning.png)
+
+## Steering centre calibration
+
+The pinned driver's write-only `wheel_calibrate_here` action is documented for
+RS50 and G PRO. The driver reads the raw physical encoder from HID++ feature
+0x812C on the wheel subdevice, then sends that exact value back as the new
+centre. Its documentation describes persistent firmware storage and no stored
+centre value in the driver. [Driver action](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_calibrate_here) ·
+[Implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
+
+Logilux exposes the action for a supported direct-drive interface when the
+attribute is writable. The desktop confirmation binds the selected device,
+connection epoch and observed attribute identity. The service refuses a stale
+or ambiguous target, an expired request, or an active application range owner.
+The adjustment worker sends one `1` write to the observed attribute and checks
+that the interface still identifies the same wheel afterward. The receipt
+reports acceptance of the command. No motor or stored-centre value is inferred
+from the receipt. Physical centre and firmware persistence remain unverified.
+
+The input panel also accepts a consistent reported onboard mode and slot for
+read-only steering and buttons. A slot change during sampling rejects the
+sample. Where the pedal mode in onboard use is unknown, the panel withholds
+separately labelled pedal readings.
+
+Generated sysfs and service tests check the correct direct-drive target,
+unsupported models, stale attribute identity, a second matching interface,
+expired requests and application ownership. The input fixture checks steering,
+buttons, slot changes and contradictory mode. The worker regression checks that a connection change during calibration invalidates the response. The desktop workflow checks cancel, leaving the page, the explicit confirmation request and the steering panel. The calibration, wheel-input and onboard-tuning workflows passed on X11 and Wayland. All six fixture runs completed 220 commands and 147 requests with no errors, physical writes or retained fixture state. The workspace passed 1,220 tests (71 ignored), formatting and Clippy; the additional hotplug regression passed separately. No physical wheel was calibrated.
+
+![Synthetic centre calibration confirmation](../images/wheel-calibration/wheel-calibration-confirmation.png)

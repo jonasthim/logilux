@@ -32,6 +32,8 @@ pub struct Settings {
     pub tuning: TuningSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<WheelProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<[u64; 6]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -459,6 +461,7 @@ const PEDAL_ATTRIBUTE: &str = "combine_pedals";
 const CENTERING_ATTRIBUTE: &str = "autocenter";
 const PROFILE_ATTRIBUTE: &str = "wheel_profile";
 const PROFILE_NAMES_ATTRIBUTE: &str = "wheel_profile_names";
+const CALIBRATION_ATTRIBUTE: &str = "wheel_calibrate_here";
 
 struct Driver {
     binding: &'static str,
@@ -604,6 +607,7 @@ pub(crate) fn readbacks(
                 settings.range_control = None;
                 settings.pedal_control = None;
                 settings.tuning.onboard_filter = None;
+                settings.calibration = None;
                 settings.profile = settings
                     .profile
                     .zip(other.profile)
@@ -889,6 +893,14 @@ impl<'a> BoundWheel<'a> {
         })
     }
 
+    fn calibration(&self) -> Option<[u64; 6]> {
+        if !self.driver.requires_desktop {
+            return None;
+        }
+        let writer = attribute(&self.observed.path().join(CALIBRATION_ATTRIBUTE), true).ok()?;
+        self.connection(&writer)
+    }
+
     fn profile(&self) -> Option<WheelProfile> {
         if !self.driver.requires_desktop {
             return None;
@@ -980,6 +992,7 @@ impl<'a> BoundWheel<'a> {
             centering_spring,
             tuning,
             profile,
+            calibration: self.calibration(),
         })
     }
 }
@@ -1219,6 +1232,51 @@ fn apply_filter_pair(
     Ok(after)
 }
 
+fn calibrate_here(
+    sysfs: &Path,
+    device_id: &str,
+    connection: [u64; 6],
+    deadline: Instant,
+) -> Result<()> {
+    let (devices, connections) = super::discover_with_connections(sysfs);
+    let device = devices
+        .iter()
+        .find(|device| device.id == device_id)
+        .ok_or_else(stale_wheel)?;
+    let mut candidates = observations(sysfs, device, &connections);
+    let (wheel, settings) = candidates.next().ok_or_else(stale_wheel)?;
+    if candidates.next().is_some() || settings.calibration != Some(connection) {
+        return Err(stale_wheel());
+    }
+    let mut writer = attribute(&wheel.observed.path().join(CALIBRATION_ATTRIBUTE), true)?;
+    if wheel.connection(&writer) != Some(connection)
+        || wheel.calibration() != Some(connection)
+        || !wheel.current()
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    // The driver reads the physical encoder and writes its value as the new
+    // centre. Its action has no independent centre-value readback.
+    let uncertain = || {
+        Error::Unavailable(
+            "The wheel calibration may have changed. Check the physical centre before retrying."
+                .into(),
+        )
+    };
+    if writer.write(b"1\n").map_err(|error| {
+        Error::Unavailable(format!(
+            "Wheel calibration failed. Check the physical centre before retrying. {error}"
+        ))
+    })? != 2
+        || !wheel.current()
+        || wheel.calibration() != Some(connection)
+    {
+        return Err(uncertain());
+    }
+    Ok(())
+}
+
 fn parse_profile_names(text: &str) -> Result<Vec<ProfileName>> {
     let mut seen = [false; 6];
     let mut names = Vec::new();
@@ -1406,6 +1464,36 @@ impl AdjustmentWorker {
             },
         );
         (result, started.load(Ordering::SeqCst))
+    }
+
+    pub fn calibrate(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        connection: [u64; 6],
+        client_deadline: Option<Instant>,
+    ) -> Result<()> {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(6);
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.exchange(
+            "wheel-calibration",
+            "Wait for the previous wheel operation before calibrating.",
+            "Wheel calibration is still pending. Check the physical centre before retrying.",
+            budget,
+            move |worker_deadline| {
+                calibrate_here(
+                    &sysfs,
+                    &device_id,
+                    connection,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
     }
 
     pub fn profile_names(
@@ -1833,6 +1921,81 @@ pub(crate) mod tests {
         assert!(desktop.tuning.onboard_filter.is_none());
         assert!(desktop.tuning.sensitivity.unwrap().connection.is_some());
         assert!(plan_saved_range(sysfs, &devices, &connections, id, 540, None).is_ok());
+    }
+
+    #[test]
+    fn calibration_targets_a_single_writable_direct_drive_interface() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        let other = interface(sysfs, "hidraw2", "1-2", "C272", "logitech-dd");
+        let old = interface(sysfs, "hidraw3", "1-3", "C24F", "logitech");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        fs::write(
+            other.parent().unwrap().join("product"),
+            "Logitech PRO Racing Wheel",
+        )
+        .unwrap();
+        for path in [&wheel, &other] {
+            fs::write(path.join("wheel_range"), "540\n").unwrap();
+            fs::write(path.join("wheel_mode"), "desktop\n").unwrap();
+            fs::write(path.join(CALIBRATION_ATTRIBUTE), "0\n").unwrap();
+        }
+        fs::write(old.join("range"), "540\n").unwrap();
+        fs::write(old.join(CALIBRATION_ATTRIBUTE), "0\n").unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-1"))
+            .unwrap()
+            .id;
+        let other_id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-2"))
+            .unwrap()
+            .id;
+        let old_id = &devices
+            .iter()
+            .find(|device| device.id.ends_with("/1-3"))
+            .unwrap()
+            .id;
+        let connection = settings[id].calibration.unwrap();
+        assert!(settings[other_id].calibration.is_some());
+        assert!(settings[old_id].calibration.is_none());
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        assert!(calibrate_here(sysfs, other_id, connection, deadline()).is_err());
+        assert!(calibrate_here(sysfs, id, connection, Instant::now()).is_err());
+        let path = wheel.join(CALIBRATION_ATTRIBUTE);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "0\n");
+        let mut worker = AdjustmentWorker::default();
+        worker
+            .calibrate(sysfs.to_owned(), id.clone(), connection, Some(deadline()))
+            .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n");
+        assert_eq!(
+            fs::read_to_string(other.join(CALIBRATION_ATTRIBUTE)).unwrap(),
+            "0\n"
+        );
+        fs::rename(&path, wheel.join("old-calibration")).unwrap();
+        fs::write(&path, "0\n").unwrap();
+        assert!(calibrate_here(sysfs, id, connection, deadline()).is_err());
+        let fresh = discover(sysfs).1[id].calibration.unwrap();
+        assert_ne!(fresh, connection);
+        let duplicate = interface(sysfs, "hidraw4", "1-1", "C276", "logitech-dd");
+        fs::write(duplicate.join("wheel_range"), "540\n").unwrap();
+        fs::write(duplicate.join("wheel_mode"), "desktop\n").unwrap();
+        fs::write(duplicate.join(CALIBRATION_ATTRIBUTE), "0\n").unwrap();
+        assert!(discover(sysfs).1[id].calibration.is_none());
+        assert!(calibrate_here(sysfs, id, fresh, deadline()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "0\n");
+        assert_eq!(
+            fs::read_to_string(duplicate.join(CALIBRATION_ATTRIBUTE)).unwrap(),
+            "0\n"
+        );
     }
 
     #[test]

@@ -73,6 +73,7 @@ impl App {
             headset_mic_gain: None,
             wheel_inputs: Default::default(),
             wheel_profile_draft: None,
+            wheel_calibration_confirmation: None,
             wheel_profile_names: Default::default(),
             wheel_profile_name_draft: None,
             wheel_range_draft: None,
@@ -169,6 +170,7 @@ impl App {
         })
     }
     pub(super) fn open_device(&mut self, id: String, mut section: Section) {
+        self.wheel_calibration_confirmation = None;
         if let Some(d) = self.editor.snapshot.devices.iter().find(|d| d.id == id) {
             self.last_device = Some(d.clone());
             if matches!(section, Section::Headphones | Section::SoftwareEq)
@@ -205,6 +207,7 @@ impl App {
     pub(super) fn navigate(&mut self, destination: Destination) {
         self.pairing_confirmation = None;
         self.firmware_confirmation = None;
+        self.wheel_calibration_confirmation = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {

@@ -210,7 +210,10 @@ impl Layout {
     }
 }
 
-fn pedal_state(wheel: &BoundWheel<'_>) -> Pedals {
+fn pedal_state(wheel: &BoundWheel<'_>, profile: Option<super::WheelProfile>) -> Pedals {
+    if wheel.driver.requires_desktop && profile.is_some_and(|profile| profile.slot > 0) {
+        return Pedals::UnknownMode;
+    }
     if !wheel.driver.pedal_modes {
         return Pedals::Separate;
     }
@@ -308,13 +311,19 @@ fn read_with(
     let mut denied = false;
     let mut observed_interfaces = BTreeSet::new();
     let wheels: Vec<_> = bound_wheels(sysfs, device, connections)
-        .filter(|wheel| wheel.current() && wheel.desktop_allowed(wheel.profile()))
+        .filter_map(|wheel| {
+            let profile = wheel.profile();
+            (wheel.current()
+                && (wheel.desktop_allowed(profile)
+                    || profile.is_some_and(|profile| profile.slot > 0)))
+            .then_some((wheel, profile))
+        })
         // One HID interface can match more than one supported driver layout.
         // Its absolute axes come from the same input endpoint in either case.
-        .filter(|wheel| observed_interfaces.insert(wheel.observed.path()))
+        .filter(|(wheel, _)| observed_interfaces.insert(wheel.observed.path()))
         .collect();
-    for wheel in &wheels {
-        let pedals = pedal_state(wheel);
+    for (wheel, profile) in &wheels {
+        let pedals = pedal_state(wheel, *profile);
         let all_codes = [ABS_X, layout.pedals[0], layout.pedals[1], layout.pedals[2]];
         let codes = if pedals == Pedals::Separate {
             &all_codes[..]
@@ -354,12 +363,17 @@ fn read_with(
             {
                 continue;
             }
-            if !wheel.current() || !endpoint.current() || pedal_state(wheel) != pedals {
+            if !wheel.current()
+                || !endpoint.current()
+                || wheel.profile() != *profile
+                || pedal_state(wheel, *profile) != pedals
+            {
                 return Err(changed());
             }
             if chosen
                 .replace((
                     wheel,
+                    *profile,
                     endpoint,
                     Sample {
                         axes,
@@ -375,7 +389,7 @@ fn read_with(
             }
         }
     }
-    let Some((wheel, endpoint, sample)) = chosen else {
+    let Some((wheel, profile, endpoint, sample)) = chosen else {
         return Err(if denied {
             Error::Unavailable(
                 "This desktop session lacks permission to read the wheel input.".into(),
@@ -386,8 +400,9 @@ fn read_with(
     };
     if !endpoint.current()
         || !wheel.current()
-        || !wheel.desktop_allowed(wheel.profile())
-        || pedal_state(wheel) != sample.pedals
+        || wheel.profile() != profile
+        || (profile.is_none() && !wheel.desktop_allowed(profile))
+        || pedal_state(wheel, profile) != sample.pedals
     {
         return Err(changed());
     }
@@ -595,6 +610,48 @@ mod tests {
                 buttons: None,
             }
         );
+    }
+
+    #[test]
+    fn reads_steering_and_buttons_in_a_reported_onboard_slot() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let wheel = super::super::tests::interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        endpoint(sysfs, &wheel, "event2");
+        fs::write(wheel.join("wheel_profile"), "3\n").unwrap();
+        fs::write(wheel.join("wheel_mode"), "onboard\n").unwrap();
+        let (devices, connections) = crate::devices::discover_with_connections(sysfs);
+        let selected = &devices[0];
+        let read = |endpoint: &Endpoint, codes: &[u8]| {
+            assert_eq!(endpoint.name, "event2");
+            assert_eq!(codes, [ABS_X]);
+            Ok(InputState {
+                axes: vec![Some(reading(50, 0, 100))],
+                buttons: Some(vec![Button::Number(2)]),
+            })
+        };
+        let sample = read_with(sysfs, selected, &connections, read).unwrap();
+        assert_eq!(sample.pedals, Pedals::UnknownMode);
+        assert_eq!(sample.buttons, Some(vec![Button::Number(2)]));
+        assert_eq!(
+            sample.axes,
+            [Reading {
+                axis: Axis::Steering,
+                percent: 50
+            }]
+        );
+        let switched = read_with(sysfs, selected, &connections, |endpoint, codes| {
+            fs::write(wheel.join("wheel_profile"), "4\n").unwrap();
+            read(endpoint, codes)
+        });
+        assert!(matches!(switched, Err(Error::HidDeviceChanged(_))));
+        fs::write(wheel.join("wheel_mode"), "desktop\n").unwrap();
+        assert!(read_with(sysfs, selected, &connections, |_, _| unreachable!()).is_err());
     }
 
     #[test]
