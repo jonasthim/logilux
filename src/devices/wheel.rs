@@ -2055,6 +2055,25 @@ impl AdjustmentWorker {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn hold_test_read(
+        &mut self,
+        released: std::sync::mpsc::Receiver<()>,
+    ) -> std::sync::mpsc::Receiver<Result<Option<PedalCurve>>> {
+        self.0
+            .start(
+                "held-test-read",
+                "busy",
+                Duration::from_secs(6),
+                move |_| {
+                    released.recv().unwrap();
+                    Ok(None)
+                },
+            )
+            .unwrap()
+            .0
+    }
+
     pub fn finish_read(&mut self) {
         self.0.finish_result();
     }

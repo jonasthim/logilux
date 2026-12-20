@@ -754,7 +754,7 @@ impl App {
                         .is_err_and(|error| error.topology_invalidated)
                 {
                     if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
-                        self.wheel_pedal_curves.finish_read(*axis);
+                        self.wheel_pedal_curves.defer(*axis);
                     }
                     continue;
                 }
