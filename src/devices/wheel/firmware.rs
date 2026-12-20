@@ -81,7 +81,7 @@ fn unreported(component: Component) -> Versions {
 
 fn parse_report(report: &str) -> Result<Vec<Versions>> {
     let invalid = || Error::Protocol("Invalid wheel firmware version report.".into());
-    if report.len() as u64 > MAX_REPORT_BYTES {
+    if report.len() as u64 > MAX_REPORT_BYTES || !report.ends_with('\n') {
         return Err(invalid());
     }
     let mut lines = report.lines();
@@ -140,6 +140,7 @@ mod tests {
         assert_eq!(partial[1].entities[0].version, "SC 02.01.B0042");
         for malformed in [
             "base: U1 65.03.B0038",
+            "base: ?\nmotor: ?",
             "base: ?\nbase: ?\n",
             "base: \nmotor: ?\n",
             "base: U1\u{001b}[3m\nmotor: ?\n",
