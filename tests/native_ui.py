@@ -118,11 +118,13 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
- if os.environ.get('QA_MODE')=='wheel_tuning':
+ if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter'):
   g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
+ if os.environ.get('QA_MODE')=='wheel_filter':
+  g920=dict(device('046d:c272','STEERING_WHEEL','PRO Racing Wheel'),id='qa-g920',model_id='pro_racing_wheel',capabilities=[])
  snapshot.update(devices=[g29,g920],wheels={
   g29['id']:{'range_degrees':540,'pedal_mode':'accelerator_brake'},
   g920['id']:{'range_degrees':900,'pedal_mode':None},
@@ -137,6 +139,10 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   wheel=snapshot['wheels'][g29['id']]
   wheel['pedal_mode']=None
   wheel['tuning']={kind:{'connection':[1,2,3,4,5,10+i] if kind!='sensitivity' else None,'value':value,'maximum':100} for i,(kind,value) in enumerate([('force_feedback',60),('damping',20),('true_force',30),('sensitivity',50)])}
+ if os.environ.get('QA_MODE')=='wheel_filter':
+  snapshot['wheels'][g29['id']]['pedal_mode']=None
+  snapshot['wheels'][g29['id']]['tuning']={'filter_automatic':{'connection':[1,2,3,4,5,21],'value':0,'maximum':1},'filter_level':{'connection':[1,2,3,4,5,22],'value':7,'maximum':15}}
+  snapshot['wheels'][g920['id']]['tuning']={'filter_level':{'connection':[1,2,3,4,6,22],'value':11,'maximum':15}}
  if os.environ.get('QA_MODE')=='wheel_inputs':
   snapshot['wheels'][g29['id']]['pedal_mode']='separate'
   snapshot['wheel_input_fixture']={
@@ -463,10 +469,13 @@ def serve():
       assert change['strength']=={16384:32768,32768:0}[spring['strength']]
       spring['strength']=change['strength']
      elif kind=='Tuning':
-      assert os.environ.get('QA_MODE')=='wheel_tuning'
+      mode=os.environ.get('QA_MODE');assert mode in ('wheel_tuning','wheel_filter')
       control=wheel['tuning'][change['kind']]
       assert change['connection']==control['connection'] and change['expected_value']==control['value']
-      assert change['value']=={'force_feedback':75,'damping':35,'true_force':45,'sensitivity':65}[change['kind']]
+      if mode=='wheel_tuning':
+       assert change['value']=={'force_feedback':75,'damping':35,'true_force':45,'sensitivity':65}[change['kind']]
+      else:
+       assert change['value']==({'filter_automatic':{0:1,1:0},'filter_level':{7:11,11:15}}[change['kind']][control['value']])
       control['value']=change['value']
      else:
       assert kind=='Pedals' and change['connection']==wheel['pedal_control']['connection']

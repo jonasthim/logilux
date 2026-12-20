@@ -242,6 +242,12 @@ match. Read-only values remain visible without editable fields. The app uses
 the wheel’s existing desktop mode.
 [Synthetic wheel tuning](images/wheel-tuning/wheel-tuning.png)
 
+Direct-drive wheels also show the force feedback filter level from 1 to 15.
+On the native RS50, **Automatic filter** has its own draft and Apply action.
+Changing the level preserves the automatic setting, and changing automatic mode
+preserves the level. Compatible G PRO paths show the manual level independently.
+[Synthetic force feedback filter](images/wheel-filter/wheel-filter.png)
+
 
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live

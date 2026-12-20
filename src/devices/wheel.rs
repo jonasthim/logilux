@@ -136,15 +136,26 @@ pub enum TuningKind {
     Damping,
     TrueForce,
     Sensitivity,
+    FilterAutomatic,
+    FilterLevel,
 }
 
 impl TuningKind {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::ForceFeedback,
         Self::Damping,
         Self::TrueForce,
         Self::Sensitivity,
+        Self::FilterAutomatic,
+        Self::FilterLevel,
     ];
+
+    fn minimum(self) -> u16 {
+        match self {
+            Self::FilterLevel => 1,
+            _ => 0,
+        }
+    }
 
     #[cfg(feature = "desktop")]
     pub(crate) fn label(self) -> &'static str {
@@ -153,6 +164,8 @@ impl TuningKind {
             Self::Damping => "Damping",
             Self::TrueForce => "TRUEFORCE intensity",
             Self::Sensitivity => "Steering sensitivity",
+            Self::FilterAutomatic => "Automatic filter",
+            Self::FilterLevel => "Force feedback filter",
         }
     }
 }
@@ -163,6 +176,8 @@ pub struct TuningSettings {
     pub damping: Option<TuningControl>,
     pub true_force: Option<TuningControl>,
     pub sensitivity: Option<TuningControl>,
+    pub filter_automatic: Option<TuningControl>,
+    pub filter_level: Option<TuningControl>,
 }
 
 impl TuningSettings {
@@ -172,6 +187,8 @@ impl TuningSettings {
             TuningKind::Damping => self.damping,
             TuningKind::TrueForce => self.true_force,
             TuningKind::Sensitivity => self.sensitivity,
+            TuningKind::FilterAutomatic => self.filter_automatic,
+            TuningKind::FilterLevel => self.filter_level,
         }
     }
 
@@ -181,6 +198,8 @@ impl TuningSettings {
             TuningKind::Damping => &mut self.damping,
             TuningKind::TrueForce => &mut self.true_force,
             TuningKind::Sensitivity => &mut self.sensitivity,
+            TuningKind::FilterAutomatic => &mut self.filter_automatic,
+            TuningKind::FilterLevel => &mut self.filter_level,
         } = control;
     }
 }
@@ -602,6 +621,10 @@ impl<'a> BoundWheel<'a> {
             // The compatibility firmware exposes the cached sysfs value but
             // rejects the response-curve setter. Only native RS50 is supported.
             TuningKind::Sensitivity if self.driver.native_rs50 => ("wheel_sensitivity", 100),
+            // Compatibility firmware has an explicit level setter but no
+            // observable automatic-mode setting.
+            TuningKind::FilterAutomatic if self.driver.native_rs50 => ("wheel_ffb_filter_auto", 1),
+            TuningKind::FilterLevel if self.driver.requires_desktop => ("wheel_ffb_filter", 15),
             _ => return None,
         };
         Some((root.join(attribute_name), maximum))
@@ -610,8 +633,8 @@ impl<'a> BoundWheel<'a> {
     fn tuning_control(&self, kind: TuningKind, desktop_allowed: bool) -> Option<TuningControl> {
         let (path, maximum) = self.tuning_attribute(kind)?;
         let reader = attribute(&path, false).ok()?;
-        let value = decimal(&reader).filter(|value| *value <= maximum)?;
-        // Percentage attributes may persist into an onboard slot. Only permit
+        let value = decimal(&reader).filter(|value| (kind.minimum()..=maximum).contains(value))?;
+        // Direct-drive configuration attributes may persist into an onboard slot. Only permit
         // changes when the driver's desktop mode has been observed explicitly.
         let writable = desktop_allowed
             && (maximum == u16::MAX
@@ -744,9 +767,10 @@ fn apply_with_progress(
             let (path, maximum) = wheel
                 .tuning_attribute(change.kind)
                 .ok_or_else(stale_wheel)?;
-            if change.value > maximum {
+            let minimum = change.kind.minimum();
+            if !(minimum..=maximum).contains(&change.value) {
                 return Err(Error::Protocol(format!(
-                    "Choose a wheel tuning value from 0 to {maximum}."
+                    "Choose a wheel tuning value from {minimum} to {maximum}."
                 )));
             }
             path
@@ -1040,6 +1064,114 @@ pub(crate) mod tests {
                 .maximum,
             u16::MAX
         );
+    }
+
+    #[test]
+    fn filter_level_and_automatic_mode_are_independent_and_model_scoped() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let native = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        let compat = interface(sysfs, "hidraw2", "1-2", "C272", "logitech-dd");
+        for path in [&native, &compat] {
+            fs::write(
+                path.parent().unwrap().join("product"),
+                "RS50 Base for PlayStation/PC",
+            )
+            .unwrap();
+            fs::write(path.join("wheel_range"), "540\n").unwrap();
+            fs::write(path.join("wheel_mode"), "desktop\n").unwrap();
+            fs::write(path.join("wheel_ffb_filter"), "7\n").unwrap();
+            fs::write(path.join("wheel_ffb_filter_auto"), "0\n").unwrap();
+        }
+        let (devices, settings) = discover(sysfs);
+        let at = |port: &str| &devices.iter().find(|d| d.id.ends_with(port)).unwrap().id;
+        let native_id = at("/1-1");
+        let compat_id = at("/1-2");
+        let mut current = settings[native_id];
+        let adjustment = |settings: Settings, kind: TuningKind, value| {
+            let control = settings.tuning.get(kind).unwrap();
+            Adjustment::Tuning(TuningChange {
+                kind,
+                connection: control.connection.unwrap(),
+                expected_value: control.value,
+                value,
+            })
+        };
+        let apply_now =
+            |id, change| apply(sysfs, id, change, Instant::now() + Duration::from_secs(2));
+        for invalid in [0, 16] {
+            assert!(
+                apply_now(
+                    native_id,
+                    adjustment(current, TuningKind::FilterLevel, invalid)
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            apply_now(
+                native_id,
+                adjustment(current, TuningKind::FilterAutomatic, 2)
+            )
+            .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_ffb_filter")).unwrap(),
+            "7\n"
+        );
+        current = apply_now(native_id, adjustment(current, TuningKind::FilterLevel, 11)).unwrap();
+        assert_eq!(current.tuning.filter_automatic.unwrap().value, 0);
+        current = apply_now(
+            native_id,
+            adjustment(current, TuningKind::FilterAutomatic, 1),
+        )
+        .unwrap();
+        assert_eq!(current.tuning.filter_level.unwrap().value, 11);
+        current = apply_now(native_id, adjustment(current, TuningKind::FilterLevel, 15)).unwrap();
+        assert_eq!(current.tuning.filter_automatic.unwrap().value, 1);
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_ffb_filter_auto")).unwrap(),
+            "1\n"
+        );
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_ffb_filter")).unwrap(),
+            "15\n"
+        );
+        let compatible = settings[compat_id];
+        assert!(compatible.tuning.filter_automatic.is_none());
+        let after = apply_now(
+            compat_id,
+            adjustment(compatible, TuningKind::FilterLevel, 11),
+        )
+        .unwrap();
+        assert_eq!(after.tuning.filter_level.unwrap().value, 11);
+        assert_eq!(
+            fs::read_to_string(compat.join("wheel_ffb_filter_auto")).unwrap(),
+            "0\n"
+        );
+        fs::write(native.join("wheel_mode"), "onboard\n").unwrap();
+        let onboard = discover(sysfs).1[native_id];
+        assert!(onboard.tuning.filter_level.unwrap().connection.is_none());
+        assert!(
+            onboard
+                .tuning
+                .filter_automatic
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        assert!(
+            apply_now(
+                native_id,
+                adjustment(current, TuningKind::FilterAutomatic, 0)
+            )
+            .is_err()
+        );
+        fs::write(native.join("wheel_mode"), "desktop\n").unwrap();
+        fs::write(native.join("wheel_ffb_filter"), "0\n").unwrap();
+        fs::write(native.join("wheel_ffb_filter_auto"), "2\n").unwrap();
+        let invalid = discover(sysfs).1[native_id];
+        assert!(invalid.tuning.filter_level.is_none() && invalid.tuning.filter_automatic.is_none());
     }
 
     #[test]

@@ -48,3 +48,31 @@ The hosted X11 fixture recognized the correct damping confirmation as `RS5O`
 when reading the model name. The screenshot assertion now allows that explicit
 OCR alternative for the model glyph, while checking the full confirmation and
 exact device ID for every adjustment request.
+
+## Force feedback filter
+
+The referenced driver documents `wheel_ffb_filter` as an integer level from 1
+through 15. `wheel_ffb_filter_auto` is the distinct automatic-mode flag.
+The implementation preserves the level when toggling automatic mode and
+preserves the automatic flag when writing a level. The compatible G PRO
+firmware path provides the level but its automatic setter is unsupported.
+Logilux exposes automatic mode on the native RS50 ID only, and the level on
+the documented direct-drive paths. Values are validated before writes and
+follow the existing desktop-mode and exact connection checks.
+[Driver sysfs API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_ffb_filter) ·
+[Driver implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
+
+Generated driver tests verify both controls, independent changes in auto and
+manual modes, refusal of out-of-range values and writes outside desktop mode,
+and absence of automatic mode from the compatibility path. Physical steering
+response and motor measurements remain open.
+
+The native X11 and Wayland fixtures each completed 37 commands and four verified
+filter adjustments. They changed the level behind a held automatic read, toggled
+automatic mode, adjusted the level again while it was enabled, and disabled it
+while preserving the new level. The compatibility page showed the level with
+no automatic-mode control. Both generated sessions removed their test state and
+made no physical writes. The combined workspace passed 1,193 tests (71 ignored),
+formatting and Clippy.
+
+![Synthetic force feedback filter](../images/wheel-filter/wheel-filter.png)
