@@ -162,7 +162,9 @@ associated null sink, where its monitor verifies Front, Wide, Traditional and
 Off. Ubuntu 22.04 PipeWire 0.3.48 ignores the association properties of the
 pipe sink; a private container probe confirmed that the null sink preserves
 those properties. The corrected fallback test passed on PipeWire 1.6.12.
-The direct and fallback tests preserve the running output and target. Three
+The direct and fallback tests preserve the running output and target. The
+renderer bounds finite overloads in convolution history and active modes,
+including transitions from a stable, sample-transparent Off mode. Three
 further private regressions confirm the acknowledged stereo mode through a
 WirePlumber restart, live multichannel updates, and 5.1 policy recovery. All
 five sessions passed with zero hardware devices and unchanged defaults. The final workspace passed 1,259 tests (73 ignored), formatting and strict Clippy. X11 and Wayland completed 76 commands and 43 service requests with no errors, physical writes or retained fixture state.
