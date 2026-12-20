@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub const PROFILE_SCHEMA: u32 = 14;
+pub const PROFILE_SCHEMA: u32 = 15;
 // Keep room for the second schema digit in profiles that were at the old limit.
 pub const MAX_PROFILE_JSON: usize = 1024 * 1024 + 1;
 pub(crate) const MAX_MACRO_STEPS: usize = 4096;
@@ -51,6 +51,8 @@ pub struct ProfileScript {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gaming_keyboard: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaming_mouse: Option<String>,
 }
 impl Profile {
     pub(crate) fn disable_automatic_activation(&mut self) {
@@ -101,12 +103,15 @@ impl Profile {
                 crate::profile_script::valid_source(&script.source),
                 "Profile script must contain Lua source of at most 64 KiB",
             )?;
-            if let Some(keyboard) = &script.gaming_keyboard {
+            for device in [&script.gaming_keyboard, &script.gaming_mouse]
+                .into_iter()
+                .flatten()
+            {
                 require(
-                    !keyboard.trim().is_empty()
-                        && keyboard.len() <= 4096
-                        && !keyboard.chars().any(char::is_control),
-                    "Invalid script keyboard identity",
+                    !device.trim().is_empty()
+                        && device.len() <= 4096
+                        && !device.chars().any(char::is_control),
+                    "Invalid script input device identity",
                 )?;
             }
         }

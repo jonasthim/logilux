@@ -1,4 +1,4 @@
-/* An emulated G915 gaming-key interface in the disposable UHID guest. */
+/* Emulated gaming-key and mouse-button interfaces in the disposable UHID guest. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -24,6 +24,7 @@ static unsigned disables;
 static int lose_enable;
 static int receiver;
 static int replacement;
+static int mouse;
 
 static void send_uhid(int fd, const struct uhid_event *event) {
     if (write(fd, event, sizeof(*event)) != (ssize_t)sizeof(*event)) {
@@ -40,8 +41,9 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
 }
 
 static void answer(int fd, const uint8_t *request, size_t length) {
+    if (length < 7) return;
     const uint8_t endpoint = request[1];
-    if (length < 7 || endpoint != (receiver ? 1 : 0xff)) {
+    if (endpoint != (receiver ? 1 : 0xff)) {
         return;
     }
     uint8_t reply[20] = {0x10, endpoint, request[2], request[3]};
@@ -52,8 +54,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply[6] = request[6];
     } else if (request[2] == 0 && function == 0) {
         const uint16_t feature = ((uint16_t)request[4] << 8) | request[5];
-        if (feature == 0x8010) reply[4] = 12;
-        if (feature == 0x8020) reply[4] = 15;
+        if (!mouse && feature == 0x8010) reply[4] = 12;
+        if (!mouse && feature == 0x8020) reply[4] = 15;
+        if (mouse && feature == 0x8110) reply[4] = 13;
         if (receiver && feature == 3) reply[4] = 3;
         if (receiver && feature == 5) reply[4] = 5;
     } else if (receiver && request[2] == 3 && function == 0) {
@@ -64,8 +67,21 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply[14] = 2;
         reply[16] = 3;
     } else if (receiver && request[2] == 5 && function == 2) {
-        reply[4] = 0; /* Keyboard */
-    } else if (request[2] == 12 && function == 2 && request[4] <= 1) {
+        reply[4] = mouse ? 3 : 0;
+    } else if (mouse && request[2] == 13 && function == 0) {
+        reply[4] = 11;
+    } else if (mouse && request[2] == 13 && (function == 1 || function == 2)) {
+        enabled = function == 1;
+        if (enabled) {
+            enables++;
+            if (lose_enable) {
+                lose_enable = 0;
+                return;
+            }
+        } else {
+            disables++;
+        }
+    } else if (!mouse && request[2] == 12 && function == 2 && request[4] <= 1) {
         enabled = request[4];
         if (enabled) {
             enables++;
@@ -104,13 +120,18 @@ static int command(int fd) {
     } else {
         char key;
         unsigned int mask;
-        if (sscanf(line, "%c %x", &key, &mask) != 2 || (key != 'g' && key != 'm')) {
+        if (sscanf(line, "%c %x", &key, &mask) != 2 || (mouse ? key != 'b' : (key != 'g' && key != 'm'))) {
             fputs("Invalid test command\n", stderr);
             exit(1);
         }
         if (enabled) {
-            uint8_t report[20] = {0x11, receiver ? 1 : 0xff, key == 'g' ? 12 : 15, 0};
-            for (size_t byte = 0; byte < 4; byte++) report[4 + byte] = (uint8_t)(mask >> (byte * 8));
+            uint8_t report[20] = {0x11, receiver ? 1 : 0xff, mouse ? 13 : (key == 'g' ? 12 : 15), 0};
+            if (mouse) {
+                report[4] = (uint8_t)(mask >> 8);
+                report[5] = (uint8_t)mask;
+            } else {
+                for (size_t byte = 0; byte < 4; byte++) report[4 + byte] = (uint8_t)(mask >> (byte * 8));
+            }
             send_report(fd, report, sizeof(report));
         }
         puts("ok");
@@ -120,18 +141,19 @@ static int command(int fd) {
 }
 
 int main(int argc, char **argv) {
-    receiver = argc == 2 && strcmp(argv[1], "--receiver") == 0;
+    receiver = argc == 2 && (strcmp(argv[1], "--receiver") == 0 || strcmp(argv[1], "--mouse-receiver") == 0);
+    mouse = argc == 2 && (strcmp(argv[1], "--mouse") == 0 || strcmp(argv[1], "--mouse-receiver") == 0);
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");
         return 1;
     }
     struct uhid_event create = { .type = UHID_CREATE2 };
-    memcpy(create.u.create2.name, "Logilux test G915", sizeof("Logilux test G915"));
-    memcpy(create.u.create2.uniq, "logilux-gaming-key-fixture", sizeof("logilux-gaming-key-fixture"));
+    snprintf((char *)create.u.create2.name, sizeof(create.u.create2.name), "Logilux test %s", mouse ? "G502 HERO" : "G915");
+    snprintf((char *)create.u.create2.uniq, sizeof(create.u.create2.uniq), "logilux-%s-fixture", mouse ? "mouse-button" : "gaming-key");
     create.u.create2.bus = BUS_VIRTUAL;
     create.u.create2.vendor = 0x046d;
-    create.u.create2.product = receiver ? 0xc539 : 0xc33e;
+    create.u.create2.product = receiver ? 0xc539 : (mouse ? 0xc08b : 0xc33e);
     create.u.create2.rd_size = sizeof(descriptor);
     memcpy(create.u.create2.rd_data, descriptor, sizeof(descriptor));
     send_uhid(fd, &create);

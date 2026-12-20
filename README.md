@@ -931,8 +931,22 @@ the enabled profile script is active. Leaving the profile returns that routing
 to the keyboard. Leave the selector on **Keyboard handles G/M keys** to keep
 its current routing. The tested HID++ feature reports an acknowledgement for
 routing changes and has no documented getter for the previous ownership state.
-Physical keyboard and receiver acceptance, mouse button callbacks, hardware
-state queries, absolute pointer APIs, and other SDK calls remain in development.
+Select a compatible HID++ mouse under **Mouse-button events** to receive
+`MOUSE_BUTTON_PRESSED` and `MOUSE_BUTTON_RELEASED` with the `mouse` family.
+The script observes physical buttons while their saved native behavior continues.
+Left, middle and right use Lua numbers 1, 2 and 3. Other buttons use their
+reported physical slot number. Primary button callbacks are disabled by default;
+call `EnablePrimaryMouseButtonEvents(true)` to receive them. A reported primary
+press always gets its matching release. `IsMouseButtonPressed(1–5)` reads the
+latest reported state of the selected mouse and buttons held by the script's
+virtual mouse. It can observe a primary-button release during a running
+callback even when primary events are disabled. The selected mouse begins
+with an empty state until its first report. Existing callback time limits
+still apply. Leaving the profile automatically stops the selected mouse's
+event subscription. Physical keyboard, mouse and receiver acceptance, other
+hardware state queries, absolute pointer APIs and other SDK calls remain in
+development.
+[Mouse-button verification](docs/research/2026-12-20-mouse-button-events.md).
 [Lua scripting verification](docs/research/2026-12-20-profile-lua.md).
 
 ## Profiles, upgrades and diagnostics
@@ -983,7 +997,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current development source uses database and profile schema 14 and service protocol 39. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts and schema 14 stores the selected gaming keyboard. Protocol 39 includes gaming-key runtime status. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–14. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 15 and service protocol 40. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse. Protocol 40 includes both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–15. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

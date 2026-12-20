@@ -88,10 +88,14 @@ if os.environ.get('QA_MODE')=='dpi_steps':
  if os.environ.get('QA_DPI_DUAL_AXIS')=='1':
   dpi_state['dpi'].update(current=750,values=[400,750,1200,3000,4200],extended=True,y_current=400,y_values=[400,1200,4200])
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE')=='profile_gaming_keys':
+if os.environ.get('QA_MODE') in ('profile_gaming_keys','profile_mouse_buttons'):
  keyboard=device('046d:c33e','KEYBOARD','G915')
  keyboard['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  snapshot['devices'].append(keyboard)
+if os.environ.get('QA_MODE')=='profile_mouse_buttons':
+ mouse=device('046d:c08b','MOUSE','G502 HERO')
+ mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
+ snapshot['devices'].append(mouse)
 if os.environ.get('QA_MODE')=='litra_light':
  light=device('046d:c900','ILLUMINATION_LIGHT','LITRA GLOW')
  light['hidpp']={'index':255,'reports':{'short':False,'long':True,'very_long':False},'parent_id':None,'identity':None}
@@ -519,9 +523,9 @@ def serve():
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
      exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
      snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
-     if os.environ.get('QA_MODE') in ('profile_script','profile_gaming_keys'):
+     if os.environ.get('QA_MODE') in ('profile_script','profile_gaming_keys','profile_mouse_buttons'):
       script=profile.get('script')
-      snapshot['script_status']={'profile_id':profile['id'],'phase':'active','log':'Profile active\n','error':None,'gaming_keys_active':bool(script.get('gaming_keyboard'))} if script and script.get('enabled') else None
+      snapshot['script_status']={'profile_id':profile['id'],'phase':'active','log':'Profile active\n','error':None,'gaming_keys_active':bool(script.get('gaming_keyboard')),'mouse_buttons_active':bool(script.get('gaming_mouse'))} if script and script.get('enabled') else None
      voice_settings=snapshot['voice'].get('settings')
      if voice_settings is not None and voice_settings['profile_id']==profile['id']:
       saved_voice=profile['devices'].get(voice_settings['device_id'],{}).get('voice')
@@ -787,7 +791,7 @@ try:
  if not (backend=='wayland' and session.desktop):w.configure(x=0,y=0,width=1280,height=800)
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
- initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','profile_gaming_keys':'3 devices detected','audio_overview':'3 devices detected','usb_mic_levels':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','lighting_zones':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
+ initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','profile_gaming_keys':'3 devices detected','profile_mouse_buttons':'4 devices detected','audio_overview':'3 devices detected','usb_mic_levels':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','lighting_zones':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
  assert initial_expected in initial,initial
  last_text_target=None;closed_expected=False
  saved_text_targets={}
@@ -989,6 +993,7 @@ try:
    else:assert script and script['enabled']==command['enabled'] and 'PROFILE_ACTIVATED' in script['source'],script
    if 'source' in command:assert script['source']==command['source'],script
    if 'gaming_keyboard' in command:assert script.get('gaming_keyboard')==command['gaming_keyboard'],script
+   if 'gaming_mouse' in command:assert script.get('gaming_mouse')==command['gaming_mouse'],script
    continue
   if action=='assert_profile_activation':
    profile=next(profile for profile in snapshot['profiles'] if profile['name']==command['name'])

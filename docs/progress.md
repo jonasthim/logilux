@@ -9,6 +9,37 @@ fixture state. The AUR recipe is downloadable; registry publication remains
 pending.
 [0.68.0 release acceptance](research/2026-12-20-0.68.0-release-acceptance.md).
 
+## Query live mouse-button state in Lua
+
+The interpreter now implements `IsMouseButtonPressed` for buttons 1 through 5.
+State frames reach the helper while an event callback is running and update the
+selected mouse’s physical bitmap independently of primary callback suppression.
+Queries also include the script’s held virtual mouse buttons. Both CachyOS
+kernel guests verified primary press/release and side-button release in a running
+callback, followed by ordered delivery of the queued release event. Direct-input
+and G/M regression guest flows passed. The full combined workspace passed 1,206
+tests (71 ignored), formatting and Clippy. X11 and Wayland each passed 23 mouse
+editor commands, 21 keyboard commands and 18 script commands with no errors
+or physical writes. The existing callback deadline and route cleanup remain
+enforced. [Mouse-state verification](research/2026-12-20-mouse-button-events.md#live-button-state-queries).
+
+## Route selected mouse buttons to profile Lua
+
+The mouse selector and `EnablePrimaryMouseButtonEvents` support physical HID++
+button callbacks in active profiles. Mouse and keyboard subscriptions have
+separate persistent recovery journals using common identity checks and guarded
+setup and cleanup. Both CachyOS kernel guests verified ten ordered callbacks,
+primary-button opt-in with matched release, profile switching, abrupt daemon
+exit, independent recovery after a lost mouse acknowledgement, and preservation
+of a replacement receiver slot's external state. Both kernels also verified
+release of held mouse and keyboard output during receiver command-lock
+contention and original-unit restoration after leaving the script. Both
+subscriptions stop on profile exit. Native X11 and Wayland each passed 23 mouse editor commands,
+three saves and zero physical writes, plus keyboard and script editor regression
+fixtures. The final combined workspace passed 1,205 tests (71 ignored) and Clippy. Physical hardware and vendor-specific button ordering still need
+acceptance. Profile schema 15 and service protocol 40 carry mouse selection and
+status. [Mouse-button verification](research/2026-12-20-mouse-button-events.md).
+
 ## Route selected keyboard G/M events to profile Lua
 
 The profile editor can explicitly select a compatible keyboard for G/M-key

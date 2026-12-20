@@ -313,6 +313,10 @@ impl DirectInput {
         Ok(())
     }
 
+    pub(super) fn mouse_pressed(&self, button: u8) -> mlua::Result<bool> {
+        Ok(self.mouse.held.contains(&mouse_code(button)?))
+    }
+
     pub(super) fn release(&mut self) -> Result<()> {
         let keyboard = self.keyboard.release_all();
         let mouse = self.mouse.release_all();
@@ -466,8 +470,13 @@ mod tests {
                 }))
             }),
         };
-        let interpreter =
-            Interpreter::with_input(Arc::new(AtomicBool::new(false)), |_| Ok(()), input).unwrap();
+        let interpreter = Interpreter::with_input(
+            Arc::new(AtomicBool::new(false)),
+            std::sync::Arc::new(std::sync::atomic::AtomicU16::new(0)),
+            |_| Ok(()),
+            input,
+        )
+        .unwrap();
         (interpreter, events)
     }
 
@@ -481,14 +490,18 @@ mod tests {
                     PressKey('lctrl', 'A', 0x1e)
                     ReleaseKey('a')
                     PressAndReleaseKey(0x11d, 'f24')
+                    assert(not IsMouseButtonPressed(1))
                     PressMouseButton(1)
+                    assert(IsMouseButtonPressed(1))
                     PressAndReleaseMouseButton(2)
+                    assert(not IsMouseButtonPressed(2))
                     PressAndReleaseMouseButton(3)
                     PressAndReleaseMouseButton(4)
                     PressAndReleaseMouseButton(5)
                     MoveMouseRelative(-12, 8)
                     MoveMouseWheel(-3)
                 else
+                    assert(not IsMouseButtonPressed(1))
                     ReleaseMouseButton(1)
                     ReleaseKey('lctrl')
                 end
