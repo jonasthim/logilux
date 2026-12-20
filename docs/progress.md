@@ -21,7 +21,8 @@ minutes without available live logs. The Rust and release workflows now share
 the Ubuntu package acquisition helper, with a 15-minute APT step limit,
 30-second HTTP/HTTPS timeouts and bounded retries. The helper refreshes signed
 indexes when acquisition fails and performs final installation once. The
-original job’s exact failure cause remains unconfirmed. The packaging suite
+original job eventually completed the Rust build and tests after 40 minutes;
+the precise reason for the dependency delay remains unconfirmed. The packaging suite
 passed 15 tests (one skipped), including simulated hosted download failure and
 recovery. All seven hosted dependency steps passed YAML and shell syntax checks.
 
