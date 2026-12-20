@@ -1644,7 +1644,7 @@ impl App {
                 .is_some_and(|reading| {
                     reading
                         .as_ref()
-                        .is_ok_and(|state| state.connection == connection)
+                        .map_or(true, |state| state.connection == connection)
                 })
             && self
                 .wheel_combined_pedals_read_at

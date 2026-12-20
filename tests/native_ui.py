@@ -493,6 +493,9 @@ def serve():
      target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0
      proof=snapshot['wheels'][g29['id']]['combined_pedal_access'];assert target['connection']==proof
      state=snapshot['combined_pedal_fixture'];change=target['change']
+     if change is None and state.pop('fail_read_once',False):
+      snapshot['wheel_input_fixture'][g29['id']]={'pedals':'UnknownMode','axes':[{'axis':'Steering','percent':50}],'buttons':[]}
+      c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':{'kind':'Unavailable','message':'Fixture: transient pedal mode read failed'}}}).encode()+b'\n');continue
      if change is not None:
       assert change['connection']==proof and change['expected_mode']==state['mode'] and change['mode'] in ('separate','accelerator_brake')
       state['mode']=change['mode']
