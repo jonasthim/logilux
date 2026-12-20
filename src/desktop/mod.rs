@@ -809,6 +809,21 @@ impl App {
             }
             if let Some(Request::AdjustWheel { device_id, change }) = &request {
                 use crate::devices::wheel::Adjustment;
+                if matches!(change, Adjustment::Profile(_))
+                    && let Ok(Response::WheelProfileChangeRejected {
+                        device_id: returned,
+                        message,
+                    }) = &result
+                    && returned == device_id
+                    && !self.topology_pending
+                {
+                    // The service rejected the mode change before starting a write.
+                    // The existing driver readings and other drafts are still usable.
+                    self.notice = Some((message.clone(), true));
+                    self.connected = true;
+                    self.upgrade = None;
+                    continue;
+                }
                 match change {
                     Adjustment::Profile(_) => {
                         self.wheel_profile_draft = None;
@@ -1110,6 +1125,7 @@ impl App {
                         | Response::HeadsetMic { .. }
                         | Response::WheelProfileNames { .. }
                         | Response::WheelSettings { .. }
+                        | Response::WheelProfileChangeRejected { .. }
                         | Response::WheelAxes { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }

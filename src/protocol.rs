@@ -464,6 +464,10 @@ pub enum Response {
         device_id: String,
         settings: Box<crate::devices::wheel::Settings>,
     },
+    WheelProfileChangeRejected {
+        device_id: String,
+        message: String,
+    },
     WheelAxes {
         device_id: String,
         sample: crate::devices::wheel::axes::Sample,

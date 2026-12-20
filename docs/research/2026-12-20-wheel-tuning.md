@@ -89,7 +89,8 @@ refreshes. The UI retains numbered slots when names are unavailable. A mode
 change requires explicit selection and Apply, a matching observed file and
 baseline, and driver readback of both the slot and corresponding mode. It is
 rejected while automatic application-range control owns that wheel. Desktop
-range and tuning drafts clear on a mode change; values update as the driver
+range and tuning drafts clear on confirmed mode changes or uncertain writes; a
+definite pre-write rejection preserves them. Values update as the driver
 refreshes them. Selecting a slot verifies the driver's state. Physical wheel
 behavior, onboard name editing and persistence remain to be verified.
 

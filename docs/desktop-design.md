@@ -254,6 +254,8 @@ wheel profile** to switch modes. Slot names are loaded independently; refresh
 names if they change on the wheel. The selector stays available in onboard
 mode, while desktop-only tuning and range editors become read-only. Switching
 slots clears dependent drafts because the driver can load different settings.
+A mode change rejected before a write preserves those drafts; an uncertain
+write clears them until the wheel can be read again.
 [Synthetic onboard wheel profile](images/wheel-profiles/wheel-profile-onboard.png) ·
 [Synthetic desktop wheel profile](images/wheel-profiles/wheel-profile-desktop.png)
 

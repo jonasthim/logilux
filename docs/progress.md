@@ -5,7 +5,8 @@ reads available slot names through the serialized wheel worker, and supports
 explicit slot selection with connection-bound readback of slot and mode.
 Automatic application-range ownership prevents manual slot changes. Desktop
 range and tuning become read-only in onboard mode; mode changes retire the
-associated edit drafts. Both native backends completed 19 commands with two
+associated edit drafts. A definite pre-write rejection preserves unrelated
+drafts; a desktop regression verifies both rejection and confirmation. Both native backends completed 19 commands with two
 verified slot changes and two name reads per run. Previous tuning and filter
 fixtures also passed, for 196 total commands across six runs. The workspace
 passed 1,195 tests (71 ignored), formatting and Clippy. Physical acceptance

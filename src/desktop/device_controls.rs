@@ -2234,6 +2234,109 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejected_wheel_slot_change_preserves_other_drafts() {
+        use crate::devices::wheel::{
+            Adjustment, ProfileChange, RangeChange, Settings, TuningChange, TuningKind,
+            WheelProfile,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let id = String::from("fixture-wheel");
+        let connection = [1, 2, 3, 4, 5, 6];
+        let initial = Settings {
+            range_degrees: 540,
+            pedal_mode: None,
+            range_control: None,
+            pedal_control: None,
+            centering_spring: None,
+            tuning: Default::default(),
+            profile: Some(WheelProfile {
+                slot: 0,
+                connection: Some(connection),
+            }),
+        };
+        app.editor.snapshot.devices.push(crate::devices::Device {
+            id: id.clone(),
+            model_id: "rs50_base_drive".into(),
+            name: "Fixture wheel".into(),
+            kind: "STEERING_WHEEL".into(),
+            usb_id: "046d:c276".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        app.editor.snapshot.wheels.insert(id.clone(), initial);
+        let range = RangeChange {
+            connection,
+            expected_degrees: 540,
+            degrees: 720,
+        };
+        let tuning = TuningChange {
+            connection,
+            expected_value: 60,
+            value: 75,
+            kind: TuningKind::ForceFeedback,
+        };
+        let profile = ProfileChange {
+            connection,
+            expected_slot: 0,
+            slot: 3,
+        };
+        app.wheel_range_draft = Some((id.clone(), range));
+        app.wheel_tuning_drafts
+            .insert(tuning.kind, (id.clone(), tuning));
+        app.wheel_profile_draft = Some((id.clone(), profile));
+        let request = Request::AdjustWheel {
+            device_id: id.clone(),
+            change: Adjustment::Profile(profile),
+        };
+        events
+            .send(worker::Event::Reply {
+                request: Some(request.clone()),
+                result: Ok(Response::WheelProfileChangeRejected {
+                    device_id: id.clone(),
+                    message: "Fixture rejected before writing".into(),
+                }),
+            })
+            .unwrap();
+        app.receive();
+        assert_eq!(app.wheel_range_draft, Some((id.clone(), range)));
+        assert_eq!(
+            app.wheel_tuning_drafts.get(&tuning.kind),
+            Some(&(id.clone(), tuning))
+        );
+        assert_eq!(app.wheel_profile_draft, Some((id.clone(), profile)));
+        assert_eq!(app.editor.snapshot.wheels.get(&id), Some(&initial));
+        let changed = Settings {
+            profile: Some(WheelProfile {
+                slot: 3,
+                connection: Some(connection),
+            }),
+            ..initial
+        };
+        events
+            .send(worker::Event::Reply {
+                request: Some(request),
+                result: Ok(Response::WheelSettings {
+                    device_id: id.clone(),
+                    settings: Box::new(changed),
+                }),
+            })
+            .unwrap();
+        app.receive();
+        assert!(
+            app.wheel_range_draft.is_none()
+                && app.wheel_tuning_drafts.is_empty()
+                && app.wheel_profile_draft.is_none()
+        );
+        assert_eq!(app.editor.snapshot.wheels.get(&id), Some(&changed));
+    }
+
+    #[test]
     fn firmware_confirmation_keeps_automatic_reads_from_disabling_the_button() {
         let directory = tempfile::tempdir().unwrap();
         let (commands, requests) = std::sync::mpsc::channel();
