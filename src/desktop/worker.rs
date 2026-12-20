@@ -1094,6 +1094,15 @@ mod tests {
         blocked_device_operation_is_fenced(wheel_range_request());
     }
 
+    #[test]
+    fn hotplug_during_wheel_calibration_invalidates_before_its_reply() {
+        blocked_device_operation_is_fenced(Request::CalibrateWheel {
+            device_id: "fixture".into(),
+            connection_epoch: 1,
+            connection: [1, 2, 3, 4, 5, 6],
+        });
+    }
+
     fn wheel_range_request() -> Request {
         Request::AdjustWheel {
             device_id: "fixture".into(),

@@ -1348,7 +1348,7 @@ editing and Discard after the camera is released.
 ### Racing wheel driver readback
 
 ```sh
-cargo test --locked --lib devices::wheel::tests
+cargo test --locked --lib devices::wheel
 cargo build --release --locked --bin logilux
 QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
 QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
@@ -1364,6 +1364,8 @@ QA_MODE=wheel_brake_force LOGILUX_UI_OUT="$PWD/target/wheel-brake-force-x11" pyt
 QA_MODE=wheel_brake_force LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-brake-force-wayland" python3 tests/native_ui.py < tests/wheel_brake_force_ui.jsonl
 QA_MODE=wheel_onboard_tuning LOGILUX_UI_OUT="$PWD/target/wheel-onboard-tuning-x11" python3 tests/native_ui.py < tests/wheel_onboard_tuning_ui.jsonl
 QA_MODE=wheel_onboard_tuning LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-onboard-tuning-wayland" python3 tests/native_ui.py < tests/wheel_onboard_tuning_ui.jsonl
+QA_MODE=wheel_calibration LOGILUX_UI_OUT="$PWD/target/wheel-calibration-x11" python3 tests/native_ui.py < tests/wheel_calibration_ui.jsonl
+QA_MODE=wheel_calibration LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-calibration-wayland" python3 tests/native_ui.py < tests/wheel_calibration_ui.jsonl
 ```
 
 The Rust tests use synthetic sysfs trees and a private service socket. The

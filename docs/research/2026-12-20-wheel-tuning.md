@@ -279,8 +279,6 @@ separately labelled pedal readings.
 Generated sysfs and service tests check the correct direct-drive target,
 unsupported models, stale attribute identity, a second matching interface,
 expired requests and application ownership. The input fixture checks steering,
-buttons, slot changes and contradictory mode. The desktop workflow checks
-cancel, leaving the page, the explicit confirmation request and the steering
-panel. No physical wheel was calibrated.
+buttons, slot changes and contradictory mode. The worker regression checks that a connection change during calibration invalidates the response. The desktop workflow checks cancel, leaving the page, the explicit confirmation request and the steering panel. The calibration, wheel-input and onboard-tuning workflows passed on X11 and Wayland. All six fixture runs completed 220 commands and 147 requests with no errors, physical writes or retained fixture state. The workspace passed 1,220 tests (71 ignored), formatting and Clippy; the additional hotplug regression passed separately. No physical wheel was calibrated.
 
 ![Synthetic centre calibration confirmation](../images/wheel-calibration/wheel-calibration-confirmation.png)

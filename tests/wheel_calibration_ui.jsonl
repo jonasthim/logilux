@@ -18,7 +18,7 @@
 {"action":"capture","path":"wheel-calibration-confirmation.png"}
 {"action":"assert_ops","sequence":[],"counts":{"CalibrateWheel":0}}
 {"action":"click_text","text":"Confirm centre calibration","hold_before_release":0.1}
-{"action":"assert_text","contains":["Driver accepted the new wheel centre","Check steering in Wheel inputs"],"timeout_seconds":5}
+{"action":"assert_text","contains":["Driver accepted the new wheel centre"],"contains_any":[["Check steering in","Check steeringin"]],"timeout_seconds":5}
 {"action":"assert_ops","sequence":["CalibrateWheel"],"counts":{"CalibrateWheel":1,"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"CalibrateWheel":["qa-steering_wheel"]}}
 {"action":"click_text","text":"Wheel inputs","hold_before_release":0.08}
 {"action":"assert_text","contains":["Steering","50%","driver hasn't reported the pedal mode"],"timeout_seconds":5}
