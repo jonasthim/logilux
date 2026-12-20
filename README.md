@@ -310,7 +310,10 @@ profile can apply its saved values once the new connection is verified.
 Logilux rechecks the HID++ device connection after the final settings reply
 before recording an automatic change.
 Logilux preserves DPI, polling rate, white light and steering range changes
-made by another tool while the linked profile is active.
+made by another tool while the linked profile is active. A white light that
+already matches the linked profile stays unchanged when it loses focus. If a
+light changes externally between automatic write attempts, Logilux stops
+retrying that override.
 Imported and duplicated profiles start with automatic application off.
 Enable **Use saved playback EQ when active** to switch a running EQ to
 that linked profile's saved curve. The linked profile needs settings for the

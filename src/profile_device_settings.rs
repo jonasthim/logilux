@@ -74,6 +74,7 @@ struct Previous {
     retry_at: Instant,
     error: Option<String>,
     touched: bool,
+    relinquished: bool,
     ownership: Option<Ownership>,
 }
 
@@ -91,8 +92,11 @@ impl Ownership {
 
 impl Action {
     pub(crate) fn permits_write(&self, before: LiveValue, requested: LiveValue) -> bool {
-        !self.releasing
-            || (before != requested && self.ownership.is_some_and(|known| known.contains(before)))
+        if self.releasing {
+            before != requested && self.ownership.is_some_and(|known| known.contains(before))
+        } else {
+            self.ownership.is_none_or(|known| known.contains(before))
+        }
     }
 }
 
@@ -212,6 +216,7 @@ impl Controller {
                 if self.target.get(key) != target.get(key) {
                     held.retry_at = now;
                     held.error = None;
+                    held.relinquished = false;
                 }
             }
             self.target = target;
@@ -240,7 +245,8 @@ impl Controller {
         }
         self.target.iter().find_map(|(key, target)| {
             let due = self.held.get(key).is_none_or(|held| {
-                now >= held.retry_at
+                !held.relinquished
+                    && now >= held.retry_at
                     && (held.confirmed.as_ref() != Some(&target.value)
                         || matches!(key.control, Control::WheelRange | Control::Illumination)
                             && held.restore != target.restore)
@@ -250,7 +256,13 @@ impl Controller {
                 value: target.value.clone(),
                 restore: target.restore.clone(),
                 releasing: false,
-                ownership: None,
+                ownership: self.held.get(key).and_then(|held| {
+                    if key.control == Control::Illumination && held.error.is_some() {
+                        held.ownership
+                    } else {
+                        None
+                    }
+                }),
             })
         })
     }
@@ -297,10 +309,33 @@ impl Controller {
                 self.connection_changed(&action.key.device_id);
                 return;
             }
-            Outcome::Relinquished => {
+            Outcome::Relinquished if action.releasing => {
                 self.held.remove(&action.key);
                 return;
             }
+            Outcome::Relinquished => {
+                // Suppress further retries of this target until the selected
+                // profile or saved values change. Release no externally owned state.
+                self.held.insert(
+                    action.key,
+                    Previous {
+                        confirmed: None,
+                        restore,
+                        retry_at: now,
+                        error: None,
+                        touched: false,
+                        relinquished: true,
+                        ownership: None,
+                    },
+                );
+                return;
+            }
+            Outcome::Applied if action.key.control == Control::Illumination => (
+                Some(action.value),
+                now,
+                None,
+                previous.is_some_and(|held| held.touched),
+            ),
             Outcome::Applied | Outcome::Verified(_) => (Some(action.value), now, None, true),
             Outcome::WriteFailed(error) | Outcome::WriteUncertain { error, .. } => {
                 (None, now + RETRY_DELAY, Some(error), true)
@@ -320,6 +355,7 @@ impl Controller {
                 retry_at,
                 error,
                 touched,
+                relinquished: false,
                 ownership,
             },
         );
