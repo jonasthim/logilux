@@ -82,8 +82,8 @@ fn usb_id(raw: &str) -> Option<String> {
 }
 fn kind(raw: &str) -> &str {
     match raw {
-        "MOUSE" | "KEYBOARD" | "HEADSET" | "MICROPHONE" | "SPEAKER" | "CAMERA" | "WHEEL"
-        | "MOUSEPAD" | "ILLUMINATION_LIGHT" => raw,
+        "MOUSE" | "KEYBOARD" | "HEADSET" | "EARBUDS" | "MICROPHONE" | "SPEAKER" | "CAMERA"
+        | "WHEEL" | "MOUSEPAD" | "ILLUMINATION_LIGHT" => raw,
         _ => "UNKNOWN",
     }
 }

@@ -153,6 +153,12 @@ if os.environ.get('QA_MODE') in ('usb_audio_discovery', 'microphone_device_scope
   snapshot['audio_sources'].extend(usb_sources)
  else:
   snapshot.update(devices=[yeti,camera],audio_sources=usb_sources)
+if os.environ.get('QA_MODE')=='earbuds_audio':
+ fits=dict(device('046d:0a7b','EARBUDS','G FITS'),hid_path=None,status='USB audio device detected through ALSA')
+ profile['devices'][fits['id']]=copy.deepcopy(settings)
+ snapshot['devices']=[headset,fits]
+ snapshot['audio'].append({'name':'qa_fits_output','description':'G FITS playback','volume':65,'muted':False,'device_id':fits['id'],'volume_target':{'index':8,'serial':92}})
+ snapshot['audio_sources'].append({'name':'qa_fits_input','description':'G FITS input','monitor':False,'processed':False,'target':'qa_fits_input','serial':53,'association':{'device_id':fits['id'],'serial':53}})
 if os.environ.get('QA_MODE')=='gnome_setup':
  snapshot.update(application_detection='unavailable')
 if os.environ.get('QA_MODE')=='camera_profile':

@@ -12,6 +12,17 @@ with a single discovery pass.
 Physical Litra acceptance remains open.
 [Protocol and desktop verification](research/2026-12-20-litra-light.md).
 
+## Connect G FITS to the stereo and microphone workspaces
+
+The catalogue's earbuds classification now participates in USB ALSA
+recognition and the shared playback and capture eligibility checks. G FITS
+has its existing software audio pages, with matching route selection and
+stereo-only playback. Two generated desktop flows verify the precise device
+association for both audio workflows. A private service graph confirms direct
+stereo EQ Start and Stop on the original output, without creating an audio
+device, and rejects surround. Physical G FITS acceptance remains open.
+[G FITS verification](research/2026-12-20-g-fits-audio.md).
+
 ## Keep camera Discard available during a live write
 
 The camera dock now uses the same Discard readiness check as the restoration
@@ -46,6 +57,14 @@ X11 and Wayland. Its executable stopped preview 3.04 seconds after an
 external minimize on GNOME Shell 46.0 and 50.1. Both restored windows
 required an explicit Start before capturing again.
 [Packaged preview evidence](research/2026-12-16-camera-preview-external-minimize.md#logilux-0660-packaged-preview).
+
+## Check the AppImage after actual Arch package removal
+
+Arch release CI now tests the packed AppImage before and after removing its
+matching AUR-built package. The 0.66.0 preview kept the generated profile,
+replaced the old daemon after removal and released its socket on Stop. The
+same test caught the old daemon reuse in 0.64.0.
+[Package handoff verification](research/2026-12-16-unlinked-service-handoff.md#packed-appimage-after-actual-arch-package-removal).
 
 ## Switch to the AppImage after removing a native install
 

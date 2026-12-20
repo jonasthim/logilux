@@ -158,6 +158,14 @@ The input chooser selects an associated PipeWire source when one compatible
 source matches. Processing still starts when you choose **Start microphone**.
 [Synthetic Yeti microphone](images/usb-audio-discovery/yeti-microphone.png)
 
+G FITS earbuds use these same pages for stereo software EQ and microphone
+processing. A unique compatible output or input associated with the selected
+USB device is chosen automatically. No onboard EQ or surround format selector
+is shown for G FITS. Saved non-stereo settings can be corrected with
+**Use stereo**.
+[Synthetic G FITS playback](images/earbuds-audio/g-fits-playback.png) ·
+[Synthetic G FITS microphone](images/earbuds-audio/g-fits-microphone.png).
+
 ![Catalogue results in a tall window](images/catalogue-viewport/catalogue-tall.png)
 
 [Catalogue at 940×640 with the details scrolled](images/catalogue-viewport/catalogue-compact.png).

@@ -173,7 +173,10 @@ impl App {
                 } else {
                     Section::Overview
                 };
-                self.notice = Some(("Playback EQ requires a headset or speaker.".into(), true));
+                self.notice = Some((
+                    "Playback EQ requires a headset, earbuds or speaker.".into(),
+                    true,
+                ));
             }
         }
         self.editor.selected_device = Some(id);

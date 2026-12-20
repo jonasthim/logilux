@@ -47,6 +47,14 @@ fn usb_word(path: &Path) -> Option<u16> {
     }
     u16::from_str_radix(text, 16).ok()
 }
+pub(crate) fn playback_kind(kind: &str) -> bool {
+    matches!(kind, "HEADSET" | "SPEAKER" | "EARBUDS")
+}
+
+pub(crate) fn capture_kind(kind: &str) -> bool {
+    matches!(kind, "HEADSET" | "MICROPHONE" | "EARBUDS")
+}
+
 /// A fresh, unique association from reported ALSA metadata and observed USB ancestry.
 /// Product names, descriptions, defaults and VID/PID alone never establish an owner.
 pub fn sink_owner(
@@ -67,7 +75,7 @@ pub fn sink_owner(
         connections,
         sink,
         Direction::Playback,
-        &["HEADSET", "SPEAKER"],
+        playback_kind,
     )
 }
 
@@ -83,7 +91,7 @@ pub(crate) fn source_owner(
         connections,
         source,
         Direction::Capture,
-        &["HEADSET", "MICROPHONE"],
+        capture_kind,
     )
 }
 
@@ -93,7 +101,7 @@ fn usb_audio_owner(
     connections: &crate::devices::Connections,
     row: &Value,
     direction: Direction,
-    kinds: &[&str],
+    supports_kind: fn(&str) -> bool,
 ) -> Option<String> {
     let properties = row.get("properties")?.as_object()?;
     let media_class = match direction {
@@ -137,7 +145,7 @@ fn usb_audio_owner(
     );
     let mut owner = None;
     for device in devices {
-        if !kinds.contains(&device.kind.as_str()) || device.usb_id != usb_id {
+        if !supports_kind(&device.kind) || device.usb_id != usb_id {
             continue;
         }
         if !connections.owns_audio(&root, device, &usb, card, direction) {

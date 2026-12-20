@@ -15,7 +15,7 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - Native Rust desktop interface based on the supplied design handoff, with device overviews, persistent Tile/List views, a searchable catalogue and Ctrl K navigation. Catalogue results use the available window height and scroll independently of model details. Tab and Shift+Tab bring the focused model into view, and Enter opens its details.
 - Search Catalogue by USB ID, displayed type such as **Racing wheel**, or a recorded product name such as **Logitech BRIO 4K Stream Edition**.
 - When a USB ID belongs to several catalogue models, the **Device** page shows **Model unconfirmed** until Logilux can identify the model. The PRO Racing Wheel and RS50 base can be distinguished using their documented USB product names, including the Xbox RS50 in PC mode. **Open catalogue** on the device overview searches for the shared USB ID.
-- Gear also discovers catalogue microphones, headsets and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
+- Gear also discovers catalogue microphones, headsets, earbuds and speakers through the Linux ALSA sound card when their USB connection has no HID interface. Open **Microphone** or **Headphones** to use existing software audio controls with a compatible PipeWire input or output.
 - Local profiles, duplication, offline draft backups, saving edited copies, JSON import/export, a persistent profile override and editors for every saved assignment type. Unsaved profile edits offer Save and switch, Discard and switch, or Keep editing.
 - **Gear → device → Assignments** automatically reads the buttons reported by a compatible HID++ mouse or keyboard. Expand **Reported physical controls**, then choose **Read current mapping**. If the device offers native targets for that button, select an action and choose **Apply button mapping**. Choose **Use default action** and apply to restore the factory mapping for that button. Native mappings are temporary device settings. The mapping is read-only while the button sends diverted movement or wheel reports to software. [Button mapping and current limits](docs/research/2026-12-11-assignment-controls.md)
 - To keep a native button mapping in a profile, choose an available action and select **Save mapping to draft**, then **Save profile**. The Profiles summary includes the mapping and its device. Choose **Apply saved button mappings** in the **Profile button mappings** card to send that saved revision to the connected device. Removing a stored mapping only edits the profile. To restore the device control, apply **Use default action**.
@@ -608,7 +608,10 @@ unchanged. No compatibility migration rewrites personal profiles.
 **Onboard EQ** remains a separate mode for supported hardware. Read badges describe
 hardware reads; **Last hardware attempt** is historical feedback, not proof that
 the current draft or saved revision was applied. Playback presets are available
-for headsets/speakers; microphone-only devices retain their microphone workflow.
+for headsets, G FITS earbuds and speakers. G FITS uses stereo software EQ and
+the microphone processor when its USB audio routes are available. Its onboard
+controls, individual battery reporting and Bluetooth audio support remain open.
+Microphone-only devices retain their microphone workflow.
 
 On KDE Plasma, the volume panel can hide virtual devices: enable **Show virtual
 devices** in its menu. This filtering and option are present in the
