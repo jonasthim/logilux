@@ -295,9 +295,9 @@ node_manager:connect("installed", function ()
     if save() then
       local marker = ImplMetadata("logilux-in-place-eq-v2")
       logilux_eq_component[3] = marker
-      local microphone = ImplMetadata("logilux-in-place-mic-v3")
+      local microphone = ImplMetadata("logilux-in-place-mic-v4")
       logilux_eq_component[4] = microphone
-      local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v3")
+      local stereo_microphone = ImplMetadata("logilux-in-place-stereo-mic-v4")
       logilux_eq_component[5] = stereo_microphone
       logilux_eq_component[6] = retirement_marker
       local microphone_receipt = ImplMetadata("logilux-in-place-mic-activation-v1")

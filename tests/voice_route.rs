@@ -617,7 +617,9 @@ fn verify_cleanup_live_edits(
             panic!("expected microphone restart")
         };
         assert!(status.in_place && status.error.is_none(), "{status:?}");
+        assert_eq!(status.output, source);
         assert_eq!(native_child(daemon, "start-mic"), lease);
+        status
     };
     save(&profile, 0);
     restart(1);
@@ -780,6 +782,45 @@ fn verify_cleanup_live_edits(
     );
     assert!(baseline > 0.0001 && updated > baseline * 1.35);
     assert!(!silence, "live EQ discarded buffered audio");
+
+    // Exercise the transition between an isolated high-pass and dry input
+    // on both the 48 kHz native graph and the 44.1 kHz resampled graph. The
+    // latter can replace the effect while retaining the selected source.
+    profile.revision = 4;
+    let cleanup = profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap();
+    cleanup.noise_reduction.enabled = false;
+    cleanup.multi_band_eq.enabled = false;
+    cleanup.high_pass_filter.enabled = true;
+    cleanup.high_pass_filter.frequency = 250.;
+    save(&profile, 4);
+    assert!(!restart(5).effects_bypassed);
+    let _recording = Resources {
+        module: None,
+        children: vec![raw_recorder(source).stdout(Stdio::null()).spawn().unwrap()],
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    for (revision, enabled) in [(5, false), (6, true)] {
+        profile.revision = revision;
+        profile
+            .devices
+            .get_mut(device_id)
+            .unwrap()
+            .voice
+            .blue_voice
+            .as_mut()
+            .unwrap()
+            .high_pass_filter
+            .enabled = enabled;
+        save(&profile, revision);
+        assert_eq!(restart(revision + 1).effects_bypassed, !enabled);
+    }
 }
 
 impl Drop for Daemon {

@@ -78,3 +78,6 @@ profile switches. Other structural or unconfirmed microphone changes continue
 through the graph replacement and verified rollback path. The current policy
 advertises microphone version 3 to detect older loaded components. Physical
 speech and complete vendor live behavior remain open.
+
+The subsequent [live high-pass implementation](2026-12-20-live-highpass.md)
+extends compatible edits to its cutoff and enable setting.

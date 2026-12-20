@@ -174,9 +174,9 @@ impl Kind {
         match self {
             Self::Playback => "logilux-in-place-eq-v2",
             Self::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo) => {
-                "logilux-in-place-stereo-mic-v3"
+                "logilux-in-place-stereo-mic-v4"
             }
-            Self::Microphone(_) => "logilux-in-place-mic-v3",
+            Self::Microphone(_) => "logilux-in-place-mic-v4",
             Self::Surround { .. } => "logilux-in-place-surround-v3",
         }
     }
@@ -730,7 +730,16 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
     };
     let expected = session.state.effect.expected.clone();
     if previous != expected {
-        let live = if pipewire::live_voice_edit(&previous, &expected).is_some() {
+        let compatible = pipewire::live_voice_edit(&previous, &expected, false).is_some()
+            || (pipewire::live_voice_edit(&previous, &expected, true).is_some()
+                // Crossing the dry boundary is transparent at the native rate.
+                // Resampled graphs need replacement to keep dry PCM exact.
+                && session.state.microphone_receipt.as_ref().is_some_and(|meter| matches!(
+                    meter.activation(&previous), Activation::Active { matches_expected: true }
+                ))
+                && session.check_running_microphone_clock().is_ok_and(|supported| supported)
+                && session.running_graph_clock().is_some_and(|(rate, _)| rate == 48000));
+        let live = if compatible {
             // Give the running DSP time to accept the compatible edit while retaining
             // the remaining request budget for verified graph replacement.
             let deadline = session.deadline;

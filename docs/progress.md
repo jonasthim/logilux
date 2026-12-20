@@ -1,3 +1,26 @@
+## Preserve the microphone high-pass history and wet/dry transitions
+
+Two independently repeated guarded native runs completed 384 calls per mono
+and stereo layout, plus repeated 192-call dry-cycle probes. The measurements
+confirm 256-frame cutoff interpolation, a 50 ms default wet/dry transition,
+and cleared filter history after a fully dry interval. The actual Rust
+LADSPA replay with the isolated high-pass matched the measured native
+cutoff edit exactly, with maximum enable/disable error of 2.40e-6 normalized
+PCM in the stereo disable case. The regular 48 kHz input and native-rate
+fallback can transition through the fully dry boundary. Resampled direct
+graphs retain verified replacement at that boundary, preserving dry PCM.
+
+The full workspace passed 1,269 tests (73 ignored), formatting and strict
+Clippy. The direct full-service fixture checked saved high-pass settings on
+44.1 kHz mono and 48 kHz stereo along with the prior noise and EQ edits.
+Separate receipt and native helper fixtures passed on PipeWire 1.6.12 and
+1.6.2, with a single receipt reader per live high-pass change, no extra DSP
+activation, and the same recorder and source. Late policy loading passed.
+All six private sessions used zero hardware devices and unchanged
+defaults. The microphone policy marker is version 4. Physical speech and
+complete vendor cleanup-chain equivalence remain open.
+[Live high-pass evidence](research/2026-12-20-live-highpass.md).
+
 ## Preserve the microphone EQ history during live edits
 
 Two independent standalone native measurements produced matching 192-call
