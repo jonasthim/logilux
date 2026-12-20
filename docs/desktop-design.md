@@ -265,6 +265,13 @@ explicit write to that slot and refreshes the names. The driver reports the
 stored name. The editor stays on the selected slot after a successful rename.
 [Synthetic slot name editor](images/wheel-profile-rename/wheel-profile-rename.png)
 
+On a native RS50, **Pedal tuning** shows the last reported brake force when the
+wheel is in desktop mode. Select an onboard slot to edit the 0–100% threshold.
+The row identifies the active slot and **Apply brake force** writes the setting
+immediately. A slot change invalidates the previous draft. The driver readback
+confirms its reported value for the same slot.
+[Synthetic brake force editor](images/wheel-brake-force/wheel-brake-force.png)
+
 
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live

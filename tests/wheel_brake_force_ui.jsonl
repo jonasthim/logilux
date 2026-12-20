@@ -1,0 +1,26 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":6}
+{"action":"assert_text","contains":["Wheel profile: Desktop mode","Last brake force: 60%","Select an onboard slot to edit brake force"],"absent":["Apply brake force"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply wheel profile","offset":[-95,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Onboard slot 3","hold_before_release":0.1}
+{"action":"click_text","text":"Apply wheel profile","hold_before_release":0.1}
+{"action":"assert_text","contains":["Onboard slot 3","Brake force","slot 3: 60%","Apply brake force"],"timeout_seconds":5}
+{"action":"click_text","text":"Apply brake force","offset":[-123,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"75"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_ops","sequence":["AdjustWheel"],"counts":{"AdjustWheel":1,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply brake force","hold_before_release":0.1}
+{"action":"assert_text","contains":["slot 3: 75%"],"timeout_seconds":5,"contains_any":[["Driver confirmed brake force on RS50 DRIVE","Driver confirmed brake force on RS5O DRIVE"]]}
+{"action":"capture","path":"wheel-brake-force.png"}
+{"action":"click_text","text":"Apply wheel profile","offset":[-125,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Desktop mode","hold_before_release":0.1}
+{"action":"click_text","text":"Apply wheel profile","hold_before_release":0.1}
+{"action":"assert_text","contains":["Wheel profile: Desktop mode","Last brake force: 75%","Select an onboard slot to edit brake force"],"absent":["Apply brake force"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":3,"WheelProfileNames":1,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
+{"action":"route","query":"rs50 compatibility device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Steering range: 900"],"absent":["Pedal tuning","Brake force","Apply brake force"]}
+{"action":"quit"}

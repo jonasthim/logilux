@@ -792,10 +792,13 @@ impl App {
             use crate::devices::wheel::TuningKind;
             if TuningKind::ALL
                 .into_iter()
-                .any(|kind| tuning.get(kind).is_some())
+                .any(|kind| kind != TuningKind::BrakeForce && tuning.get(kind).is_some())
             {
                 ui.label(title("Force feedback and steering", 16.));
-                for kind in TuningKind::ALL {
+                for kind in TuningKind::ALL
+                    .into_iter()
+                    .filter(|kind| *kind != TuningKind::BrakeForce)
+                {
                     if let Some(control) = tuning.get(kind) {
                         self.wheel_tuning_editor(ui, &device.id, kind, control);
                     } else {
@@ -804,7 +807,15 @@ impl App {
                 }
                 ui.separator();
             } else {
-                self.wheel_tuning_drafts.clear();
+                self.wheel_tuning_drafts
+                    .retain(|kind, _| *kind == TuningKind::BrakeForce);
+            }
+            if let Some(control) = tuning.brake_force {
+                ui.label(title("Pedal tuning", 16.));
+                self.wheel_tuning_editor(ui, &device.id, TuningKind::BrakeForce, control);
+                ui.separator();
+            } else {
+                self.wheel_tuning_drafts.remove(&TuningKind::BrakeForce);
             }
         } else {
             self.wheel_tuning_drafts.clear();
@@ -1128,7 +1139,13 @@ impl App {
             TuningKind::FilterAutomatic => if control.value == 1 { "On" } else { "Off" }.into(),
             _ => format!("{}%", control.percent(control.value)),
         };
-        let current = format!("{}: {current_value}", kind.label());
+        let current = if let Some(slot) = control.profile_slot {
+            format!("{} · slot {slot}: {current_value}", kind.label())
+        } else if kind == TuningKind::BrakeForce {
+            format!("Last brake force: {current_value}")
+        } else {
+            format!("{}: {current_value}", kind.label())
+        };
         let Some(connection) = control.connection else {
             self.wheel_tuning_drafts.remove(&kind);
             ui.horizontal_wrapped(|ui| {
@@ -1137,9 +1154,15 @@ impl App {
                     egui::Label::new(&current).halign(egui::Align::Min),
                 );
                 ui.label(
-                    RichText::new("Read-only driver access.")
-                        .small()
-                        .color(MUTED),
+                    RichText::new(
+                        if kind == TuningKind::BrakeForce && control.profile_slot.is_none() {
+                            "Select an onboard slot to edit brake force."
+                        } else {
+                            "Read-only driver access."
+                        },
+                    )
+                    .small()
+                    .color(MUTED),
                 );
             });
             return;
@@ -1151,6 +1174,7 @@ impl App {
                 TuningChange {
                     kind,
                     connection,
+                    expected_slot: control.profile_slot,
                     expected_value: control.value,
                     value: control.value,
                 },
@@ -1158,6 +1182,7 @@ impl App {
         });
         if draft.0 != device_id
             || draft.1.connection != connection
+            || draft.1.expected_slot != control.profile_slot
             || draft.1.expected_value != control.value
         {
             *draft = (
@@ -1165,6 +1190,7 @@ impl App {
                 TuningChange {
                     kind,
                     connection,
+                    expected_slot: control.profile_slot,
                     expected_value: control.value,
                     value: control.value,
                 },
@@ -2399,6 +2425,7 @@ mod tests {
         };
         let tuning = TuningChange {
             connection,
+            expected_slot: None,
             expected_value: 60,
             value: 75,
             kind: TuningKind::ForceFeedback,

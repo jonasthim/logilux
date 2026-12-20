@@ -1,3 +1,16 @@
+## Adjust native RS50 onboard brake force
+
+The Device page displays the last driver-reported brake threshold in desktop
+mode and edits the active onboard slot when supported by the native RS50
+firmware. Each adjustment binds the writable attribute, slot and observed value
+and confirms the driver state. A slot switch invalidates an existing draft even
+when the new slot reports the same value. Compatibility firmware does not expose
+a functional setter. The workspace passed 1,214 tests (71 ignored), formatting
+and Clippy. Eight native fixture runs completed 248 commands and 98 requests
+without errors, physical writes or retained fixture state. Physical pedal-force
+verification and additional onboard controls remain open.
+[Brake force verification](research/2026-12-20-wheel-tuning.md#onboard-brake-force).
+
 ## Rename direct-drive onboard wheel slots
 
 The direct-drive Device page can rename any onboard slot with a known driver
