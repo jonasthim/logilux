@@ -1,4 +1,4 @@
-use crate::model::{DeviceSettings, Lighting, Profile, ZoneLighting};
+use crate::model::{DeviceSettings, IlluminationSettings, Lighting, Profile, ZoneLighting};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
@@ -12,6 +12,7 @@ pub(crate) enum Control {
     Dpi,
     ReportRate,
     Lighting,
+    Illumination,
     WheelRange,
 }
 
@@ -20,6 +21,7 @@ pub(crate) enum Value {
     Dpi(u16),
     ReportRate(u16),
     Lighting(Lighting, BTreeMap<u8, ZoneLighting>),
+    Illumination(IlluminationSettings),
     WheelRange(u16),
 }
 
@@ -47,6 +49,7 @@ pub(crate) enum Outcome {
     WriteUncertain {
         before: LiveValue,
         requested: LiveValue,
+        before_owned: bool,
         error: String,
     },
 }
@@ -55,6 +58,7 @@ pub(crate) enum Outcome {
 pub(crate) enum LiveValue {
     Dpi { x: u16, y: Option<u16> },
     ReportRate(u16),
+    Illumination(IlluminationSettings),
     WheelRange(u16),
 }
 
@@ -70,6 +74,7 @@ struct Previous {
     retry_at: Instant,
     error: Option<String>,
     touched: bool,
+    relinquished: bool,
     ownership: Option<Ownership>,
 }
 
@@ -87,8 +92,11 @@ impl Ownership {
 
 impl Action {
     pub(crate) fn permits_write(&self, before: LiveValue, requested: LiveValue) -> bool {
-        !self.releasing
-            || (before != requested && self.ownership.is_some_and(|known| known.contains(before)))
+        if self.releasing {
+            before != requested && self.ownership.is_some_and(|known| known.contains(before))
+        } else {
+            self.ownership.is_none_or(|known| known.contains(before))
+        }
     }
 }
 
@@ -108,6 +116,7 @@ impl Value {
                 settings.lighting.clone(),
                 settings.lighting_zones.clone(),
             )),
+            Control::Illumination => settings.illumination.map(Self::Illumination),
             Control::WheelRange => settings.wheel_range.map(Self::WheelRange),
         }
     }
@@ -117,6 +126,7 @@ impl Value {
             Self::Dpi(_) => "DPI",
             Self::ReportRate(_) => "Report rate",
             Self::Lighting(..) => "Lighting",
+            Self::Illumination(_) => "White illumination",
             Self::WheelRange(_) => "Steering range",
         }
     }
@@ -161,7 +171,7 @@ impl Controller {
         let mut target = BTreeMap::new();
         if let Some(fallback) = fallback {
             for (key, previous) in &mut self.held {
-                if key.control != Control::WheelRange
+                if !matches!(key.control, Control::WheelRange | Control::Illumination)
                     && let Some(value) = fallback
                         .devices
                         .get(&key.device_id)
@@ -175,15 +185,21 @@ impl Controller {
                     let Some(baseline) = fallback.devices.get(id) else {
                         continue;
                     };
-                    let mouse_and_keyboard = [Control::Dpi, Control::ReportRate, Control::Lighting]
-                        .into_iter()
-                        .filter(|_| profile.apply_on_activation);
+                    let hidpp_controls = [
+                        Control::Dpi,
+                        Control::ReportRate,
+                        Control::Lighting,
+                        Control::Illumination,
+                    ]
+                    .into_iter()
+                    .filter(|_| profile.apply_on_activation);
                     let wheel = profile.follow_wheel_range.then_some(Control::WheelRange);
-                    for control in mouse_and_keyboard.chain(wheel) {
+                    for control in hidpp_controls.chain(wheel) {
                         if let (Some(value), Some(restore)) = (
                             Value::from_settings(settings, control),
                             Value::from_settings(baseline, control),
-                        ) && (value != restore || control == Control::WheelRange)
+                        ) && (value != restore
+                            || matches!(control, Control::WheelRange | Control::Illumination))
                         {
                             let key = Key {
                                 device_id: id.clone(),
@@ -200,6 +216,7 @@ impl Controller {
                 if self.target.get(key) != target.get(key) {
                     held.retry_at = now;
                     held.error = None;
+                    held.relinquished = false;
                 }
             }
             self.target = target;
@@ -228,16 +245,24 @@ impl Controller {
         }
         self.target.iter().find_map(|(key, target)| {
             let due = self.held.get(key).is_none_or(|held| {
-                now >= held.retry_at
+                !held.relinquished
+                    && now >= held.retry_at
                     && (held.confirmed.as_ref() != Some(&target.value)
-                        || key.control == Control::WheelRange && held.restore != target.restore)
+                        || matches!(key.control, Control::WheelRange | Control::Illumination)
+                            && held.restore != target.restore)
             });
             due.then(|| Action {
                 key: key.clone(),
                 value: target.value.clone(),
                 restore: target.restore.clone(),
                 releasing: false,
-                ownership: None,
+                ownership: self.held.get(key).and_then(|held| {
+                    if key.control == Control::Illumination && held.error.is_some() {
+                        held.ownership
+                    } else {
+                        None
+                    }
+                }),
             })
         })
     }
@@ -256,19 +281,23 @@ impl Controller {
                 before: None,
             }),
             Outcome::WriteUncertain {
-                before, requested, ..
+                before,
+                requested,
+                before_owned,
+                ..
             } => Some(Ownership {
                 requested: *requested,
-                before: prior
-                    .filter(|owned| owned.contains(*before))
-                    .map(|_| *before),
+                before: (*before_owned || prior.is_some_and(|owned| owned.contains(*before)))
+                    .then_some(*before),
             }),
             _ => prior,
         };
-        // A wheel's driver can reject fallback values that fit the profile schema.
+        // Wheel and white light ranges can reject otherwise valid saved settings.
         // Keep the last confirmed fallback until both replacement values are verified.
-        let restore = if action.key.control == Control::WheelRange
-            && !applied
+        let restore = if matches!(
+            action.key.control,
+            Control::WheelRange | Control::Illumination
+        ) && !applied
             && let Some(previous) = previous.filter(|previous| previous.touched)
         {
             previous.restore.clone()
@@ -280,10 +309,33 @@ impl Controller {
                 self.connection_changed(&action.key.device_id);
                 return;
             }
-            Outcome::Relinquished => {
+            Outcome::Relinquished if action.releasing => {
                 self.held.remove(&action.key);
                 return;
             }
+            Outcome::Relinquished => {
+                // Suppress further retries of this target until the selected
+                // profile or saved values change. Release no externally owned state.
+                self.held.insert(
+                    action.key,
+                    Previous {
+                        confirmed: None,
+                        restore,
+                        retry_at: now,
+                        error: None,
+                        touched: false,
+                        relinquished: true,
+                        ownership: None,
+                    },
+                );
+                return;
+            }
+            Outcome::Applied if action.key.control == Control::Illumination => (
+                Some(action.value),
+                now,
+                None,
+                previous.is_some_and(|held| held.touched),
+            ),
             Outcome::Applied | Outcome::Verified(_) => (Some(action.value), now, None, true),
             Outcome::WriteFailed(error) | Outcome::WriteUncertain { error, .. } => {
                 (None, now + RETRY_DELAY, Some(error), true)
@@ -303,6 +355,7 @@ impl Controller {
                 retry_at,
                 error,
                 touched,
+                relinquished: false,
                 ownership,
             },
         );
@@ -441,6 +494,7 @@ mod tests {
                 Outcome::WriteUncertain {
                     before: LiveValue::WheelRange(before),
                     requested: LiveValue::WheelRange(810),
+                    before_owned: false,
                     error: "reply lost".into(),
                 },
                 now + SETTLE * 2,

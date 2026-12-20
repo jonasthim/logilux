@@ -1,9 +1,9 @@
 {"action":"click_text","text":"Profiles"}
 {"action":"click_text","text":"Example Game"}
-{"action":"assert_text","contains":["Example Game","Active","foreground app","Application executable","Make active sets the fallback","Apply mouse and keyboard settings when active","Use saved playback EQ when active","Use saved microphone processing when active","Apply saved camera settings when active"]}
+{"action":"assert_text","contains":["Example Game","Active","foreground app","Application executable","Make active sets the fallback","Apply device settings when active","Use saved playback EQ when active","Use saved microphone processing when active","Apply saved camera settings when active"]}
 {"action":"capture","path":"application-profile.png"}
 {"action":"assert_ops","sequence":[],"counts":{"SelectProfile":0,"SaveProfile":0,"ApplyDevice":0,"StartMicrophone":0,"StopMicrophone":0,"StartPlaybackEq":0,"StopPlaybackEq":0}}
-{"action":"click_text","text":"Apply mouse and keyboard settings when active"}
+{"action":"click_text","text":"Apply device settings when active"}
 {"action":"click_text","text":"Use saved playback EQ when active"}
 {"action":"click_text","text":"Use saved microphone processing when active"}
 {"action":"click_text","text":"Apply saved camera settings when active"}
