@@ -1142,8 +1142,6 @@ impl Service {
             .store
             .unique_macro_by_name(name)?
             .ok_or_else(|| Error::Unavailable(format!("No unique saved macro named {name:?}")))?;
-        self.reap_macro();
-        self.play_next_script_macro();
         if self.macro_job.is_some() {
             // A repeat of the same script-owned macro can queue. Other playback
             // belongs to its original owner and is never interrupted by a script.
@@ -1196,9 +1194,6 @@ impl Service {
         {
             return;
         }
-        if self.script_macro {
-            self.reap_macro();
-        }
         self.dispatch_script_commands(commands);
         self.poll_profile_gaming_keys();
         if self.profile_script.pending_events() && self.script_profile_still_current() {
@@ -1207,8 +1202,14 @@ impl Service {
     }
 
     fn dispatch_script_commands(&mut self, commands: Vec<crate::profile_script::ScriptOutput>) {
-        // A pending abort takes precedence over an already queued repeat.
-        if !commands.contains(&crate::profile_script::ScriptOutput::AbortMacro) {
+        // Reap and replay once for this batch so a PlayMacro preceding AbortMacro
+        // cannot start an older queued repeat or reorder a newly queued one.
+        if self.script_macro || !commands.is_empty() || !self.script_queue.is_empty() {
+            self.reap_macro();
+        }
+        if commands.contains(&crate::profile_script::ScriptOutput::AbortMacro) {
+            self.script_queue.clear();
+        } else {
             self.play_next_script_macro();
         }
         for command in commands {
@@ -3846,6 +3847,25 @@ mod tests {
                 .as_deref()
                 .unwrap()
                 .contains("changed before playback")
+        );
+        // A stale queued repeat would report a revision error if replayed by
+        // the PlayMacro command before the following abort.
+        service.profile_script.status.as_mut().unwrap().error = None;
+        service.script_queue.push_back(definition);
+        service.dispatch_script_commands(vec![
+            crate::profile_script::ScriptOutput::PlayMacro("Repeat".into()),
+            crate::profile_script::ScriptOutput::AbortMacro,
+        ]);
+        assert!(service.script_queue.is_empty());
+        assert!(service.macro_job.is_none());
+        assert!(
+            service
+                .profile_script
+                .status
+                .as_ref()
+                .unwrap()
+                .error
+                .is_none()
         );
         let mut duplicate = crate::model::MacroDefinition::new("Repeat");
         duplicate.steps = vec![crate::model::MacroStep::Delay(10)];
