@@ -118,12 +118,12 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
-if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve'):
+if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory'):
  g29=device('046d:c24f','STEERING_WHEEL','G29')
- if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve'):
+ if os.environ.get('QA_MODE') in ('wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory'):
   g29=dict(device('046d:c276','STEERING_WHEEL','RS50 DRIVE'),model_id='rs50_base_drive',capabilities=[])
  g920=dict(device('046d:c262','STEERING_WHEEL','G920'),id='qa-g920')
- if os.environ.get('QA_MODE') in ('wheel_filter','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve'):
+ if os.environ.get('QA_MODE') in ('wheel_filter','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory'):
   g920=dict(device('046d:c272','STEERING_WHEEL','PRO Racing Wheel'),id='qa-g920',model_id='pro_racing_wheel',capabilities=[])
  if os.environ.get('QA_MODE')=='wheel_brake_force':
   g920=dict(device('046d:c272','STEERING_WHEEL','RS50 compatibility'),id='qa-g920',model_id='rs50_base_drive',capabilities=[])
@@ -157,6 +157,14 @@ if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_pro
   snapshot['wheels'][g29['id']].update(pedal_mode=None,pedal_curve_access=curve_access)
   pedal_curves={'throttle':{'connection':curve_access[0],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':[1,2,3,4,5,74]},'deadzone':{'lower':0,'upper':0,'connection':[1,2,3,4,5,75]}},'brake':{'connection':curve_access[1],'loaded_points':0,'maximum_points':64,'sensitivity':{'value':50,'connection':None},'deadzone':None},'clutch':None}
   pedal_curve_edits=[]
+ if os.environ.get('QA_MODE')=='wheel_accessory':
+  accessory_access=[1,2,3,4,5,81]
+  snapshot['wheels'][g29['id']].update(pedal_mode=None,accessory_access=accessory_access)
+  def accessory_state(mode,value,proof,curve=None):
+   return {'connection':accessory_access,'connected':'RS Shifter & Handbrake, RS H-Shifter','mode':{'mode':mode,'connection':[1,2,3,4,5,82]},'desktop':True,'control':{'value':value,'connection':proof,'curve':curve}}
+  accessory_modes={'shifter':accessory_state('shifter',40,[1,2,3,4,5,83]),'digital-handbrake':accessory_state('digital-handbrake',45,[1,2,3,4,5,84]),'analog-handbrake':accessory_state('analog-handbrake',50,[1,2,3,4,5,85],{'connection':[1,2,3,4,5,86],'loaded_points':0,'maximum_points':64}),'none':{'connection':accessory_access,'connected':None,'mode':None,'desktop':True,'control':None}}
+  snapshot['wheel_accessory_fixture']=accessory_modes['shifter']
+  accessory_edits=[]
  if os.environ.get('QA_MODE')=='wheel_combined_pedals':
   snapshot['wheels'][g29['id']].update(pedal_mode=None,combined_pedal_access=[1,2,3,4,5,51])
   snapshot['combined_pedal_fixture']={'mode':'separate'}
@@ -518,6 +526,16 @@ def serve():
      if separate:axes.extend([{'axis':'Accelerator','percent':0},{'axis':'Brake','percent':56},{'axis':'Clutch','percent':0}])
      snapshot['wheel_input_fixture'][g29['id']]={'pedals':'Separate' if separate else 'Combined','axes':axes,'buttons':[]}
      result={'WheelCombinedPedals':{'device_id':g29['id'],'state':{'connection':proof,'mode':state['mode'],'writable':True}}}
+    elif op=='WheelAccessory':
+     assert os.environ.get('QA_MODE')=='wheel_accessory'
+     target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0 and target['connection']==accessory_access
+     state=snapshot['wheel_accessory_fixture'];change=target['change']
+     if change is not None:
+      assert change['expected']==state
+      edit=[state['mode']['mode'],change['value']];assert edit==[['shifter',55],['digital-handbrake',75],['analog-handbrake',70],['analog-handbrake',50]][len(accessory_edits)]
+      accessory_edits.append(edit);state['control']['value']=change['value']
+      if state['control']['curve'] is not None:state['control']['curve']['loaded_points']=0 if change['value']==50 else 64
+     result={'WheelAccessory':{'device_id':target['device_id'],'state':state}}
     elif op=='WheelPedalCurve':
      assert os.environ.get('QA_MODE')=='wheel_pedal_curve'
      target=req['request']['data'];assert target['device_id']==g29['id'] and target['connection_epoch']>0
@@ -1126,6 +1144,9 @@ try:
    if 'combined_pedal_changes' in command:
     actual=[row['data']['change']['mode'] for row in request_details if row['op']=='WheelCombinedPedals' and row['data']['change'] is not None]
     assert actual==command['combined_pedal_changes'],actual
+   if 'accessory_edits' in command:
+    actual=[[row['data']['change']['expected']['mode']['mode'],row['data']['change']['value']] for row in request_details if row['op']=='WheelAccessory' and row['data']['change'] is not None]
+    assert actual==command['accessory_edits'],actual
    if 'pedal_curve_edits' in command:
     actual=[row['data']['change']['edit'] for row in request_details if row['op']=='WheelPedalCurve' and row['data']['change'] is not None]
     assert actual==command['pedal_curve_edits'],actual
@@ -1142,6 +1163,10 @@ try:
    operations=[op for op in requests if op!='Snapshot'];cursor=0
    for expected in command['sequence']:cursor=operations.index(expected,cursor)+1
    for op,count in command.get('counts',{}).items():assert requests.count(op)==count,(op,count,requests)
+   continue
+  if action=='wheel_accessory_mode':
+   assert os.environ.get('QA_MODE')=='wheel_accessory'
+   snapshot['wheel_accessory_fixture']=accessory_modes[command['mode']]
    continue
   if action=='button_reporting_flags':
    assignment_mapping['flags']=command['flags']

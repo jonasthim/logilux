@@ -2310,6 +2310,7 @@ impl Service {
             | Request::WheelAxes { device_id, .. }
             | Request::WheelCombinedPedals { device_id, .. }
             | Request::WheelPedalCurve { device_id, .. }
+            | Request::WheelAccessory { device_id, .. }
             | Request::CalibrateWheel { device_id, .. }
             | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
@@ -3033,6 +3034,24 @@ impl Service {
                     device_id,
                     axis,
                     state: state.map(Box::new),
+                });
+            }
+            Request::WheelAccessory {
+                device_id,
+                connection,
+                change,
+                ..
+            } => {
+                let state = self.wheel_adjustment.accessory(
+                    self.sysfs.clone(),
+                    device_id.clone(),
+                    connection,
+                    change.map(|change| *change),
+                    client_deadline,
+                )?;
+                return Ok(Response::WheelAccessory {
+                    device_id,
+                    state: Box::new(state),
                 });
             }
             Request::CalibrateWheel {
@@ -6270,6 +6289,88 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert_eq!(
             fs::read_to_string(wheel.join("wheel_led_slot")).unwrap(),
             "1\n"
+        );
+    }
+
+    #[test]
+    fn wheel_accessory_requests_confirm_mode_specific_controls() {
+        use crate::devices::wheel::{AccessoryChange, AccessoryMode, tests::interface};
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let wheel = interface(&sysfs, "hidraw1", "3-1", "C276", "logitech-dd");
+        fs::write(
+            wheel.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        for (file, value) in [
+            ("wheel_range", "540\n"),
+            ("wheel_mode", "desktop\n"),
+            ("wheel_profile", "0\n"),
+            ("wheel_accessory", "RS Shifter & Handbrake\n"),
+            ("wheel_accessory_mode", "shifter\n"),
+            ("wheel_shift_actuation", "40\n"),
+            ("wheel_handbrake_actuation", "45\n"),
+        ] {
+            fs::write(wheel.join(file), value).unwrap();
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let id = crate::devices::discover(&sysfs)[0].id.clone();
+        let connection = service.snapshot().unwrap().wheels[&id]
+            .accessory_access
+            .unwrap();
+        let request = |change| Request::WheelAccessory {
+            device_id: id.clone(),
+            connection_epoch: 1,
+            connection,
+            change,
+        };
+        let Response::WheelAccessory { device_id, state } =
+            service.dispatch(request(None)).unwrap()
+        else {
+            panic!("expected accessory state")
+        };
+        assert_eq!(device_id, id);
+        assert_eq!(state.mode.unwrap().mode, AccessoryMode::Shifter);
+        let change = AccessoryChange {
+            expected: *state,
+            value: 55,
+        };
+        let Response::WheelAccessory { state, .. } = service
+            .dispatch(request(Some(Box::new(change.clone()))))
+            .unwrap()
+        else {
+            panic!("expected shifter adjustment")
+        };
+        assert!(change.matches_after(&state));
+        let stale = AccessoryChange {
+            expected: *state,
+            value: 60,
+        };
+        fs::write(wheel.join("wheel_accessory_mode"), "digital-handbrake\n").unwrap();
+        assert!(service.dispatch(request(Some(Box::new(stale)))).is_err());
+        let Response::WheelAccessory { state, .. } = service.dispatch(request(None)).unwrap()
+        else {
+            panic!("expected accessory state")
+        };
+        assert_eq!(state.mode.unwrap().mode, AccessoryMode::DigitalHandbrake);
+        let change = AccessoryChange {
+            expected: *state,
+            value: 75,
+        };
+        let Response::WheelAccessory { state, .. } = service
+            .dispatch(request(Some(Box::new(change.clone()))))
+            .unwrap()
+        else {
+            panic!("expected handbrake adjustment")
+        };
+        assert!(change.matches_after(&state));
+        assert_eq!(
+            fs::read_to_string(wheel.join("wheel_shift_actuation")).unwrap(),
+            "55\n"
         );
     }
 

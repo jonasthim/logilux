@@ -261,6 +261,14 @@ impl<T> ConnectionRead<T> {
 }
 
 #[derive(Default)]
+pub(super) struct WheelAccessory {
+    scope: Option<([u64; 6], Option<crate::devices::wheel::WheelProfile>)>,
+    pub reading: ConnectionRead<crate::devices::wheel::AccessoryState>,
+    pub read_at: Option<std::time::Instant>,
+    draft: Option<(String, u64, crate::devices::wheel::AccessoryChange)>,
+}
+
+#[derive(Default)]
 pub(super) struct WheelPedalCurves {
     access: [Option<[u64; 6]>; 3],
     pub readings: std::collections::BTreeMap<
@@ -801,6 +809,7 @@ impl App {
                 self.wheel_combined_pedals.clear(&device.id);
                 self.wheel_combined_pedals_read_at = None;
                 self.wheel_pedal_curves = Default::default();
+                self.wheel_accessory = Default::default();
                 self.send(Request::Snapshot);
             }
         });
@@ -980,6 +989,22 @@ impl App {
             ui.separator();
         } else {
             self.wheel_pedal_curves = Default::default();
+        }
+        let accessory = self
+            .editor
+            .snapshot
+            .wheels
+            .get(&device.id)
+            .and_then(|wheel| {
+                wheel
+                    .accessory_access
+                    .map(|connection| (connection, wheel.profile))
+            });
+        if ready && let Some((connection, profile)) = accessory {
+            self.wheel_accessory_editor(ui, device, connection, profile);
+            ui.separator();
+        } else {
+            self.wheel_accessory = Default::default();
         }
         egui::CollapsingHeader::new("Wheel inputs")
             .id_salt(&device.id)
@@ -2089,6 +2114,133 @@ impl App {
                 connection,
                 change: None,
             });
+        }
+    }
+
+    fn wheel_accessory_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        connection: [u64; 6],
+        profile: Option<crate::devices::wheel::WheelProfile>,
+    ) {
+        use crate::devices::wheel::{AccessoryChange, AccessoryMode};
+        use std::time::{Duration, Instant};
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.foreground_idle();
+        let scope = (connection, profile);
+        if self.wheel_accessory.scope != Some(scope) {
+            self.wheel_accessory = WheelAccessory {
+                scope: Some(scope),
+                ..Default::default()
+            };
+        }
+        let result = self.wheel_accessory.reading.result(&device.id, epoch);
+        let mut refresh = false;
+        let mut change = None;
+        let region = ui.scope(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(title("Racing accessories", 16.));
+                refresh = ui.add_enabled(ready, egui::Button::new("Refresh accessory settings")).clicked();
+            });
+            match result {
+                Some(Ok(state)) if state.connection == connection => {
+                    if let Some(connected) = &state.connected {
+                        ui.label(connected);
+                    } else {
+                        ui.label("No connected racing accessory reported.");
+                    }
+                    if let Some(mode) = state.mode {
+                        ui.label(title(mode.mode.label(), 14.));
+                        if let Some(control) = state.control {
+                            let label = mode.mode.setting_label();
+                            if let Some(curve) = control.curve {
+                                ui.label(RichText::new(if curve.loaded_points == 0 { "Built-in handbrake curve".into() } else { format!("{} / {} curve points loaded", curve.loaded_points, curve.maximum_points) }).small().color(MUTED));
+                                ui.label(RichText::new("Sensitivity is driver-cached; applying replaces the analog handbrake curve.").small().color(MUTED));
+                            }
+                            if mode.mode == AccessoryMode::Shifter {
+                                ui.label(RichText::new("The driver applies both shift directions and reports one direction for readback.").small().color(MUTED));
+                            }
+                            if control.connection.is_some() {
+                                let draft = self.wheel_accessory.draft.get_or_insert_with(|| (device.id.clone(), epoch, AccessoryChange { expected: state.clone(), value: control.value }));
+                                if draft.0 != device.id || draft.1 != epoch || draft.2.expected != *state {
+                                    *draft = (device.id.clone(), epoch, AccessoryChange { expected: state.clone(), value: control.value });
+                                }
+                                ui.horizontal_wrapped(|ui| {
+                                    let value_label = ui.label(format!("{label}: {}%", control.value));
+                                    ui.label("New");
+                                    ui.add(egui::DragValue::new(&mut draft.2.value).range(mode.mode.minimum()..=100).suffix("%")).labelled_by(value_label.id);
+                                    if ui.add_enabled(ready, egui::Button::new(format!("Apply {}", label.to_lowercase()))).clicked() {
+                                        change = Some(Box::new(draft.2.clone()));
+                                    }
+                                });
+                            } else {
+                                self.wheel_accessory.draft = None;
+                                ui.label(format!("{label}: {}% · Read-only", control.value));
+                            }
+                        } else {
+                            self.wheel_accessory.draft = None;
+                            ui.label("No settings for this accessory mode were reported.");
+                        }
+                    } else {
+                        self.wheel_accessory.draft = None;
+                        if state.connected.is_some() { ui.label("No accessory mode controls reported."); }
+                    }
+                }
+                Some(Err(issue)) => {
+                    self.wheel_accessory.draft = None;
+                    ui.colored_label(CAUTION, issue);
+                }
+                _ => {
+                    self.wheel_accessory.draft = None;
+                    ui.label("Reading accessory settings…");
+                }
+            }
+        });
+        let now = Instant::now();
+        let interval = Duration::from_secs(2);
+        let visible = ui.is_rect_visible(region.response.rect);
+        let editing = self
+            .wheel_accessory
+            .draft
+            .as_ref()
+            .is_some_and(|(_, _, draft)| {
+                draft
+                    .expected
+                    .control
+                    .is_some_and(|control| control.value != draft.value)
+            });
+        let age = self
+            .wheel_accessory
+            .read_at
+            .map(|at| now.saturating_duration_since(at));
+        let initial = result.is_none();
+        if ready
+            && (change.is_some()
+                || refresh
+                || initial
+                || (visible && !editing && age.is_none_or(|age| age >= interval)))
+        {
+            if change.is_some() {
+                self.notice = None;
+                self.notice_since = None;
+                self.notice_key = None;
+            }
+            self.send(Request::WheelAccessory {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+                connection,
+                change,
+            });
+        }
+        if visible && !editing {
+            ui.ctx().request_repaint_after(
+                interval
+                    .saturating_sub(age.unwrap_or_default())
+                    .max(Duration::from_millis(100)),
+            );
         }
     }
 
@@ -3246,6 +3398,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stale_accessory_apply_reports_uncertain_write() {
+        use crate::devices::wheel::{AccessoryChange, AccessoryState};
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        app.topology_pending = true;
+        let connection = [1, 2, 3, 4, 5, 6];
+        events.send(worker::Event::Reply {
+            request: Some(Request::WheelAccessory { device_id: "fixture-wheel".into(), connection_epoch: 1, connection,
+                change: Some(Box::new(AccessoryChange { expected: AccessoryState { connection, connected: None, mode: None, desktop: true, control: None }, value: 55 })) }),
+            result: Err("Device topology changed before or during this adjustment; refresh controls before continuing.".into()),
+        }).unwrap();
+        app.receive();
+        assert!(app.notice.as_ref().is_some_and(
+            |(message, error)| *error && message.contains("accessory setting may have changed")
+        ));
+        assert!(
+            app.wheel_accessory
+                .reading
+                .result("fixture-wheel", 1)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn rejected_wheel_slot_change_preserves_other_drafts() {
         use crate::devices::wheel::{
             Adjustment, ProfileChange, RangeChange, Settings, TuningChange, TuningKind,
@@ -3269,6 +3447,7 @@ mod tests {
             lighting_effect: None,
             lighting_slot: None,
             pedal_curve_access: [None; 3],
+            accessory_access: None,
             profile: Some(WheelProfile {
                 slot: 0,
                 connection: Some(connection),

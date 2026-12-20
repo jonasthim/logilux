@@ -138,6 +138,7 @@ struct App {
     headset_mic_gain: Option<(String, u64, u8)>,
     wheel_inputs: device_controls::WheelInputs,
     wheel_pedal_curves: device_controls::WheelPedalCurves,
+    wheel_accessory: device_controls::WheelAccessory,
     wheel_profile_draft: Option<(String, crate::devices::wheel::ProfileChange)>,
     wheel_calibration_confirmation: Option<(String, u64, [u64; 6])>,
     wheel_profile_names: device_controls::ConnectionRead<crate::devices::wheel::ProfileNames>,
@@ -737,6 +738,69 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::WheelAccessory {
+                device_id,
+                connection_epoch,
+                connection,
+                change,
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch)
+                    && !self.topology_pending
+                    && self
+                        .editor
+                        .snapshot
+                        .wheels
+                        .get(device_id)
+                        .is_some_and(|settings| settings.accessory_access == Some(*connection))
+                {
+                    let state = match &result {
+                        Ok(Response::WheelAccessory {
+                            device_id: returned,
+                            state,
+                        }) if returned == device_id
+                            && state.connection == *connection
+                            && change
+                                .as_ref()
+                                .is_none_or(|change| change.matches_after(state)) =>
+                        {
+                            Ok((**state).clone())
+                        }
+                        Ok(_) => {
+                            Err("The accessory reply did not match this wheel or mode.".into())
+                        }
+                        Err(error) => Err(error.message.clone()),
+                    };
+                    if let Some(change) = change {
+                        self.notice = Some(match &state {
+                            Ok(_) => (
+                                format!(
+                                    "Driver accepted {}.",
+                                    change
+                                        .expected
+                                        .mode
+                                        .map(|mode| mode.mode.setting_label())
+                                        .unwrap_or("accessory setting")
+                                        .to_lowercase()
+                                ),
+                                false,
+                            ),
+                            Err(issue) => (issue.clone(), true),
+                        });
+                    }
+                    self.wheel_accessory.read_at = Some(std::time::Instant::now());
+                    self.wheel_accessory
+                        .reading
+                        .complete(device_id, *connection_epoch, state);
+                } else if change.is_some() {
+                    self.notice = Some(("The accessory setting may have changed. Refresh accessory settings before retrying.".into(), true));
+                    self.notice_since = Some(std::time::Instant::now());
+                    self.notice_key = None;
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             if let Some(Request::WheelPedalCurve {
                 device_id,
                 connection_epoch,
@@ -1004,6 +1068,7 @@ impl App {
                         self.wheel_pedal_draft = None;
                         self.wheel_combined_pedals.clear(device_id);
                         self.wheel_pedal_curves = Default::default();
+                        self.wheel_accessory = Default::default();
                         self.wheel_inputs.reading.clear(device_id);
                         self.wheel_centering_draft = None;
                         self.wheel_tuning_drafts.clear();
@@ -1349,6 +1414,7 @@ impl App {
                         | Response::WheelAxes { .. }
                         | Response::WheelCombinedPedals { .. }
                         | Response::WheelPedalCurve { .. }
+                        | Response::WheelAccessory { .. }
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::AssignmentControls { .. }
@@ -1797,6 +1863,7 @@ impl eframe::App for App {
             self.wheel_combined_pedals = Default::default();
             self.wheel_combined_pedals_read_at = None;
             self.wheel_pedal_curves = Default::default();
+            self.wheel_accessory = Default::default();
         }
         self.record_macro_input(ui.ctx());
         self.capture_assignment_keys(ui.ctx());

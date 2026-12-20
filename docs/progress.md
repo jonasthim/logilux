@@ -1,3 +1,13 @@
+## Adjust driver-supported racing accessory mode controls
+
+Compatible direct-drive wheels report attached accessories and the RS Shifter
+& Handbrake's physical switch mode. The Device page reads the active mode
+automatically, refreshes visible idle settings and exposes sequential or
+digital actuation and analog sensitivity through the documented driver
+attributes. Apply checks the exact mode and returns driver-reported actuation
+or curve count. Physical motion, both sequential bands and persistent curve
+content remain open. [Accessory evidence](research/2026-12-20-wheel-tuning.md#racing-accessory-mode-and-actuation).
+
 ## Adjust direct-drive pedal response curves
 
 Compatible desktop-mode wheels read each available pedal axis automatically.

@@ -1,5 +1,9 @@
 //! Observe and adjust settings exported by the bound Linux wheel driver.
 
+mod accessory;
+pub use accessory::{
+    AccessoryChange, AccessoryControl, AccessoryMode, AccessoryState, HandbrakeCurve, ModeReading,
+};
 pub mod axes;
 mod lighting;
 mod pedal_curve;
@@ -48,6 +52,8 @@ pub struct Settings {
     pub lighting_slot: Option<LightingSlot>,
     #[serde(default)]
     pub pedal_curve_access: [Option<[u64; 6]>; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accessory_access: Option<[u64; 6]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -735,6 +741,7 @@ pub(crate) fn readbacks(
                 settings.combined_pedal_access = None;
                 settings.lighting_slot = None;
                 settings.pedal_curve_access = [None; 3];
+                settings.accessory_access = None;
                 settings.lighting_effect = settings
                     .lighting_effect
                     .zip(other.lighting_effect)
@@ -1208,6 +1215,7 @@ impl<'a> BoundWheel<'a> {
             lighting_effect,
             lighting_slot,
             pedal_curve_access: self.pedal_curve_access(profile),
+            accessory_access: self.accessory_access(),
         })
     }
 }
@@ -1952,6 +1960,38 @@ impl AdjustmentWorker {
                     &sysfs,
                     &device_id,
                     axis,
+                    connection,
+                    change,
+                    deadline.min(worker_deadline),
+                )
+            },
+        )
+    }
+
+    pub fn accessory(
+        &mut self,
+        sysfs: PathBuf,
+        device_id: String,
+        connection: [u64; 6],
+        change: Option<AccessoryChange>,
+        client_deadline: Option<Instant>,
+    ) -> Result<AccessoryState> {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(if change.is_some() { 24 } else { 16 });
+        let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
+        let budget = deadline.saturating_duration_since(now);
+        if budget.is_zero() {
+            return Err(Error::Timeout);
+        }
+        self.0.exchange(
+            "wheel-accessory",
+            "Wait for the previous wheel operation before editing an accessory.",
+            "The accessory operation is still pending. Refresh before retrying.",
+            budget,
+            move |worker_deadline| {
+                accessory::accessory(
+                    &sysfs,
+                    &device_id,
                     connection,
                     change,
                     deadline.min(worker_deadline),

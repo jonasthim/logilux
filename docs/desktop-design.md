@@ -309,6 +309,16 @@ Values stay in the draft until Apply. Refresh and mode changes invalidate
 stale reads; an unconfirmed update requires a refresh.
 [Synthetic pedal response editor](images/wheel-pedal-curve/wheel-pedal-curve.png).
 
+**Racing accessories** appears when the direct-drive driver exposes accessory
+inventory. The Device page automatically reads it and the RS Shifter &
+Handbrake's active switch position. The visible editor refreshes periodically
+while idle and pauses periodic reads during a changed draft. Sequential and
+digital modes show the appropriate actuation value. Analog mode displays the
+handbrake sensitivity and live curve point count. Apply uses the exact mode and
+connection observed by the editor; changing modes replaces the draft with the
+newly reported controls. Onboard mode allows readback only. Refresh settings
+or leave and reopen Device to recover after an interrupted request.
+
 **Wheel lighting** shows the driver's global brightness and, on recognized
 RGB-equipped RS50 devices, the current effect. Desktop choices include four
 animations and five stored custom slots. Native onboard profile choices include
