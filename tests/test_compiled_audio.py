@@ -5,12 +5,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 import compiled_audio
 
 
 class CompiledGate(unittest.TestCase):
     def run_stub(self, output, *, build_layout=False, include_profiles=True, in_place=False,
-                 policy=False, playback_recovery=None):
+                 policy=False, playback_recovery=None, in_place_case=None):
         with tempfile.TemporaryDirectory(prefix='compiled-audio-gate-') as name:
             root = Path(name)
             deps = root / ('debug/build/logilux/owned-fixture/out' if build_layout else 'debug/deps')
@@ -25,6 +27,8 @@ class CompiledGate(unittest.TestCase):
                 if playback_recovery is not None:
                     names = ([compiled_audio.PLAYBACK_RECOVERY[playback_recovery]]
                              if suite == 'playback_service' else [])
+                if in_place_case is not None:
+                    names = [in_place_case] if suite == compiled_audio.IN_PLACE_CASES[in_place_case] else []
                 listing = '\n'.join(name + ': test' for name in names)
                 run_output = output or f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
                 path.write_text('#!/usr/bin/env python3\nimport sys\nprint(' + repr(listing) + " if '--list' in sys.argv else " + repr(run_output) + ')\n')
@@ -47,6 +51,8 @@ class CompiledGate(unittest.TestCase):
                 command.append('--in-place')
             if playback_recovery is not None:
                 command += ['--playback-recovery', playback_recovery]
+            if in_place_case is not None:
+                command += ['--in-place-case', in_place_case]
             result = subprocess.run(command, env={**os.environ, 'LOGILUX_PRIVATE_AUDIO': '1',
                                     'LOGILUX_PRIVATE_EQ_LEASES': '1' if policy else '0',
                                     'XDG_RUNTIME_DIR': '/tmp/logilux-audio-qa-gate'}, capture_output=True, text=True)
@@ -97,6 +103,50 @@ class CompiledGate(unittest.TestCase):
                             if line.startswith('{"suite":')]
                 self.assertEqual(len(receipts), 1)
                 self.assertEqual(receipts[0]['tests'], [test])
+
+    def test_each_in_place_case_can_be_selected_exactly(self):
+        for test in compiled_audio.IN_PLACE_CASES:
+            with self.subTest(test=test):
+                result = self.run_stub(None, in_place=True, policy=True, in_place_case=test)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                receipts = [json.loads(line) for line in result.stdout.splitlines()
+                            if line.startswith('{"suite":')]
+                self.assertEqual([row['tests'] for row in receipts], [[test]])
+
+    def test_isolated_driver_requires_every_case_and_preserves_a_failure(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            reference = root / 'reference.json'
+            inputs = {'app': 'same'}
+            reference.write_text(json.dumps({'inputs': inputs}))
+            args = SimpleNamespace(artifacts=root / 'artifacts.jsonl', build_root=root,
+                                   receipt=root / 'results' / 'compiled-inputs.json',
+                                   compare_receipt=reference)
+            seen = []
+            failed = next(iter(compiled_audio.IN_PLACE_CASES))
+
+            def run(command):
+                test = command[command.index('--in-place-case') + 1]
+                seen.append(test)
+                directory = Path(command[command.index('--out') + 1])
+                self.assertEqual(directory.name, test)
+                self.assertIn('--wireplumber-eq-leases', command)
+                self.assertEqual(command[command.index('--timeout') + 1], '240')
+                directory.mkdir(parents=True)
+                if test == failed:
+                    return SimpleNamespace(returncode=1)
+                result = {'suite': compiled_audio.IN_PLACE_CASES[test], 'exit_code': 0,
+                          'expected': 1, 'tests': [test], 'passed': 1}
+                (directory / 'compiled-inputs.json').write_text(json.dumps({'inputs': inputs, 'results': [result]}))
+                return SimpleNamespace(returncode=0)
+
+            with patch.object(compiled_audio.subprocess, 'run', side_effect=run):
+                with self.assertRaisesRegex(AssertionError, 'Isolated direct audio cases failed'):
+                    compiled_audio.run_isolated_in_place(args)
+            self.assertCountEqual(seen, compiled_audio.IN_PLACE_CASES)
+            results = json.loads(args.receipt.read_text())['results']
+            self.assertCountEqual([row['test'] for row in results], seen)
+            self.assertEqual([row['test'] for row in results if row['exit_code']], [failed])
 
     def test_binary_or_helper_hash_mismatch_is_rejected(self):
         with self.assertRaises(AssertionError):
