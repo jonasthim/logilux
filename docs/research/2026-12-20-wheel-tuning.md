@@ -43,3 +43,8 @@ existing range, pedal and centering fixtures also passed on both backends.
 The focused wheel tests passed 14 cases through the driver and service.
 
 ![Synthetic wheel tuning](../images/wheel-tuning/wheel-tuning.png)
+
+The hosted X11 fixture recognized the correct damping confirmation as `RS5O`
+when reading the model name. The screenshot assertion now allows that explicit
+OCR alternative for the model glyph, while checking the full confirmation and
+exact device ID for every adjustment request.

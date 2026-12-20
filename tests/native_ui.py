@@ -1175,15 +1175,22 @@ try:
    timeout=float(command.get('timeout_seconds',0))
    assert 0<=timeout<=10 and (action=='assert_text' or timeout==0)
    deadline=time.monotonic()+timeout
+   def missing_text(actual):
+    missing=[expected for expected in command['contains'] if expected.casefold() not in actual]
+    for alternatives in command.get('contains_any',[]):
+     assert alternatives, 'Expected at least one OCR text alternative'
+     if not any(expected.casefold() in actual for expected in alternatives):
+      missing.append(' or '.join(alternatives))
+    return missing
    while True:
     if action=='assert_text':capture(path)
     actual=' '.join(read_text(qa/path,command.get('region')).split())
-    if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
+    if command.get('region') is None and missing_text(actual):
      sparse=subprocess.check_output(['tesseract',str(qa/path),'stdout','--psm','11'],stderr=subprocess.DEVNULL,text=True)
      actual+=' '+' '.join(sparse.casefold().split())
-    if command.get('region') is None and any(expected.casefold() not in actual for expected in command['contains']):
+    if command.get('region') is None and missing_text(actual):
      actual+=' '+' '.join(read_text(qa/path,region) for region in accent_regions(qa/path))
-    missing=[expected for expected in command['contains'] if expected.casefold() not in actual]
+    missing=missing_text(actual)
     unexpected=[absent for absent in command.get('absent',[]) if absent.casefold() in actual]
     if not missing and not unexpected:break
     assert time.monotonic()<deadline,('Text mismatch',missing,unexpected,actual)
