@@ -380,6 +380,19 @@ impl App {
             .inner;
         match result {
             Some(Ok(components)) => {
+                use crate::devices::firmware::Component;
+                if components.iter().any(|versions| {
+                    matches!(
+                        versions.component,
+                        Component::WheelBase | Component::WheelMotor
+                    )
+                }) {
+                    ui.label(
+                        RichText::new("Driver versions are cached when the wheel connects.")
+                            .small()
+                            .color(MUTED),
+                    );
+                }
                 for versions in components {
                     ui.label(title(versions.component.label(), 13.));
                     for entity in &versions.entities {

@@ -1,7 +1,7 @@
 {"action":"route","query":"rs50 drive device"}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":12}
-{"action":"assert_text","contains":["Installed firmware","Wheel base","Motor unit","65.03.","0042"],"absent":["10.02."],"timeout_seconds":6}
+{"action":"assert_text","contains":["Installed firmware","cached when the wheel connects","Wheel base","Motor unit","65.03.","0042"],"absent":["10.02."],"timeout_seconds":6}
 {"action":"capture","path":"wheel-firmware.png"}
 {"action":"assert_ops","sequence":["FirmwareVersions"],"counts":{"FirmwareVersions":1,"AdjustWheel":0}}
 {"action":"click_text","text":"Refresh versions","hold_before_release":0.1}
@@ -9,6 +9,6 @@
 {"action":"route","query":"pro racing wheel device"}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":12}
-{"action":"assert_text","contains":["Installed firmware","Wheel base","Motor unit","The driver did not report this version","10.02."],"absent":["65.03.","0042"],"timeout_seconds":6}
+{"action":"assert_text","contains":["Installed firmware","cached when the wheel connects","Wheel base","Motor unit","The driver did not report this version","10.02."],"absent":["65.03.","0042"],"timeout_seconds":6}
 {"action":"assert_ops","sequence":["FirmwareVersions","FirmwareVersions","FirmwareVersions"],"counts":{"FirmwareVersions":3,"AdjustWheel":0,"ApplyDevice":0,"SetHostControl":0},"device_requests":{"FirmwareVersions":["qa-steering_wheel","qa-steering_wheel","qa-g920"]}}
 {"action":"quit"}
