@@ -81,6 +81,7 @@ struct App {
     tx: worker::RequestSender,
     rx: Receiver<worker::Event>,
     pending: usize,
+    snapshot_pending: usize,
     connected: bool,
     upgrade: Option<crate::client::upgrade::UpgradeNotice>,
     notice: Option<(String, bool)>,
@@ -273,6 +274,7 @@ impl App {
     }
 
     fn send(&mut self, request: Request) {
+        let refreshing_snapshot = matches!(&request, Request::Snapshot);
         let stopping_microphone = matches!(&request, Request::StopMicrophone);
         if stopping_microphone && self.mic_stop_pending {
             return;
@@ -368,6 +370,9 @@ impl App {
                 self.firmware_check_pending = firmware_check;
             } else {
                 self.pending += 1;
+                if refreshing_snapshot {
+                    self.snapshot_pending += 1;
+                }
             }
         } else {
             if let Some(command) = camera_command {
@@ -535,6 +540,9 @@ impl App {
                 self.wheel_inputs.pending = false;
             } else if request.is_some() {
                 self.pending = self.pending.saturating_sub(1);
+                if matches!(request, Some(Request::Snapshot)) {
+                    self.snapshot_pending = self.snapshot_pending.saturating_sub(1);
+                }
             }
             if let Some(Request::WheelAxes {
                 device_id,

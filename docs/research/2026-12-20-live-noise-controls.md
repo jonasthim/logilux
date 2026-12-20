@@ -37,8 +37,9 @@ constant of gain recovery and is retained with that behavior. The native
 release measurements above leave its reference behavior unresolved. Enabling
 or disabling noise reduction changes processing latency and continues to use
 verified graph replacement. The direct mono and stereo routes and linked
-virtual-input profiles use the same compatible update checks. No native
-binaries or captured PCM are distributed in the repository.
+virtual-input profiles use the same compatible update checks. The native
+binaries and PCM captures from this live noise-control experiment remain
+in the local evidence directory.
 
 ## Offline Rust DSP replay
 
