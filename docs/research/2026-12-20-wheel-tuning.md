@@ -71,3 +71,36 @@ made no physical writes. The combined workspace passed 1,193 tests (71 ignored),
 formatting and Clippy.
 
 ![Synthetic force feedback filter](../images/wheel-filter/wheel-filter.png)
+
+
+## Onboard profile selection
+
+The pinned direct-drive driver documents `wheel_profile` as 0 for desktop mode
+and 1–5 for onboard slots. The `wheel_mode` value must correspond to the
+selected slot. Its setter sends a mode request and updates the driver state,
+then queues a refresh of dependent settings. `wheel_profile_names` reads slot
+names from the wheel and can return `?` for an unavailable name.
+[Driver profile API](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/docs/SYSFS_API.md#wheel_profile) ·
+[Pinned driver implementation](https://github.com/mescon/logitech-trueforce-linux-driver/blob/3a1fceb63722a904cd95e203891f14fc07decb54/mainline/hid-logitech-hidpp.c).
+
+Logilux reads slot names separately on demand through the bounded wheel worker.
+This avoids waiting on five profile-name queries during ordinary inventory
+refreshes. The UI retains numbered slots when names are unavailable. A mode
+change requires explicit selection and Apply, a matching observed file and
+baseline, and driver readback of both the slot and corresponding mode. It is
+rejected while automatic application-range control owns that wheel. Desktop
+range and tuning drafts clear on a mode change; values update as the driver
+refreshes them. Selecting a slot verifies the driver's state. Physical wheel
+behavior, onboard name editing and persistence remain to be verified.
+
+Generated sysfs tests cover selecting a slot, returning to desktop mode, read-only
+onboard tuning, invalid slots, inconsistent mode, replaced attributes and name
+parsing. Native fixture checks exercise the names, dropdown, explicit Apply,
+read-only state in onboard mode and restored desktop controls. Both X11 and
+Weston Wayland completed 19 commands and two verified adjustments each; the
+manual names refresh and initial read completed on both. The six native flows
+including tuning and filter regression completed 196 commands and 78 requests
+with no errors, physical writes or retained fixture state. The workspace passed
+1,195 tests (71 ignored) and Clippy.
+
+![Synthetic onboard profile selector](../images/wheel-profiles/wheel-profile-onboard.png)

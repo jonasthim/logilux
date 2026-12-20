@@ -2110,6 +2110,7 @@ impl Service {
             Request::AutomaticReadDevice { device_id, .. }
             | Request::ProbeDevice { device_id }
             | Request::WheelAxes { device_id, .. }
+            | Request::WheelProfileNames { device_id, .. }
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
@@ -2780,9 +2781,18 @@ impl Service {
                         .read(&self.sysfs, &devices, &connections, &device_id)?;
                 return Ok(Response::WheelAxes { device_id, sample });
             }
+            Request::WheelProfileNames { device_id, .. } => {
+                let names = self
+                    .wheel_adjustment
+                    .profile_names(self.sysfs.clone(), device_id.clone())?;
+                return Ok(Response::WheelProfileNames { device_id, names });
+            }
             Request::AdjustWheel { device_id, change } => {
-                if matches!(change, crate::devices::wheel::Adjustment::Range(_))
-                    && self.profile_devices.owns_wheel_range(&device_id)
+                if matches!(
+                    change,
+                    crate::devices::wheel::Adjustment::Range(_)
+                        | crate::devices::wheel::Adjustment::Profile(_)
+                ) && self.profile_devices.owns_wheel_range(&device_id)
                 {
                     return Err(Error::Unavailable(
                         "An application profile is controlling the steering range.".into(),
@@ -5757,6 +5767,21 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(
             service
                 .dispatch(manual)
+                .unwrap_err()
+                .to_string()
+                .contains("application profile")
+        );
+        let onboard = Request::AdjustWheel {
+            device_id: id.clone(),
+            change: Adjustment::Profile(crate::devices::wheel::ProfileChange {
+                connection: [0; 6],
+                expected_slot: 0,
+                slot: 1,
+            }),
+        };
+        assert!(
+            service
+                .dispatch(onboard)
                 .unwrap_err()
                 .to_string()
                 .contains("application profile")

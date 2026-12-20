@@ -30,6 +30,8 @@ pub struct Settings {
     pub centering_spring: Option<CenteringSpring>,
     #[serde(default)]
     pub tuning: TuningSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<WheelProfile>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -243,11 +245,32 @@ pub struct TuningChange {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct WheelProfile {
+    pub slot: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<[u64; 6]>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ProfileChange {
+    pub connection: [u64; 6],
+    pub expected_slot: u8,
+    pub slot: u8,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ProfileName {
+    pub slot: u8,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Adjustment {
     Range(RangeChange),
     Pedals(PedalChange),
     CenteringSpring(CenteringSpringChange),
     Tuning(TuningChange),
+    Profile(ProfileChange),
 }
 
 impl Adjustment {
@@ -260,6 +283,7 @@ impl Adjustment {
             ),
             Self::CenteringSpring(change) => (change.expected_strength, change.strength),
             Self::Tuning(change) => (change.expected_value, change.value),
+            Self::Profile(change) => (u16::from(change.expected_slot), u16::from(change.slot)),
         }
     }
 
@@ -269,6 +293,7 @@ impl Adjustment {
             Self::Pedals(change) => change.connection,
             Self::CenteringSpring(change) => change.connection,
             Self::Tuning(change) => change.connection,
+            Self::Profile(change) => change.connection,
         }
     }
 
@@ -287,6 +312,10 @@ impl Adjustment {
                 let control = settings.tuning.get(change.kind)?;
                 (control.connection?, control.value)
             }
+            Self::Profile(_) => {
+                let profile = settings.profile?;
+                (profile.connection?, u16::from(profile.slot))
+            }
         };
         (connection == self.connection()).then_some(value)
     }
@@ -302,6 +331,8 @@ impl Adjustment {
 
 const PEDAL_ATTRIBUTE: &str = "combine_pedals";
 const CENTERING_ATTRIBUTE: &str = "autocenter";
+const PROFILE_ATTRIBUTE: &str = "wheel_profile";
+const PROFILE_NAMES_ATTRIBUTE: &str = "wheel_profile_names";
 
 struct Driver {
     binding: &'static str,
@@ -440,6 +471,14 @@ pub(crate) fn readbacks(
                 }
                 settings.range_control = None;
                 settings.pedal_control = None;
+                settings.profile = settings
+                    .profile
+                    .zip(other.profile)
+                    .filter(|(first, second)| first.slot == second.slot)
+                    .map(|(first, _)| WheelProfile {
+                        connection: None,
+                        ..first
+                    });
                 settings.centering_spring = settings
                     .centering_spring
                     .zip(other.centering_spring)
@@ -652,6 +691,25 @@ impl<'a> BoundWheel<'a> {
         })
     }
 
+    fn profile(&self) -> Option<WheelProfile> {
+        if !self.driver.requires_desktop {
+            return None;
+        }
+        let path = self.observed.path().join(PROFILE_ATTRIBUTE);
+        let reader = attribute(&path, false).ok()?;
+        let slot = decimal(&reader).filter(|slot| *slot <= 5)? as u8;
+        let mode = attribute(&self.observed.path().join("wheel_mode"), false)
+            .ok()
+            .and_then(|file| text_value(&file))?;
+        if mode != if slot == 0 { "desktop" } else { "onboard" } {
+            return None;
+        }
+        Some(WheelProfile {
+            slot,
+            connection: self.writable_connection(&path, &reader),
+        })
+    }
+
     fn read(&self) -> Option<Settings> {
         if !self.current() {
             return None;
@@ -675,6 +733,7 @@ impl<'a> BoundWheel<'a> {
         for kind in TuningKind::ALL {
             tuning.set(kind, self.tuning_control(kind, desktop_allowed));
         }
+        let profile = self.profile();
         self.current().then_some(Settings {
             range_degrees,
             pedal_mode: pedals.map(|(mode, _)| mode),
@@ -682,6 +741,7 @@ impl<'a> BoundWheel<'a> {
             pedal_control: pedals.and_then(|(_, control)| control),
             centering_spring,
             tuning,
+            profile,
         })
     }
 }
@@ -763,6 +823,14 @@ fn apply_with_progress(
             wheel.observed.path().join(PEDAL_ATTRIBUTE)
         }
         Adjustment::CenteringSpring(_) => wheel.observed.path().join(CENTERING_ATTRIBUTE),
+        Adjustment::Profile(change) => {
+            if change.slot > 5 {
+                return Err(Error::Protocol(
+                    "Choose desktop mode or an onboard wheel slot from 1 to 5.".into(),
+                ));
+            }
+            wheel.observed.path().join(PROFILE_ATTRIBUTE)
+        }
         Adjustment::Tuning(change) => {
             let (path, maximum) = wheel
                 .tuning_attribute(change.kind)
@@ -814,6 +882,66 @@ fn apply_with_progress(
     Ok(after)
 }
 
+fn parse_profile_names(text: &str) -> Result<Vec<ProfileName>> {
+    let mut seen = [false; 6];
+    let mut names = Vec::new();
+    for line in text.lines() {
+        let (slot, name) = line
+            .split_once(':')
+            .ok_or_else(|| Error::Protocol("Malformed wheel profile name list".into()))?;
+        let slot = slot
+            .parse::<u8>()
+            .ok()
+            .filter(|slot| (1..=5).contains(slot))
+            .ok_or_else(|| Error::Protocol("Invalid wheel profile slot".into()))?;
+        if std::mem::replace(&mut seen[usize::from(slot)], true) {
+            return Err(Error::Protocol("Duplicate wheel profile slot".into()));
+        }
+        let name = name.trim();
+        if name == "?" {
+            continue;
+        }
+        if name.is_empty() || name.len() > 16 || name.chars().any(char::is_control) {
+            return Err(Error::Protocol("Invalid wheel profile name".into()));
+        }
+        names.push(ProfileName {
+            slot,
+            name: name.into(),
+        });
+    }
+    Ok(names)
+}
+
+fn read_profile_names(
+    sysfs: &Path,
+    device_id: &str,
+    deadline: Instant,
+) -> Result<Vec<ProfileName>> {
+    let (devices, connections) = super::discover_with_connections(sysfs);
+    let device = devices
+        .iter()
+        .find(|device| device.id == device_id)
+        .ok_or_else(stale_wheel)?;
+    let mut candidates = observations(sysfs, device, &connections);
+    let (wheel, settings) = candidates.next().ok_or_else(stale_wheel)?;
+    if candidates.next().is_some() || settings.profile.is_none() || Instant::now() >= deadline {
+        return Err(stale_wheel());
+    }
+    let path = wheel.observed.path().join(PROFILE_NAMES_ATTRIBUTE);
+    let file = attribute(&path, false)?;
+    let connection = wheel.connection(&file).ok_or_else(stale_wheel)?;
+    let mut text = String::new();
+    file.take(513).read_to_string(&mut text)?;
+    if text.len() > 512
+        || wheel.connection(&attribute(&path, false)?) != Some(connection)
+        || !wheel.current()
+        || Instant::now() >= deadline
+    {
+        return Err(stale_wheel());
+    }
+    parse_profile_names(&text)
+}
+
 #[derive(Default)]
 pub(crate) struct AdjustmentWorker(crate::device_operation::Worker);
 
@@ -862,6 +990,16 @@ impl AdjustmentWorker {
             },
         );
         (result, started.load(Ordering::SeqCst))
+    }
+
+    pub fn profile_names(&mut self, sysfs: PathBuf, device_id: String) -> Result<Vec<ProfileName>> {
+        self.0.exchange(
+            "wheel-profile-names",
+            "Wait for the previous wheel operation before reading profile names.",
+            "Wheel profile names are still pending. Refresh when the driver responds.",
+            Duration::from_secs(3),
+            move |deadline| read_profile_names(&sysfs, &device_id, deadline),
+        )
     }
 
     pub fn active(&self) -> bool {
@@ -1064,6 +1202,110 @@ pub(crate) mod tests {
                 .maximum,
             u16::MAX
         );
+    }
+
+    #[test]
+    fn wheel_profile_selection_verifies_mode_and_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path();
+        let native = interface(sysfs, "hidraw1", "1-1", "C276", "logitech-dd");
+        fs::write(
+            native.parent().unwrap().join("product"),
+            "RS50 Base for PlayStation/PC",
+        )
+        .unwrap();
+        fs::write(native.join("wheel_range"), "540\n").unwrap();
+        fs::write(native.join("wheel_mode"), "desktop\n").unwrap();
+        fs::write(native.join("wheel_profile"), "0\n").unwrap();
+        fs::write(native.join("wheel_strength"), "60\n").unwrap();
+        fs::write(
+            native.join("wheel_profile_names"),
+            "1: Road\n2: ?\n3: Race\n4: Rally\n5: Drift\n",
+        )
+        .unwrap();
+        let (devices, settings) = discover(sysfs);
+        let id = &devices[0].id;
+        let profile = settings[id].profile.unwrap();
+        assert_eq!(profile.slot, 0);
+        assert_eq!(
+            read_profile_names(sysfs, id, Instant::now() + Duration::from_secs(2)).unwrap(),
+            vec![
+                ProfileName {
+                    slot: 1,
+                    name: "Road".into()
+                },
+                ProfileName {
+                    slot: 3,
+                    name: "Race".into()
+                },
+                ProfileName {
+                    slot: 4,
+                    name: "Rally".into()
+                },
+                ProfileName {
+                    slot: 5,
+                    name: "Drift".into()
+                },
+            ]
+        );
+        let select = |expected_slot, slot| {
+            Adjustment::Profile(ProfileChange {
+                connection: profile.connection.unwrap(),
+                expected_slot,
+                slot,
+            })
+        };
+        let deadline = || Instant::now() + Duration::from_secs(2);
+        assert!(apply(sysfs, id, select(0, 6), deadline()).is_err());
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_profile")).unwrap(),
+            "0\n"
+        );
+        let after = apply_with_progress(sysfs, id, select(0, 3), deadline(), || {
+            fs::write(native.join("wheel_mode"), "onboard\n").unwrap();
+        })
+        .unwrap();
+        assert_eq!(after.profile.unwrap().slot, 3);
+        assert!(after.profile.unwrap().connection.is_some());
+        assert!(after.range_control.is_none());
+        assert!(after.tuning.force_feedback.unwrap().connection.is_none());
+        let after = apply_with_progress(sysfs, id, select(3, 0), deadline(), || {
+            fs::write(native.join("wheel_mode"), "desktop\n").unwrap();
+        })
+        .unwrap();
+        assert_eq!(after.profile.unwrap().slot, 0);
+        assert!(after.range_control.is_some());
+        // A slot value alone cannot confirm a successful mode change.
+        assert!(apply(sysfs, id, select(0, 2), deadline()).is_err());
+        assert!(discover(sysfs).1[id].profile.is_none());
+        fs::write(native.join("wheel_profile"), "0\n").unwrap();
+        fs::rename(
+            native.join("wheel_profile"),
+            native.join("old_wheel_profile"),
+        )
+        .unwrap();
+        fs::write(native.join("wheel_profile"), "0\n").unwrap();
+        assert!(apply(sysfs, id, select(0, 3), deadline()).is_err());
+        assert_eq!(
+            fs::read_to_string(native.join("wheel_profile")).unwrap(),
+            "0\n"
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_wheel_profile_name_lists() {
+        for text in [
+            "1: A\n1: B\n",
+            "0: A\n",
+            "6: A\n",
+            "1 A\n",
+            "1: \n",
+            "1: Very long profile name\n",
+            "1: A\tB\n",
+        ] {
+            assert!(parse_profile_names(text).is_err(), "accepted {text:?}");
+        }
+        assert!(parse_profile_names("1: ?\n2: ?\n").unwrap().is_empty());
     }
 
     #[test]

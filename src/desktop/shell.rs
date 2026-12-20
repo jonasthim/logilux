@@ -72,6 +72,8 @@ impl App {
             headset_mic: Default::default(),
             headset_mic_gain: None,
             wheel_inputs: Default::default(),
+            wheel_profile_draft: None,
+            wheel_profile_names: Default::default(),
             wheel_range_draft: None,
             wheel_pedal_draft: None,
             wheel_centering_draft: None,

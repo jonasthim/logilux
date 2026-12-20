@@ -1,3 +1,17 @@
+## Select the direct-drive wheel profile
+
+The Device page displays the driver's desktop mode or selected onboard slot,
+reads available slot names through the serialized wheel worker, and supports
+explicit slot selection with connection-bound readback of slot and mode.
+Automatic application-range ownership prevents manual slot changes. Desktop
+range and tuning become read-only in onboard mode; mode changes retire the
+associated edit drafts. Both native backends completed 19 commands with two
+verified slot changes and two name reads per run. Previous tuning and filter
+fixtures also passed, for 196 total commands across six runs. The workspace
+passed 1,195 tests (71 ignored), formatting and Clippy. Physical acceptance
+and onboard name editing remain open.
+[Wheel profile verification](research/2026-12-20-wheel-tuning.md#onboard-profile-selection).
+
 ## Direct-drive force feedback filter
 
 The wheel Device page adds the driver's 1–15 force feedback filter level and

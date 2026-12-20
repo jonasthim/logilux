@@ -730,6 +730,12 @@ impl App {
         if !ready {
             ui.label("Waiting for device inventory…");
         } else if let Some(settings) = self.editor.snapshot.wheels.get(&device.id).copied() {
+            if let Some(profile) = settings.profile {
+                self.wheel_profile_editor(ui, device, profile);
+                ui.separator();
+            } else {
+                self.wheel_profile_draft = None;
+            }
             ui.label(format!("Steering range: {}°", settings.range_degrees));
             if let Some(mode) = settings.pedal_mode {
                 use crate::devices::wheel::PedalMode;
@@ -807,6 +813,102 @@ impl App {
             .id_salt(&device.id)
             .show(ui, |ui| self.wheel_input_panel(ui, device));
         ui.separator();
+    }
+
+    fn wheel_profile_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        profile: crate::devices::wheel::WheelProfile,
+    ) {
+        use crate::devices::wheel::{Adjustment, ProfileChange};
+        let Some(epoch) = self.readings.connection_epoch(&device.id) else {
+            return;
+        };
+        let ready = self.foreground_idle();
+        let read = self.wheel_profile_names.result(&device.id, epoch);
+        let names = read.and_then(|result| result.as_ref().ok());
+        let label = |slot: u8| {
+            if slot == 0 {
+                "Desktop mode".into()
+            } else if let Some(name) =
+                names.and_then(|names| names.iter().find(|name| name.slot == slot))
+            {
+                format!("Onboard slot {slot} · {}", name.name)
+            } else {
+                format!("Onboard slot {slot}")
+            }
+        };
+        ui.label(format!("Wheel profile: {}", label(profile.slot)));
+        let mut submit = None;
+        if let Some(connection) = profile.connection {
+            if self
+                .wheel_profile_draft
+                .as_ref()
+                .is_none_or(|(id, change)| {
+                    id != &device.id
+                        || change.connection != connection
+                        || change.expected_slot != profile.slot
+                })
+            {
+                self.wheel_profile_draft = Some((
+                    device.id.clone(),
+                    ProfileChange {
+                        connection,
+                        expected_slot: profile.slot,
+                        slot: profile.slot,
+                    },
+                ));
+            }
+            let (_, change) = self
+                .wheel_profile_draft
+                .as_mut()
+                .expect("profile draft was populated");
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(ready, |ui| {
+                    egui::ComboBox::from_id_salt(("wheel-profile", &device.id))
+                        .selected_text(label(change.slot))
+                        .show_ui(ui, |ui| {
+                            for slot in 0..=5 {
+                                ui.selectable_value(&mut change.slot, slot, label(slot));
+                            }
+                        });
+                });
+                if ui
+                    .add_enabled(
+                        ready && change.slot != profile.slot,
+                        egui::Button::new("Apply wheel profile"),
+                    )
+                    .clicked()
+                {
+                    submit = Some(*change);
+                }
+            });
+        } else {
+            self.wheel_profile_draft = None;
+            ui.label(
+                RichText::new("Read-only wheel profile access.")
+                    .small()
+                    .color(MUTED),
+            );
+        }
+        if let Some(Err(issue)) = read {
+            ui.colored_label(CAUTION, issue);
+        }
+        let refresh = ui
+            .add_enabled(ready, egui::Button::new("Refresh profile names"))
+            .clicked();
+        if let Some(change) = submit {
+            self.send(Request::AdjustWheel {
+                device_id: device.id.clone(),
+                change: Adjustment::Profile(change),
+            });
+        } else if ready && (read.is_none() || refresh) {
+            self.send(Request::WheelProfileNames {
+                device_id: device.id.clone(),
+                connection_epoch: epoch,
+            });
+        }
     }
 
     fn wheel_centering_editor(
