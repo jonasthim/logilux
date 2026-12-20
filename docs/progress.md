@@ -1,3 +1,24 @@
+## Preserve the microphone EQ history during live edits
+
+Two independent standalone native measurements produced matching 192-call
+receipts for mono and stereo. A no-op edit was byte-identical throughout.
+The Rust EQ reconstructs its transposed filter state from the previous input
+and output samples using the new coefficients. The offline Rust LADSPA replay
+reduced the first 256 frames’ RMS error against the native live edit to
+approximately 5–13% of the reset error for gain-only and combined frequency,
+gain and Q changes. Compatible edits keep the other cleanup stages and
+resampler state, including combined EQ and attenuation changes.
+
+The full workspace passed 1,263 tests (73 ignored), formatting and strict
+Clippy. Regular-input service recordings at 44.1 kHz mono and 48 kHz stereo
+showed the saved EQ changes without a silent interval across the update.
+Five further private sessions verified live receipt controls, the native
+helper without graph reactivation on PipeWire 1.6.2 and 1.6.12, and late
+policy loading. All successful sessions preserved the original source and
+system defaults with zero hardware devices. The policy advertises microphone
+version 3. Physical speech and complete live-parameter equivalence remain open.
+[Live microphone EQ evidence](research/2026-12-20-live-voice-eq.md).
+
 ## Preserve the live microphone noise-reduction history
 
 Two independent guarded native runs produced matching 3,584-call receipts.

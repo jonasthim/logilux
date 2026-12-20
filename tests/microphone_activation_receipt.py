@@ -148,6 +148,14 @@ def measure(recording, effect, carrier):
     raise AssertionError((effect, carrier, levels))
 
 
+def measure_eq_gain(recording, baseline, carrier):
+    for _ in range(5):
+        levels = measure(recording, 'robot', carrier)
+        if all(1.40 < levels[hz] / baseline[hz] < 1.75 for hz in ('305.00', '445.00')):
+            return levels
+    raise AssertionError(('EQ boost did not reach recorder', baseline, levels))
+
+
 def enumerated(node, kind):
     reply = command('pw-cli', 'enum-params', str(node), kind)
     observed = {control for control in controls if f'"{instance}:{control}"' in reply}
@@ -190,6 +198,11 @@ def verify_helper_lease(helper):
                     noise_spec = copy.deepcopy(updated)
                     noise = noise_spec['config']['blue_voice']['noise_reduction']
                     noise.update(enabled=True, max_attenuation=-10.)
+                    eq = noise_spec['config']['blue_voice']['multi_band_eq']
+                    eq['enabled'] = True
+                    eq['low_band_filter'].update(frequency=300., gain=0., q=1.)
+                    eq['mid_band_filter']['gain'] = 0.
+                    eq['high_band_filter']['gain'] = 0.
                     assert command(helper, 'set-mic', json.dumps(noise_spec)) == 'Verified'
                     noise_generation, active, payload = probe.read()
                     assert active and noise_generation > revised
@@ -202,7 +215,16 @@ def verify_helper_lease(helper):
                     revised = probe.verify(expected, noise_generation)
                     assert revised == noise_generation + 2
                     assert probe.connections == connections + 1, 'The edit activated another processor'
-                    measure(recording, 'robot', base['375.00'])
+                    flat = measure(recording, 'robot', base['375.00'])
+                    noise_revised = revised
+                    connections = probe.connections
+                    eq['low_band_filter'].update(frequency=375., gain=4., q=2.)
+                    assert command(helper, 'set-mic', json.dumps(noise_spec)) == 'Verified'
+                    expected.update(bv_eq_low_hz=375., bv_eq_low_db=4., bv_eq_low_q=2.)
+                    revised = probe.verify(expected, noise_revised)
+                    assert revised == noise_revised + 2
+                    assert probe.connections == connections + 1, 'The EQ edit activated another processor'
+                    eq_boosted = measure_eq_gain(recording, flat, base['375.00'])
                     lease_cookie = lease.server_cookie
                 probe.verify_removed(revised)
                 assert command(helper, 'verify-mic-detached',
@@ -213,7 +235,9 @@ def verify_helper_lease(helper):
             assert node_record(source)['info']['props']['object.serial'] == selected
             assert endpoints() == original_endpoints and defaults() == original_defaults
             print(json.dumps(dict(dry=base, robot=robot, boosted=boosted, restored=restored,
-                                  live_noise_generation=revised, live_noise_mapping_connections=1,
+                                  live_noise_generation=noise_revised, live_noise_mapping_connections=1,
+                                  live_eq_generation=revised, live_eq_mapping_connections=1,
+                                  flat=flat, eq_boosted=eq_boosted,
                                   same_recorder=True, same_source=True,
                                   endpoints_and_defaults_unchanged=True)), flush=True)
 
@@ -254,11 +278,14 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                 assert enumerated(target, 'PropInfo') == controls
                 assert enumerated(target, 'Props') == props
                 live_noise_activation = None
+                live_eq_activation = None
                 if probe:
                     assert dsp_is_active()
                     noise_graph = copy.deepcopy(boosted_graph)
                     noise_controls = noise_graph['nodes'][0]['control']
-                    noise_controls.update(blue_voice=1, bv_noise_reduction=1, bv_noise_attenuation=-10.)
+                    noise_controls.update(blue_voice=1, bv_noise_reduction=1, bv_noise_attenuation=-10.,
+                                          bv_eq=1, bv_eq_low_hz=300., bv_eq_low_db=0., bv_eq_low_q=1.,
+                                          bv_eq_mid_db=0., bv_eq_high_db=0.)
                     set_graph(target, json.dumps(noise_graph, separators=(',', ':')))
                     noise_activation = probe.verify(noise_controls, updated_activation)
                     probe.close_server()
@@ -269,7 +296,15 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                     live_noise_activation = probe.verify(noise_controls, noise_activation)
                     assert live_noise_activation == noise_activation + 2, 'The edit replaced its DSP instance'
                     assert dsp_is_active(), 'Live attenuation lost its existing graph'
-                    measure(recording, 'robot', base['375.00'])
+                    flat = measure(recording, 'robot', base['375.00'])
+                    eq_edit = dict(bv_eq_low_hz=375., bv_eq_low_db=4., bv_eq_low_q=2.)
+                    command('pw-cli', 'set-param', str(target), 'Props', json.dumps({
+                        'params': [item for name, value in eq_edit.items() for item in (f'{instance}:{name}', value)]}))
+                    noise_controls.update(eq_edit)
+                    live_eq_activation = probe.verify(noise_controls, live_noise_activation)
+                    assert live_eq_activation == live_noise_activation + 2, 'The EQ edit replaced its DSP instance'
+                    assert dsp_is_active(), 'Live EQ lost its existing graph'
+                    eq_boosted = measure_eq_gain(recording, flat, base['375.00'])
                     orphaned = copy.deepcopy(boosted_graph)
                     orphaned['nodes'][0]['control']['bv_limiter_boost'] = 3
                     set_graph(target, json.dumps(orphaned, separators=(',', ':')))
@@ -292,6 +327,8 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                                 activations=[initial_activation, updated_activation, cleared_activation],
                                 visible_without_meter_server=probe is not None,
                                 live_noise_activation=live_noise_activation,
+                                live_eq_activation=live_eq_activation,
+                                eq_boosted=eq_boosted if probe else None,
                                 reactivation_without_owner_is_dry=probe is not None,
                                 same_recorder=True, same_source=True, endpoints_and_defaults_unchanged=True)),
                   flush=True)

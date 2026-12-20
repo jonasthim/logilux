@@ -215,9 +215,13 @@ development implementation updates the enabled noise reduction’s attenuation
 in the live mono and stereo LADSPA processors, retaining the estimator and
 resampler state, with verified graph replacement available if a control
 update cannot be confirmed. Compatible linked profile switches retain the
-existing processor. EQ and other changed cleanup-stage parameters still
-follow the graph-replacement path.
-[Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md).
+existing processor. The enabled three-band EQ also retains input/output
+history across frequency, gain and Q edits. The measured first 256 frames
+have smaller errors against the native update than a processor reset.
+Other changed cleanup-stage parameters still follow the graph-replacement
+path.
+[Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md) ·
+[Live EQ evidence](research/2026-12-20-live-voice-eq.md).
 
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without

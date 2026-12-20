@@ -39,6 +39,31 @@ pub struct MultiBandEqSettings {
     pub mid_band_filter: EqBand,
     pub high_band_filter: EqBand,
 }
+const EQ_FREQUENCY_RANGES: [(f32, f32); 3] = [(5., 500.), (400., 5000.), (1000., 12000.)];
+const EQ_GAIN_RANGE: (f32, f32) = (-12., 12.);
+const EQ_Q_RANGE: (f32, f32) = (0.5, 10.);
+
+impl MultiBandEqSettings {
+    fn bands(&self) -> [&EqBand; 3] {
+        [
+            &self.low_band_filter,
+            &self.mid_band_filter,
+            &self.high_band_filter,
+        ]
+    }
+
+    pub(super) fn valid_live_ranges(&self) -> bool {
+        self.bands()
+            .into_iter()
+            .zip(EQ_FREQUENCY_RANGES)
+            .all(|(band, (low, high))| {
+                (low..=high).contains(&band.frequency)
+                    && (EQ_GAIN_RANGE.0..=EQ_GAIN_RANGE.1).contains(&band.gain)
+                    && (EQ_Q_RANGE.0..=EQ_Q_RANGE.1).contains(&band.q)
+            })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct NoiseReductionSettings {
@@ -176,14 +201,20 @@ impl BlueVoiceSettings {
             400.,
         )?;
         let eq = &self.multi_band_eq;
-        for (name, band, low, high) in [
-            ("low_band_filter", &eq.low_band_filter, 5., 500.),
-            ("mid_band_filter", &eq.mid_band_filter, 400., 5000.),
-            ("high_band_filter", &eq.high_band_filter, 1000., 12000.),
-        ] {
+        for ((name, band), (low, high)) in
+            ["low_band_filter", "mid_band_filter", "high_band_filter"]
+                .into_iter()
+                .zip(eq.bands())
+                .zip(EQ_FREQUENCY_RANGES)
+        {
             range(&format!("{name}.frequency"), band.frequency, low, high)?;
-            range(&format!("{name}.gain"), band.gain, -12., 12.)?;
-            range(&format!("{name}.q"), band.q, 0.5, 10.)?;
+            range(
+                &format!("{name}.gain"),
+                band.gain,
+                EQ_GAIN_RANGE.0,
+                EQ_GAIN_RANGE.1,
+            )?;
+            range(&format!("{name}.q"), band.q, EQ_Q_RANGE.0, EQ_Q_RANGE.1)?;
         }
         let nr = &self.noise_reduction;
         range("noise_reduction.sensitivity", nr.sensitivity, 0., 40.)?;
@@ -237,12 +268,25 @@ pub struct BlueVoiceStream {
 impl BlueVoiceStream {
     pub const MAX_LATENCY_MS: usize =
         (noise::BUFFERED_LATENCY + 288 + multiband::BUFFERED_LATENCY + 160).div_ceil(48);
-    pub(super) fn set_noise_attenuation(&mut self, maximum_db: f32) -> bool {
-        if !(-60. ..=0.).contains(&maximum_db) || self.noise.iter().any(Option::is_none) {
+    pub(super) fn update_live(
+        &mut self,
+        current: &BlueVoiceSettings,
+        next: &BlueVoiceSettings,
+    ) -> bool {
+        let depth_changed =
+            current.noise_reduction.max_attenuation != next.noise_reduction.max_attenuation;
+        if depth_changed && self.noise.iter().any(Option::is_none) {
             return false;
         }
-        for reducer in self.noise.iter_mut().flatten() {
-            reducer.set_attenuation(maximum_db);
+        if depth_changed {
+            for reducer in self.noise.iter_mut().flatten() {
+                reducer.set_attenuation(next.noise_reduction.max_attenuation);
+            }
+        }
+        if current.multi_band_eq != next.multi_band_eq {
+            for equalizer in &mut self.equalizers {
+                equalizer.retune(&current.multi_band_eq, &next.multi_band_eq);
+            }
         }
         true
     }

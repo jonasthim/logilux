@@ -7,7 +7,7 @@ use logilux::{
         Equalizer, SmoothEqualizer, VoiceStream, direct_meter,
         pipewire::{
             EQ_C_NAMES, RECEIPT_CONTROL_VERSION, VOICE_CONTROL_C_NAMES, VOICE_CONTROL_COUNT,
-            noise_attenuation_edit, supports_direct_microphone_rate, voice_config,
+            live_voice_edit, supports_direct_microphone_rate, voice_config,
         },
     },
     model::{PlaybackLayout, StereoPresentation, SurroundLevels, SurroundRoom},
@@ -447,15 +447,16 @@ fn update_voice_controls(instance: &mut Instance) {
     }) else {
         return;
     };
-    let Some(depth) = noise_attenuation_edit(&previous, &values) else {
+    let Some(config) = live_voice_edit(&previous, &values) else {
         return;
     };
-    let apply = |processor: &mut Option<Processor>, depth| match processor {
-        Some(Processor::Voice(voice)) => voice.set_noise_attenuation(depth),
-        Some(Processor::ResampledVoice(voice)) => voice.set_noise_attenuation(depth),
-        _ => false,
-    };
-    if !apply(&mut instance.processor, depth) {
+    let apply =
+        |processor: &mut Option<Processor>, config: &logilux::dsp::VoiceConfig| match processor {
+            Some(Processor::Voice(voice)) => voice.update_live(config),
+            Some(Processor::ResampledVoice(voice)) => voice.update_live(config),
+            _ => false,
+        };
+    if !apply(&mut instance.processor, &config) {
         return;
     }
     let confirmed = instance
@@ -464,8 +465,8 @@ fn update_voice_controls(instance: &mut Instance) {
         .is_some_and(|meter| meter.record_live_controls(&values));
     if values[0] == RECEIPT_CONTROL_VERSION && !confirmed {
         // A superseded or unconfirmed graph must not acknowledge a change.
-        if let Some(old_depth) = noise_attenuation_edit(&values, &previous) {
-            apply(&mut instance.processor, old_depth);
+        if let Some(old_config) = voice_config(&previous) {
+            apply(&mut instance.processor, &old_config);
         }
         return;
     }
@@ -720,9 +721,10 @@ mod tests {
     }
 
     #[test]
-    fn live_noise_depth_preserves_mono_stereo_and_resampler_state() {
+    fn live_cleanup_edits_preserve_mono_stereo_and_resampler_state() {
         let mut settings = bluevoice::presets()[0].settings.clone();
         settings.noise_reduction.enabled = true;
+        settings.multi_band_eq.enabled = true;
         settings.noise_reduction.max_attenuation = -10.;
         let config = VoiceConfig {
             blue_voice: Some(settings),
@@ -734,6 +736,7 @@ mod tests {
             .unwrap();
         for (descriptor, channels) in [(&VOICE, 1), (&STEREO_VOICE, 2)] {
             for rate in [44100, 48000] {
+                let mut edited = config.clone();
                 let mut controls = voice_controls(&config);
                 let mut reference = voice_rate::ResampledVoice::new(
                     VoiceStream::for_channels(&config, channels).unwrap(),
@@ -752,10 +755,18 @@ mod tests {
                     }
                     descriptor.activate.unwrap()(handle);
                     for block in 0..128 {
-                        if block == 64 {
-                            controls[depth] = -20.;
-                            assert!(reference.set_noise_attenuation(-20.));
-                            assert!(native_reference.set_noise_attenuation(-20.));
+                        if block == 32 || block == 64 {
+                            let settings = edited.blue_voice.as_mut().unwrap();
+                            settings.noise_reduction.max_attenuation =
+                                if block == 32 { -20. } else { -15. };
+                            if block == 64 {
+                                settings.multi_band_eq.low_band_filter.gain = -6.;
+                                settings.multi_band_eq.mid_band_filter.frequency = 1250.;
+                                settings.multi_band_eq.high_band_filter.q = 4.;
+                            }
+                            controls.copy_from_slice(&voice_controls(&edited));
+                            assert!(reference.update_live(&edited));
+                            assert!(native_reference.update_live(&edited));
                         }
                         if block == 96 {
                             controls[depth] = -30.;
