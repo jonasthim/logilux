@@ -1,3 +1,17 @@
+## Rename direct-drive onboard wheel slots
+
+The direct-drive Device page can rename any onboard slot with a known driver
+name and observed write access. Name writes target the explicit slot and keep
+the operating mode independent. The guarded worker confirms the resulting
+name, refuses stale baselines and replaced attributes, and honors the request
+deadline. The RS50 path uses the documented uppercase nine-character format.
+The profile selector also preserves its other drafts on a definite rejection.
+The workspace passed 1,213 Rust tests (71 ignored), formatting and Clippy.
+Six native X11 and Wayland flows completed 122 commands and 110 requests
+without errors, physical writes or retained fixture state. Physical acceptance
+and onboard tuning values remain open.
+[Wheel name verification](research/2026-12-20-wheel-tuning.md#onboard-slot-naming).
+
 ## Select the direct-drive wheel profile
 
 The Device page displays the driver's desktop mode or selected onboard slot,

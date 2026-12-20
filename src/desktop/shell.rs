@@ -74,6 +74,7 @@ impl App {
             wheel_inputs: Default::default(),
             wheel_profile_draft: None,
             wheel_profile_names: Default::default(),
+            wheel_profile_name_draft: None,
             wheel_range_draft: None,
             wheel_pedal_draft: None,
             wheel_centering_draft: None,

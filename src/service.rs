@@ -2993,10 +2993,15 @@ impl Service {
                         .read(&self.sysfs, &devices, &connections, &device_id)?;
                 return Ok(Response::WheelAxes { device_id, sample });
             }
-            Request::WheelProfileNames { device_id, .. } => {
-                let names = self
-                    .wheel_adjustment
-                    .profile_names(self.sysfs.clone(), device_id.clone())?;
+            Request::WheelProfileNames {
+                device_id, change, ..
+            } => {
+                let names = self.wheel_adjustment.profile_names(
+                    self.sysfs.clone(),
+                    device_id.clone(),
+                    change,
+                    client_deadline,
+                )?;
                 return Ok(Response::WheelProfileNames { device_id, names });
             }
             Request::AdjustWheel { device_id, change } => {
