@@ -334,6 +334,8 @@ mod tests {
         settings.hard_limiter.enabled = true;
         settings.gating_compressor.noise_gate_enabled = true;
         settings.gating_compressor.compressor_enabled = true;
+        settings.de_popper.enabled = true;
+        settings.de_esser.enabled = true;
         let base = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -365,6 +367,17 @@ mod tests {
         dynamics.compressor_post_gain = 6.;
         dynamics.compressor_attack = 1.;
         dynamics.compressor_release = 60.;
+        for (band, frequency) in [
+            (&mut settings.de_popper, 500.),
+            (&mut settings.de_esser, 6000.),
+        ] {
+            band.frequency = frequency;
+            band.width = 4.;
+            band.max_attenuation = -3.;
+            band.attack = 40.;
+            band.release = 250.;
+            band.threshold = -30.;
+        }
         let controls = voice_controls(&next);
         assert_eq!(live_voice_edit(&previous, &controls, false), Some(next));
         assert!(live_voice_edit(&previous, &previous, false).is_none());
@@ -398,6 +411,20 @@ mod tests {
             ("bv_compressor_attack", 201.),
             ("bv_compressor_release", 49.),
             ("bv_compressor", 0.),
+            ("bv_de_popper", 0.),
+            ("bv_de_popper_hz", 59.),
+            ("bv_de_popper_width", 0.1),
+            ("bv_de_popper_attenuation", -61.),
+            ("bv_de_popper_attack", 201.),
+            ("bv_de_popper_release", 19.),
+            ("bv_de_popper_threshold", -51.),
+            ("bv_de_esser", 0.),
+            ("bv_de_esser_hz", 10001.),
+            ("bv_de_esser_width", 21.),
+            ("bv_de_esser_attenuation", 1.),
+            ("bv_de_esser_attack", -1.),
+            ("bv_de_esser_release", 1001.),
+            ("bv_de_esser_threshold", 1.),
             ("control_version", RECEIPT_CONTROL_VERSION),
         ] {
             let index = VOICE_CONTROL_NAMES
@@ -463,6 +490,35 @@ mod tests {
             } else {
                 dynamics.noise_gate_hold_time = 41.;
             }
+            assert!(
+                live_voice_edit(&voice_controls(&isolated), &voice_controls(&changed), false)
+                    .is_none()
+            );
+        }
+        for low_enabled in [true, false] {
+            let mut isolated = base.clone();
+            let settings = isolated.blue_voice.as_mut().unwrap();
+            settings.de_popper.enabled = low_enabled;
+            settings.de_esser.enabled = !low_enabled;
+            let mut changed = isolated.clone();
+            let settings = changed.blue_voice.as_mut().unwrap();
+            let active_band = if low_enabled {
+                &mut settings.de_popper
+            } else {
+                &mut settings.de_esser
+            };
+            active_band.frequency = if low_enabled { 600. } else { 7000. };
+            assert_eq!(
+                live_voice_edit(&voice_controls(&isolated), &voice_controls(&changed), false),
+                Some(changed.clone())
+            );
+            let settings = changed.blue_voice.as_mut().unwrap();
+            let inactive_band = if low_enabled {
+                &mut settings.de_esser
+            } else {
+                &mut settings.de_popper
+            };
+            inactive_band.width = 4.;
             assert!(
                 live_voice_edit(&voice_controls(&isolated), &voice_controls(&changed), false)
                     .is_none()

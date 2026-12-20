@@ -232,15 +232,20 @@ LADSPA replay closely matches the measured native updates for all three
 controls and their combined edit. Enabled gate and compressor scalar edits
 retain the shared level history, held gate gain and counter, envelope values
 and delay buffers. The isolated aligned Rust replay closely matches each
-measured scalar and combined update. Enabling or disabling any of these
-stages changes signal latency and follows the verified graph-replacement
-path, as do other incompatible cleanup-stage edits.
+measured scalar and combined update. Enabled de-popper and de-esser edits
+retain the filter and gain histories and delayed PCM. Their center frequency
+and width follow the measured 50 ms parameter transition at a fixed internal
+256-frame cadence. The aligned Rust LADSPA replay measured close agreement
+for the isolated and combined scalar edits. Changes to stage enable flags
+continue to use verified graph replacement, as do other incompatible
+cleanup-stage edits.
 [Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md) ·
 [Live noise controls evidence](research/2026-12-20-live-noise-controls.md) ·
 [Live EQ evidence](research/2026-12-20-live-voice-eq.md) ·
 [Live high-pass evidence](research/2026-12-20-live-highpass.md) ·
 [Live limiter evidence](research/2026-12-20-live-limiter.md) ·
-[Live gate and compressor evidence](research/2026-12-20-live-gating.md).
+[Live gate and compressor evidence](research/2026-12-20-live-gating.md) ·
+[Live band cleanup evidence](research/2026-12-20-live-band-cleanup.md).
 
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without

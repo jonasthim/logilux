@@ -69,6 +69,22 @@ impl VoiceConfig {
                 {
                     previous.gating_compressor = desired.gating_compressor.clone();
                 }
+                if previous.de_popper.enabled
+                    && desired.de_popper.enabled
+                    && desired
+                        .de_popper
+                        .valid_live_ranges(bluevoice::DE_POPPER_FREQUENCY_RANGE)
+                {
+                    previous.de_popper = desired.de_popper.clone();
+                }
+                if previous.de_esser.enabled
+                    && desired.de_esser.enabled
+                    && desired
+                        .de_esser
+                        .valid_live_ranges(bluevoice::DE_ESSER_FREQUENCY_RANGE)
+                {
+                    previous.de_esser = desired.de_esser.clone();
+                }
                 if previous.hard_limiter.enabled
                     && desired.hard_limiter.enabled
                     && desired.hard_limiter.valid_live_ranges()

@@ -1389,6 +1389,126 @@ fn limiter_nondefault_controls_map_exactly_to_the_source_based_adapter() {
 }
 
 #[test]
+fn live_band_cleanup_controls_preserve_delayed_pcm() {
+    type Edit = (&'static str, fn(&mut BandCompressorSettings));
+    let edits: [Edit; 5] = [
+        ("threshold", |band| band.threshold = -30.),
+        ("width", |band| band.width = 4.),
+        ("attenuation", |band| band.max_attenuation = -3.),
+        ("attack", |band| band.attack = 40.),
+        ("release", |band| band.release = 250.),
+    ];
+    let update_frame = 24_577;
+    for low_enabled in [true, false] {
+        let mut settings = disabled();
+        let (initial, changed) = if low_enabled {
+            (120., 500.)
+        } else {
+            (4500., 6000.)
+        };
+        let band = if low_enabled {
+            &mut settings.de_popper
+        } else {
+            &mut settings.de_esser
+        };
+        *band = BandCompressorSettings {
+            enabled: true,
+            frequency: initial,
+            width: 1.,
+            max_attenuation: -20.,
+            attack: 1.,
+            release: 80.,
+            threshold: -20.,
+        };
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        for channels in [1, 2] {
+            let input = (0..49_152)
+                .flat_map(|frame| {
+                    let (low, high) = match frame % 12_000 {
+                        0..2000 => (0.015, 0.015),
+                        2000..5000 => (0.35, 0.03),
+                        5000..7000 => (0.015, 0.35),
+                        7000..10000 => (0.2, 0.2),
+                        _ => (0.03, 0.015),
+                    };
+                    let phase = std::f32::consts::TAU * frame as f32 / 48000.;
+                    let signal = low * ((phase * 120.).sin() + 0.4 * (phase * 500.).sin())
+                        + high * ((phase * 4500.).sin() + 0.4 * (phase * 6000.).sin())
+                        + 0.03 * (phase * 1000.).sin();
+                    [signal, signal * 0.45].into_iter().take(channels)
+                })
+                .collect::<Vec<_>>();
+            let mut baseline = input.clone();
+            VoiceStream::for_channels(&config, channels)
+                .unwrap()
+                .process_samples(&mut baseline)
+                .unwrap();
+            let mut cases = Vec::new();
+            for (field, edit) in edits {
+                let mut next = config.clone();
+                let settings = next.blue_voice.as_mut().unwrap();
+                edit(if low_enabled {
+                    &mut settings.de_popper
+                } else {
+                    &mut settings.de_esser
+                });
+                cases.push((field, next));
+            }
+            let mut next = config.clone();
+            let settings = next.blue_voice.as_mut().unwrap();
+            let band = if low_enabled {
+                &mut settings.de_popper
+            } else {
+                &mut settings.de_esser
+            };
+            band.frequency = changed;
+            cases.push(("frequency", next));
+            for (field, next) in cases {
+                let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+                let mut actual = input.clone();
+                let offset = update_frame * channels;
+                stream.process_samples(&mut actual[..offset]).unwrap();
+                assert!(stream.update_live(&next));
+                stream.process_samples(&mut actual[offset..]).unwrap();
+                let buffered = offset + 31 * channels;
+                assert_eq!(actual[..buffered], baseline[..buffered]);
+                assert!(rms(&actual[offset..offset + 128 * channels]) > 0.005);
+                let difference = actual[offset..]
+                    .iter()
+                    .zip(&baseline[offset..])
+                    .map(|(a, b)| a - b)
+                    .collect::<Vec<_>>();
+                assert!(
+                    rms(&difference) > 0.0001,
+                    "low={low_enabled}, {field}, {channels} channels"
+                );
+                assert!(
+                    actual
+                        .iter()
+                        .all(|sample| sample.is_finite() && sample.abs() <= 1.)
+                );
+                let mut chunked = input.clone();
+                let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+                for chunk in chunked[..offset].chunks_mut(157 * channels) {
+                    stream.process_samples(chunk).unwrap();
+                }
+                assert!(stream.update_live(&next));
+                for chunk in chunked[offset..].chunks_mut(157 * channels) {
+                    stream.process_samples(chunk).unwrap();
+                }
+                assert!(
+                    chunked == actual,
+                    "read-size-dependent band transition: {field}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn live_gate_and_compressor_controls_preserve_delayed_pcm() {
     use logilux::dsp::bluevoice::GatingCompressorSettings;
     type Edit = (&'static str, fn(&mut GatingCompressorSettings));

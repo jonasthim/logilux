@@ -887,62 +887,64 @@ fn verify_cleanup_live_edits(
 
     // Measure a gain-changing saved edit with the current source, recorder,
     // and lease left active. The gain stages retain their own buffered PCM.
-    let verify_gain_edit = |profile: &mut Profile,
-                            revision: u64,
-                            edit: fn(&mut logilux::dsp::bluevoice::BlueVoiceSettings),
-                            label: &str| {
-        profile.revision = revision;
-        save(profile, revision);
-        restart(revision + 1);
-        let recording = tempfile::NamedTempFile::new().unwrap();
-        let mut recorder = Resources {
-            module: None,
-            children: vec![
-                raw_recorder(source)
-                    .stdout(recording.reopen().unwrap())
-                    .spawn()
+    let verify_gain_edit =
+        |profile: &mut Profile,
+         revision: u64,
+         edit: fn(&mut logilux::dsp::bluevoice::BlueVoiceSettings),
+         label: &str,
+         expected_gain: std::ops::RangeInclusive<f32>| {
+            profile.revision = revision;
+            save(profile, revision);
+            restart(revision + 1);
+            let recording = tempfile::NamedTempFile::new().unwrap();
+            let mut recorder = Resources {
+                module: None,
+                children: vec![
+                    raw_recorder(source)
+                        .stdout(recording.reopen().unwrap())
+                        .spawn()
+                        .unwrap(),
+                ],
+            };
+            std::thread::sleep(Duration::from_secs(2));
+            let before = recording.as_file().metadata().unwrap().len() as usize / 4;
+            profile.revision = revision + 1;
+            edit(
+                profile
+                    .devices
+                    .get_mut(device_id)
+                    .unwrap()
+                    .voice
+                    .blue_voice
+                    .as_mut()
                     .unwrap(),
-            ],
+            );
+            save(profile, revision + 1);
+            restart(revision + 2);
+            let after = recording.as_file().metadata().unwrap().len() as usize / 4;
+            std::thread::sleep(Duration::from_secs(1));
+            recorder.children[0].kill().unwrap();
+            recorder.children[0].wait().unwrap();
+            let bytes = std::fs::read(recording.path()).unwrap();
+            let pcm = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|sample| f32::from_le_bytes(*sample))
+                .collect::<Vec<_>>();
+            assert!(before > 24000 && pcm.len() > after + 24000);
+            let baseline = rms(&pcm[before - 24000..before - 4800]);
+            let updated = rms(&pcm[after + 4800..after + 24000]);
+            let continuous = pcm[before - 4800..after + 4800]
+                .windows(720)
+                .all(|window| rms(window) > 0.0001);
+            eprintln!(
+                "live {label} PCM: before={baseline}, after={updated}, update_frames={}, continuous={continuous}",
+                after - before
+            );
+            assert!(expected_gain.contains(&(updated / baseline)), "{label}");
+            assert!(continuous, "live {label} discarded buffered audio");
         };
-        std::thread::sleep(Duration::from_secs(2));
-        let before = recording.as_file().metadata().unwrap().len() as usize / 4;
-        profile.revision = revision + 1;
-        edit(
-            profile
-                .devices
-                .get_mut(device_id)
-                .unwrap()
-                .voice
-                .blue_voice
-                .as_mut()
-                .unwrap(),
-        );
-        save(profile, revision + 1);
-        restart(revision + 2);
-        let after = recording.as_file().metadata().unwrap().len() as usize / 4;
-        std::thread::sleep(Duration::from_secs(1));
-        recorder.children[0].kill().unwrap();
-        recorder.children[0].wait().unwrap();
-        let bytes = std::fs::read(recording.path()).unwrap();
-        let pcm = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|sample| f32::from_le_bytes(*sample))
-            .collect::<Vec<_>>();
-        assert!(before > 24000 && pcm.len() > after + 24000);
-        let baseline = rms(&pcm[before - 24000..before - 4800]);
-        let updated = rms(&pcm[after + 4800..after + 24000]);
-        let continuous = pcm[before - 4800..after + 4800]
-            .windows(720)
-            .all(|window| rms(window) > 0.0001);
-        eprintln!(
-            "live {label} PCM: before={baseline}, after={updated}, update_frames={}, continuous={continuous}",
-            after - before
-        );
-        assert!((1.8..=2.2).contains(&(updated / baseline)), "{label}");
-        assert!(continuous, "live {label} discarded buffered audio");
-    };
 
     let limiter = &mut profile
         .devices
@@ -966,6 +968,7 @@ fn verify_cleanup_live_edits(
             cleanup.hard_limiter.boost = 6.;
         },
         "limiter",
+        1.8..=2.2,
     );
 
     let cleanup = profile
@@ -1009,6 +1012,49 @@ fn verify_cleanup_live_edits(
             dynamics.compressor_release = 60.;
         },
         "gate and compressor",
+        1.8..=2.2,
+    );
+
+    let cleanup = profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap();
+    cleanup.gating_compressor.noise_gate_enabled = false;
+    cleanup.gating_compressor.compressor_enabled = false;
+    for (band, frequency) in [
+        (&mut cleanup.de_popper, 120.),
+        (&mut cleanup.de_esser, 4500.),
+    ] {
+        band.enabled = true;
+        band.frequency = frequency;
+        band.width = 1.;
+        band.max_attenuation = 0.;
+        band.attack = 5.;
+        band.release = 80.;
+        band.threshold = 0.;
+    }
+    verify_gain_edit(
+        &mut profile,
+        11,
+        |cleanup| {
+            for (band, frequency) in [
+                (&mut cleanup.de_popper, 500.),
+                (&mut cleanup.de_esser, 8000.),
+            ] {
+                band.frequency = frequency;
+                band.width = 0.25;
+                band.max_attenuation = -30.;
+                band.attack = 1.;
+                band.release = 250.;
+                band.threshold = -50.;
+            }
+        },
+        "band cleanup",
+        0.30..=0.75,
     );
 }
 

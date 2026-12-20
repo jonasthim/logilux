@@ -1,3 +1,23 @@
+## Preserve the live de-popper and de-esser history
+
+Repeated guarded mono and stereo reference runs verified all twelve scalar
+controls individually and both bands together. The measured 50 ms center and
+width transition updates the Rust filters on a fixed internal 256-frame
+cadence, retaining their channel histories, shared gain and delayed PCM.
+The aligned Rust LADSPA replay measured initial 128-frame RMS errors below
+2.40e-7 for the low band, 1.88e-9 for the high band and 1.18e-7 for the combined
+edit. The largest low-band error over six later intervals was 6.71e-5.
+Changes to the enabled bands continue to use verified graph replacement.
+The workspace passed 1,276 tests (73 ignored), formatting and strict Clippy.
+Private native helper and explicit graph receipt tests passed on PipeWire
+1.6.12 and 1.6.2. Each scalar change advanced the active receipt on the same
+input and recorder. The full regular-input service fixture measured
+37% and 50% of the previous broadband RMS with continuous PCM at 44.1 kHz
+mono and 48 kHz stereo, respectively. The version 8 policy passed late loading and the 0.68.0 service
+replacement. Seven private sessions retained defaults and disabled hardware
+monitors.
+[Live band cleanup evidence](research/2026-12-20-live-band-cleanup.md).
+
 ## Preserve the live microphone gate and compressor history
 
 Repeated guarded mono and stereo reference runs verified all eleven scalar

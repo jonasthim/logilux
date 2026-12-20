@@ -56,6 +56,19 @@ DYNAMICS_EDITS = [
     ('compressor_release', 'bv_compressor_release', 130., 60.),
 ]
 
+BAND_EDITS = [
+    (stage, field, f'bv_{stage}_{control}', initial, updated)
+    for stage, center, next_center in [('de_popper', 120., 500.), ('de_esser', 4500., 6000.)]
+    for field, control, initial, updated in [
+        ('frequency', 'hz', center, next_center),
+        ('width', 'width', 1., 4.),
+        ('max_attenuation', 'attenuation', 0., -3.),
+        ('attack', 'attack', 1., 40.),
+        ('release', 'release', 80., 250.),
+        ('threshold', 'threshold', 0., -30.),
+    ]
+]
+
 
 class ActivationProbe:
     def __init__(self):
@@ -316,6 +329,27 @@ def verify_helper_lease(helper):
                         assert probe.connections == connections + 1, f'The {field} edit activated another processor'
                         revised = generation
                         dynamics_generations.append(generation)
+                    bands_spec = copy.deepcopy(hp_spec)
+                    bands = bands_spec['config']['blue_voice']
+                    for stage in ('de_popper', 'de_esser'):
+                        bands[stage]['enabled'] = True
+                    for stage, field, _, initial, _ in BAND_EDITS:
+                        bands[stage][field] = initial
+                    assert command(helper, 'set-mic', json.dumps(bands_spec)) == 'Verified'
+                    revised, active, payload = probe.read()
+                    assert active and revised > dynamics_generations[-1]
+                    expected = dict(zip(probe.names, struct.unpack(f'={len(probe.names)}f', payload)))
+                    band_generations = []
+                    for stage, field, control, _, value in BAND_EDITS:
+                        connections = probe.connections
+                        bands[stage][field] = value
+                        assert command(helper, 'set-mic', json.dumps(bands_spec)) == 'Verified'
+                        expected[control] = value
+                        generation = probe.verify(expected, revised)
+                        assert generation == revised + 2
+                        assert probe.connections == connections + 1, f'The {stage} {field} edit activated another processor'
+                        revised = generation
+                        band_generations.append(generation)
                     lease_cookie = lease.server_cookie
                 probe.verify_removed(revised)
                 assert command(helper, 'verify-mic-detached',
@@ -334,6 +368,7 @@ def verify_helper_lease(helper):
                                   highpass_generations=hp_generations, highpass_levels=hp_levels,
                                   highpass_dry=dry_hp,
                                   dynamics_generations=dynamics_generations,
+                                  band_generations=band_generations,
                                   same_recorder=True, same_source=True,
                                   endpoints_and_defaults_unchanged=True)), flush=True)
 
@@ -376,6 +411,7 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                 live_noise_activation = None
                 live_limiter_generations = []
                 live_dynamics_generations = []
+                live_band_generations = []
                 live_eq_activation = None
                 if probe:
                     assert dsp_is_active()
@@ -385,6 +421,8 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                                           bv_eq=1, bv_eq_low_hz=300., bv_eq_low_db=0., bv_eq_low_q=1.,
                                           bv_eq_mid_db=0., bv_eq_high_db=0., bv_gate=1., bv_compressor=1.)
                     noise_controls.update({control: initial for _, control, initial, _ in DYNAMICS_EDITS})
+                    noise_controls.update(bv_de_popper=1., bv_de_esser=1.)
+                    noise_controls.update({control: initial for _, _, control, initial, _ in BAND_EDITS})
                     set_graph(target, json.dumps(noise_graph, separators=(',', ':')))
                     noise_activation = probe.verify(noise_controls, updated_activation)
                     probe.close_server()
@@ -445,6 +483,15 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                         assert dsp_is_active(), f'Live {field} lost its existing graph'
                         generation = updated
                         live_dynamics_generations.append(generation)
+                    for stage, field, control, _, value in BAND_EDITS:
+                        command('pw-cli', 'set-param', str(target), 'Props', json.dumps({
+                            'params': [f'{instance}:{control}', value]}))
+                        noise_controls[control] = value
+                        updated = probe.verify(noise_controls, generation)
+                        assert updated == generation + 2
+                        assert dsp_is_active(), f'Live {stage} {field} lost its existing graph'
+                        generation = updated
+                        live_band_generations.append(generation)
                     orphaned = copy.deepcopy(boosted_graph)
                     orphaned['nodes'][0]['control']['bv_limiter_boost'] = 3
                     set_graph(target, json.dumps(orphaned, separators=(',', ':')))
@@ -469,6 +516,7 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                                 live_noise_activation=live_noise_activation,
                                 live_limiter_generations=live_limiter_generations,
                                 live_dynamics_generations=live_dynamics_generations,
+                                live_band_generations=live_band_generations,
                                 live_eq_activation=live_eq_activation,
                                 live_highpass_activation=highpass_generation if probe else None,
                                 eq_boosted=eq_boosted if probe else None,

@@ -475,9 +475,9 @@ Retry **Restart microphone** when the input is available.
 In the development build, changing the high-pass cutoff or enable setting,
 the enabled noise reduction’s sensitivity, bias, maximum attenuation or
 release, the enabled three-band EQ’s frequency, gain and Q, the enabled
-gate or compressor settings, or the enabled limiter’s attack, release and
-boost can retain processing history through **Restart microphone** on the
-regular input. Linked profile changes on the optional
+gate or compressor settings, the enabled de-popper and de-esser settings,
+or the enabled limiter’s attack, release and boost can retain processing
+history through **Restart microphone** on the regular input. Linked profile changes on the optional
 virtual input also preserve this history. A regular input at 48 kHz can fade
 smoothly between its isolated high-pass and dry audio. A resampled graph can
 rebuild the effect at the fully dry boundary to preserve the original PCM.
@@ -487,7 +487,8 @@ Other changes may rebuild the processing graph.
 [Live microphone EQ measurements](docs/research/2026-12-20-live-voice-eq.md) ·
 [Live high-pass measurements](docs/research/2026-12-20-live-highpass.md) ·
 [Live limiter measurements](docs/research/2026-12-20-live-limiter.md) ·
-[Live gate and compressor measurements](docs/research/2026-12-20-live-gating.md).
+[Live gate and compressor measurements](docs/research/2026-12-20-live-gating.md) ·
+[Live band cleanup measurements](docs/research/2026-12-20-live-band-cleanup.md).
 The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass

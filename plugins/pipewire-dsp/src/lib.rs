@@ -733,6 +733,8 @@ mod tests {
         settings.hard_limiter.enabled = true;
         settings.gating_compressor.noise_gate_enabled = true;
         settings.gating_compressor.compressor_enabled = true;
+        settings.de_popper.enabled = true;
+        settings.de_esser.enabled = true;
         let config = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -786,6 +788,17 @@ mod tests {
                             dynamics.compressor_post_gain = 6.;
                             dynamics.compressor_attack = 1.;
                             dynamics.compressor_release = 60.;
+                            for (band, frequency) in [
+                                (&mut settings.de_popper, 500.),
+                                (&mut settings.de_esser, 6000.),
+                            ] {
+                                band.frequency = frequency;
+                                band.width = if block == 32 { 4. } else { 1. };
+                                band.max_attenuation = -3.;
+                                band.attack = 40.;
+                                band.release = 250.;
+                                band.threshold = -30.;
+                            }
                             settings.high_pass_filter.frequency = 250.;
                             settings.high_pass_filter.enabled = block == 32;
                             if block == 64 {

@@ -123,6 +123,32 @@ pub struct BandCompressorSettings {
     pub release: f32,
     pub threshold: f32,
 }
+pub(super) const DE_POPPER_FREQUENCY_RANGE: (f32, f32) = (60., 1000.);
+pub(super) const DE_ESSER_FREQUENCY_RANGE: (f32, f32) = (1000., 10000.);
+
+impl BandCompressorSettings {
+    fn ranges(&self, frequency_range: (f32, f32)) -> [(&'static str, f32, f32, f32); 6] {
+        [
+            (
+                "frequency",
+                self.frequency,
+                frequency_range.0,
+                frequency_range.1,
+            ),
+            ("width", self.width, 0.25, 20.),
+            ("max_attenuation", self.max_attenuation, -60., 0.),
+            ("attack", self.attack, 0., 200.),
+            ("release", self.release, 20., 1000.),
+            ("threshold", self.threshold, -50., 0.),
+        ]
+    }
+
+    pub(super) fn valid_live_ranges(&self, frequency_range: (f32, f32)) -> bool {
+        self.ranges(frequency_range)
+            .into_iter()
+            .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct HardLimiterSettings {
@@ -292,21 +318,13 @@ impl BlueVoiceSettings {
             range(name, value, low, high)?;
         }
         self.gating_compressor.validate()?;
-        for (name, band, low, high) in [
-            ("de_popper", &self.de_popper, 60., 1000.),
-            ("de_esser", &self.de_esser, 1000., 10000.),
+        for (name, band, frequency_range) in [
+            ("de_popper", &self.de_popper, DE_POPPER_FREQUENCY_RANGE),
+            ("de_esser", &self.de_esser, DE_ESSER_FREQUENCY_RANGE),
         ] {
-            range(&format!("{name}.frequency"), band.frequency, low, high)?;
-            range(&format!("{name}.width"), band.width, 0.25, 20.)?;
-            range(
-                &format!("{name}.max_attenuation"),
-                band.max_attenuation,
-                -60.,
-                0.,
-            )?;
-            range(&format!("{name}.attack"), band.attack, 0., 200.)?;
-            range(&format!("{name}.release"), band.release, 20., 1000.)?;
-            range(&format!("{name}.threshold"), band.threshold, -50., 0.)?;
+            for (field, value, low, high) in band.ranges(frequency_range) {
+                range(&format!("{name}.{field}"), value, low, high)?;
+            }
         }
         for (name, value, low, high) in self.hard_limiter.ranges() {
             range(name, value, low, high)?;
@@ -346,6 +364,11 @@ impl BlueVoiceStream {
         if gating_changed && self.gating.is_none() {
             return false;
         }
+        let bands_changed =
+            current.de_popper != next.de_popper || current.de_esser != next.de_esser;
+        if bands_changed && self.multiband.is_none() {
+            return false;
+        }
         let limiter_changed = current.hard_limiter != next.hard_limiter;
         if limiter_changed && self.limiter.is_none() {
             return false;
@@ -368,6 +391,15 @@ impl BlueVoiceStream {
                 .as_mut()
                 .expect("enabled dynamics checked above")
                 .update_parameters(&next.gating_compressor);
+        }
+        if bands_changed {
+            self.multiband
+                .as_mut()
+                .expect("enabled cleanup bands checked above")
+                .update_parameters(
+                    [&current.de_popper, &current.de_esser],
+                    [&next.de_popper, &next.de_esser],
+                );
         }
         if limiter_changed {
             self.limiter
