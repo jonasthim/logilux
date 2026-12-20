@@ -8,7 +8,14 @@
 {"action":"text","text":"55"}
 {"action":"key","keys":["Return"]}
 {"action":"assert_ops","sequence":[],"quiet_for":2,"quiet_ops":["WheelAccessory"],"accessory_edits":[]}
+{"action":"hold","ops":["WheelAccessory"]}
 {"action":"click_text","text":"Apply shift actuation","hold_before_release":0.1}
+{"action":"click_text","text":"New","offset":[42,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"60"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["Shift actuation: 40%","55%"],"absent":["60%","Driver accepted shift actuation"],"timeout_seconds":5}
+{"action":"release"}
 {"action":"assert_text","contains":["Shift actuation: 55%","Driver accepted shift actuation"],"timeout_seconds":5}
 {"action":"capture","path":"wheel-accessory-shifter.png"}
 {"action":"wheel_accessory_mode","mode":"digital-handbrake"}

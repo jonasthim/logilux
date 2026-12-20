@@ -2190,7 +2190,7 @@ impl App {
                                 ui.horizontal_wrapped(|ui| {
                                     let value_label = ui.label(format!("{label}: {}%", control.value));
                                     ui.label("New");
-                                    ui.add(egui::DragValue::new(&mut draft.2.value).range(mode.mode.minimum()..=100).suffix("%")).labelled_by(value_label.id);
+                                    ui.add_enabled(ready, egui::DragValue::new(&mut draft.2.value).range(mode.mode.minimum()..=100).suffix("%")).labelled_by(value_label.id);
                                     if ui.add_enabled(ready, egui::Button::new(format!("Apply {}", label.to_lowercase()))).clicked() {
                                         change = Some(Box::new(draft.2.clone()));
                                     }
