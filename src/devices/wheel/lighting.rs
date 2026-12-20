@@ -268,23 +268,25 @@ pub(super) fn apply_lighting_slot(
                 return Err(Error::Timeout);
             }
             // Each driver setter re-applies the full slot with its cached sibling.
-            // Stage the explicit direction first, then all ten explicit RGB values.
-            let value = format!("{direction}\n");
-            if write(&mut direction_writer, value.as_bytes()).map_err(|_| uncertain())?
-                != value.len()
-            {
-                return Err(uncertain());
-            }
-            let intermediate = LightingSlotChange {
-                edit: SlotEdit::Pattern {
-                    direction,
-                    colors: previous.colors,
-                },
-                ..change
-            };
-            let after_direction = wheel.read().ok_or_else(uncertain)?;
-            if !intermediate.matches_after(after_direction) || Instant::now() >= deadline {
-                return Err(uncertain());
+            // A color-only edit avoids uploading potentially stale cached colors.
+            if direction != previous.direction {
+                let value = format!("{direction}\n");
+                if write(&mut direction_writer, value.as_bytes()).map_err(|_| uncertain())?
+                    != value.len()
+                {
+                    return Err(uncertain());
+                }
+                let intermediate = LightingSlotChange {
+                    edit: SlotEdit::Pattern {
+                        direction,
+                        colors: previous.colors,
+                    },
+                    ..change
+                };
+                let after_direction = wheel.read().ok_or_else(uncertain)?;
+                if !intermediate.matches_after(after_direction) || Instant::now() >= deadline {
+                    return Err(uncertain());
+                }
             }
             let mut value = colors.map(SlotPattern::color_hex).join(" ");
             value.push('\n');
@@ -408,6 +410,37 @@ mod tests {
         )
         .unwrap();
         assert!(rename.matches_after(renamed));
+        let colors = [[0x45, 0x67, 0x89]; 10];
+        let color_only = LightingSlotChange {
+            expected: renamed.lighting_slot.unwrap(),
+            edit: SlotEdit::Pattern {
+                direction: 2,
+                colors,
+            },
+        };
+        let mut writes = 0;
+        let renamed = apply_lighting_slot(
+            &selected,
+            renamed,
+            color_only,
+            deadline(),
+            || {},
+            |file, bytes| {
+                writes += 1;
+                assert_eq!(
+                    selected.connection(file),
+                    color_only.expected.pattern.unwrap().colors_connection
+                );
+                assert_eq!(bytes, format!("{}\n", ["456789"; 10].join(" ")).as_bytes());
+                file.write(bytes)
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            writes, 1,
+            "a color-only edit must not upload cached colors through the direction setter"
+        );
+        assert!(color_only.matches_after(renamed));
         let change = LightingSlotChange {
             expected: renamed.lighting_slot.unwrap(),
             edit: SlotEdit::Pattern {

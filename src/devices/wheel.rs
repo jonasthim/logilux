@@ -1862,6 +1862,25 @@ fn profile_names(
     Ok(after)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ReadKind {
+    Pedal {
+        axis: PedalAxis,
+        connection: [u64; 6],
+    },
+    Accessory {
+        connection: [u64; 6],
+    },
+}
+
+pub(crate) enum ReadResult {
+    Pedal {
+        axis: PedalAxis,
+        state: Option<PedalCurve>,
+    },
+    Accessory(AccessoryState),
+}
+
 #[derive(Default)]
 pub(crate) struct AdjustmentWorker(crate::device_operation::Worker);
 
@@ -2010,37 +2029,42 @@ impl AdjustmentWorker {
         )
     }
 
-    pub fn start_pedal_curve_read(
+    pub fn start_read(
         &mut self,
         sysfs: PathBuf,
         device_id: String,
-        axis: PedalAxis,
-        connection: [u64; 6],
+        kind: ReadKind,
         client_deadline: Option<Instant>,
-    ) -> Result<(
-        std::sync::mpsc::Receiver<Result<Option<PedalCurve>>>,
-        Instant,
-    )> {
+    ) -> Result<(std::sync::mpsc::Receiver<Result<ReadResult>>, Instant)> {
         let now = Instant::now();
-        let deadline = now + Duration::from_secs(6);
+        let duration = match kind {
+            ReadKind::Pedal { .. } => Duration::from_secs(6),
+            ReadKind::Accessory { .. } => Duration::from_secs(16),
+        };
+        let deadline = now + duration;
         let deadline = client_deadline.map_or(deadline, |client| client.min(deadline));
         let budget = deadline.saturating_duration_since(now);
         if budget.is_zero() {
             return Err(Error::Timeout);
         }
         self.0.start(
-            "wheel-pedal-curve",
-            "Wait for the previous wheel operation before reading pedal response.",
+            "wheel-driver-read",
+            "Wait for the previous wheel operation before reading settings.",
             budget,
             move |worker_deadline| {
-                pedal_curve::pedal_curve(
-                    &sysfs,
-                    &device_id,
-                    axis,
-                    connection,
-                    None,
-                    deadline.min(worker_deadline),
-                )
+                let deadline = deadline.min(worker_deadline);
+                match kind {
+                    ReadKind::Pedal { axis, connection } => {
+                        let state = pedal_curve::pedal_curve(
+                            &sysfs, &device_id, axis, connection, None, deadline,
+                        )?;
+                        Ok(ReadResult::Pedal { axis, state })
+                    }
+                    ReadKind::Accessory { connection } => {
+                        accessory::accessory(&sysfs, &device_id, connection, None, deadline)
+                            .map(ReadResult::Accessory)
+                    }
+                }
             },
         )
     }
@@ -2103,6 +2127,14 @@ impl AdjustmentWorker {
                 profile_names(&sysfs, &device_id, change, deadline.min(worker_deadline))
             },
         )
+    }
+
+    pub fn finish_read(&mut self) {
+        self.0.finish_result();
+    }
+
+    pub fn abandon_read(&mut self) {
+        self.0.abandon_result();
     }
 
     pub fn active(&self) -> bool {

@@ -265,7 +265,27 @@ pub(super) struct WheelAccessory {
     scope: Option<([u64; 6], Option<crate::devices::wheel::WheelProfile>)>,
     pub reading: ConnectionRead<crate::devices::wheel::AccessoryState>,
     pub read_at: Option<std::time::Instant>,
+    pub retry_at: Option<std::time::Instant>,
     draft: Option<(String, u64, crate::devices::wheel::AccessoryChange)>,
+}
+
+impl WheelAccessory {
+    pub fn changed_while_editing(
+        &self,
+        device_id: &str,
+        epoch: u64,
+        state: &crate::devices::wheel::AccessoryState,
+    ) -> bool {
+        self.draft.as_ref().is_some_and(|(id, draft_epoch, draft)| {
+            id == device_id
+                && *draft_epoch == epoch
+                && draft.expected != *state
+                && draft
+                    .expected
+                    .control
+                    .is_some_and(|control| control.value != draft.value)
+        })
+    }
 }
 
 #[derive(Default)]
@@ -839,7 +859,10 @@ impl App {
             ui.label(title("Wheel settings", 14.));
             if ui
                 .add_enabled(
-                    ready && self.pending == 0,
+                    ready
+                        && self.pending == 0
+                        && !self.wheel_pedal_curve_read_pending
+                        && !self.wheel_accessory_read_pending,
                     egui::Button::new("Refresh wheel"),
                 )
                 .clicked()
@@ -1679,13 +1702,14 @@ impl App {
         let mut submit = None;
         if let Some(name) = slot.name {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Slot name");
+                let label = ui.label("Slot name");
                 ui.add_enabled(
                     ready && name.connection.is_some(),
                     egui::TextEdit::singleline(&mut draft.name)
                         .desired_width(140.)
                         .char_limit(8),
-                );
+                )
+                .labelled_by(label.id);
                 let requested = SlotName::encode(&draft.name);
                 if ui
                     .add_enabled(
@@ -1717,22 +1741,28 @@ impl App {
             ];
             ui.add_enabled_ui(writable, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("RGB direction");
+                    let label = ui.label("RGB direction");
                     egui::ComboBox::from_id_salt(("wheel-rgb-direction", device_id, slot.effect))
                         .selected_text(DIRECTIONS[usize::from(pattern.direction)])
                         .show_ui(ui, |ui| {
                             for (index, label) in DIRECTIONS.into_iter().enumerate() {
                                 ui.selectable_value(&mut pattern.direction, index as u8, label);
                             }
-                        });
+                        })
+                        .response
+                        .labelled_by(label.id);
                 });
                 ui.horizontal_wrapped(|ui| {
                     for (index, color) in pattern.colors.iter_mut().enumerate() {
                         ui.push_id(index, |ui| {
                             ui.vertical(|ui| {
-                                ui.label(format!("LED {}", index + 1));
+                                let label = ui.label(format!("LED {}", index + 1));
                                 let hex = &mut draft.hex_colors[index];
-                                if ui.color_edit_button_srgb(color).changed() {
+                                if ui
+                                    .color_edit_button_srgb(color)
+                                    .accessible_name(format!("LED {} color", index + 1))
+                                    .changed()
+                                {
                                     *hex = SlotPattern::color_hex(*color);
                                 }
                                 if ui
@@ -1741,6 +1771,7 @@ impl App {
                                             .desired_width(78.)
                                             .char_limit(6),
                                     )
+                                    .labelled_by(label.id)
                                     .changed()
                                     && let Some(value) = SlotPattern::parse_color(hex)
                                 {
@@ -1779,6 +1810,9 @@ impl App {
             }
         }
         if let Some(edit) = submit {
+            self.notice = None;
+            self.notice_since = None;
+            self.notice_key = None;
             self.send(Request::AdjustWheel {
                 device_id: device_id.into(),
                 change: Adjustment::LightingSlot(Box::new(LightingSlotChange {
@@ -2168,6 +2202,10 @@ impl App {
             return;
         };
         let ready = self.foreground_idle();
+        let read_ready = self.pending == 0
+            && !self.wheel_accessory_read_pending
+            && !self.wheel_pedal_curve_read_pending
+            && !self.topology_pending;
         let scope = (connection, profile);
         if self.wheel_accessory.scope != Some(scope) {
             self.wheel_accessory = WheelAccessory {
@@ -2181,7 +2219,7 @@ impl App {
         let region = ui.scope(|ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(title("Racing accessories", 16.));
-                refresh = ui.add_enabled(ready, egui::Button::new("Refresh accessory settings")).clicked();
+                refresh = ui.add_enabled(read_ready, egui::Button::new("Refresh accessory settings")).clicked();
             });
             match result {
                 Some(Ok(state)) if state.connection == connection => {
@@ -2208,7 +2246,7 @@ impl App {
                                 }
                                 ui.horizontal_wrapped(|ui| {
                                     let value_label = ui.label(format!("{label}: {}%", control.value));
-                                    ui.label("New");
+                                    ui.label("New value");
                                     ui.add_enabled(ready, egui::DragValue::new(&mut draft.2.value).range(mode.mode.minimum()..=100).suffix("%")).labelled_by(value_label.id);
                                     if ui.add_enabled(ready, egui::Button::new(format!("Apply {}", label.to_lowercase()))).clicked() {
                                         change = Some(Box::new(draft.2.clone()));
@@ -2255,23 +2293,36 @@ impl App {
             .read_at
             .map(|at| now.saturating_duration_since(at));
         let initial = result.is_none();
-        if ready
-            && (change.is_some()
-                || refresh
-                || initial
-                || (visible && !editing && age.is_none_or(|age| age >= interval)))
-        {
-            if change.is_some() {
-                self.notice = None;
-                self.notice_since = None;
-                self.notice_key = None;
-            }
+        let retry_at = self.wheel_accessory.retry_at.filter(|at| *at > now);
+        if ready && let Some(change) = change {
+            self.notice = None;
+            self.notice_since = None;
+            self.notice_key = None;
             self.send(Request::WheelAccessory {
                 device_id: device.id.clone(),
                 connection_epoch: epoch,
                 connection,
-                change,
+                change: Some(change),
             });
+        } else if read_ready
+            && (refresh
+                || (retry_at.is_none()
+                    && (initial || (visible && !editing && age.is_none_or(|age| age >= interval)))))
+            && self
+                .tx
+                .send(Request::WheelAccessory {
+                    device_id: device.id.clone(),
+                    connection_epoch: epoch,
+                    connection,
+                    change: None,
+                })
+                .is_ok()
+        {
+            self.wheel_accessory_read_pending = true;
+        }
+        if let Some(at) = retry_at {
+            ui.ctx()
+                .request_repaint_after(at.saturating_duration_since(now));
         }
         if visible && !editing {
             ui.ctx().request_repaint_after(
@@ -2525,6 +2576,8 @@ impl App {
             });
         } else if self.pending == 0
             && !self.wheel_pedal_curve_read_pending
+            && !self.wheel_accessory_read_pending
+            && !self.topology_pending
             && let Some((axis, connection)) = initial
             && self
                 .tx
@@ -3528,6 +3581,72 @@ mod tests {
         }
         curves.finish_read(PedalAxis::Throttle);
         assert!(curves.retries.is_empty());
+    }
+
+    #[test]
+    fn topology_invalidated_pedal_read_retries_without_caching_a_driver_error() {
+        use crate::devices::wheel::PedalAxis;
+        let directory = tempfile::tempdir().unwrap();
+        let (commands, _requests) = std::sync::mpsc::channel();
+        let (events, incoming) = std::sync::mpsc::channel();
+        let mut app = App::new(directory.path().into(), commands, incoming);
+        let id = "fixture-wheel".to_owned();
+        let connection = [1, 2, 3, 4, 5, 6];
+        let mut snapshot = crate::protocol::Snapshot::default();
+        snapshot.devices.push(crate::devices::Device {
+            id: id.clone(),
+            model_id: "rs50_base_drive".into(),
+            name: "Fixture wheel".into(),
+            kind: "STEERING_WHEEL".into(),
+            usb_id: "046d:c276".into(),
+            hid_path: None,
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: None,
+        });
+        snapshot.wheels.insert(id.clone(), serde_json::from_value(serde_json::json!({"range_degrees": 540,"pedal_mode": null,"pedal_curve_access": [connection, null, null]})).unwrap());
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        let epoch = app.readings.connection_epoch(&id).unwrap();
+        let request = || Request::WheelPedalCurve {
+            device_id: id.clone(),
+            connection_epoch: epoch,
+            axis: PedalAxis::Throttle,
+            connection,
+            change: None,
+        };
+        let mut invalidated = worker::Failure::from("Device topology changed during this read");
+        invalidated.topology_invalidated = true;
+        app.wheel_pedal_curve_read_pending = true;
+        events
+            .send(worker::Event::Reply {
+                request: Some(request()),
+                result: Err(invalidated),
+            })
+            .unwrap();
+        app.receive();
+        assert!(!app.wheel_pedal_curve_read_pending);
+        assert!(
+            !app.wheel_pedal_curves
+                .readings
+                .contains_key(&PedalAxis::Throttle)
+        );
+        events
+            .send(worker::Event::Reply {
+                request: Some(request()),
+                result: Err("Driver read failed".into()),
+            })
+            .unwrap();
+        app.receive();
+        assert!(
+            matches!(app.wheel_pedal_curves.readings[&PedalAxis::Throttle].result(&id, epoch), Some(Err(message)) if message == "Driver read failed")
+        );
     }
 
     #[test]

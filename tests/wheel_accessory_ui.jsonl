@@ -1,16 +1,26 @@
+{"action":"hold","ops":["WheelAccessory"]}
 {"action":"route","query":"rs50 drive device"}
 {"action":"move","x":850,"y":681}
 {"action":"scroll","count":12}
+{"action":"assert_text","contains":["Reading accessory settings","New range","Apply range"],"timeout_seconds":6}
+{"action":"click_text","text":"New range","offset":[60,0],"hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"720"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"Apply range","hold_before_release":0.1}
+{"action":"assert_ops","sequence":["WheelAccessory"],"counts":{"AdjustWheel":0},"accessory_edits":[]}
+{"action":"release"}
+{"action":"assert_text","contains":["Steering range: 720","Shift actuation: 40%"],"timeout_seconds":8}
 {"action":"assert_text","contains":["Racing accessories","RS Shifter","RS H-Shifter","Sequential shifter","Shift actuation: 40%"],"absent":["Apply handbrake actuation","Apply handbrake sensitivity"],"timeout_seconds":6}
-{"action":"assert_ops","sequence":["WheelAccessory"],"accessory_edits":[]}
-{"action":"click_text","text":"New","offset":[42,0],"hold_before_release":0.1}
+{"action":"assert_ops","sequence":["WheelAccessory","AdjustWheel","WheelAccessory"],"counts":{"AdjustWheel":1},"accessory_edits":[]}
+{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"55"}
 {"action":"key","keys":["Return"]}
 {"action":"assert_ops","sequence":[],"quiet_for":2,"quiet_ops":["WheelAccessory"],"accessory_edits":[]}
 {"action":"hold","ops":["WheelAccessory"]}
 {"action":"click_text","text":"Apply shift actuation","hold_before_release":0.1}
-{"action":"click_text","text":"New","offset":[42,0],"hold_before_release":0.1}
+{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"60"}
 {"action":"key","keys":["Return"]}
@@ -20,7 +30,7 @@
 {"action":"capture","path":"wheel-accessory-shifter.png"}
 {"action":"wheel_accessory_mode","mode":"digital-handbrake"}
 {"action":"assert_text","contains":["Digital handbrake","Handbrake actuation: 45%"],"absent":["Apply shift actuation","Apply handbrake sensitivity"],"timeout_seconds":7}
-{"action":"click_text","text":"New","offset":[42,0],"hold_before_release":0.1}
+{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"75"}
 {"action":"key","keys":["Return"]}
@@ -28,14 +38,14 @@
 {"action":"assert_text","contains":["Handbrake actuation: 75%","Driver accepted handbrake actuation"],"timeout_seconds":5}
 {"action":"wheel_accessory_mode","mode":"analog-handbrake"}
 {"action":"assert_text","contains":["Analog handbrake","Built-in handbrake curve","Handbrake sensitivity: 50%"],"absent":["Apply shift actuation","Apply handbrake actuation"],"timeout_seconds":7}
-{"action":"click_text","text":"New","offset":[42,0],"hold_before_release":0.1}
+{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"70"}
 {"action":"key","keys":["Return"]}
 {"action":"click_text","text":"Apply handbrake sensitivity","hold_before_release":0.1}
 {"action":"assert_text","contains":["Handbrake sensitivity: 70%","Driver accepted handbrake sensitivity"],"timeout_seconds":5,"contains_any":[["64 / 64 curve points loaded","64 [/ 64 curve points loaded","6464 curve points loaded"]]}
 {"action":"capture","path":"wheel-accessory-handbrake.png"}
-{"action":"click_text","text":"New","offset":[42,0],"hold_before_release":0.1}
+{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"50"}
 {"action":"key","keys":["Return"]}
@@ -45,5 +55,5 @@
 {"action":"assert_text","contains":["No connected racing accessory reported"],"absent":["Apply handbrake sensitivity","Apply shift actuation"],"timeout_seconds":7}
 {"action":"route","query":"pro racing wheel device"}
 {"action":"assert_text","contains":["Steering range: 900"],"absent":["Racing accessories"],"timeout_seconds":5}
-{"action":"assert_ops","sequence":["WheelAccessory"],"quiet_for":2,"quiet_ops":["WheelAccessory"],"counts":{"AdjustWheel":0,"SaveProfile":0,"ApplyDevice":0},"accessory_edits":[["shifter",55],["digital-handbrake",75],["analog-handbrake",70],["analog-handbrake",50]]}
+{"action":"assert_ops","sequence":["WheelAccessory"],"quiet_for":2,"quiet_ops":["WheelAccessory"],"counts":{"AdjustWheel":1,"SaveProfile":0,"ApplyDevice":0},"accessory_edits":[["shifter",55],["digital-handbrake",75],["analog-handbrake",70],["analog-handbrake",50]]}
 {"action":"quit"}
