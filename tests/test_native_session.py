@@ -167,7 +167,7 @@ with patch.object(NativeSession, 'start', start), patch('Xlib.display.Display', 
     def test_slow_display_start_waits_for_readiness_and_still_cleans_up(self):
         original = subprocess.Popen
         def start(args, **kwargs):
-            if args[0] == 'Xvfb':
+            if args[0] == 'Xvfb' and '-displayfd' in args:
                 args = [sys.executable, '-c',
                         'import os,sys,time; time.sleep(5.2); os.execvp(sys.argv[1], sys.argv[1:])', *args]
             return original(args, **kwargs)
@@ -186,7 +186,7 @@ with patch.object(NativeSession, 'start', start), patch('Xlib.display.Display', 
     def test_incomplete_display_announcement_times_out_and_reaps_the_owned_process(self):
         original = subprocess.Popen
         def start(args, **kwargs):
-            if args[0] == 'Xvfb':
+            if args[0] == 'Xvfb' and '-displayfd' in args:
                 args = [sys.executable, '-c', 'import os,time; os.write(1,b"9"); time.sleep(60)']
             return original(args, **kwargs)
         with tempfile.TemporaryDirectory(prefix='logilux-partial-display-') as name:

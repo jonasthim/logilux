@@ -3,7 +3,14 @@
 {"action":"click_text","text":"G-SHIFT bindings"}
 {"action":"move","x":1000,"y":680}
 {"action":"scroll","count":4}
-{"action":"click_text","text":"Edit G-SHIFT"}
+{"action":"locate_text","text":"Edit G-SHIFT"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-onboard-edit-camera"}
+{"action":"connect_fixture_camera","id":"qa-onboard-edit-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-onboard-edit-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.12}
+{"action":"capture","path":"onboard-shift-edit-during-read.png"}
+{"action":"release"}
+{"action":"assert_capture_text","path":"onboard-shift-edit-during-read.png","contains":["Copy edited backup","Discard G-SHIFT draft","Keep stored action"]}
 {"action":"click_text","text":"Keep stored action"}
 {"action":"click_text","text":"Right click"}
 {"action":"assert_text","contains":["Right click","Copy edited backup","Discard G-SHIFT draft"]}
@@ -17,8 +24,13 @@
 {"action":"click_text","text":"Right click"}
 {"action":"assert_text","contains":["Trigger buttons","Use as G-SHIFT trigger","Right click","Draft G-SHIFT trigger slots: 1"]}
 {"action":"capture","path":"onboard-shift-trigger-draft.png"}
-{"action":"click_text","text":"Copy edited backup"}
+{"action":"locate_text","text":"Copy edited backup"}
+{"action":"hold","ops":["AutomaticReadDevice"],"device_id":"qa-onboard-copy-camera"}
+{"action":"connect_fixture_camera","id":"qa-onboard-copy-camera"}
+{"action":"assert_auto_reads","minimum":{"qa-onboard-copy-camera":1},"timeout":5}
+{"action":"click_last_text_target","hold_before_release":0.12}
 {"action":"assert_clipboard_shift_draft","slot":1,"edits":[{"layer":"alternate","button":1,"record":"80 01 00 02"},{"layer":"normal","button":1,"record":"90 0b ff 00"},{"layer":"normal","button":2,"record":"80 01 00 02"}]}
+{"action":"release"}
 {"action":"click_text","text":"Copy backup JSON"}
 {"action":"assert_clipboard_onboard"}
 {"action":"click_text","text":"Discard G-SHIFT draft"}

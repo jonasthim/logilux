@@ -1137,7 +1137,7 @@ impl App {
         {
             return;
         }
-        let ready = self.connected && !self.topology_pending && self.pending == 0;
+        let ready = self.connected && !self.topology_pending && self.foreground_idle();
         let mut read = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Onboard memory", 14.));
@@ -1596,6 +1596,84 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
 }
 );
     }
+    fn white_light(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        settings: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        let live = self
+            .readings
+            .hidpp
+            .get(&device.id)
+            .and_then(|state| state.illumination);
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Lighting");
+            self.feature_badge(ui, device, Feature::Lighting);
+        });
+        let Some(live) = live else {
+            ui.label(
+                "Read the light to discover its power, brightness and color temperature controls.",
+            );
+            return;
+        };
+        card().show(ui, |ui| {
+            ui.label(title("White light", 16.));
+            ui.spacing_mut().slider_width = ui.available_width().min(360.);
+            ui.label(mono(
+                format!(
+                    "LAST READ · {} · {} lm · {} K · {}",
+                    if live.current.enabled { "On" } else { "Off" },
+                    live.current.brightness_lm,
+                    live.current.temperature_kelvin,
+                    self.readings.time_label(&device.id)
+                ),
+                11.5,
+            ));
+            let mut available = live.current;
+            available.brightness_lm = live.brightness.nearest(available.brightness_lm);
+            available.temperature_kelvin = live.temperature.nearest(available.temperature_kelvin);
+            let current_label = if available == live.current {
+                "Use current values"
+            } else {
+                "Use available values"
+            };
+            let mut draft = settings.illumination.unwrap_or(live.current);
+            if !live.brightness.contains(draft.brightness_lm)
+                || !live.temperature.contains(draft.temperature_kelvin)
+            {
+                ui.colored_label(
+                    CAUTION,
+                    if settings.illumination.is_some() {
+                        "Saved light settings are outside this device's current ranges."
+                    } else {
+                        "Reported light levels are outside this device's current ranges."
+                    },
+                );
+                if ui.button(current_label).clicked() {
+                    settings.illumination = Some(available);
+                    *changed = true;
+                }
+                return;
+            }
+            let before = draft;
+            widgets::toggle(ui, &mut draft.enabled, "Power");
+            ui.label(label("BRIGHTNESS"));
+            light_slider(ui, &mut draft.brightness_lm, live.brightness, " lm");
+            ui.label(label("COLOR TEMPERATURE"));
+            light_slider(ui, &mut draft.temperature_kelvin, live.temperature, " K");
+            if ui.button(current_label).clicked() {
+                draft = available;
+                *changed = true;
+                settings.illumination = Some(draft);
+            } else if draft != before {
+                settings.illumination = Some(draft);
+                *changed = true;
+            }
+        });
+    }
+
     pub(super) fn lighting(
         &mut self,
         ui: &mut egui::Ui,
@@ -1603,6 +1681,18 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         s: &mut DeviceSettings,
         changed: &mut bool,
     ) {
+        if d.kind == "ILLUMINATION_LIGHT" {
+            self.white_light(ui, d, s, changed);
+            if !self.readings.hidpp.get(&d.id).is_some_and(|state| {
+                state
+                    .lighting
+                    .as_ref()
+                    .is_some_and(|rgb| !rgb.zones.is_empty())
+            }) {
+                return;
+            }
+            ui.add_space(16.);
+        }
         let reading = self.readings.hidpp.get(&d.id);
         let zones = reading.and_then(|state| state.lighting.as_ref());
         let supported = |effect: LightingEffect| {
@@ -1620,7 +1710,11 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         .filter(|&effect| supported(effect))
         .collect();
         ui.horizontal_wrapped(|ui| {
-            ui.heading("Lighting");
+            ui.heading(if d.kind == "ILLUMINATION_LIGHT" {
+                "RGB lighting"
+            } else {
+                "Lighting"
+            });
             self.feature_badge(ui, d, Feature::Lighting);
             if let Some(lighting) = zones {
                 ui.label(mono(
@@ -1716,6 +1810,24 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             });
         });
     }
+}
+
+fn light_slider(
+    ui: &mut egui::Ui,
+    value: &mut u16,
+    range: crate::devices::illumination::LightRange,
+    suffix: &str,
+) {
+    if range.minimum == range.maximum || range.step == 0 {
+        ui.label(format!("{}{suffix}", range.minimum));
+        return;
+    }
+    let last = range.minimum + (range.maximum - range.minimum) / range.step * range.step;
+    ui.add(
+        egui::Slider::new(value, range.minimum..=last)
+            .step_by(f64::from(range.step))
+            .suffix(suffix),
+    );
 }
 
 #[cfg(test)]

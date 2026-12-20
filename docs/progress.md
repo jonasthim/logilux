@@ -1,3 +1,17 @@
+## Add Litra white illumination controls
+
+The existing Lighting workspace now uses the discovered HID++ illumination
+feature on catalogue Litra devices. It reads power and the brightness and
+temperature ranges, keeps values in the profile, and applies the saved
+changes with separate readbacks. Eleven generated wire fixtures and two native
+22-action desktop runs verify the adapter and saved revision workflow. A
+version-1 effective brightness maximum now limits the draft and Apply, with a
+correction for a stored level above the current limit. Two more native runs
+verify this correction. Combined white/RGB fixtures cover both RGB transports
+with a single discovery pass.
+Physical Litra acceptance remains open.
+[Protocol and desktop verification](research/2026-12-20-litra-light.md).
+
 ## Connect G FITS to the stereo and microphone workspaces
 
 The catalogue's earbuds classification now participates in USB ALSA
@@ -8,6 +22,29 @@ association for both audio workflows. A private service graph confirms direct
 stereo EQ Start and Stop on the original output, without creating an audio
 device, and rejects surround. Physical G FITS acceptance remains open.
 [G FITS verification](research/2026-12-20-g-fits-audio.md).
+
+## Verify the public 0.66.0 packages and private display input
+
+All nine downloads matched the public digests and the product page resolver
+selected the four current package links. The public AppImage read both
+physical devices automatically on X11 and Wayland. On newer Xvfb the larger
+framebuffer left a smaller active display output, clipping the camera
+visibility fixture's Close click onto Minimize. The native fixture sets
+matching output geometry where supported and checks the actual pointer before
+clicking. Eleven generated-camera flows and 200 commands passed using the
+public AppImage. The Arch publication job retained an active recorder and its
+regular input through the 0.65.0 upgrade.
+[0.66.0 release acceptance](research/2026-12-20-0.66.0-release-acceptance.md).
+
+## Keep G-SHIFT drafting available during a background read
+
+The public 0.66.0 AppImage dropped a click on Edit G-SHIFT while a synthetic
+camera read was held. The onboard Device workspace now shares the existing
+foreground-idle rule. Its loaded backup remains editable and exportable
+during one automatic read, while explicit reads and connection changes retain
+the existing draft invalidation. The correction passed two 44-command desktop
+flows with generated format-5 and format-7 profile sectors.
+[Onboard background read verification](research/2026-12-20-onboard-background-read.md).
 
 ## Keep camera Discard available during a live write
 
@@ -399,6 +436,15 @@ recovery check. On Arch, delaying the private WirePlumber process for 1.85
 seconds made the previous service report Failed. The development build
 reported Stopped and returned the same recorder and input to dry capture.
 [Delayed retirement verification](research/2026-12-16-microphone-delayed-retirement.md).
+
+## Keep microphone Stop pending until the service replies
+
+The title bar and Microphone page now share one pending Stop request. A
+late Restart reply leaves the Stop feedback visible. Cleanup failure makes
+Stop available again. The earlier build queued a second Stop during a
+pending Restart. Private X11 and Wayland runs held the Stop response,
+clicked both controls again and verified exactly one request per run.
+[Pending Stop screenshot](images/microphone-stop-pending.png).
 
 ## Verify microphone Stop after a lost PipeWire notification
 

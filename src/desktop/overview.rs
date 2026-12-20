@@ -66,7 +66,14 @@ impl App {
         let catalogue_only = matches!(adapter, Support::Recognised | Support::Detected)
             && !matches!(
                 d.kind.as_str(),
-                "HEADSET" | "MICROPHONE" | "SPEAKER" | "EARBUDS" | "MOUSE" | "KEYBOARD" | "CAMERA"
+                "HEADSET"
+                    | "MICROPHONE"
+                    | "SPEAKER"
+                    | "EARBUDS"
+                    | "MOUSE"
+                    | "KEYBOARD"
+                    | "CAMERA"
+                    | "ILLUMINATION_LIGHT"
             );
         if catalogue_only {
             card().show(ui, |ui| {
@@ -168,6 +175,27 @@ impl App {
                         .map(|p| p.name.clone())
                         .unwrap_or_else(|| "Choose voice preset".into());
                     items.push(("MICROPHONE", preset, Section::Microphone, Feature::Voice));
+                }
+                "ILLUMINATION_LIGHT" => {
+                    let state = hidpp.and_then(|state| state.illumination);
+                    items.push((
+                        "WHITE LIGHT",
+                        state
+                            .map(|light| {
+                                if light.current.enabled {
+                                    format!(
+                                        "{} lm · {} K",
+                                        light.current.brightness_lm,
+                                        light.current.temperature_kelvin
+                                    )
+                                } else {
+                                    "Off".into()
+                                }
+                            })
+                            .unwrap_or_else(|| "Not read".into()),
+                        Section::Lighting,
+                        Feature::Lighting,
+                    ));
                 }
                 "MOUSE" => {
                     items.push((

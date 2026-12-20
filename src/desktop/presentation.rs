@@ -77,7 +77,9 @@ pub(super) fn feature_support(
             Support::Implemented
         }
         Feature::Lighting
-            if hidpp.is_some_and(|s| s.lighting.as_ref().is_some_and(|l| !l.zones.is_empty())) =>
+            if hidpp.is_some_and(|s| {
+                s.illumination.is_some() || s.lighting.as_ref().is_some_and(|l| !l.zones.is_empty())
+            }) =>
         {
             Support::Implemented
         }
@@ -95,6 +97,7 @@ pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support 
         || s.hidpp_states.get(&d.id).is_some_and(|h| {
             h.dpi.is_some()
                 || h.report_rate.is_some()
+                || h.illumination.is_some()
                 || h.lighting.as_ref().is_some_and(|l| !l.zones.is_empty())
         })
     {
@@ -237,6 +240,7 @@ pub(super) fn sections(d: &Device, s: &Snapshot) -> Vec<Section> {
             Section::Identity,
         ],
         "CAMERA" => vec![Section::Overview, Section::Image, Section::Identity],
+        "ILLUMINATION_LIGHT" => vec![Section::Overview, Section::Lighting, Section::Identity],
         _ => vec![Section::Overview, Section::Identity],
     };
     if let Some(h) = s.hidpp_states.get(&d.id) {

@@ -148,6 +148,7 @@ struct App {
     pending_apply: std::collections::BTreeSet<(uuid::Uuid, String)>,
     last_apply: std::collections::BTreeMap<(uuid::Uuid, String), crate::devices::ApplyReport>,
     mic_start_pending: bool,
+    mic_stop_pending: bool,
     notice_since: Option<std::time::Instant>,
     notice_key: Option<(String, bool)>,
     close_requested: bool,
@@ -214,6 +215,22 @@ impl App {
                     if device.kind == "CAMERA" {
                         self.foreground_idle()
                             && self.readings.camera_apply_connection(device_id).is_some()
+                    } else if device.kind == "ILLUMINATION_LIGHT" {
+                        self.foreground_idle()
+                            && self.readings.hidpp.get(device_id).is_some_and(|state| {
+                                (state.illumination.is_some()
+                                    && self
+                                        .editor
+                                        .draft
+                                        .as_ref()
+                                        .and_then(|profile| profile.devices.get(device_id))
+                                        .and_then(|settings| settings.illumination)
+                                        .is_some())
+                                    || state
+                                        .lighting
+                                        .as_ref()
+                                        .is_some_and(|rgb| !rgb.zones.is_empty())
+                            })
                     } else {
                         self.pending == 0
                     }
@@ -238,6 +255,10 @@ impl App {
     }
 
     fn send(&mut self, request: Request) {
+        let stopping_microphone = matches!(&request, Request::StopMicrophone);
+        if stopping_microphone && self.mic_stop_pending {
+            return;
+        }
         let firmware_check = match &request {
             Request::FirmwareUpdates {
                 device_id,
@@ -320,6 +341,10 @@ impl App {
             }
             if starting {
                 self.mic_start_pending = true;
+            }
+            if stopping_microphone {
+                self.mic_stop_pending = true;
+                self.notice = None;
             }
             if firmware_check.is_some() {
                 self.firmware_check_pending = firmware_check;
@@ -476,6 +501,9 @@ impl App {
                     self.pending = self.pending.saturating_sub(1);
                     continue;
                 }
+            }
+            if matches!(request, Some(Request::StopMicrophone)) {
+                self.mic_stop_pending = false;
             }
             if matches!(request, Some(Request::CameraEditing { .. })) {
                 self.camera_editing.pending = false;
@@ -993,9 +1021,9 @@ impl App {
                             self.notice = Some((error.into(), true));
                         } else {
                             self.microphone_retry_input = None;
-                            self.notice =
-                                matches!(request, Some(Request::RestartMicrophone { .. }))
-                                    .then(|| ("Microphone restarted".into(), false));
+                            self.notice = (!self.mic_stop_pending
+                                && matches!(request, Some(Request::RestartMicrophone { .. })))
+                            .then(|| ("Microphone restarted".into(), false));
                         }
                     }
                     if let Some(ticket) = &automatic {
@@ -1112,7 +1140,8 @@ impl App {
                                             || old.report_rate != after.report_rate
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)
-                                            || old.lighting != after.lighting;
+                                            || old.lighting != after.lighting
+                                            || old.illumination != after.illumination;
                                         let camera_current = self
                                             .editor
                                             .snapshot
