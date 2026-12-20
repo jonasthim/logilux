@@ -1381,8 +1381,11 @@ an already running microphone on the same saved device. The Microphone
 page shows the linked profile. The transition keeps the current input
 and virtual output while warming and crossfading the new processing.
 
-On HID++ devices, **Apply to device** checks the current connection and
-returns individual readback results. If a command times out, Apply only tries
+**Apply to device** stays available during a read-only automatic refresh and
+queues one saved-revision request. Duplicate clicks cannot queue another
+Apply. The worker rejects requests if device topology changes before sending
+them. On HID++ devices, Apply checks the current connection and returns
+individual readback results. If a command times out, Apply only tries
 the remaining settings after it confirms the same connection and checks control
 mode again. A connection change stops the remaining writes. Refresh the device
 before trying Apply again.
