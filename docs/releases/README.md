@@ -85,7 +85,11 @@ The release workflow pins Node.js 24 versions of the cache and artifact
 actions. The build uploads `logilux-package-validation` with the packages,
 compiled fixtures and upgrade baseline. The AppImage runtime fixtures travel
 as a directory with their manifest and all companion images. Each package job
-verifies the archive digest and release file checksums before running. Arch
+verifies the archive digest and release file checksums before running. Checks
+that need AppImage files extract the checksummed release image inside the
+disposable container. Its root-owned reference directories are traversable
+by the test account so the portable device-access check can run as an
+ordinary user. The bundle omits the unpacked build directory. Arch
 also checks simultaneous client startup during idle service replacement and
 a retained recording during explicit replacement of an active service.
 After validation, the staging job uploads `logilux-release`. GitHub publication reads that
@@ -99,6 +103,9 @@ The Arch package check briefly delays its private WirePlumber process during
 Stop and verifies that the original recorder returns to dry capture. A longer
 delay checks the typed Stop result, retained cleanup journal and explicit
 retry before the same recorder returns to dry capture.
+The Ubuntu audio test images reuse the package retry helper for transient APT
+index and download failures. The release workflow builds them with `scripts`
+as the Docker context. Signed indexes and package hashes are still verified.
 Each new preview replaces any earlier run for the same pull request. Tag builds
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
@@ -269,8 +276,9 @@ installation. Application checks and removal run once per container.
 Releases package the Rust LADSPA module for in-place audio.
 Build it beside the two executables. Debian and AUR install it in
 `/usr/lib/ladspa`. The x86-64 RPM installs it in `/usr/lib64/ladspa`.
-The package checks compare the installed module with the AppDir copy, load
-its LADSPA entry point as an ordinary user and check package removal.
+The package checks compare the installed module with the copy extracted from
+the release AppImage, load its LADSPA entry point as an ordinary user and
+check package removal.
 On Arch the package check also runs the private PipeWire test using the
 installed module and default search path. It plays audio on two sinks,
 starts, changes and stops EQ on one with the installed audio helper and
