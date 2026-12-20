@@ -597,6 +597,13 @@ in that app. Logilux sends the binaural mix to the headset's stereo output.
 If direct setup is unavailable, Logilux can also start the virtual output
 after confirming that any attempted direct route closed.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
+Choose a **Room preset** for the selected 5.1 or 7.1 format.
+Gaming keeps the existing renderer's channel balance. Entertainment
+emphasizes the surround pair and reduces front emphasis, while Sports
+adds center emphasis. These are independent room balances derived from
+[measured mode behavior](docs/research/2026-12-20-pro-x2-room-and-stereo-modes.md).
+Save and Update apply the selected room without changing the playback
+endpoint or format.
 The **Surround speaker levels** controls adjust each input independently
 in 5.1 and 7.1. Choose 0 to mute that input, 10 for unity gain, or 11 for
 a small boost. The levels apply before binaural rendering, including the
@@ -1013,7 +1020,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current development source uses database and profile schema 16 and service protocol 55. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse and schema 16 stores independent surround speaker levels. Protocol 55 includes live surround speaker levels, as well as driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–16. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 17 and service protocol 56. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse and schema 16 stores independent surround speaker levels and schema 17 stores the selected surround room. Protocol 56 includes live surround room selection and speaker levels, as well as driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–17. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

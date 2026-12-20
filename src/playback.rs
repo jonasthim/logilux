@@ -32,6 +32,7 @@ pub enum SurroundOutput {
 pub struct PlaybackMix {
     pub gains: [f32; 10],
     pub levels: crate::model::SurroundLevels,
+    pub room: crate::model::SurroundRoom,
 }
 
 impl From<[f32; 10]> for PlaybackMix {
@@ -52,7 +53,7 @@ impl PlaybackMix {
         }
     }
 
-    pub const FRAME_BYTES: usize = 48;
+    pub const FRAME_BYTES: usize = 49;
 
     pub fn encode(self) -> [u8; Self::FRAME_BYTES] {
         let mut frame = [0; Self::FRAME_BYTES];
@@ -64,7 +65,8 @@ impl PlaybackMix {
         {
             *word = gain.to_le_bytes();
         }
-        frame[40..].copy_from_slice(&self.levels.0);
+        frame[40..48].copy_from_slice(&self.levels.0);
+        frame[48] = self.room as u8;
         frame
     }
 
@@ -73,7 +75,9 @@ impl PlaybackMix {
             gains: std::array::from_fn(|band| {
                 f32::from_le_bytes(frame[band * 4..band * 4 + 4].try_into().unwrap())
             }),
-            levels: crate::model::SurroundLevels(frame[40..].try_into().unwrap()),
+            levels: crate::model::SurroundLevels(frame[40..48].try_into().unwrap()),
+            room: crate::model::SurroundRoom::from_selector(frame[48])
+                .ok_or_else(|| crate::error::Error::Protocol("Invalid surround room".into()))?,
         };
         mix.validate()?;
         Ok(mix)
@@ -85,6 +89,7 @@ pub(crate) struct PlaybackConfig {
     pub gains: [f32; 10],
     pub layout: crate::model::PlaybackLayout,
     pub levels: crate::model::SurroundLevels,
+    pub room: crate::model::SurroundRoom,
     pub surround_output: SurroundOutput,
 }
 
@@ -93,6 +98,7 @@ impl PlaybackConfig {
         PlaybackMix {
             gains: self.gains,
             levels: self.levels,
+            room: self.room,
         }
     }
 }

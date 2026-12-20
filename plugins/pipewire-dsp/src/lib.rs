@@ -10,7 +10,7 @@ use logilux::{
             supports_direct_microphone_rate, voice_config,
         },
     },
-    model::{PlaybackLayout, SurroundLevels},
+    model::{PlaybackLayout, SurroundLevels, SurroundRoom},
     playback::SurroundStream,
 };
 use std::{mem::size_of, ptr, slice};
@@ -20,8 +20,8 @@ const OUTPUT_AUDIO: c_int = 0x2 | 0x8;
 const INPUT_CONTROL: c_int = 0x1 | 0x4;
 const VOICE_ID: c_ulong = 0x4c5801;
 const EQ_ID: c_ulong = 0x4c5802;
-const SURROUND_51_ID: c_ulong = 0x4c5803;
-const SURROUND_71_ID: c_ulong = 0x4c5804;
+const SURROUND_51_ID: c_ulong = 0x4c5806;
+const SURROUND_71_ID: c_ulong = 0x4c5807;
 const STEREO_VOICE_ID: c_ulong = 0x4c5805;
 const AUDIO_PORTS: usize = 2;
 const VOICE_PORTS: usize = AUDIO_PORTS + VOICE_CONTROL_COUNT + direct_meter::PORTS.len();
@@ -31,8 +31,8 @@ const STEREO_VOICE_PORTS: usize =
 const EQ_PORTS: usize = AUDIO_PORTS + EQ_C_NAMES.len();
 const SURROUND_51_CHANNELS: usize = 6;
 const SURROUND_71_CHANNELS: usize = 8;
-const SURROUND_51_PORTS: usize = 2 * SURROUND_51_CHANNELS + 2;
-const SURROUND_71_PORTS: usize = 2 * SURROUND_71_CHANNELS + 2;
+const SURROUND_51_PORTS: usize = 2 * SURROUND_51_CHANNELS + 3;
+const SURROUND_71_PORTS: usize = 2 * SURROUND_71_CHANNELS + 3;
 
 type Handle = *mut c_void;
 
@@ -106,7 +106,7 @@ const fn surround_names<const N: usize>() -> PortNames<N> {
         c"SL level",
         c"SR level",
     ];
-    let count = (N - 2) / 2;
+    let count = (N - 3) / 2;
     let mut names = [ptr::null(); N];
     names[count] = c"Left".as_ptr();
     names[count + 1] = c"Right".as_ptr();
@@ -116,11 +116,12 @@ const fn surround_names<const N: usize>() -> PortNames<N> {
         names[count + 2 + port] = controls[port].as_ptr();
         port += 1;
     }
+    names[N - 1] = c"Room".as_ptr();
     PortNames(names)
 }
 
 const fn surround_descriptors<const N: usize>() -> [c_int; N] {
-    let count = (N - 2) / 2;
+    let count = (N - 3) / 2;
     let mut ports = [INPUT_CONTROL; N];
     let mut port = 0;
     while port < count {
@@ -236,14 +237,14 @@ static EQ: Descriptor = descriptor(
 );
 static SURROUND_51: Descriptor = descriptor(
     SURROUND_51_ID,
-    c"logilux_surround_51_mixer".as_ptr(),
+    c"logilux_surround_51_room".as_ptr(),
     c"Logilux 5.1 binaural render".as_ptr(),
     &SURROUND_51_NAMES,
     &SURROUND_51_DESCRIPTORS,
 );
 static SURROUND_71: Descriptor = descriptor(
     SURROUND_71_ID,
-    c"logilux_surround_71_mixer".as_ptr(),
+    c"logilux_surround_71_room".as_ptr(),
     c"Logilux 7.1 binaural render".as_ptr(),
     &SURROUND_71_NAMES,
     &SURROUND_71_DESCRIPTORS,
@@ -410,7 +411,12 @@ unsafe extern "C" fn run(handle: Handle, samples: c_ulong) {
                 *level = *value as u8;
             }
         }
-        let _ = renderer.set_levels(levels);
+        let room = unsafe { rest[2 + *channels].as_ref() }
+            .copied()
+            .filter(|value| (0. ..=2.).contains(value) && value.fract() == 0.)
+            .and_then(|value| SurroundRoom::from_selector(value as u8))
+            .unwrap_or_default();
+        let _ = renderer.set_mix(levels, room);
         for frame in 0..count {
             // Read all ports for this frame before writing any potentially aliased output.
             let mut frame_samples = [0.; 8];
@@ -948,7 +954,7 @@ mod tests {
                 SURROUND_71_CHANNELS,
             ),
         ] {
-            assert_eq!(descriptor.port_count as usize, 2 * channels + 2);
+            assert_eq!(descriptor.port_count as usize, 2 * channels + 3);
             assert!(unsafe { (descriptor.instantiate)(descriptor, 32000) }.is_null());
             for rate in [44_100, 48_000, 88_200, 96_000, 176_400, 192_000] {
                 let mut planar: Vec<_> = (0..channels)
@@ -972,7 +978,9 @@ mod tests {
                 let mut expected = Vec::new();
                 for (offset, frames) in blocks {
                     if offset == 251 {
-                        reference.set_levels(changed).unwrap();
+                        reference
+                            .set_mix(changed, SurroundRoom::Entertainment)
+                            .unwrap();
                     }
                     for block in input[offset * channels * 4..(offset + frames) * channels * 4]
                         .chunks(251 * channels * 4)
@@ -987,8 +995,10 @@ mod tests {
                     assert!(!handle.is_null());
                     descriptor.activate.unwrap()(handle);
                     let mut controls = [10.; 8];
+                    let mut room = 1.;
                     for (offset, frames) in blocks {
                         if offset == 251 {
+                            room = 0.;
                             for (level, new) in controls.iter_mut().zip(changed.0) {
                                 *level = f32::from(new);
                             }
@@ -1000,6 +1010,7 @@ mod tests {
                                 level,
                             );
                         }
+                        (descriptor.connect_port)(handle, (2 * channels + 2) as c_ulong, &mut room);
                         for (port, plane) in planar.iter_mut().enumerate() {
                             (descriptor.connect_port)(
                                 handle,

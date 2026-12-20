@@ -3,7 +3,7 @@ use logilux::{
     audio::VolumeTarget,
     client::Client,
     error::Error,
-    model::{DeviceSettings, PlaybackLayout, Profile},
+    model::{DeviceSettings, PlaybackLayout, Profile, SurroundRoom},
     playback::{PlaybackStatus, SurroundActivity, SurroundOutput},
     protocol::{Request, Response, Snapshot},
     service::Service,
@@ -1804,7 +1804,9 @@ exec "$folder/real-helper" "$@"
         let test_levels = matches!(mode, SurroundStart::Direct | SurroundStart::Export);
         let port = positions.split(',').count() - 1;
         settings.surround_levels = Default::default();
+        settings.surround_room = SurroundRoom::Gaming;
         if test_levels {
+            settings.surround_room = SurroundRoom::Entertainment;
             settings.surround_levels.0[port] = 0;
         }
         profile.devices.insert(DEVICE_ID.into(), settings.clone());
@@ -1909,7 +1911,11 @@ exec "$folder/real-helper" "$@"
         let frames: Vec<_> = (0..source_rate * duration)
             .flat_map(|frame| {
                 (0..count).flat_map(move |channel| {
-                    let sample = if channel < 4 {
+                    let sample = if test_levels && channel == 2 {
+                        0.07 * (std::f64::consts::TAU * frame as f64 * 400.
+                            / f64::from(source_rate))
+                        .sin()
+                    } else if channel < 4 {
                         0.
                     } else {
                         0.1 * (std::f64::consts::TAU * frame as f64 * frequencies[channel - 4]
@@ -1994,82 +2000,105 @@ exec "$folder/real-helper" "$@"
             assert_eq!(active.surround_activity, None);
         }
 
-        let measure = |after,
-                       expected_ratio: Option<(f64, std::ops::RangeInclusive<f64>)>,
-                       muted: Option<usize>| {
-            let deadline = Instant::now() + Duration::from_secs(3);
-            let mut last_levels = Vec::new();
-            loop {
-                let captured = fs::read(&capture).unwrap();
-                let frames = captured.as_chunks::<8>().0;
-                if frames.len() >= after + 24000 {
-                    let steady = &frames[frames.len() - 12000..];
-                    let level = |ear: usize, frequency: f64| {
-                        let mut real = 0.0;
-                        let mut imag = 0.0;
-                        for (i, frame) in steady.iter().enumerate() {
-                            let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
-                            assert!(sample.is_finite() && sample.abs() <= 1.0);
-                            let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
-                            real += f64::from(sample) * phase.cos();
-                            imag += f64::from(sample) * phase.sin();
-                        }
-                        2. * real.hypot(imag) / steady.len() as f64
-                    };
-                    last_levels = frequencies[..count - 4]
-                        .iter()
-                        .enumerate()
-                        .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
-                        .collect();
-                    if last_levels
-                        .iter()
-                        .enumerate()
-                        .all(|(port, &(_, near, far))| {
-                            if Some(port) == muted {
-                                near < 0.002 && far < 0.002
-                            } else {
-                                near > 0.020 && far > 0.004 && near > 1.6 * far
+        let measure =
+            |after,
+             expected_ratio: Option<(f64, std::ops::RangeInclusive<f64>)>,
+             muted: Option<usize>,
+             expected_center: Option<(f64, std::ops::RangeInclusive<f64>)>| {
+                let deadline = Instant::now() + Duration::from_secs(3);
+                let mut last_levels = Vec::new();
+                let mut last_center = 0.;
+                loop {
+                    let captured = fs::read(&capture).unwrap();
+                    let frames = captured.as_chunks::<8>().0;
+                    if frames.len() >= after + 24000 {
+                        let steady = &frames[frames.len() - 12000..];
+                        let level = |ear: usize, frequency: f64| {
+                            let mut real = 0.0;
+                            let mut imag = 0.0;
+                            for (i, frame) in steady.iter().enumerate() {
+                                let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
+                                assert!(sample.is_finite() && sample.abs() <= 1.0);
+                                let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
+                                real += f64::from(sample) * phase.cos();
+                                imag += f64::from(sample) * phase.sin();
                             }
-                        })
-                        && expected_ratio.as_ref().is_none_or(|(before, ratio)| {
-                            ratio.contains(&(last_levels[0].1 / before))
-                        })
-                    {
-                        return (frames.len(), last_levels[0].1);
+                            2. * real.hypot(imag) / steady.len() as f64
+                        };
+                        last_center = if test_levels {
+                            (level(0, 400.) + level(1, 400.)) / 2.
+                        } else {
+                            0.
+                        };
+                        last_levels = frequencies[..count - 4]
+                            .iter()
+                            .enumerate()
+                            .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
+                            .collect();
+                        if last_levels
+                            .iter()
+                            .enumerate()
+                            .all(|(port, &(_, near, far))| {
+                                if Some(port) == muted {
+                                    near < 0.002 && far < 0.002
+                                } else {
+                                    near > 0.020 && far > 0.004 && near > 1.6 * far
+                                }
+                            })
+                            && expected_ratio.as_ref().is_none_or(|(before, ratio)| {
+                                ratio.contains(&(last_levels[0].1 / before))
+                            })
+                            && (!test_levels || last_center > 0.002)
+                            && expected_center.as_ref().is_none_or(|(before, ratio)| {
+                                ratio.contains(&(last_center / before))
+                            })
+                        {
+                            return (frames.len(), last_levels[0].1, last_center);
+                        }
                     }
+                    if Instant::now() >= deadline {
+                        let status = snapshot(&client).playback;
+                        panic!(
+                            "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Expected ratio and reference: {expected_ratio:?}. Center: {last_center:?}, expected {expected_center:?}. Playback status: {status:?}",
+                            frames.len()
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
                 }
-                if Instant::now() >= deadline {
-                    let status = snapshot(&client).playback;
-                    panic!(
-                        "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Expected ratio and reference: {expected_ratio:?}. Playback status: {status:?}",
-                        frames.len()
-                    );
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        };
+            };
         // A direct player starts before EQ attaches. Measure only frames
         // recorded after the service has confirmed the new graph.
         let after_start = fs::metadata(&capture).unwrap().len() as usize / 8;
         assert_eq!(active.levels, settings.surround_levels);
-        let after_start = if test_levels {
-            // The saved mute must already affect PCM on initial startup.
-            measure(after_start, None, Some(port - 4));
-            profile
-                .devices
-                .get_mut(DEVICE_ID)
-                .unwrap()
-                .surround_levels
-                .0[port] = 10;
+        assert_eq!(active.room, settings.surround_room);
+        let (initial_level, initial_center) = if test_levels {
+            // The saved mute and Entertainment room must affect PCM at startup.
+            let (_, rear, center) = measure(after_start, None, Some(port - 4), None);
+            let settings = profile.devices.get_mut(DEVICE_ID).unwrap();
+            settings.surround_levels.0[port] = 10;
+            settings.surround_room = SurroundRoom::Gaming;
             profile = save(&client, profile);
             let restored = playback(update(&client, &profile, DEVICE_ID).unwrap());
             assert_eq!(restored.levels, Default::default());
+            assert_eq!(restored.room, SurroundRoom::Gaming);
             assert_eq!(restored.output, active.output);
-            fs::metadata(&capture).unwrap().len() as usize / 8
+            let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+            let rear_weight = if layout == PlaybackLayout::Surround51 {
+                1.467
+            } else {
+                1.484
+            };
+            let (_, rear, center) = measure(
+                after,
+                Some((rear, 0.9 / rear_weight..=1.1 / rear_weight)),
+                None,
+                Some((center, 0.9 / 0.795..=1.1 / 0.795)),
+            );
+            (rear, center)
         } else {
-            after_start
+            let (_, rear, center) = measure(after_start, None, None, None);
+            (rear, center)
         };
-        let (_, initial_level) = measure(after_start, None, None);
         if test_levels {
             // Mute the last surround speaker in the canonical input order.
             // In 7.1 this exercises the side pair rather than the rear pair.
@@ -2085,7 +2114,12 @@ exec "$folder/real-helper" "$@"
             assert_eq!(applied.levels.0[port], 0);
             assert_eq!(applied.output, active.output);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-            measure(after, Some((initial_level, 0.9..=1.1)), Some(port - 4));
+            measure(
+                after,
+                Some((initial_level, 0.9..=1.1)),
+                Some(port - 4),
+                None,
+            );
 
             profile
                 .devices
@@ -2098,7 +2132,32 @@ exec "$folder/real-helper" "$@"
             assert_eq!(restored.levels, Default::default());
             assert_eq!(restored.output, active.output);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-            measure(after, Some((initial_level, 0.9..=1.1)), None);
+            measure(after, Some((initial_level, 0.9..=1.1)), None, None);
+
+            profile.devices.get_mut(DEVICE_ID).unwrap().surround_room = SurroundRoom::Sports;
+            profile = save(&client, profile);
+            let sports = playback(update(&client, &profile, DEVICE_ID).unwrap());
+            assert_eq!(sports.room, SurroundRoom::Sports);
+            assert_eq!(sports.output, active.output);
+            let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+            measure(
+                after,
+                Some((initial_level, 0.9..=1.1)),
+                None,
+                Some((initial_center, 1.37..=1.68)),
+            );
+            profile.devices.get_mut(DEVICE_ID).unwrap().surround_room = SurroundRoom::Gaming;
+            profile = save(&client, profile);
+            let restored = playback(update(&client, &profile, DEVICE_ID).unwrap());
+            assert_eq!(restored.room, SurroundRoom::Gaming);
+            assert_eq!(restored.output, active.output);
+            let after = fs::metadata(&capture).unwrap().len() as usize / 8;
+            measure(
+                after,
+                Some((initial_level, 0.9..=1.1)),
+                None,
+                Some((initial_center, 0.9..=1.1)),
+            );
         }
         if !direct {
             assert_default_output();
@@ -2106,6 +2165,7 @@ exec "$folder/real-helper" "$@"
         if direct {
             profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 6.;
             if restart.is_some() || clock.is_some() {
+                profile.devices.get_mut(DEVICE_ID).unwrap().surround_room = SurroundRoom::Sports;
                 profile
                     .devices
                     .get_mut(DEVICE_ID)
@@ -2118,13 +2178,16 @@ exec "$folder/real-helper" "$@"
             assert_eq!(applied.owner.as_ref().unwrap().revision, profile.revision);
             assert_eq!(applied.gains[5], 6.);
             assert_eq!(applied.levels, profile.devices[DEVICE_ID].surround_levels);
+            assert_eq!(applied.room, profile.devices[DEVICE_ID].surround_room);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-            measure(after, Some((initial_level, 1.8..=2.2)), None);
+            measure(after, Some((initial_level, 1.8..=2.2)), None, None);
             assert_eq!(Some(wait_for_stream()), original_stream);
             assert_eq!(outputs(), before);
 
             if let Some(restart) = &restart {
                 profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+                profile.devices.get_mut(DEVICE_ID).unwrap().surround_room =
+                    SurroundRoom::Entertainment;
                 profile
                     .devices
                     .get_mut(DEVICE_ID)
@@ -2141,7 +2204,7 @@ exec "$folder/real-helper" "$@"
                         let props = object
                             .get("props")
                             .or_else(|| object["info"].get("props"))?;
-                        (props["metadata.name"] == "logilux-in-place-surround-v2")
+                        (props["metadata.name"] == "logilux-in-place-surround-v3")
                             .then(|| props["object.serial"].clone())
                             .filter(|serial| !serial.is_null())
                     })
@@ -2158,6 +2221,7 @@ exec "$folder/real-helper" "$@"
                     {
                         assert_eq!(current.gains, applied.gains);
                         assert_eq!(current.levels, applied.levels);
+                        assert_eq!(current.room, applied.room);
                         assert_eq!(current.owner, applied.owner);
                         break;
                     }
@@ -2170,7 +2234,7 @@ exec "$folder/real-helper" "$@"
                 assert_eq!(Some(wait_for_stream()), original_stream);
                 assert_eq!(outputs(), before);
                 let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-                measure(after, Some((initial_level, 1.8..=2.2)), None);
+                measure(after, Some((initial_level, 1.8..=2.2)), None, None);
             }
 
             let stream_index = original_stream.as_ref().unwrap().0.to_string();
@@ -2208,7 +2272,7 @@ exec "$folder/real-helper" "$@"
                 let prefix = format!("value:'{state}:");
                 loop {
                     let result = Command::new("pw-metadata")
-                        .args(["-n", "logilux-in-place-surround-v2"])
+                        .args(["-n", "logilux-in-place-surround-v3"])
                         .output()
                         .unwrap();
                     assert!(result.status.success(), "{result:?}");
@@ -2271,12 +2335,13 @@ exec "$folder/real-helper" "$@"
                         std::thread::sleep(Duration::from_millis(25));
                     }
                     let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-                    measure(after, Some((initial_level, 1.8..=2.2)), None);
+                    measure(after, Some((initial_level, 1.8..=2.2)), None, None);
                     wait_for_activity(SurroundActivity::Attached);
                     let current = snapshot(&client).playback;
                     assert_eq!(current.owner, applied.owner, "{current:?}");
                     assert_eq!(current.gains, applied.gains, "{current:?}");
                     assert_eq!(current.levels, applied.levels, "{current:?}");
+                    assert_eq!(current.room, applied.room, "{current:?}");
                     assert_eq!(
                         current.surround_activity,
                         Some(SurroundActivity::Attached),
@@ -2310,6 +2375,8 @@ exec "$folder/real-helper" "$@"
             wait_for_activity(SurroundActivity::WaitingForStream);
             if clock.is_none() && restart.is_none() {
                 profile.devices.get_mut(DEVICE_ID).unwrap().eq[5] = 9.;
+                profile.devices.get_mut(DEVICE_ID).unwrap().surround_room =
+                    SurroundRoom::Entertainment;
                 profile
                     .devices
                     .get_mut(DEVICE_ID)
@@ -2328,13 +2395,14 @@ exec "$folder/real-helper" "$@"
             assert_eq!(waiting.phase, "Running");
             assert_eq!(waiting.gains, applied.gains);
             assert_eq!(waiting.levels, applied.levels);
+            assert_eq!(waiting.room, applied.room);
             assert_eq!(waiting.owner.unwrap().revision + 1, profile.revision);
             move_stream(server.output());
             wait_for_receipt("attached");
             wait_for_activity(SurroundActivity::Attached);
             assert_eq!(Some(wait_for_stream()), original_stream);
             let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-            measure(after, Some((initial_level, 1.8..=2.2)), None);
+            measure(after, Some((initial_level, 1.8..=2.2)), None, None);
             if layout == PlaybackLayout::Surround51 {
                 let marker = status_helper
                     .as_ref()
@@ -2364,14 +2432,16 @@ exec "$folder/real-helper" "$@"
                 assert_eq!(previous.owner, applied.owner);
                 assert_eq!(previous.gains, applied.gains);
                 assert_eq!(previous.levels, applied.levels);
+                assert_eq!(previous.room, applied.room);
                 let after = fs::metadata(&capture).unwrap().len() as usize / 8;
-                measure(after, Some((initial_level, 1.8..=2.2)), None);
+                measure(after, Some((initial_level, 1.8..=2.2)), None, None);
             }
             if layout == PlaybackLayout::Surround51 || clock.is_some() || restart.is_some() {
                 let accepted = playback(update(&client, &profile, DEVICE_ID).unwrap());
                 assert_eq!(accepted.owner.unwrap().revision, profile.revision);
                 assert_eq!(accepted.gains[5], 9.);
                 assert_eq!(accepted.levels, profile.devices[DEVICE_ID].surround_levels);
+                assert_eq!(accepted.room, profile.devices[DEVICE_ID].surround_room);
             }
         }
 

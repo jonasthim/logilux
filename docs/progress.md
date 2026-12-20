@@ -1,3 +1,12 @@
+## Implement measured surround room balances
+
+Profiles store Gaming, Entertainment and Sports room choices. Gaming
+preserves the existing renderer and the other choices apply symmetric
+input-balance ratios from the measured PRO X 2 room matrix. The direct
+headset graph and exported multichannel route use the same Rust
+renderer. The workspace passed 1,251 tests (71 ignored), formatting and strict Clippy. Six private audio sessions measured saved startup, Sports center emphasis, live room transitions, independent levels and policy recovery. Four native X11 and Wayland workflows completed 164 commands and 93 requests with no errors, physical writes or retained state. Stereo presentation and complete vendor processing equivalence remain open.
+[Room and stereo evidence](research/2026-12-20-pro-x2-room-and-stereo-modes.md).
+
 ## Measure PRO X 2 room and stereo presets
 
 REA resolved the name table and the integer Windows setting reader for

@@ -1485,6 +1485,7 @@ impl Service {
                 gains: settings.eq,
                 layout: settings.playback_layout,
                 levels: settings.surround_levels,
+                room: settings.surround_room,
                 ..Default::default()
             })
             .unwrap_or_default();
@@ -1652,6 +1653,7 @@ impl Service {
                         mix: crate::playback::PlaybackMix {
                             gains: settings.eq,
                             levels: settings.surround_levels,
+                            room: settings.surround_room,
                         },
                     });
                 }
@@ -3556,6 +3558,7 @@ impl Service {
                             owner: Some(owner),
                             gains: config.gains,
                             levels: config.levels,
+                            room: config.room,
                             layout: config.layout,
                             error: Some(error.to_string()),
                             ..Default::default()

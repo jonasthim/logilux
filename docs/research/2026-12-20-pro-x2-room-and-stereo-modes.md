@@ -67,3 +67,41 @@ REA receipt SHA-256 values:
 - Property reader: `7b0a79ab9127d05f14f7e92d60d64e15178b11ed664fde174aa7e8cd600debe7`
 - Event handler: `9491b86858bb5e931cb77e42215230760bf36bcda0439f5eee22b1756de34506`
 - Streams configuration: `71dac84a83fb50d53c6145379517072706d7c1e98bbe5dac9df938f6665ecde1`
+
+## Independent room integration
+
+Logilux retains the existing SADIE renderer as Gaming and derives symmetric
+Entertainment and Sports input weights from the measured ratios above,
+rounded to three decimals. The listener still controls each speaker's
+individual level independently. The renderer applies the product of those
+two gains before binaural convolution and the LFE filter. Stereo playback
+keeps its existing behavior, and room choice is stored even when a stereo
+format is selected. The linked profile and manual Update flows carry room
+choice, speaker levels and EQ as one mix.
+
+The direct WirePlumber graph includes a separate numeric room port whose
+readback participates in revision confirmation. The new marker and LADSPA
+labels distinguish the room-aware policy from the preceding speaker-level
+policy. The export path uses the same Rust renderer.
+
+The workspace passed 1,251 tests (71 ignored), formatting and strict Clippy.
+The room impulse fixture verifies the input-weight ratios in both layouts,
+including unity Gaming and a muted center in Sports. The profile fixture
+checks the default for older data, persistence and rejection of invalid
+speaker levels. The LADSPA fixture verifies an independent live room and
+level change across all six supported rates.
+
+Six private audio sessions on PipeWire 1.6.12 and WirePlumber 0.5.21 verified
+saved Entertainment startup, relative rear and center amplitudes, live Sports
+and Gaming updates, unchanged unaffected channels, side-channel 5.1, graph
+clock changes, and the previous room and speaker levels after a rejected
+update or policy restart. The direct and export tests measure PCM on the
+same owned output through the saved revision flow. All six sessions passed
+with zero hardware devices, unchanged defaults and owned runtime cleanup.
+
+Four native X11 and Weston Wayland room and speaker-level workflows
+completed 164 commands and 93 service requests, including profile Save,
+Update, and switching to a new format after Stop. All completed without
+errors, physical writes or retained fixture state.
+
+![Synthetic headset room selection](../images/surround-room-presets/surround-room-presets.png)

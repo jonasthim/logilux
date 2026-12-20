@@ -39,9 +39,10 @@ The Arch audio rehearsal checks that recovery keeps an unresolved microphone
 record while its PipeWire server is alive and clears it after that server exits.
 A separate Arch fixture exercises late policy loading with an active generated
 recording and verifies duplicate policy detection in the installed helper.
-The compiled surround service checks measure saved speaker mutes at startup,
-live mute and restore, and unchanged independent channel levels on the
-existing headset output and on the multichannel export.
+The compiled surround service checks measure saved speaker mutes and room
+balance at startup, live mute and restore, Sports center emphasis, and
+unaffected independent channel levels on the existing headset output and
+on the multichannel export.
 Three private playback recovery sessions restart WirePlumber while running
 stereo, 5.1 or 7.1 processing. Each uses the package helper, the same
 compiled input digests and a fresh PipeWire server. The installed microphone

@@ -25,7 +25,7 @@ MARKERS = {
     'logilux-in-place-stereo-mic-v1',
     'logilux-in-place-mic-retirement-v1',
     'logilux-in-place-mic-activation-v1',
-    'logilux-in-place-surround-v2',
+    'logilux-in-place-surround-v3',
 }
 CONFIG = '''
 context.spa-libs = { support.* = support/libspa-support }

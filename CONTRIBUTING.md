@@ -235,9 +235,9 @@ python3 tests/private_audio.py --out target/private-playback-service -- \
 The playback service suite measures continuous surround audio at a forced
 server quantum. The optimized Rust build keeps up with the PCM stream.
 
-The surround service fixtures verify saved per-speaker levels at initial
-playback and after live updates on both the physical-output graph and the
-multichannel export. Use the optimized matching LADSPA module for the direct
+The surround service fixtures verify saved per-speaker levels and measured
+room balances at initial playback and after live updates on both the
+physical-output graph and the multichannel export. Use the optimized matching LADSPA module for the direct
 test, and keep both runs inside the private audio harness.
 
 ```sh

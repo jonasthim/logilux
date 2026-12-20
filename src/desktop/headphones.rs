@@ -442,8 +442,35 @@ impl App {
         };
         if channel_count > 0 {
             ui.add_space(12.);
+            use crate::model::SurroundRoom;
+            ui.horizontal_wrapped(|ui| {
+                let previous = s.surround_room;
+                let choices = [
+                    (SurroundRoom::Entertainment, "Entertainment"),
+                    (SurroundRoom::Gaming, "Gaming"),
+                    (SurroundRoom::Sports, "Sports"),
+                ];
+                let description = ui.label("Room preset");
+                egui::ComboBox::from_id_salt("surround-room")
+                    .selected_text(
+                        choices
+                            .iter()
+                            .find(|(room, _)| *room == previous)
+                            .unwrap()
+                            .1,
+                    )
+                    .show_ui(ui, |ui| {
+                        for (room, name) in choices {
+                            ui.selectable_value(&mut s.surround_room, room, name);
+                        }
+                    })
+                    .response
+                    .labelled_by(description.id);
+                *changed |= previous != s.surround_room;
+            });
+            ui.add_space(8.);
             ui.heading("Surround speaker levels");
-            ui.label("0 mutes the channel. 10 is the original level.");
+            ui.label("0 mutes the channel. 10 keeps the room level.");
             let slider_width = (ui.available_width() - 150.).clamp(72., 240.);
             egui::Grid::new("surround-speaker-levels")
                 .spacing([16., 8.])

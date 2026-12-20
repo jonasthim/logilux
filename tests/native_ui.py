@@ -841,6 +841,7 @@ def serve():
      gains=device_settings.get('eq',[0.]*10)
      layout=device_settings.get('playback_layout','Stereo')
      levels=device_settings.get('surround_levels',[10]*8)
+     room=device_settings.get('surround_room','Gaming')
      if op=='StartPlaybackEq':
       assert snapshot['playback']['phase']!='Running','Duplicate Start while running'
       matches=[sink for sink in snapshot['audio'] if sink['name']==data['sink'] and sink.get('device_id')==data['device_id'] and not sink.get('playback_error') and not sink['name'].startswith('logilux_headphones_')]
@@ -855,7 +856,7 @@ def serve():
      else:
       current=snapshot['playback']['owner'];assert snapshot['playback']['phase']=='Running' and current['profile_id']==owner['profile_id'] and current['device_id']==owner['device_id']
       assert snapshot['playback'].get('layout','Stereo')==layout,'A format change must restart playback'
-     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),levels=copy.deepcopy(levels),layout=layout,error=None)
+     snapshot['playback'].update(phase='Running',owner=owner,gains=copy.deepcopy(gains),levels=copy.deepcopy(levels),room=room,layout=layout,error=None)
      result={'Playback':snapshot['playback']}
     elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None,surround_activity=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
@@ -1303,6 +1304,7 @@ try:
    expected['eq']=command['gains']
    if 'layout' in command:expected['playback_layout']=command['layout']
    if 'levels' in command and command['levels']!=[10]*8:expected['surround_levels']=command['levels']
+   if 'room' in command and command['room']!='Gaming':expected['surround_room']=command['room']
    assert actual==expected,actual
    continue
   if action=='playback_stopping':
@@ -1338,6 +1340,7 @@ try:
    if 'gains' in command:assert active['gains']==command['gains'],active
    if 'layout' in command:assert active.get('layout','Stereo')==command['layout'],active
    if 'levels' in command:assert active.get('levels',[10]*8)==command['levels'],active
+   if 'room' in command:assert active.get('room','Gaming')==command['room'],active
    if 'voice_phase' in command:assert snapshot['voice']['phase']==command['voice_phase'],snapshot['voice']
    for expected in command.get('requests',[]):
     actual=[r for r in request_details if r['op']==expected['op']]
