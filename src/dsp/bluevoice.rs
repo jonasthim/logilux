@@ -73,6 +73,28 @@ pub struct NoiseReductionSettings {
     pub max_attenuation: f32,
     pub release: f32,
 }
+impl NoiseReductionSettings {
+    fn ranges(&self) -> [(&'static str, f32, f32, f32); 4] {
+        [
+            ("noise_reduction.sensitivity", self.sensitivity, 0., 40.),
+            ("noise_reduction.bias", self.bias, 0., 5.),
+            (
+                "noise_reduction.max_attenuation",
+                self.max_attenuation,
+                -60.,
+                0.,
+            ),
+            ("noise_reduction.release", self.release, 0., 1000.),
+        ]
+    }
+
+    pub(super) fn valid_live_ranges(&self) -> bool {
+        self.ranges()
+            .into_iter()
+            .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct GatingCompressorSettings {
@@ -216,16 +238,9 @@ impl BlueVoiceSettings {
             )?;
             range(&format!("{name}.q"), band.q, EQ_Q_RANGE.0, EQ_Q_RANGE.1)?;
         }
-        let nr = &self.noise_reduction;
-        range("noise_reduction.sensitivity", nr.sensitivity, 0., 40.)?;
-        range("noise_reduction.bias", nr.bias, 0., 5.)?;
-        range(
-            "noise_reduction.max_attenuation",
-            nr.max_attenuation,
-            -60.,
-            0.,
-        )?;
-        range("noise_reduction.release", nr.release, 0., 1000.)?;
+        for (name, value, low, high) in self.noise_reduction.ranges() {
+            range(name, value, low, high)?;
+        }
         self.gating_compressor.validate()?;
         for (name, band, low, high) in [
             ("de_popper", &self.de_popper, 60., 1000.),
@@ -273,9 +288,8 @@ impl BlueVoiceStream {
         current: &BlueVoiceSettings,
         next: &BlueVoiceSettings,
     ) -> bool {
-        let depth_changed =
-            current.noise_reduction.max_attenuation != next.noise_reduction.max_attenuation;
-        if depth_changed && self.noise.iter().any(Option::is_none) {
+        let noise_changed = current.noise_reduction != next.noise_reduction;
+        if noise_changed && self.noise.iter().any(Option::is_none) {
             return false;
         }
         if current.high_pass_filter != next.high_pass_filter
@@ -286,9 +300,9 @@ impl BlueVoiceStream {
         {
             return false;
         }
-        if depth_changed {
+        if noise_changed {
             for reducer in self.noise.iter_mut().flatten() {
-                reducer.set_attenuation(next.noise_reduction.max_attenuation);
+                reducer.update(&next.noise_reduction);
             }
         }
         if current.multi_band_eq != next.multi_band_eq {

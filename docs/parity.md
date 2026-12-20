@@ -211,10 +211,13 @@ move closer to the guarded native reference with factory presets.
 Guarded native live parameter measurements showed that recreating the noise
 reduction processor loses the buffered microphone history for the first
 1,280 frames. The native no-op update left the complete capture unchanged. The
-development implementation updates the enabled noise reduction’s attenuation
-in the live mono and stereo LADSPA processors, retaining the estimator and
-resampler state, with verified graph replacement available if a control
-update cannot be confirmed. Compatible linked profile switches retain the
+development implementation updates the enabled noise reduction’s sensitivity,
+bias, attenuation and release in the live mono and stereo LADSPA processors,
+retaining the estimator, gain envelopes and resampler state. Verified graph
+replacement remains available for unconfirmed updates and changes to the
+noise stage’s enabled state. Native sensitivity and bias edits preserve
+buffered PCM; the measured native release edit left the output unchanged,
+while Logilux’s independent release control adjusts gain recovery. Compatible linked profile switches retain the
 existing processor. The enabled three-band EQ also retains input/output
 history across frequency, gain and Q edits. The measured first 256 frames
 have smaller errors against the native update than a processor reset.
@@ -225,6 +228,7 @@ native-rate dry boundary through the running graph clock and DSP receipt;
 resampled direct graphs use verified replacement at that boundary. Other
 incompatible cleanup-stage edits follow the graph-replacement path.
 [Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md) ·
+[Live noise controls evidence](research/2026-12-20-live-noise-controls.md) ·
 [Live EQ evidence](research/2026-12-20-live-voice-eq.md) ·
 [Live high-pass evidence](research/2026-12-20-live-highpass.md).
 

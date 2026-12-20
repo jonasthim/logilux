@@ -79,7 +79,9 @@ and an attenuation-only change retain the current processor. Physical speech
 and live equivalence for other controls remain open.
 
 The subsequent [live EQ implementation](2026-12-20-live-voice-eq.md) extends
-compatible updates to enabled EQ frequency, gain and Q.
+compatible updates to enabled EQ frequency, gain and Q. The subsequent
+[live noise controls implementation](2026-12-20-live-noise-controls.md)
+extends the running noise update to sensitivity, bias and release.
 
 ## Package upgrade policy
 

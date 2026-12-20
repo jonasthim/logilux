@@ -215,6 +215,17 @@ def verify_helper_lease(helper):
                     revised = probe.verify(expected, noise_generation)
                     assert revised == noise_generation + 2
                     assert probe.connections == connections + 1, 'The edit activated another processor'
+                    noise_generations = [revised]
+                    for field, value in [('sensitivity', 25.), ('bias', 0.5), ('release', 800.)]:
+                        connections = probe.connections
+                        noise[field] = value
+                        assert command(helper, 'set-mic', json.dumps(noise_spec)) == 'Verified'
+                        expected[f'bv_noise_{field}'] = value
+                        generation = probe.verify(expected, revised)
+                        assert generation == revised + 2
+                        assert probe.connections == connections + 1, f'The {field} edit activated another processor'
+                        revised = generation
+                        noise_generations.append(generation)
                     flat = measure(recording, 'robot', base['375.00'])
                     noise_revised = revised
                     connections = probe.connections
@@ -265,7 +276,8 @@ def verify_helper_lease(helper):
             assert node_record(source)['info']['props']['object.serial'] == selected
             assert endpoints() == original_endpoints and defaults() == original_defaults
             print(json.dumps(dict(dry=base, robot=robot, boosted=boosted, restored=restored,
-                                  live_noise_generation=noise_revised, live_noise_mapping_connections=1,
+                                  live_noise_generation=noise_revised, live_noise_generations=noise_generations,
+                                  live_noise_mapping_connections=1,
                                   live_eq_generation=eq_revised, live_eq_mapping_connections=1,
                                   flat=flat, eq_boosted=eq_boosted,
                                   highpass_generations=hp_generations, highpass_levels=hp_levels,
@@ -328,6 +340,15 @@ with (ActivationProbe() if args.observe_activation else nullcontext()) as probe:
                     live_noise_activation = probe.verify(noise_controls, noise_activation)
                     assert live_noise_activation == noise_activation + 2, 'The edit replaced its DSP instance'
                     assert dsp_is_active(), 'Live attenuation lost its existing graph'
+                    for field, value in [('sensitivity', 25.), ('bias', 0.5), ('release', 800.)]:
+                        control = f'bv_noise_{field}'
+                        command('pw-cli', 'set-param', str(target), 'Props', json.dumps({
+                            'params': [f'{instance}:{control}', value]}))
+                        noise_controls[control] = value
+                        generation = probe.verify(noise_controls, live_noise_activation)
+                        assert generation == live_noise_activation + 2
+                        assert dsp_is_active(), f'Live {field} lost its existing graph'
+                        live_noise_activation = generation
                     flat = measure(recording, 'robot', base['375.00'])
                     eq_edit = dict(bv_eq_low_hz=375., bv_eq_low_db=4., bv_eq_low_q=2.)
                     command('pw-cli', 'set-param', str(target), 'Props', json.dumps({

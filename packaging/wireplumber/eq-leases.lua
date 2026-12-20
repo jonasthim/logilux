@@ -305,7 +305,7 @@ node_manager:connect("installed", function ()
       -- The graph ABI still accepts earlier helpers. Advertise the compatible
       -- versions so an already installed daemon can finish a package upgrade,
       -- while newer helpers can require the additional live-control capability.
-      local microphone_policy_version = 4
+      local microphone_policy_version = 5
       for generation = 1, microphone_policy_version do
         for _, name in ipairs({ "logilux-in-place-mic-v", "logilux-in-place-stereo-mic-v" }) do
           local capability = ImplMetadata(name .. generation)

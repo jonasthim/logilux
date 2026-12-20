@@ -59,10 +59,9 @@ impl VoiceConfig {
                 }
                 if previous.noise_reduction.enabled
                     && desired.noise_reduction.enabled
-                    && (-60. ..=0.).contains(&desired.noise_reduction.max_attenuation)
+                    && desired.noise_reduction.valid_live_ranges()
                 {
-                    previous.noise_reduction.max_attenuation =
-                        desired.noise_reduction.max_attenuation;
+                    previous.noise_reduction = desired.noise_reduction.clone();
                 }
                 if previous.multi_band_eq.enabled
                     && desired.multi_band_eq.enabled

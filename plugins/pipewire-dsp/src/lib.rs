@@ -763,6 +763,11 @@ mod tests {
                             let settings = edited.blue_voice.as_mut().unwrap();
                             settings.noise_reduction.max_attenuation =
                                 if block == 32 { -20. } else { -15. };
+                            settings.noise_reduction.sensitivity =
+                                if block == 32 { 25. } else { 15. };
+                            settings.noise_reduction.bias = if block == 32 { 0.5 } else { 2. };
+                            settings.noise_reduction.release =
+                                if block == 32 { 800. } else { 100. };
                             settings.high_pass_filter.frequency = 250.;
                             settings.high_pass_filter.enabled = block == 32;
                             if block == 64 {

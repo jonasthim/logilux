@@ -339,6 +339,9 @@ mod tests {
         let mut next = base.clone();
         let settings = next.blue_voice.as_mut().unwrap();
         settings.noise_reduction.max_attenuation = -20.;
+        settings.noise_reduction.sensitivity = 25.;
+        settings.noise_reduction.bias = 0.5;
+        settings.noise_reduction.release = 800.;
         settings.high_pass_filter.enabled = !settings.high_pass_filter.enabled;
         settings.high_pass_filter.frequency = 250.;
         settings.multi_band_eq.low_band_filter.frequency = 180.;
@@ -353,6 +356,10 @@ mod tests {
             ("bv_eq_mid_db", 13.),
             ("bv_eq_high_q", f32::NAN),
             ("bv_noise_attenuation", -61.),
+            ("bv_noise_sensitivity", 41.),
+            ("bv_noise_bias", -1.),
+            ("bv_noise_release", 1001.),
+            ("bv_noise_reduction", 0.),
             ("bv_eq", 0.),
             ("bypass", 1.),
             ("character", 3.),

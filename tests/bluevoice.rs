@@ -1141,6 +1141,58 @@ fn noise_sensitivity_bias_and_release_are_independent_controls() {
 }
 
 #[test]
+fn live_noise_sensitivity_bias_and_release_change_the_running_signal() {
+    let input = captured_pcm(include_bytes!("fixtures/voice-noise/harmonic-onset.f32le"));
+    let mut settings = disabled();
+    settings.noise_reduction.enabled = true;
+    settings.noise_reduction.max_attenuation = -30.;
+    let update_frame = 32768;
+    let compare = |base: &BlueVoiceSettings, changed: &BlueVoiceSettings| {
+        let config = VoiceConfig {
+            blue_voice: Some(base.clone()),
+            ..Default::default()
+        };
+        let mut reference = VoiceStream::new(&config).unwrap();
+        let mut live = VoiceStream::new(&config).unwrap();
+        let mut baseline = input.clone();
+        let mut edited = input.clone();
+        reference.process_samples(&mut baseline).unwrap();
+        live.process_samples(&mut edited[..update_frame]).unwrap();
+        assert!(live.update_live(&VoiceConfig {
+            blue_voice: Some(changed.clone()),
+            ..config
+        }));
+        live.process_samples(&mut edited[update_frame..]).unwrap();
+        assert!(
+            baseline[..update_frame + 256] == edited[..update_frame + 256],
+            "a live edit changed the buffered output before the next transform"
+        );
+        (baseline, edited)
+    };
+    settings.noise_reduction.sensitivity = 0.;
+    settings.noise_reduction.bias = 2.;
+    settings.noise_reduction.release = 270.;
+    let mut edited = settings.clone();
+    edited.noise_reduction.sensitivity = 40.;
+    let (baseline, live) = compare(&settings, &edited);
+    let background = 48_000 + NOISE_STREAM_DELAY..57_600 + NOISE_STREAM_DELAY;
+    assert!(rms(&live[background.clone()]) < rms(&baseline[background.clone()]) * 0.94);
+    settings.noise_reduction.sensitivity = 5.;
+    settings.noise_reduction.bias = 0.;
+    edited = settings.clone();
+    edited.noise_reduction.bias = 5.;
+    let (baseline, live) = compare(&settings, &edited);
+    assert!(rms(&live[background.clone()]) < rms(&baseline[background]) * 0.90);
+    settings.noise_reduction.bias = 2.;
+    settings.noise_reduction.release = 1000.;
+    edited = settings.clone();
+    edited.noise_reduction.release = 0.;
+    let (baseline, live) = compare(&settings, &edited);
+    let onset = 61_920 + NOISE_STREAM_DELAY..62_880 + NOISE_STREAM_DELAY;
+    assert!(amplitude_at(&live[onset.clone()], 500.) > amplitude_at(&baseline[onset], 500.) * 1.08);
+}
+
+#[test]
 fn limiter_boost_is_audible_but_never_exceeds_full_scale() {
     let mut s = disabled();
     s.hard_limiter.enabled = true;

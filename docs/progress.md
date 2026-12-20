@@ -1,3 +1,24 @@
+## Preserve the remaining live microphone noise controls
+
+Two independently repeated guarded native runs completed 3,840 calls per
+mono and stereo layout. Sensitivity and bias edits changed the output while
+preserving buffered audio. Aligned Rust LADSPA replay measured errors below
+2.46e-8 normalized PCM RMS in the isolated sensitivity and bias cases. The
+live release edit left the measured capture
+unchanged despite successful readback. The independent Linux reducer keeps
+its existing gain-recovery release setting and now updates all four scalar
+controls without discarding its estimator, envelopes, overlap or PCM.
+Enabling or disabling the noise stage continues to use graph replacement.
+The workspace passed 1,271 tests (73 ignored), formatting and strict Clippy.
+The native helper and explicit DSP graph fixtures passed on both PipeWire
+1.6.12 and 1.6.2. Each scalar change advanced the active receipt without
+reactivating the processor, and the same recorder and source remained.
+Late policy loading verified markers through version 5 and duplicate-owner
+rejection. The full regular-input service regression and the published
+0.68.0-to-candidate upgrade also passed. All seven private sessions retained
+their defaults and ran without hardware monitors.
+[Live noise controls evidence](research/2026-12-20-live-noise-controls.md).
+
 ## Preserve the microphone high-pass history and wet/dry transitions
 
 Two independently repeated guarded native runs completed 384 calls per mono

@@ -174,9 +174,9 @@ impl Kind {
         match self {
             Self::Playback => "logilux-in-place-eq-v2",
             Self::Microphone(SourceLayout::Stereo | SourceLayout::AuxStereo) => {
-                "logilux-in-place-stereo-mic-v4"
+                "logilux-in-place-stereo-mic-v5"
             }
-            Self::Microphone(_) => "logilux-in-place-mic-v4",
+            Self::Microphone(_) => "logilux-in-place-mic-v5",
             Self::Surround { .. } => "logilux-in-place-surround-v3",
         }
     }

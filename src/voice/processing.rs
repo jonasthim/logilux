@@ -121,6 +121,10 @@ mod tests {
                         .unwrap()
                         .noise_reduction
                         .max_attenuation = -20.;
+                    let noise = &mut config.blue_voice.as_mut().unwrap().noise_reduction;
+                    noise.sensitivity = 25.;
+                    noise.bias = 0.5;
+                    noise.release = 800.;
                     config
                         .blue_voice
                         .as_mut()
