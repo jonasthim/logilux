@@ -1389,6 +1389,71 @@ fn limiter_nondefault_controls_map_exactly_to_the_source_based_adapter() {
 }
 
 #[test]
+fn live_limiter_controls_change_gain_without_discarding_delayed_pcm() {
+    let mut settings = disabled();
+    settings.hard_limiter.enabled = true;
+    settings.hard_limiter.attack = 5.;
+    settings.hard_limiter.release = 250.;
+    settings.hard_limiter.boost = 6.;
+    let config = VoiceConfig {
+        blue_voice: Some(settings),
+        ..Default::default()
+    };
+    let update_frame = 24_577; // Leave a partial 32-frame stream block in flight.
+    for channels in [1, 2] {
+        let input = (0..49_152)
+            .flat_map(|frame| {
+                let phase = frame % 12_000;
+                let amplitude = match phase {
+                    0..3000 => 0.12,
+                    3000..6500 => 0.95,
+                    6500..9000 => 0.35,
+                    _ => 0.06,
+                };
+                let left = amplitude * (frame as f32 * 0.13).sin();
+                let right = 0.11 * (frame as f32 * 0.098).sin();
+                [left, right].into_iter().take(channels)
+            })
+            .collect::<Vec<_>>();
+        let mut baseline = input.clone();
+        VoiceStream::for_channels(&config, channels)
+            .unwrap()
+            .process_samples(&mut baseline)
+            .unwrap();
+        for (attack, release, boost) in [(1., 250., 6.), (5., 60., 6.), (5., 250., 12.)] {
+            let mut next = config.clone();
+            let limiter = &mut next.blue_voice.as_mut().unwrap().hard_limiter;
+            limiter.attack = attack;
+            limiter.release = release;
+            limiter.boost = boost;
+            let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+            let mut actual = input.clone();
+            let offset = update_frame * channels;
+            stream.process_samples(&mut actual[..offset]).unwrap();
+            assert!(stream.update_live(&next));
+            stream.process_samples(&mut actual[offset..]).unwrap();
+            let buffered = offset + 31 * channels;
+            assert_eq!(actual[..buffered], baseline[..buffered]);
+            assert!(rms(&actual[offset..offset + 128 * channels]) > 0.01);
+            let difference = actual[offset..]
+                .iter()
+                .zip(&baseline[offset..])
+                .map(|(a, b)| a - b)
+                .collect::<Vec<_>>();
+            assert!(
+                rms(&difference) > 0.001,
+                "{attack}/{release}/{boost} with {channels} channels"
+            );
+            assert!(
+                actual
+                    .iter()
+                    .all(|sample| sample.is_finite() && sample.abs() <= 1.)
+            );
+        }
+    }
+}
+
+#[test]
 fn effects_boosts_are_bounded_to_the_native_adapter_input_domain() {
     let mut s = disabled();
     s.multi_band_eq.enabled = true;

@@ -225,12 +225,18 @@ The high-pass also retains state across cutoff edits and fades enable
 changes. The isolated 48 kHz native cutoff update matches the Rust output
 exactly in the measured mono and stereo captures. The helper confirms the
 native-rate dry boundary through the running graph clock and DSP receipt;
-resampled direct graphs use verified replacement at that boundary. Other
-incompatible cleanup-stage edits follow the graph-replacement path.
+resampled direct graphs use verified replacement at that boundary. Enabled
+limiter attack, release and boost edits retain the shared peak history,
+gain envelopes, delayed signal and stream buffer. The isolated aligned Rust
+LADSPA replay closely matches the measured native updates for all three
+controls and their combined edit. Enabling or disabling the limiter changes
+signal latency and follows the verified graph-replacement path, as do
+other incompatible cleanup-stage edits.
 [Live attenuation evidence](research/2026-12-20-live-noise-attenuation.md) ·
 [Live noise controls evidence](research/2026-12-20-live-noise-controls.md) ·
 [Live EQ evidence](research/2026-12-20-live-voice-eq.md) ·
-[Live high-pass evidence](research/2026-12-20-live-highpass.md).
+[Live high-pass evidence](research/2026-12-20-live-highpass.md) ·
+[Live limiter evidence](research/2026-12-20-live-limiter.md).
 
 Direct microphone activity tracking keeps capture-link proxies until PipeWire
 reports removal. A disappearing observation link can clear activity without

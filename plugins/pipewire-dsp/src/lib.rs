@@ -730,6 +730,7 @@ mod tests {
         settings.high_pass_filter.enabled = true;
         settings.high_pass_filter.frequency = 60.;
         settings.noise_reduction.max_attenuation = -10.;
+        settings.hard_limiter.enabled = true;
         let config = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -768,6 +769,9 @@ mod tests {
                             settings.noise_reduction.bias = if block == 32 { 0.5 } else { 2. };
                             settings.noise_reduction.release =
                                 if block == 32 { 800. } else { 100. };
+                            settings.hard_limiter.attack = if block == 32 { 1. } else { 5. };
+                            settings.hard_limiter.release = if block == 32 { 60. } else { 500. };
+                            settings.hard_limiter.boost = if block == 32 { 12. } else { -5. };
                             settings.high_pass_filter.frequency = 250.;
                             settings.high_pass_filter.enabled = block == 32;
                             if block == 64 {

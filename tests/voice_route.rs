@@ -883,6 +883,74 @@ fn verify_cleanup_live_edits(
     assert!(low_band[1] < low_band[0] * 0.7 && low_band[1] < low_band[2] * 0.7);
     assert!((0.75..=1.25).contains(&(low_band[2] / low_band[0])));
     assert!((0.9..=1.1).contains(&(broadband[2] / broadband[0])));
+
+    // Keep a saved-profile limiter active while changing its scalar settings.
+    profile.revision = 7;
+    let limiter = &mut profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap()
+        .hard_limiter;
+    limiter.enabled = true;
+    limiter.attack = 5.;
+    limiter.release = 250.;
+    limiter.boost = 0.;
+    save(&profile, 7);
+    restart(8);
+    let recording = tempfile::NamedTempFile::new().unwrap();
+    let mut recorder = Resources {
+        module: None,
+        children: vec![
+            raw_recorder(source)
+                .stdout(recording.reopen().unwrap())
+                .spawn()
+                .unwrap(),
+        ],
+    };
+    std::thread::sleep(Duration::from_secs(2));
+    let before = recording.as_file().metadata().unwrap().len() as usize / 4;
+    profile.revision = 8;
+    let limiter = &mut profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap()
+        .hard_limiter;
+    limiter.attack = 1.;
+    limiter.release = 60.;
+    limiter.boost = 6.;
+    save(&profile, 8);
+    restart(9);
+    let after = recording.as_file().metadata().unwrap().len() as usize / 4;
+    std::thread::sleep(Duration::from_secs(1));
+    recorder.children[0].kill().unwrap();
+    recorder.children[0].wait().unwrap();
+    let bytes = std::fs::read(recording.path()).unwrap();
+    let pcm = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|sample| f32::from_le_bytes(*sample))
+        .collect::<Vec<_>>();
+    assert!(before > 24000 && pcm.len() > after + 24000);
+    let baseline = rms(&pcm[before - 24000..before - 4800]);
+    let updated = rms(&pcm[after + 4800..after + 24000]);
+    let continuous = pcm[before - 4800..after + 4800]
+        .windows(720)
+        .all(|window| rms(window) > 0.0001);
+    eprintln!(
+        "live limiter PCM: before={baseline}, after={updated}, update_frames={}, continuous={continuous}",
+        after - before
+    );
+    assert!((1.8..=2.2).contains(&(updated / baseline)));
+    assert!(continuous, "live limiter discarded buffered audio");
 }
 
 impl Drop for Daemon {

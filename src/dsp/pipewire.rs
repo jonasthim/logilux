@@ -327,10 +327,11 @@ mod tests {
     }
 
     #[test]
-    fn live_edit_accepts_only_compatible_highpass_noise_and_eq_controls() {
+    fn live_edit_accepts_only_compatible_cleanup_controls() {
         let mut settings = bluevoice::presets()[0].settings.clone();
         settings.noise_reduction.enabled = true;
         settings.multi_band_eq.enabled = true;
+        settings.hard_limiter.enabled = true;
         let base = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -347,6 +348,9 @@ mod tests {
         settings.multi_band_eq.low_band_filter.frequency = 180.;
         settings.multi_band_eq.mid_band_filter.gain = 4.;
         settings.multi_band_eq.high_band_filter.q = 4.;
+        settings.hard_limiter.attack = 1.;
+        settings.hard_limiter.release = 60.;
+        settings.hard_limiter.boost = 12.;
         let controls = voice_controls(&next);
         assert_eq!(live_voice_edit(&previous, &controls, false), Some(next));
         assert!(live_voice_edit(&previous, &previous, false).is_none());
@@ -359,6 +363,10 @@ mod tests {
             ("bv_noise_sensitivity", 41.),
             ("bv_noise_bias", -1.),
             ("bv_noise_release", 1001.),
+            ("bv_limiter_attack", 11.),
+            ("bv_limiter_release", 9.),
+            ("bv_limiter_boost", 21.),
+            ("bv_limiter", 0.),
             ("bv_noise_reduction", 0.),
             ("bv_eq", 0.),
             ("bypass", 1.),
@@ -389,6 +397,23 @@ mod tests {
             .gain = 5.;
         assert!(
             live_voice_edit(&voice_controls(&inactive), &voice_controls(&changed), false).is_none()
+        );
+        let mut inactive_limiter = base.clone();
+        inactive_limiter
+            .blue_voice
+            .as_mut()
+            .unwrap()
+            .hard_limiter
+            .enabled = false;
+        let mut changed = inactive_limiter.clone();
+        changed.blue_voice.as_mut().unwrap().hard_limiter.boost = 12.;
+        assert!(
+            live_voice_edit(
+                &voice_controls(&inactive_limiter),
+                &voice_controls(&changed),
+                false
+            )
+            .is_none()
         );
         let legacy = VoiceConfig::default();
         let next_legacy = VoiceConfig {

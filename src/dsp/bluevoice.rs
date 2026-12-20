@@ -131,6 +131,30 @@ pub struct HardLimiterSettings {
     pub release: f32,
     pub boost: f32,
 }
+impl HardLimiterSettings {
+    fn ranges(&self) -> [(&'static str, f32, f32, f32); 3] {
+        [
+            ("hard_limiter.boost", self.boost, -20., 20.),
+            ("hard_limiter.attack", self.attack, 0., 10.),
+            ("hard_limiter.release", self.release, 10., 500.),
+        ]
+    }
+
+    pub(super) fn valid_live_ranges(&self) -> bool {
+        self.ranges()
+            .into_iter()
+            .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+
+    fn config(&self) -> NativeLimiterConfig {
+        NativeLimiterConfig {
+            enabled: self.enabled,
+            attack_ms: self.attack,
+            release_ms: self.release,
+            boost_db: self.boost,
+        }
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct BlueVoiceSettings {
@@ -258,9 +282,9 @@ impl BlueVoiceSettings {
             range(&format!("{name}.release"), band.release, 20., 1000.)?;
             range(&format!("{name}.threshold"), band.threshold, -50., 0.)?;
         }
-        range("hard_limiter.boost", self.hard_limiter.boost, -20., 20.)?;
-        range("hard_limiter.attack", self.hard_limiter.attack, 0., 10.)?;
-        range("hard_limiter.release", self.hard_limiter.release, 10., 500.)?;
+        for (name, value, low, high) in self.hard_limiter.ranges() {
+            range(name, value, low, high)?;
+        }
         Ok(())
     }
 }
@@ -292,6 +316,10 @@ impl BlueVoiceStream {
         if noise_changed && self.noise.iter().any(Option::is_none) {
             return false;
         }
+        let limiter_changed = current.hard_limiter != next.hard_limiter;
+        if limiter_changed && self.limiter.is_none() {
+            return false;
+        }
         if current.high_pass_filter != next.high_pass_filter
             && !self.high_pass.update(&HighPassConfig {
                 enabled: next.high_pass_filter.enabled,
@@ -304,6 +332,12 @@ impl BlueVoiceStream {
             for reducer in self.noise.iter_mut().flatten() {
                 reducer.update(&next.noise_reduction);
             }
+        }
+        if limiter_changed {
+            self.limiter
+                .as_mut()
+                .expect("enabled limiter checked above")
+                .update_parameters(&next.hard_limiter.config());
         }
         if current.multi_band_eq != next.multi_band_eq {
             for equalizer in &mut self.equalizers {
@@ -359,16 +393,7 @@ impl BlueVoiceStream {
                 .hard_limiter
                 .enabled
                 .then(|| {
-                    NativeLimiterStream::for_channels(
-                        rate,
-                        channels,
-                        &NativeLimiterConfig {
-                            enabled: true,
-                            attack_ms: s.hard_limiter.attack,
-                            release_ms: s.hard_limiter.release,
-                            boost_db: s.hard_limiter.boost,
-                        },
-                    )
+                    NativeLimiterStream::for_channels(rate, channels, &s.hard_limiter.config())
                 })
                 .transpose()?,
             other_stages_active: s.multi_band_eq.enabled

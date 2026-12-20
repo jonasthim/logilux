@@ -97,6 +97,7 @@ mod tests {
         settings.noise_reduction.enabled = true;
         settings.multi_band_eq.enabled = true;
         settings.noise_reduction.max_attenuation = -10.;
+        settings.hard_limiter.enabled = true;
         let mut config = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -125,6 +126,10 @@ mod tests {
                     noise.sensitivity = 25.;
                     noise.bias = 0.5;
                     noise.release = 800.;
+                    let limiter = &mut config.blue_voice.as_mut().unwrap().hard_limiter;
+                    limiter.attack = 1.;
+                    limiter.release = 60.;
+                    limiter.boost = 12.;
                     config
                         .blue_voice
                         .as_mut()

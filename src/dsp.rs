@@ -63,6 +63,12 @@ impl VoiceConfig {
                 {
                     previous.noise_reduction = desired.noise_reduction.clone();
                 }
+                if previous.hard_limiter.enabled
+                    && desired.hard_limiter.enabled
+                    && desired.hard_limiter.valid_live_ranges()
+                {
+                    previous.hard_limiter = desired.hard_limiter.clone();
+                }
                 if previous.multi_band_eq.enabled
                     && desired.multi_band_eq.enabled
                     && desired.multi_band_eq.valid_live_ranges()

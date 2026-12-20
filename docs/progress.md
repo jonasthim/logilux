@@ -1,3 +1,24 @@
+## Preserve the live microphone limiter history
+
+Repeated guarded mono and stereo reference runs verified attack, release,
+and boost edits while retaining the delayed signal. The independent Rust
+limiter updates its envelope coefficients and gain target without discarding
+peak history, gain state, the delay ring or a partially buffered stream
+block. The aligned Rust LADSPA replay measured errors below 1.39e-8
+normalized PCM RMS across the bounded reference edits, compared with up to
+0.1022 when resetting the Rust processor at the same edit. Enabled-stage
+updates retain the original graph and linked-profile processor; enabling
+or disabling the limiter continues to use verified graph replacement.
+The workspace passed 1,273 tests (73 ignored), formatting and strict Clippy.
+Private native helper and explicit graph receipt tests passed on PipeWire
+1.6.12 and 1.6.2. The same source and recorder remained connected, and each
+scalar change advanced the active receipt without reactivation. The version
+6 microphone policy also passed late loading and 0.68.0 service replacement. The
+full regular-input service fixture measured a twofold RMS increase from the
+saved +6 dB limiter boost at 44.1 kHz mono and 48 kHz stereo, with continuous
+PCM and the same lease across the edit.
+[Live limiter evidence](research/2026-12-20-live-limiter.md).
+
 ## Preserve the remaining live microphone noise controls
 
 Two independently repeated guarded native runs completed 3,840 calls per
