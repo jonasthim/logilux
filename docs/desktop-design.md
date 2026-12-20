@@ -304,9 +304,15 @@ animations and five stored custom slots. Native onboard profile choices include
 the four built-in animations and global brightness. Apply is explicit, and the
 reported profile is shown beside onboard values. Selecting Custom 2–5 uses the direct effect command. Custom 1 uses the driver
 slot action and explicitly identifies its cached RGB reapply. Both check the
-reported effect and slot.
+reported effect and slot. The selected desktop custom slot displays its reported name,
+direction and ten LED swatches with exact hexadecimal fields. Rename and pattern
+Apply are separate actions. Color edits stay in the draft until Apply, and the
+pattern remains editable after an independent successful rename. If the driver
+reports a different slot, mode or attribute, the draft refreshes against the
+new reading. The editor identifies driver-cached values.
 [Synthetic desktop lighting](images/wheel-lighting/wheel-lighting-desktop.png) ·
-[Synthetic onboard lighting](images/wheel-lighting/wheel-lighting-onboard.png)
+[Synthetic onboard lighting](images/wheel-lighting/wheel-lighting-onboard.png) ·
+[Synthetic RGB slot editor](images/wheel-rgb-slot/wheel-rgb-slot.png)
 
 **Use range in profile** copies the range editor's value into the selected
 profile draft, including during an automatic device read. The wheel's live

@@ -1,3 +1,16 @@
+## Edit the RS50 custom RGB slot configuration
+
+The active desktop RS50 custom slot exposes its name, direction and ten LED
+colors. Name and pattern edits use separate guarded Apply actions. Pattern
+Apply writes an explicit direction, checks the intermediate cache and writes
+all ten explicit colors. Slot changes or an interrupted write stop the
+operation and require a refresh. The editor supports swatches and exact RGB
+hexadecimal values. The workspace passed 1,232 tests (71 ignored), formatting
+and Clippy. The updated stale-attribute unit case passed. Four native RGB and
+lighting regression workflows completed 192 commands and 76 requests on X11
+and Wayland without errors, physical writes or retained fixture state.
+Physical LED response and persistent firmware readback remain open. [Custom RGB slot evidence](research/2026-12-20-wheel-tuning.md#custom-rgb-slot-configuration).
+
 ## Select direct-drive wheel lighting brightness and effects
 
 The Device page exposes global LED brightness for the documented direct-drive

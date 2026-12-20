@@ -1,0 +1,38 @@
+{"action":"route","query":"rs50 drive device"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":12}
+{"action":"assert_text","contains":["Custom 3 RGB slot","Race 003","RGB direction","112233","AABBCC","Apply RGB pattern"],"timeout_seconds":5}
+{"action":"click_text","text":"112233","hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"F12345"}
+{"action":"click_text","text":"RGB direction","offset":[112,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Outside to in","hold_before_release":0.1}
+{"action":"click_text","text":"Race 003","hold_before_release":0.1}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"Sprint"}
+{"action":"assert_ops","sequence":[],"counts":{"AdjustWheel":0}}
+{"action":"click_text","text":"Rename RGB slot","hold_before_release":0.1}
+{"action":"assert_text","contains":["Sprint","F12345","Driver confirmed Custom 3 configuration"],"timeout_seconds":5,"contains_any":[["Outside to in","Outside toin","Outsidetoin"]]}
+{"action":"click_text","text":"Apply RGB pattern","hold_before_release":0.1}
+{"action":"assert_text","contains":["Sprint","F12345","Driver confirmed Custom 3 configuration"],"timeout_seconds":5,"contains_any":[["Outside to in","Outside toin","Outsidetoin"]]}
+{"action":"capture","path":"wheel-rgb-slot.png"}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","down":false,"count":3}
+{"action":"click_text","text":"New effect","offset":[100,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Custom 5","hold_before_release":0.1}
+{"action":"click_text","text":"Apply lighting effect","hold_before_release":0.1}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":12}
+{"action":"assert_text","contains":["Custom 5 RGB slot","Road 005","204060"],"absent":["Sprint","F12345"],"timeout_seconds":5}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","down":false,"count":15}
+{"action":"click_text","text":"Apply wheel profile","offset":[-95,0],"hold_before_release":0.1}
+{"action":"click_text","text":"Onboard slot 3","hold_before_release":0.1}
+{"action":"click_text","text":"Apply wheel profile","hold_before_release":0.1}
+{"action":"move","x":850,"y":681}
+{"action":"scroll","count":6}
+{"action":"assert_text","contains":["Custom RGB slots can be selected in desktop mode"],"absent":["Rename RGB slot","Apply RGB pattern"],"timeout_seconds":5}
+{"action":"route","query":"pro racing wheel device"}
+{"action":"assert_text","contains":["LED brightness: 55%"],"absent":["Rename RGB slot","Apply RGB pattern"],"timeout_seconds":5}
+{"action":"assert_ops","sequence":["AdjustWheel","AdjustWheel","AdjustWheel","AdjustWheel"],"counts":{"AdjustWheel":4,"SaveProfile":0,"ApplyDevice":0},"device_requests":{"AdjustWheel":["qa-steering_wheel","qa-steering_wheel","qa-steering_wheel","qa-steering_wheel"]}}
+{"action":"quit"}
