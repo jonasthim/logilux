@@ -127,7 +127,9 @@ view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) 
 
 The Litra Lighting page shows white-light power, brightness and color
 temperature after an automatic or explicit device read. Each slider uses the
-reported range and step. Save and Apply work through the same fixed footer,
+reported range, step and effective brightness maximum where available. If a
+stored value is above the available range, choose **Use available values** to
+stage a valid value. Save and Apply work through the same fixed footer,
 which stays visible while adjusting a light. The live reading stays separate
 from the saved draft. Devices that expose RGB zones also show their existing
 RGB controls.

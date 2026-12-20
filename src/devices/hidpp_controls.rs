@@ -643,24 +643,58 @@ impl<T: Transport> Hidpp<T> {
     pub(crate) fn set_lighting_guarded(
         &mut self,
         lighting: &Lighting,
-        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+        verify_connection: impl FnMut(&mut Self) -> Result<()>,
     ) -> Result<bool> {
+        self.set_lighting_inner(lighting, verify_connection, false)?
+            .ok_or_else(|| unavailable("Zone lighting is not advertised"))
+    }
+
+    pub(crate) fn set_lighting_if_advertised(
+        &mut self,
+        lighting: &Lighting,
+        verify_connection: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<Option<bool>> {
+        self.set_lighting_inner(lighting, verify_connection, true)
+    }
+
+    fn set_lighting_inner(
+        &mut self,
+        lighting: &Lighting,
+        mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
+        allow_missing: bool,
+    ) -> Result<Option<bool>> {
         let effect = if lighting.brightness == 0 {
             LightingEffect::Off
         } else {
             lighting.effect
         };
-        let preferred = *effect.hidpp_ids().first().ok_or_else(|| {
-            unavailable("This lighting effect has no implemented hardware encoder")
-        })?;
+        let preferred = effect.hidpp_ids().first().copied();
+        if preferred.is_none() && !allow_missing {
+            return Err(unavailable(
+                "This lighting effect has no implemented hardware encoder",
+            ));
+        }
         if lighting.brightness > 100 || !(100..=60000).contains(&lighting.period_ms) {
             return Err(malformed("Invalid lighting parameters"));
         }
-        let (f, info) = self
-            .lighting_info(Some(preferred))?
-            .ok_or_else(|| unavailable("Zone lighting is not advertised"))?;
+        let Some((f, info)) = self.lighting_info(preferred)? else {
+            return if allow_missing {
+                Ok(None)
+            } else {
+                Err(unavailable("Zone lighting is not advertised"))
+            };
+        };
         if info.zones.is_empty() {
-            return Err(unavailable("Device advertises no lighting zones"));
+            return if allow_missing {
+                Ok(None)
+            } else {
+                Err(unavailable("Device advertises no lighting zones"))
+            };
+        }
+        if preferred.is_none() {
+            return Err(unavailable(
+                "This lighting effect has no implemented hardware encoder",
+            ));
         }
         // Preflight every zone before the first write; an absent effect must not partially apply.
         let mut commands = Vec::new();
@@ -711,7 +745,7 @@ impl<T: Transport> Hidpp<T> {
                 }
             }
         }
-        Ok(info.readable)
+        Ok(Some(info.readable))
     }
     pub fn onboard_mode(&mut self) -> Result<Option<u8>> {
         let Some(f) = self.feature(0x8100)? else {

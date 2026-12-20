@@ -88,6 +88,7 @@ if os.environ.get('QA_MODE')=='litra_light':
  light=device('046d:c900','ILLUMINATION_LIGHT','LITRA GLOW')
  light['hidpp']={'index':255,'reports':{'short':False,'long':True,'very_long':False},'parent_id':None,'identity':None}
  light_state={'illumination':{'current':{'enabled':False,'brightness_lm':45,'temperature_kelvin':3500},'brightness':{'minimum':20,'maximum':250,'step':1},'temperature':{'minimum':2700,'maximum':6500,'step':100}}}
+ if os.environ.get('QA_LITRA_LIMITED')=='1':light_state['illumination']['brightness']['maximum']=30
  profile['devices'][light['id']]=copy.deepcopy(settings)
  snapshot.update(devices=[light,camera])
 if os.environ.get('QA_MODE')=='lighting_effects':

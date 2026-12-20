@@ -3,8 +3,12 @@
 The existing Lighting workspace now uses the discovered HID++ illumination
 feature on catalogue Litra devices. It reads power and the brightness and
 temperature ranges, keeps values in the profile, and applies the saved
-changes with separate readbacks. Six generated wire fixtures and two native
-22-action desktop runs verify the adapter and the saved revision workflow.
+changes with separate readbacks. Eleven generated wire fixtures and two native
+22-action desktop runs verify the adapter and saved revision workflow. A
+version-1 effective brightness maximum now limits the draft and Apply, with a
+correction for a stored level above the current limit. Two more native runs
+verify this correction. Combined white/RGB fixtures cover both RGB transports
+with a single discovery pass.
 Physical Litra acceptance remains open.
 [Protocol and desktop verification](research/2026-12-20-litra-light.md).
 

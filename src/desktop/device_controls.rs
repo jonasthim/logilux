@@ -1631,6 +1631,14 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                 ),
                 11.5,
             ));
+            let mut available = live.current;
+            available.brightness_lm = live.brightness.nearest(available.brightness_lm);
+            available.temperature_kelvin = live.temperature.nearest(available.temperature_kelvin);
+            let current_label = if available == live.current {
+                "Use current values"
+            } else {
+                "Use available values"
+            };
             let mut draft = settings.illumination.unwrap_or(live.current);
             if !live.brightness.contains(draft.brightness_lm)
                 || !live.temperature.contains(draft.temperature_kelvin)
@@ -1639,8 +1647,8 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     CAUTION,
                     "Saved light settings are outside this device's current ranges.",
                 );
-                if ui.button("Use current values").clicked() {
-                    settings.illumination = Some(live.current);
+                if ui.button(current_label).clicked() {
+                    settings.illumination = Some(available);
                     *changed = true;
                 }
                 return;
@@ -1651,8 +1659,8 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             light_slider(ui, &mut draft.brightness_lm, live.brightness, " lm");
             ui.label(label("COLOR TEMPERATURE"));
             light_slider(ui, &mut draft.temperature_kelvin, live.temperature, " K");
-            if ui.button("Use current values").clicked() {
-                draft = live.current;
+            if ui.button(current_label).clicked() {
+                draft = available;
                 *changed = true;
                 settings.illumination = Some(draft);
             } else if draft != before {

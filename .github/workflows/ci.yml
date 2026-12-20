@@ -257,6 +257,8 @@ jobs:
           QA_MODE=lighting_effects LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/lighting-effects-wayland" python3 tests/native_ui.py < tests/lighting_effects_ui.jsonl
           QA_MODE=litra_light LOGILUX_UI_OUT="$PWD/target/litra-light-x11" python3 tests/native_ui.py < tests/litra_light_ui.jsonl
           QA_MODE=litra_light LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/litra-light-wayland" python3 tests/native_ui.py < tests/litra_light_ui.jsonl
+          QA_MODE=litra_light QA_LITRA_LIMITED=1 LOGILUX_UI_OUT="$PWD/target/litra-limited-x11" python3 tests/native_ui.py < tests/litra_light_limited_ui.jsonl
+          QA_MODE=litra_light QA_LITRA_LIMITED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/litra-limited-wayland" python3 tests/native_ui.py < tests/litra_light_limited_ui.jsonl
           QA_MODE=lighting_effects QA_LIGHTING_WAVE=1 LOGILUX_UI_OUT="$PWD/target/lighting-wave-x11" python3 tests/native_ui.py < tests/lighting_wave_ui.jsonl
           QA_MODE=lighting_effects QA_LIGHTING_WAVE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/lighting-wave-wayland" python3 tests/native_ui.py < tests/lighting_wave_ui.jsonl
       - name: Exercise advertised DPI steps and saved value recovery
