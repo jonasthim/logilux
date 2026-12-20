@@ -799,8 +799,15 @@ try:
     width,height=map(int,geometries[-1]);logos=accent_regions(qa/'chrome-target.png',logo=True);assert len(logos)==1,logos
     left,top=logos[0][0]+4-13,logos[0][1]+4-14
    else:left=top=0;width=w.get_geometry().width
-   motion(left+width-(102 if command['button']=='minimize' else 32),top+24)
-   xtst.XTestFakeButtonEvent(display,1,1,0);xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display);time.sleep(.4);continue
+   target=(left+width-(102 if command['button']=='minimize' else 32),top+24)
+   motion(*target)
+   x11.XSync.argtypes=[ctypes.c_void_p,ctypes.c_int]
+   x11.XSync(display,0)
+   origin=xc.screen().root.translate_coords(w,0,0)
+   pointer=xc.screen().root.query_pointer()
+   assert (pointer.root_x,pointer.root_y)==(origin.x+target[0],origin.y+target[1]),('Title bar pointer clipped',target,(pointer.root_x,pointer.root_y))
+   xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display);time.sleep(.08)
+   xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display);time.sleep(.4);continue
   if action=='assert_hidden':
    if backend=='x11':assert w.get_attributes().map_state!=X.IsViewable,'Owned app did not minimize'
    else:

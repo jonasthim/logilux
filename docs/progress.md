@@ -9,6 +9,19 @@ stereo EQ Start and Stop on the original output, without creating an audio
 device, and rejects surround. Physical G FITS acceptance remains open.
 [G FITS verification](research/2026-12-20-g-fits-audio.md).
 
+## Verify the public 0.66.0 packages and private display input
+
+All nine downloads matched the public digests and the product page resolver
+selected the four current package links. The public AppImage read both
+physical devices automatically on X11 and Wayland. On newer Xvfb the larger
+framebuffer left a smaller active display output, clipping the camera
+visibility fixture's Close click onto Minimize. The native fixture sets
+matching output geometry where supported and checks the actual pointer before
+clicking. Eleven generated-camera flows and 200 commands passed using the
+public AppImage. The Arch publication job retained an active recorder and its
+regular input through the 0.65.0 upgrade.
+[0.66.0 release acceptance](research/2026-12-20-0.66.0-release-acceptance.md).
+
 ## Keep camera Discard available during a live write
 
 The camera dock now uses the same Discard readiness check as the restoration

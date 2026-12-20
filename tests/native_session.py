@@ -108,9 +108,17 @@ class NativeSession:
         try:
             xlog = (self.output / 'xvfb.log').open('w')
             self.logs.append(xlog)
+            size = '1600x1000' if self.desktop else '1280x900'
+            command = ['Xvfb', '-displayfd', '1', '-screen', '0', f'{size}x24', '-nolisten', 'tcp']
+            help_text = subprocess.run(
+                ['Xvfb', '-help'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, timeout=5).stdout
+            # Newer Xvfb can otherwise leave its active output at 1280x1024
+            # even when the framebuffer is larger, clipping all pointer input.
+            if '-crtcs' in help_text:
+                command.extend(['-crtcs', f'1@{size}'])
             self.xvfb = subprocess.Popen(
-                ['Xvfb', '-displayfd', '1', '-screen', '0', '1600x1000x24' if self.desktop else '1280x900x24', '-nolisten', 'tcp'],
-                stdout=subprocess.PIPE, stderr=xlog, text=True, start_new_session=True)
+                command, stdout=subprocess.PIPE, stderr=xlog, text=True, start_new_session=True)
             self.display = self.wait_display()
             env = os.environ.copy()
             for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'DBUS_SESSION_BUS_ADDRESS',
