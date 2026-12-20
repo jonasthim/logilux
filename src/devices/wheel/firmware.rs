@@ -2,7 +2,11 @@
 
 use super::{BoundWheel, Connections, Device, Driver, Error, Result, attribute, bound_wheels, io};
 use crate::devices::firmware::{Component, Entity, Versions};
-use std::{io::Read, path::Path};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const ATTRIBUTE: &str = "wheel_firmware";
 const MAX_REPORT_BYTES: u64 = 128;
@@ -23,11 +27,11 @@ impl BoundWheel<'_> {
     }
 }
 
-pub(crate) fn firmware_versions(
-    sysfs: &Path,
-    device: &Device,
-    connections: &Connections,
-) -> Result<Option<Vec<Versions>>> {
+fn candidate<'a>(
+    sysfs: &'a Path,
+    device: &'a Device,
+    connections: &'a Connections,
+) -> Result<Option<(BoundWheel<'a>, PathBuf, File)>> {
     let mut candidates = bound_wheels(sysfs, device, connections)
         .filter(|wheel| wheel.driver.requires_desktop && wheel.current())
         .filter_map(|wheel| {
@@ -42,12 +46,32 @@ pub(crate) fn firmware_versions(
     let Some(candidate) = candidates.next() else {
         return Ok(None);
     };
-    let (wheel, path, file) = candidate?;
+    let candidate = candidate?;
     if candidates.next().is_some() {
         return Err(Error::Unavailable(
             "More than one wheel interface reports firmware versions.".into(),
         ));
     }
+    Ok(Some(candidate))
+}
+
+pub(super) fn firmware_access(
+    sysfs: &Path,
+    device: &Device,
+    connections: &Connections,
+) -> Option<[u64; 6]> {
+    let (wheel, _, file) = candidate(sysfs, device, connections).ok().flatten()?;
+    wheel.connection(&file)
+}
+
+pub(crate) fn firmware_versions(
+    sysfs: &Path,
+    device: &Device,
+    connections: &Connections,
+) -> Result<Option<Vec<Versions>>> {
+    let Some((wheel, path, file)) = candidate(sysfs, device, connections)? else {
+        return Ok(None);
+    };
     let changed =
         || Error::Unavailable("Wheel connection changed during the firmware read.".into());
     let connection = wheel.connection(&file).ok_or_else(changed)?;
