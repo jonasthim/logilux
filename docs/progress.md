@@ -6258,3 +6258,16 @@ noise attenuation, microphone EQ and high-pass edits. Use the independent
 private audio sessions and measured high-pass fixture in the release gate.
 The remaining microphone stage and modern receiver changes are under review.
 [Release notes](releases/v0.70.0.md).
+
+### 2026-12-21 — Keep playback actions available during inventory refresh
+
+A hosted Wayland surround-room run saved the correct 7.1 room profile and
+showed Start EQ, but a concurrent read-only inventory refresh could block
+the button before the click reached the service. The audio intent now
+accounts for explicit pending snapshots along with background device reads.
+The service still validates the selected output and saved revision when it
+executes the queued request. Foreground operations and topology changes
+continue to gate playback starts and updates. The corrected build passed
+1,275 workspace tests, strict Clippy and the desktop build. The surround-room
+scenario completed all 37 commands and 20 requests on each of X11 and
+Wayland without fixture errors.

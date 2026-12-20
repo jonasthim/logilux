@@ -498,9 +498,13 @@ impl App {
             )
     }
     pub(super) fn playback_intent(&self) -> std::result::Result<Pending, String> {
-        // The serial worker can finish a background read before the EQ command.
+        // The serial worker can finish a background read and its inventory
+        // snapshot before the EQ command. The service validates the saved
+        // revision and current output when the queued command executes.
+        let background = usize::from(self.automatic.in_flight()) + self.snapshot_pending;
         if !self.connected
-            || self.pending > usize::from(self.automatic.in_flight())
+            || self.topology_pending
+            || self.pending > background
             || self.playback_ui.pending.is_some()
             || self.copy_save.is_some()
             || self.modal_open()
@@ -766,6 +770,27 @@ mod tests {
         serde_json::from_value(serde_json::json!({"name":name,"description":name,"volume":60,"muted":false,"device_id":device,"volume_target":{"index":4,"serial":91}})).unwrap()
     }
     #[test]
+    fn playback_intent_keeps_start_available_through_a_snapshot_reply() {
+        let (mut a, requests, events, _state) = app();
+        a.send(Request::Snapshot);
+        assert!(matches!(requests.try_recv().unwrap(), Request::Snapshot));
+        assert!(matches!(a.playback_intent(), Ok(Pending::Start { .. })));
+        a.topology_pending = true;
+        assert!(a.playback_intent().is_err());
+        a.topology_pending = false;
+        events
+            .send(worker::Event::Reply {
+                request: Some(Request::Snapshot),
+                result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+            })
+            .unwrap();
+        a.receive();
+        assert_eq!(a.snapshot_pending, 0);
+        assert_eq!(a.pending, 0);
+        assert!(matches!(a.playback_intent(), Ok(Pending::Start { .. })));
+    }
+
+    #[test]
     fn a_unique_headset_output_is_automatic_even_before_rendering_the_picker() {
         let (mut a, _, _, _state) = app();
         a.playback_ui.target.clear();
@@ -782,7 +807,7 @@ mod tests {
         }
     }
     #[test]
-    fn playback_intent_accepts_a_background_read_and_waits_for_a_pending_save() {
+    fn playback_intent_accepts_background_reads_and_waits_for_a_pending_save() {
         let (mut a, _requests, _, _state) = app();
         let now = std::time::Instant::now();
         a.automatic.reconcile(
@@ -798,6 +823,8 @@ mod tests {
             device_id: read.id,
             connection_epoch: read.epoch,
         });
+        a.send(Request::Snapshot);
+        assert_eq!(a.snapshot_pending, 1);
         assert!(matches!(a.playback_intent(), Ok(Pending::Start { .. })));
         a.editor.snapshot.playback = status(&a, 1, [0.; 10]);
         assert!(matches!(a.playback_intent(), Ok(Pending::Update { .. })));
