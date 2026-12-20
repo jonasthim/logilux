@@ -174,7 +174,18 @@ impl App {
             {
                 self.save_edited_copy();
             }
-            if ui.button(if p.script.is_some() { "Edit Lua script" } else { "Add Lua script" }).clicked() {
+            if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
+                self.delete_profile = Some(p.id);
+            }
+        });
+        ui.add_space(12.);
+        card().show(ui, |ui| {
+            use crate::protocol::ApplicationDetection;
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Profile name").small().color(MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.link(if p.script.is_some() { "Edit Lua script" } else { "Add Lua script" }).clicked() {
                 if p.script.is_none() {
                     p.script = Some(crate::model::ProfileScript {
                         source: "function OnEvent(event, arg, family)\n    if event == \"PROFILE_ACTIVATED\" then\n        OutputLogMessage(\"Profile active\\n\")\n    end\nend".into(),
@@ -185,15 +196,8 @@ impl App {
                 }
                 show_script = true;
             }
-            if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
-                self.delete_profile = Some(p.id);
-            }
-        });
-        ui.add_space(12.);
-        card().show(ui, |ui| {
-            use crate::protocol::ApplicationDetection;
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new("Profile name").small().color(MUTED));
+                });
+            });
             changed |= ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY)).changed();
             ui.label(RichText::new("Application executable or Steam App ID").small().color(MUTED));
             let mut application = p.application.clone().unwrap_or_default();

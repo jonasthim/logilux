@@ -23,7 +23,7 @@ fn snapshot(client: &Client) -> Snapshot {
     *snapshot
 }
 fn wait_for(client: &Client, test: impl Fn(&Snapshot) -> bool) -> Snapshot {
-    let end = Instant::now() + Duration::from_secs(8);
+    let end = Instant::now() + Duration::from_secs(15);
     loop {
         let state = snapshot(client);
         if test(&state) {
@@ -205,9 +205,11 @@ fn daemon_runs_profile_callbacks_and_cancels_only_its_script_macro() {
         .unwrap();
     first.script.as_mut().unwrap().source = format!(
         r#"
+        Sleep(4000)
         for i=1,128 do OutputLogMessage('L') end
         function OnEvent(event)
             if event == 'PROFILE_ACTIVATED' then
+                Sleep(4000)
                 PlayMacro('{long_name}')
                 for i=1,127 do OutputLogMessage('A') end
             else

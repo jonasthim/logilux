@@ -594,7 +594,7 @@ impl Process {
             output: Some(output),
             messages,
             failed_transport,
-            activation_deadline: Instant::now() + ACTIVATION_LIMIT + Duration::from_secs(2),
+            activation_deadline: Instant::now() + ACTIVATION_LIMIT * 2 + Duration::from_secs(2),
             activated: false,
         })
     }
