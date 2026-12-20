@@ -102,7 +102,7 @@ fn parse_report(report: &str) -> Result<Vec<Versions>> {
                 || !value
                     .bytes()
                     .all(|byte| byte.is_ascii_graphic() || byte == b' ')
-                || value.trim() != value
+                || value.trim_end() != value
             {
                 return Err(invalid());
             }
@@ -111,7 +111,8 @@ fn parse_report(report: &str) -> Result<Vec<Versions>> {
                 entities: vec![Entity {
                     name: String::new(),
                     kind: 0,
-                    version: value.into(),
+                    // An empty firmware name leaves the driver's separator space.
+                    version: value.trim_start_matches(' ').into(),
                 }],
                 issue: None,
             });
@@ -134,6 +135,9 @@ mod tests {
         assert_eq!(versions[0].entities[0].version, "U1 65.03.B0038");
         assert_eq!(versions[1].component, Component::WheelMotor);
         assert_eq!(versions[1].entities[0].version, "SC 02.01.B0042");
+        let unnamed = parse_report("base:  65.03.B0038\nmotor: SC 02.01.B0042\n").unwrap();
+        assert_eq!(unnamed[0].entities[0].version, "65.03.B0038");
+        assert_eq!(unnamed[1].entities[0].version, "SC 02.01.B0042");
         let partial = parse_report("base: ?\nmotor: SC 02.01.B0042\n").unwrap();
         assert!(partial[0].entities.is_empty());
         assert!(partial[0].issue.is_some());
@@ -143,6 +147,7 @@ mod tests {
             "base: ?\nmotor: ?",
             "base: ?\nbase: ?\n",
             "base: \nmotor: ?\n",
+            "base: U1 65.03.B0038 \nmotor: ?\n",
             "base: U1\u{001b}[3m\nmotor: ?\n",
             "base: ?\nmotor: ?\nextra: ?\n",
         ] {

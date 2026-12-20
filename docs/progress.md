@@ -1,5 +1,7 @@
 ## Show direct-drive wheel firmware versions
 
+The firmware parser also accepts the driver's numeric version when the component name is empty, while retaining validation of trailing spaces and malformed output.
+
 The bound RS50 and G PRO driver exposes main and motor firmware versions on a read-only identity attribute. The Device panel and CLI share a connection-bound read, preserve the driver’s exact version text, reject ambiguous and malformed reports, and report a missing motor or base independently. Existing raw HID++ reporting remains available when the driver attribute is absent. The workspace passed 1,245 tests (71 ignored), formatting and Clippy. X11 and Wayland fixtures completed 28 commands and 12 requests, exercising initial reads, refresh and a partial second wheel response without errors or physical writes. The integrated 0.69.0 development build passed 1,247 tests (71 ignored), formatting and Clippy. Four further native firmware flows completed 86 commands and 44 requests, including the existing headset/camera failure and refresh scenarios, without errors, physical writes or retained fixture state. Physical wheel firmware acceptance and installation remain open. [Wheel firmware evidence](research/2026-12-20-wheel-tuning.md#direct-drive-wheel-firmware-versions).
 
 ## Adjust driver-supported racing accessory mode controls
