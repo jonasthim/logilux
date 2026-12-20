@@ -45,6 +45,9 @@ int main(void) {
         test = "/onboard_shift_write_guest.py";
     } else if (access("/hidpp_portal_guest.py", F_OK) == 0) {
         test = "/hidpp_portal_guest.py";
+    } else if (access("/profile_mouse_buttons_guest.py", F_OK) == 0) {
+        test = "/profile_mouse_buttons_guest.py";
+        require(access("/dev/uinput", F_OK) == 0, "missing guest /dev/uinput");
     } else if (access("/profile_gaming_keys_guest.py", F_OK) == 0) {
         test = "/profile_gaming_keys_guest.py";
         require(access("/dev/uinput", F_OK) == 0, "missing guest /dev/uinput");

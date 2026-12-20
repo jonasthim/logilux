@@ -1438,7 +1438,13 @@ profile events, named macros, keyboard and mouse input, logging and timing funct
 The **Gaming-key events** selector assigns a connected gaming keyboard to the
 script, or leaves G/M key routing with the keyboard. The saved script status
 shows when the G/M key reader is listening and reports routing failures.
+The independent **Mouse-button events** selector enables physical callbacks for
+one compatible connected mouse. Its status indicates whether the mouse reader
+is listening and reports separate errors. Users can clear either selection
+without changing the other. The mouse keeps its normal native button behavior.
 
 ![Lua editor and active script log with synthetic data](images/profile-scripting/active-lua.png)
 
 ![Gaming-key routing and active script status using a synthetic G915](images/profile-scripting/active-gaming-keys.png)
+
+![Mouse-button and gaming-key routing with synthetic devices](images/profile-scripting/active-mouse-buttons.png)

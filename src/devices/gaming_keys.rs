@@ -1,17 +1,11 @@
 //! HID++ gaming-key reports from explicitly selected keyboards.
 use super::{
-    Connections, Device, HidConnection,
-    assignment_controls::{original_button_interface_present, verify_before_write},
     hidpp::{Feature, Hidpp, malformed},
-    registry,
     transport::Transport,
 };
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const GKEY: u16 = 0x8010;
 const MKEYS: u16 = 0x8020;
@@ -60,7 +54,7 @@ impl<T: Transport> Hidpp<T> {
     /// documented query for the preceding routing state, so callers must own
     /// the opt-in and cleanup. An acknowledgement alone does not prove that
     /// actual button notifications will be received.
-    fn set_gaming_key_diversion(
+    pub(super) fn set_gaming_key_diversion(
         &mut self,
         enabled: bool,
         mut verify: impl FnMut(&mut Self) -> Result<()>,
@@ -100,56 +94,6 @@ impl<T: Transport> Hidpp<T> {
             g_held: 0,
             m_held: 0,
         })
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct GamingKeyDiversion {
-    pub(crate) boot_id: String,
-    pub(crate) device: Device,
-    connection: HidConnection,
-}
-
-impl GamingKeyDiversion {
-    pub(crate) fn prepare(
-        device: &Device,
-        connections: &Connections,
-        boot_id: String,
-    ) -> Result<Self> {
-        let connection = connections.observed_hid(device).ok_or_else(|| {
-            Error::Unavailable("The gaming keyboard connection is unavailable".into())
-        })?;
-        Ok(Self {
-            boot_id,
-            device: device.clone(),
-            connection: connection.clone(),
-        })
-    }
-
-    pub(crate) fn original_interface_present(&self, sysfs: &Path) -> Result<bool> {
-        original_button_interface_present(sysfs, &self.device, &self.connection)
-    }
-
-    pub(crate) fn set(
-        &self,
-        sysfs: &Path,
-        connections: &Connections,
-        enabled: bool,
-        deadline: Instant,
-        before_set: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
-        if connections.observed_hid(&self.device) != Some(&self.connection) {
-            return Err(Error::HidDeviceChanged(
-                "Gaming keyboard connection changed",
-            ));
-        }
-        let mut client =
-            registry::open_current_verified(sysfs, connections, &self.device, deadline)?;
-        client.set_gaming_key_diversion(
-            enabled,
-            |client| verify_before_write(sysfs, connections, &self.device, client),
-            before_set,
-        )
     }
 }
 
