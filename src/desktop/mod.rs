@@ -751,6 +751,17 @@ impl App {
                 change,
             }) = &request
             {
+                if change.is_none()
+                    && result
+                        .as_ref()
+                        .is_err_and(|error| error.topology_invalidated)
+                {
+                    if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                        self.wheel_accessory.read_at = None;
+                        self.wheel_accessory.retry_at = None;
+                    }
+                    continue;
+                }
                 if self.readings.connection_epoch(device_id) == Some(*connection_epoch)
                     && !self.topology_pending
                     && self
@@ -846,6 +857,16 @@ impl App {
                 change,
             }) = &request
             {
+                if change.is_none()
+                    && result
+                        .as_ref()
+                        .is_err_and(|error| error.topology_invalidated)
+                {
+                    if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                        self.wheel_pedal_curves.finish_read(*axis);
+                    }
+                    continue;
+                }
                 if self.readings.connection_epoch(device_id) == Some(*connection_epoch)
                     && !self.topology_pending
                     && self

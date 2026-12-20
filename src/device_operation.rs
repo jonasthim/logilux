@@ -7,11 +7,18 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct Worker(Option<JoinHandle<()>>);
+pub(crate) struct Worker {
+    thread: Option<JoinHandle<()>>,
+    awaiting_result: bool,
+}
 
 impl Worker {
     pub fn active(&self) -> bool {
-        self.0.as_ref().is_some_and(|worker| !worker.is_finished())
+        self.awaiting_result
+            || self
+                .thread
+                .as_ref()
+                .is_some_and(|worker| !worker.is_finished())
     }
 
     pub fn exchange<T: Send + 'static>(
@@ -28,7 +35,10 @@ impl Worker {
                 self.reap();
                 result
             }
-            Err(_) => Err(Error::Unavailable(timeout_message.into())),
+            Err(_) => {
+                self.abandon_result();
+                Err(Error::Unavailable(timeout_message.into()))
+            }
         }
     }
 
@@ -45,18 +55,31 @@ impl Worker {
         self.reap();
         let (sender, receiver) = mpsc::sync_channel(1);
         let deadline = Instant::now() + budget;
-        self.0 = Some(
+        self.thread = Some(
             thread::Builder::new()
                 .name(thread_name.into())
                 .spawn(move || {
                     let _ = sender.send(operation(deadline));
                 })?,
         );
+        self.awaiting_result = true;
         Ok((receiver, deadline))
     }
 
+    // Sending a result is the last action of the operation. Its thread might
+    // still be scheduled, but it no longer owns any driver work.
+    pub fn finish_result(&mut self) {
+        self.awaiting_result = false;
+        drop(self.thread.take());
+    }
+
+    pub fn abandon_result(&mut self) {
+        self.awaiting_result = false;
+    }
+
     fn reap(&mut self) {
-        if let Some(worker) = self.0.take() {
+        self.awaiting_result = false;
+        if let Some(worker) = self.thread.take() {
             let _ = worker.join();
         }
     }
@@ -101,7 +124,8 @@ mod tests {
                 .unwrap(),
             42
         );
-        worker.reap();
+        assert!(worker.active(), "delivery still owns the completed read");
+        worker.finish_result();
         assert!(!worker.active());
     }
 
