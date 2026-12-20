@@ -27,6 +27,12 @@ failure and the new capture release. Start and Stop worked again after
 restoring on KDE and GNOME.
 [Verification](research/2026-12-16-camera-preview-external-minimize.md).
 
+The rebuilt 0.66.0 AppImage preview passed 11 synthetic camera flows on
+X11 and Wayland. Its executable stopped preview 3.04 seconds after an
+external minimize on GNOME Shell 46.0 and 50.1. Both restored windows
+required an explicit Start before capturing again.
+[Packaged preview evidence](research/2026-12-16-camera-preview-external-minimize.md#logilux-0660-packaged-preview).
+
 ## Switch to the AppImage after removing a native install
 
 The development client replaces an idle service whose executable was removed,
