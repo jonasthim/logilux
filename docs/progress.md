@@ -8,6 +8,8 @@ The bound RS50 and G PRO driver exposes main and motor firmware versions on a re
 
 ## Adjust driver-supported racing accessory mode controls
 
+The hosted X11 screenshot confirmed the restored 50% handbrake sensitivity and successful driver receipt. OCR omitted the space after the colon. The fixture accepts both observed spellings while preserving the exact percentage, curve and edit assertions. The corrected X11 and Wayland workflows completed 118 commands and 55 requests without errors, physical writes or retained fixture state.
+
 Periodic wheel input and combined-pedal mode polling now defer to the pending accessory read, keeping other foreground actions available. The 1,247 workspace tests and an additional visible-input regression passed, together with formatting and Clippy. X11 and Wayland accessory workflows passed without errors, physical writes or retained fixture state.
 
 Compatible direct-drive wheels report attached accessories and the RS Shifter
