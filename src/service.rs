@@ -898,11 +898,7 @@ impl Service {
     }
 
     fn saved_macro(&self, id: uuid::Uuid) -> Result<crate::model::MacroDefinition> {
-        self.store
-            .macros()?
-            .into_iter()
-            .find(|m| m.id == id)
-            .ok_or_else(|| crate::store::StoreError::NotFound.into())
+        Ok(self.store.macro_by_id(id)?)
     }
 
     fn validate_playback_steps(
@@ -1142,16 +1138,12 @@ impl Service {
     }
 
     fn play_named_script_macro(&mut self, name: &str) -> Result<()> {
-        let mut matches = self
+        let definition = self
             .store
-            .macros()?
-            .into_iter()
-            .filter(|definition| definition.name == name);
-        let definition = matches
-            .next()
-            .filter(|_| matches.next().is_none())
+            .unique_macro_by_name(name)?
             .ok_or_else(|| Error::Unavailable(format!("No unique saved macro named {name:?}")))?;
         self.reap_macro();
+        self.play_next_script_macro();
         if self.macro_job.is_some() {
             // A repeat of the same script-owned macro can queue. Other playback
             // belongs to its original owner and is never interrupted by a script.
@@ -3786,6 +3778,80 @@ mod tests {
         assert!(service.script_queue.is_empty());
         assert!(service.macro_job.is_none());
         assert!(service.macro_status.is_none());
+    }
+
+    #[test]
+    fn named_script_repeats_are_bounded_and_revision_checked_in_order() {
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        fs::create_dir(&sysfs).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut definition = crate::model::MacroDefinition::new("Repeat");
+        definition.steps = vec![crate::model::MacroStep::Delay(100)];
+        service.store.save_macro(&definition).unwrap();
+        service
+            .profile_script
+            .replace(Some((uuid::Uuid::new_v4(), "")));
+        assert!(service.play_named_script_macro("repeat").is_err());
+        for _ in 0..9 {
+            service.play_named_script_macro("Repeat").unwrap();
+        }
+        assert_eq!(service.script_queue.len(), 8);
+        assert!(
+            service
+                .play_named_script_macro("Repeat")
+                .unwrap_err()
+                .to_string()
+                .contains("queue is full")
+        );
+        for remaining in (0..=8).rev() {
+            assert_eq!(service.script_queue.len(), remaining);
+            let (_, job) = service.macro_job.take().expect("queued macro started");
+            service.finish_macro(job).unwrap();
+            assert!(
+                service
+                    .macro_status
+                    .as_deref()
+                    .unwrap()
+                    .contains("Macro completed")
+            );
+            service.play_next_script_macro();
+        }
+        assert!(service.macro_job.is_none());
+        service.play_named_script_macro("Repeat").unwrap();
+        service.play_named_script_macro("Repeat").unwrap();
+        let mut changed = service.store.macro_by_id(definition.id).unwrap();
+        changed.steps = vec![crate::model::MacroStep::Delay(200)];
+        service.store.save_macro(&changed).unwrap();
+        let (_, job) = service.macro_job.take().unwrap();
+        service.finish_macro(job).unwrap();
+        service.play_next_script_macro();
+        assert!(service.macro_job.is_none());
+        assert!(service.script_queue.is_empty());
+        assert!(
+            service
+                .profile_script
+                .status
+                .as_ref()
+                .unwrap()
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("changed before playback")
+        );
+        let mut duplicate = crate::model::MacroDefinition::new("Repeat");
+        duplicate.steps = vec![crate::model::MacroStep::Delay(10)];
+        service.store.save_macro(&duplicate).unwrap();
+        assert!(
+            service
+                .play_named_script_macro("Repeat")
+                .unwrap_err()
+                .to_string()
+                .contains("No unique")
+        );
     }
 
     #[test]

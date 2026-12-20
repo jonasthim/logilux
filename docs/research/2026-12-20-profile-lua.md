@@ -100,3 +100,5 @@ with all 18 commands completed in each session. Run the guest fixture with
 python3 tests/macro_uinput_acceptance.py --profile-lua-input \
   --binary target/release/logilux --version 0.67.0 --ipc 38
 ```
+
+Named macro lookup reads at most two exact-name matches, preserving duplicate-name rejection. Queued playback checks the saved revision by ID. Unit and executable-daemon coverage checks queue saturation, sequential completion and revision invalidation.
