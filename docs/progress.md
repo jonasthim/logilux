@@ -14,6 +14,17 @@ writes or retained fixture state. Physical acceptance,
 firmware persistence, the filter pair and onboard lighting remain open.
 [Native onboard tuning verification](research/2026-12-20-wheel-tuning.md#native-onboard-range-and-tuning).
 
+## Bound hosted Ubuntu dependency acquisition
+
+A hosted wheel-filter CI job remained in dependency installation for over 29
+minutes without available live logs. The Rust and release workflows now share
+the Ubuntu package acquisition helper, with a 15-minute APT step limit,
+30-second HTTP/HTTPS timeouts and bounded retries. The helper refreshes signed
+indexes when acquisition fails and performs final installation once. The
+original job’s exact failure cause remains unconfirmed. The packaging suite
+passed 15 tests (one skipped), including simulated hosted download failure and
+recovery. All seven hosted dependency steps passed YAML and shell syntax checks.
+
 ## Adjust native RS50 onboard brake force
 
 The Device page displays the last driver-reported brake threshold in desktop
