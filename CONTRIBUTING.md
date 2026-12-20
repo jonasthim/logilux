@@ -885,6 +885,8 @@ To check an upgrade between two built or extracted releases, set `OLD` and
 `NEW` to their package roots. The microphone fixture discovers the build and
 IPC version from each service. It verifies a busy upgrade, the saved profile,
 and audio continuity on the same generated input and capture stream.
+The fixture expects a snapshot after Stop through protocol 34 and a stopped
+microphone status from protocol 35 onward.
 
 ```bash
 LADSPA_PATH="$NEW/usr/lib/ladspa" python3 tests/private_audio.py \

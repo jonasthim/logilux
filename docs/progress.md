@@ -1276,6 +1276,16 @@ ALSA input. The original post-restart recorder received the processed signal
 until Stop returned it to dry audio.
 [AppImage reload verification](research/2026-12-15-restart-audio-session.md#reload-the-appimage-setup).
 
+## Return microphone Stop before refreshing the device inventory
+
+Stop now returns microphone status directly through service protocol 35.
+A private five-second WirePlumber delay previously held the Stop response
+until the audio inventory returned. The candidate reported unconfirmed
+cleanup in 2.448 seconds and kept the lease journal. A retry verified
+retirement and restored dry capture on the same recorder. The public 0.65.0
+service handed off the same recorder and profile from protocol 34 to 35.
+[Stop response and upgrade verification](research/2026-12-16-microphone-stop-response.md).
+
 ## Keep direct microphone recovery visible after Stop
 
 The Microphone page remembers when its last start needed the virtual input

@@ -106,7 +106,9 @@ audio helper build and install packages and exercise the GUI with synthetic
 devices and private IPC.
 The preview also checks microphone routing and recovery with generated audio.
 The Arch package check briefly delays its private WirePlumber process during
-Stop and verifies that the original recorder returns to dry capture.
+Stop and verifies that the original recorder returns to dry capture. A longer
+delay checks the typed Stop result, retained cleanup journal and explicit
+retry before the same recorder returns to dry capture.
 The Ubuntu audio test images reuse the package retry helper for transient APT
 index and download failures. The release workflow builds them with `scripts`
 as the Docker context. Signed indexes and package hashes are still verified.
