@@ -464,7 +464,10 @@ separate WirePlumber component as the native packages, using private data
 and configuration directories. It checks Start, Stop, duplicate Start,
 forced helper termination and removal of the selected sink.
 The fixture feeds each playback sink continuously until shutdown so the
-selected stream stays available through clock changes on slower runners.
+selected stream stays available through clock changes on slower runners. The
+synthetic microphone writes 32 ms chunks at its declared 48 kHz rate, with a
+small initial buffer. This avoids flooding the PipeWire FIFO source before
+measuring the existing signal tolerances.
 
 ```sh
 cargo build --release --locked --no-default-features --example pipewire_policy_client
