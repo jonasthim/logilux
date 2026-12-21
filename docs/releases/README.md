@@ -565,3 +565,8 @@ four input-ownership guards and actual disabled-slot write restoration in
 addition to the earlier profiles. Native desktop cases verify an automatic
 read after an unconfirmed active-slot write while retaining the reconnect
 requirement. [Review evidence](../research/2026-12-21-onboard-active-write-review.md).
+
+The private release audio suite also verifies automatic surround fallback
+with the previous renderer policy marker and label requests still present. The
+compiled application must use the exported renderer for 5.1 and 7.1 without
+changing defaults or claiming direct surround.

@@ -262,14 +262,14 @@ static STEREO_EQ: Descriptor = descriptor(
 );
 static SURROUND_51: Descriptor = descriptor(
     SURROUND_51_ID,
-    c"logilux_surround_51_lfe".as_ptr(),
+    c"logilux_surround_51_voicing".as_ptr(),
     c"Logilux 5.1 binaural render".as_ptr(),
     &SURROUND_51_NAMES,
     &SURROUND_51_DESCRIPTORS,
 );
 static SURROUND_71: Descriptor = descriptor(
     SURROUND_71_ID,
-    c"logilux_surround_71_lfe".as_ptr(),
+    c"logilux_surround_71_voicing".as_ptr(),
     c"Logilux 7.1 binaural render".as_ptr(),
     &SURROUND_71_NAMES,
     &SURROUND_71_DESCRIPTORS,

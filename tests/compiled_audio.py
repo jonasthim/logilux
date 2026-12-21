@@ -63,6 +63,7 @@ PLAYBACK_RECOVERY = {
     'stereo': 'direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart',
     'surround-51': 'direct_surround_51_recovers_the_last_applied_curve_after_policy_restart',
     'surround-71': 'direct_surround_71_recovers_the_last_applied_curve_after_policy_restart',
+    'surround-old-policy': 'automatic_surround_exports_when_only_previous_policy_is_loaded',
 }
 EXPECTED_IN_PLACE = {
     RETIREMENT_SUITE: ['native_audio::effect_controls::tests::retirement_rereads_only_the_matching_stored_receipt'],
@@ -135,7 +136,7 @@ def main():
     parser.add_argument('--in-place-case', choices=tuple(IN_PLACE_CASES),
                         help='Select one direct-audio case inside its private server')
     parser.add_argument('--playback-recovery', choices=tuple(PLAYBACK_RECOVERY),
-                        help='Run one playback recovery case in a private WirePlumber restart session')
+                        help='Run one playback recovery or previous-policy case in its private server')
     parser.add_argument('--legacy-microphone', choices=('all', 'skip', 'only'), default='all',
                         help='Run the retained legacy microphone fixture in a separate private server')
     args = parser.parse_args()

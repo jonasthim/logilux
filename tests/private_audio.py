@@ -136,6 +136,8 @@ def main():
     eq_policy.add_argument("--installed-wireplumber-eq-leases", action="store_true")
     eq_policy.add_argument("--packaged-wireplumber-eq-leases", type=Path, metavar="SHARE_DIR",
                            help="Use the WirePlumber component from an extracted package")
+    parser.add_argument("--legacy-surround-policy", action="store_true",
+                        help="Model the previous surround policy with its older marker and labels")
     parser.add_argument("--expect-wireplumber-restart", action="store_true")
     parser.add_argument("--single-cpu", action="store_true",
                         help="Constrain only this private audio case and its children to one available CPU")
@@ -144,6 +146,8 @@ def main():
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("provide a test command after --")
+    if args.legacy_surround_policy and not args.wireplumber_eq_leases:
+        parser.error("--legacy-surround-policy requires --wireplumber-eq-leases")
     if args.single_cpu:
         os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     args.out.mkdir(parents=True, exist_ok=True)
@@ -165,6 +169,17 @@ def main():
                 parser.error("EQ lease tests require a WirePlumber 0.5 layout")
             enable_eq_policy(root / "wp", root / "data", args.installed_wireplumber_eq_leases,
                              args.packaged_wireplumber_eq_leases)
+            if args.legacy_surround_policy:
+                script = root / 'data/wireplumber/scripts/logilux/eq-leases.lua'
+                content = script.read_text()
+                for current, previous, count in (
+                    ('logilux-in-place-surround-v5', 'logilux-in-place-surround-v4', 1),
+                    ('logilux_surround_51_voicing', 'logilux_surround_51_lfe', 2),
+                    ('logilux_surround_71_voicing', 'logilux_surround_71_lfe', 2),
+                ):
+                    assert content.count(current) == count
+                    content = content.replace(current, previous)
+                script.write_text(content)
         if args.wireplumber_filter_rules is not None:
             if config_mode != 'profiles':
                 parser.error("--wireplumber-filter-rules requires a WirePlumber 0.5 layout")
@@ -234,7 +249,9 @@ def main():
             wait_socket(root / "runtime/pulse/native")
             # Only fallback tests need a weak automatic output. Direct-policy
             # fixtures also use this sink as an explicit stream-move target.
-            baseline_priority = 0 if use_eq_policy else -200
+            # With the previous policy loaded, its associated fixture keeps
+            # the direct-test priority of 0. Keep the baseline preferred.
+            baseline_priority = 100 if args.legacy_surround_policy else (0 if use_eq_policy else -200)
             call("pactl", "load-module", "module-null-sink", "sink_name=logilux_qa_baseline",
                  "rate=48000", "channels=2", "channel_map=front-left,front-right",
                  f"sink_properties=priority.session={baseline_priority}")

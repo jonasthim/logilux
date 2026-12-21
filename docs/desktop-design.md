@@ -1179,7 +1179,10 @@ The development build can start 5.1 and 7.1 on the regular headset before
 an application starts. **Use Logilux Headphones** under **Output** selects
 the multichannel export before Start. That option is specific to the selected
 headset and only appears for a surround format while stopped. Both routes
-use the same format, profile, Update and Stop controls. The **5.1 surround**
+use the same format, profile, Update and Stop controls. The regular output
+requires installed and loaded audio components that match the renderer.
+Automatic selection falls back to the multichannel export when the previous
+policy is still loaded. The **5.1 surround**
 selection accepts streams with side or rear surround channels.
 
 ![Surround output choice with a synthetic headset](images/spatial-playback/headphones-surround-output.png)

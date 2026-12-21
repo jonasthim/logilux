@@ -8032,3 +8032,11 @@ RAM effect encoders. Legacy Cycle zones still support full saturation; reduced
 saturation requires an advertised saturated Cycle variant. All selected zones
 are checked before the first write.
 [Evidence](research/2026-12-21-hidpp-lighting-parameters.md).
+
+### Surround renderer policy compatibility (2026-12-21)
+
+Give the calibrated speaker renderer its own in-place policy marker and
+LADSPA labels. An older loaded policy cannot claim the new renderer. Cover
+previous-policy automatic fallback as a private service case in the release
+audio workflow.
+[Voicing verification](research/2026-12-21-surround-speaker-voicing.md).
