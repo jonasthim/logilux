@@ -7179,3 +7179,13 @@ workflows completed 182 commands and 84 requests, with no physical writes
 and all fixture state removed. Version 0.70.0 is stable and public; the
 0.71 development integration retains the existing release request file.
 [Acceptance](research/2026-12-21-0.70.0-release-acceptance.md).
+
+### 2026-12-21 — G522 release-candidate desktop verification
+
+The hosted G522 sleep fixture misread the visible 73% battery value as
+13% in its whole-window OCR pass. The battery and sleep fixtures now
+use the same focused fallback crop as the sidetone fixture. The three
+workflows replayed on X11 and Wayland with 64 requests in total, no
+fixture errors, no physical writes and all temporary fixture state
+removed. The fallback reads the exact `Battery 73%` row in each of the
+six captures. The application behavior and expected value are unchanged.
