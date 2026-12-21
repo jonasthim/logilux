@@ -43,6 +43,10 @@ impl Device {
     pub fn supports_centurion_read(&self) -> bool {
         self.has_pro_x2_hid() || (self.usb_id == "046d:0b18" && self.hid_path.is_some())
     }
+
+    pub(crate) fn headset_sleep_limit(&self) -> u16 {
+        if self.usb_id == "046d:0b18" { 90 } else { 60 }
+    }
 }
 #[derive(Deserialize)]
 struct Catalog {

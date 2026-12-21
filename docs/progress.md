@@ -6444,3 +6444,16 @@ G522 desktop flows pass. Each native flow completed 16 commands with one profile
 hardware-request fixture Apply followed by an automatic reread. The battery and PRO X 2 partial-read native flows also passed on both
 backends. Physical G522 verification remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#single-microphone-sidetone).
+
+### 2026-12-21 — G522 wireless auto-sleep
+
+REA confirmed native `0x0108` timer get/set builders and the version-dependent
+payload length. The G522 uses its three-timer feature and supports a 0–90
+minute saved interval. Apply preserves both lighting inactivity timers and
+verifies the entire readback, including the feature identity. The desktop
+uses the reported limit and schedules an immediate hardware reread. The
+workspace passed 1,290 tests, strict Clippy and the desktop build. The native X11 and Wayland flows
+verified a 75-minute save, Apply and automatic readback. The existing battery,
+sidetone and PRO X 2 partial-read workflows passed on both backends. Physical
+G522 verification remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#auto-sleep-timer).

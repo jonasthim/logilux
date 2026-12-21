@@ -396,14 +396,20 @@ A successful read restores the controls and dismisses the status. The receiver's
 available under **Microphone** when Linux exposes them. [Device page during an automatic retry](images/headset-automatic-retry/device-offline.png).
 
 The G522 LIGHTSPEED wireless receiver shows the last read battery percentage
-and charging status in Gear. The Headphones inspector shows the reported battery and the sidetone
-level. **Refresh headset** repeats the read. A verified single-microphone
-sidetone value enables the saved-profile slider. **Apply hardware** applies
-only that setting for the G522, then the desktop refreshes the live reading
-without waiting for its normal 30-second interval. Sleep and onboard EQ
-remain unavailable.
+and charging status in Gear. The Headphones inspector shows the reported
+battery, sidetone and auto-sleep. **Refresh headset** repeats the read.
+Verified sidetone and auto-sleep values enable their saved-profile sliders.
+Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
+applies the saved controls, preserves the lighting inactivity timers and
+refreshes the live readings without waiting for the normal 30-second interval.
+Onboard EQ remains unavailable.
 
-![Synthetic G522 sidetone readback on Headphones](images/g522-sidetone.png)
+![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
+
+When a headset omits the sleep feature, its auto-sleep slider remains disabled
+and the verified sidetone and battery readings remain available.
+
+![Synthetic partial G522 headset read on Headphones](images/g522-sidetone.png)
 
 The **Microphone** page shows hardware input gain and capture mute when a
 unique USB capture mixer exposes the corresponding controls. The PRO X 2 uses

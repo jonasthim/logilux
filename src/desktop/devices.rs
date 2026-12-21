@@ -478,7 +478,7 @@ impl App {
                     s.headset.sidetone = v;
                 }
                 if let Some(v) = h.sleep_minutes {
-                    s.headset.sleep_minutes = v.min(60);
+                    s.headset.sleep_minutes = v.min(device.headset_sleep_limit());
                 }
             }
             s

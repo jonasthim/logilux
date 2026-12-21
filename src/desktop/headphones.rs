@@ -255,10 +255,19 @@ impl App {
                 .small()
                 .color(MUTED),
         );
-        ui.add_enabled_ui(d.has_pro_x2_hid(), |ui| {
-            *changed |=
-                widgets::value_slider(ui, &mut s.headset.sleep_minutes, 0..=60, " min", false);
-        });
+        ui.add_enabled_ui(
+            d.has_pro_x2_hid()
+                || (d.supports_centurion_read() && self.readings.verified(&d.id, Feature::Sleep)),
+            |ui| {
+                *changed |= widgets::value_slider(
+                    ui,
+                    &mut s.headset.sleep_minutes,
+                    0..=d.headset_sleep_limit(),
+                    " min",
+                    false,
+                );
+            },
+        );
         ui.separator();
         ui.label(label(format!(
             "LAST READ · {}",
@@ -306,7 +315,7 @@ impl App {
                     s.headset.sidetone = v;
                 }
                 if let Some(v) = h.sleep_minutes {
-                    s.headset.sleep_minutes = v.min(60);
+                    s.headset.sleep_minutes = v.min(d.headset_sleep_limit());
                 }
                 *changed = true;
             }

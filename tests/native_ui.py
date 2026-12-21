@@ -42,9 +42,9 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep'):
  headset.update(device('046d:0b18','HEADSET','G522 LIGHTSPEED'))
- headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE')=='g522_sidetone' else None,sleep_minutes=None,onboard_eq=None)
+ headset_state.update(battery=73,charging=True,sidetone=None if os.environ.get('QA_MODE')=='g522_battery' else 44,sleep_minutes=35 if os.environ.get('QA_MODE')=='g522_sleep' else None,onboard_eq=None)
 
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
@@ -769,13 +769,21 @@ def serve():
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
      assert data['device_id'] in saved['devices']
-     applied='Synthetic hardware revision confirmed'
+     applied='Synthetic hardware revision confirmed';apply_errors=[];additional_applied=[]
      if os.environ.get('QA_MODE')=='g522_sidetone':
       assert data['device_id']==headset['id']
       saved_sidetone=saved['devices'][headset['id']]['headset']['sidetone']
       assert saved_sidetone==67, saved_sidetone
       headset_state['sidetone']=67
       applied='Sidetone (readback verified)'
+      apply_errors.append('Sleep timer: Headset feature 0108 is not available')
+     if os.environ.get('QA_MODE')=='g522_sleep':
+      assert data['device_id']==headset['id']
+      saved_headset=saved['devices'][headset['id']]['headset']
+      assert saved_headset['sleep_minutes']==75, saved_headset
+      headset_state.update(sleep_minutes=75,sidetone=saved_headset['sidetone'])
+      applied='Sidetone (readback verified)'
+      additional_applied.append('Sleep timer (readback verified)')
      if os.environ.get('QA_MODE')=='camera_apply_connection':
       assert data['device_id']==camera['id']
       if data.get('camera_connection')!=camera_connection():
@@ -799,7 +807,7 @@ def serve():
       assert degrees==720
       snapshot['wheels'][g29['id']]['range_degrees']=degrees
       applied=f'Steering range {degrees}° (readback verified)'
-     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':[applied],'unavailable':[],'errors':[]}}}
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':[applied,*additional_applied],'unavailable':[],'errors':apply_errors}}}
     elif op=='ImportProfile':
      imported=json.loads(req['request']['data']['json'])
      assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)

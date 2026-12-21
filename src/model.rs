@@ -379,7 +379,7 @@ impl DeviceSettings {
             self.headset.sidetone <= 100
                 && self.headset.volume <= 100
                 && self.headset.microphone_gain <= 100
-                && self.headset.sleep_minutes <= 60,
+                && self.headset.sleep_minutes <= 90,
             "Headset setting is out of range",
         )?;
         require(
@@ -599,5 +599,19 @@ impl Assignment {
             ),
             Self::Disabled => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn headset_sleep_profile_accepts_g522_timer_range() {
+        let mut settings = DeviceSettings::default();
+        settings.headset.sleep_minutes = 90;
+        assert!(settings.validate().is_ok());
+        settings.headset.sleep_minutes = 91;
+        assert!(settings.validate().is_err());
     }
 }

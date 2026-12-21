@@ -2683,20 +2683,20 @@ impl Service {
                                 }
                                 Err(e) => report.errors.push(format!("Sidetone: {e}")),
                             }
-                            if device.has_pro_x2_hid() {
-                                match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
+                            match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
+                                Ok(()) => report
+                                    .applied
+                                    .push("Sleep timer (readback verified)".into()),
+                                Err(e) => report.errors.push(format!("Sleep timer: {e}")),
+                            }
+                            if device.has_pro_x2_hid()
+                                && let Some(gains) = settings.onboard_eq
+                            {
+                                match headset.set_equalizer(gains) {
                                     Ok(()) => report
                                         .applied
-                                        .push("Sleep timer (readback verified)".into()),
-                                    Err(e) => report.errors.push(format!("Sleep timer: {e}")),
-                                }
-                                if let Some(gains) = settings.onboard_eq {
-                                    match headset.set_equalizer(gains) {
-                                        Ok(()) => report.applied.push(
-                                            "Onboard EQ (parameter readback verified)".into(),
-                                        ),
-                                        Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
-                                    }
+                                        .push("Onboard EQ (parameter readback verified)".into()),
+                                    Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
                                 }
                             }
                             Ok(headset.state().ok())

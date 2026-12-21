@@ -627,14 +627,22 @@ impl<T: Transport> Centurion<T> {
         let index = if f.version <= 1 { 2 } else { 3 };
         Ok(((u16::from(data[index]) * 100 + (steps - 1) / 2) / (steps - 1)) as u8)
     }
-    pub fn sleep_minutes(&mut self) -> Result<u16> {
-        let f = self.feature(0x0108)?;
-        let data = self.request(f.index, 0, &[])?;
-        let index = if f.version == 3 { 1 } else { 0 };
-        let required = if f.version >= 4 { 3 } else { index + 1 };
+    fn sleep_timer_raw(&mut self) -> Result<(Feature, Vec<u8>, usize)> {
+        let feature = self.feature(0x0108)?;
+        let data = self.request(feature.index, 0, &[])?;
+        let index = if feature.version == 3 { 1 } else { 0 };
+        let required = if feature.version >= 4 { 3 } else { index + 1 };
         if data.len() < required {
             return Err(protocol("Incomplete sleep timer reply"));
         }
+        if self.framing == Framing::G522 && (feature.version < 4 || data.len() != 3 || data[0] > 90)
+        {
+            return Err(protocol("Unsupported G522 sleep timer configuration"));
+        }
+        Ok((feature, data, index))
+    }
+    pub fn sleep_minutes(&mut self) -> Result<u16> {
+        let (_, data, index) = self.sleep_timer_raw()?;
         Ok(u16::from(data[index]))
     }
     fn battery(&mut self) -> Result<(u8, bool)> {
@@ -665,26 +673,25 @@ impl<T: Transport> Centurion<T> {
                 None
             }
         };
-        let (sleep_minutes, onboard_eq) = if self.framing == Framing::G522 {
-            (None, None)
+        let sleep_minutes = match self.sleep_minutes() {
+            Ok(value) => Some(value),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+            Err(e) => {
+                diagnostics.push(e.to_string());
+                None
+            }
+        };
+        let onboard_eq = if self.framing == Framing::G522 {
+            None
         } else {
-            let sleep_minutes = match self.sleep_minutes() {
+            match self.equalizer() {
                 Ok(value) => Some(value),
                 Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
                 Err(e) => {
                     diagnostics.push(e.to_string());
                     None
                 }
-            };
-            let onboard_eq = match self.equalizer() {
-                Ok(value) => Some(value),
-                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
-                Err(e) => {
-                    diagnostics.push(e.to_string());
-                    None
-                }
-            };
-            (sleep_minutes, onboard_eq)
+            }
         };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
@@ -762,19 +769,31 @@ impl<T: Transport> Centurion<T> {
         Ok(())
     }
     pub fn set_sleep_minutes(&mut self, minutes: u16) -> Result<()> {
-        if minutes > 60 {
-            return Err(protocol("Sleep timer must be between 0 and 60 minutes"));
+        let limit = if self.framing == Framing::G522 {
+            90
+        } else {
+            60
+        };
+        if minutes > limit {
+            return Err(Error::Protocol(format!(
+                "Sleep timer must be between 0 and {limit} minutes"
+            )));
         }
-        let f = self.feature(0x0108)?;
-        let mut data = self.request(f.index, 0, &[])?;
-        let index = if f.version == 3 { 1 } else { 0 };
-        let required = if f.version >= 4 { 3 } else { index + 1 };
-        if data.len() < required {
-            return Err(protocol("Incomplete sleep timer reply"));
-        }
+        let (feature, mut data, index) = self.sleep_timer_raw()?;
         data[index] = minutes as u8;
-        self.request(f.index, 1, &data)?;
-        if self.sleep_minutes()? != minutes {
+        self.request(feature.index, 1, &data)?;
+        let (returned, readback, returned_index) = self.sleep_timer_raw()?;
+        if self.framing == Framing::G522 {
+            // Preserve and verify both lighting inactivity timers as well.
+            if returned.version != feature.version
+                || returned.index != feature.index
+                || readback != data
+            {
+                return Err(protocol(
+                    "Sleep timer readback did not match all three timers",
+                ));
+            }
+        } else if u16::from(readback[returned_index]) != minutes {
             return Err(protocol("Sleep timer readback did not match"));
         }
         Ok(())
@@ -883,31 +902,67 @@ mod tests {
     #[test]
     fn g522_battery_uses_addressed_frames_and_discovers_feature_indexes() {
         let swid = SOFTWARE_ID;
-        let transport = AddressedReceiver {
-            requests: VecDeque::from([
-                vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
-                vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 4],
-                vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 5, swid],
-                vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 6, 4],
-            ]),
-            replies: VecDeque::from([
-                vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
-                vec![0x50, 0x23, 3, 0, 3, 0x10 | swid],
-                vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 5, 0, 1],
-                vec![0x50, 0x22, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 99, 0, 0],
-                vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 73, 0, 1],
-                vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0],
-            ]),
-        };
-        let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
-        let state = client.state().unwrap();
-        assert_eq!(state.battery, Some(73));
-        assert!(state.charging);
-        assert!(
-            state.sidetone.is_none() && state.sleep_minutes.is_none() && state.onboard_eq.is_none()
-        );
-        assert!(client.transport.requests.is_empty());
-        assert!(client.transport.replies.is_empty());
+        for sleep in [None, Some(75)] {
+            let mut transport = AddressedReceiver {
+                requests: VecDeque::from([
+                    vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
+                    vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 4],
+                    vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 5, swid],
+                    vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 6, 4],
+                    vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 8],
+                ]),
+                replies: VecDeque::from([
+                    vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
+                    vec![0x50, 0x23, 3, 0, 3, 0x10 | swid],
+                    vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 5, 0, 1],
+                    vec![0x50, 0x22, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 99, 0, 0],
+                    vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 73, 0, 1],
+                    vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0],
+                    vec![
+                        0x50,
+                        0x23,
+                        11,
+                        0,
+                        3,
+                        0x10,
+                        0,
+                        6,
+                        0,
+                        0,
+                        swid,
+                        if sleep.is_some() { 11 } else { 0 },
+                        0,
+                        4,
+                    ],
+                ]),
+            };
+            if let Some(minutes) = sleep {
+                transport.requests.push_back(vec![
+                    0x50,
+                    0x23,
+                    8,
+                    0,
+                    3,
+                    0x10 | swid,
+                    0,
+                    3,
+                    0,
+                    11,
+                    swid,
+                ]);
+                transport.replies.push_back(vec![
+                    0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 11, swid, minutes, 2, 5,
+                ]);
+            }
+            let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+            let state = client.state().unwrap();
+            assert_eq!(state.battery, Some(73));
+            assert!(state.charging);
+            assert_eq!(state.sleep_minutes, sleep.map(u16::from));
+            assert!(state.sidetone.is_none() && state.onboard_eq.is_none());
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
     }
 
     #[test]
@@ -1010,6 +1065,112 @@ mod tests {
         };
         let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
         assert_eq!(client.sidetone().unwrap(), 67);
+    }
+
+    #[test]
+    fn g522_sleep_preserves_lighting_timers_and_verifies_the_complete_reply() {
+        let swid = SOFTWARE_ID;
+        let open = vec![0x50, 0x23, 5, 0, 0, swid, 0, 3];
+        let open_reply = vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1];
+        let feature = vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 8];
+        let feature_reply = |index, version| {
+            vec![
+                0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, index, 0, version,
+            ]
+        };
+        let get = |index| vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, index, swid];
+        let get_reply = |index, timers: &[u8]| {
+            let mut reply = vec![
+                0x50,
+                0x23,
+                8 + timers.len() as u8,
+                0,
+                3,
+                0x10,
+                0,
+                3 + timers.len() as u8,
+                0,
+                index,
+                swid,
+            ];
+            reply.extend_from_slice(timers);
+            reply
+        };
+        for (minutes, index, version, timers, expected) in [
+            (90, 11, 4, [90, 2, 5], true),
+            (0, 11, 4, [0, 2, 5], true),
+            (90, 11, 4, [60, 2, 5], false),
+            (90, 11, 4, [90, 3, 5], false),
+            (90, 11, 5, [90, 2, 5], false),
+            (90, 12, 4, [90, 2, 5], false),
+        ] {
+            let transport = AddressedReceiver {
+                requests: VecDeque::from([
+                    open.clone(),
+                    feature.clone(),
+                    get(11),
+                    vec![
+                        0x50,
+                        0x23,
+                        11,
+                        0,
+                        3,
+                        0x10 | swid,
+                        0,
+                        6,
+                        0,
+                        11,
+                        0x10 | swid,
+                        minutes,
+                        2,
+                        5,
+                    ],
+                    feature.clone(),
+                    get(index),
+                ]),
+                replies: VecDeque::from([
+                    open_reply.clone(),
+                    feature_reply(11, 4),
+                    get_reply(11, &[30, 2, 5]),
+                    vec![0x50, 0x23, 8, 0, 3, 0x10, 0, 3, 0, 11, 0x10 | swid],
+                    feature_reply(index, version),
+                    get_reply(index, &timers),
+                ]),
+            };
+            let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+            assert_eq!(
+                client.set_sleep_minutes(u16::from(minutes)).is_ok(),
+                expected
+            );
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+        for (version, timers) in [
+            (3, vec![30, 2, 5]),
+            (4, vec![30, 2]),
+            (4, vec![30, 2, 5, 1]),
+            (4, vec![91, 2, 5]),
+        ] {
+            let transport = AddressedReceiver {
+                requests: VecDeque::from([open.clone(), feature.clone(), get(11)]),
+                replies: VecDeque::from([
+                    open_reply.clone(),
+                    feature_reply(11, version),
+                    get_reply(11, &timers),
+                ]),
+            };
+            let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+            assert!(client.set_sleep_minutes(90).is_err());
+            assert!(client.transport.requests.is_empty());
+        }
+        let transport = AddressedReceiver {
+            requests: VecDeque::from([open, feature, get(11)]),
+            replies: VecDeque::from([open_reply, feature_reply(11, 4), get_reply(11, &[75, 2, 5])]),
+        };
+        let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+        assert!(client.set_sleep_minutes(91).is_err());
+        assert_eq!(client.sleep_minutes().unwrap(), 75);
+        assert!(client.transport.requests.is_empty());
     }
 
     #[test]
