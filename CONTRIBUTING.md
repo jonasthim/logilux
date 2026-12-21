@@ -1175,6 +1175,10 @@ LOGILUX_UI_OUT="$PWD/target/character-voice-ui" python3 tests/native_ui.py < tar
 Rust CI runs once for a pull request update and again when a commit reaches
 `main`. You can also run it manually from Actions. New commits cancel older
 pull request runs for that same PR, including package previews.
+Device controls, onboard profile and assignment workflows run in parallel
+from the same verified native QA artifact. The existing Device and assignment
+workflows gate requires all three results before the aggregate `linux` check
+can succeed. Each worker uploads its own failure diagnostics.
 
 Rust CI installs its build dependencies from the Ubuntu 24.04 runner's
 `/etc/apt/sources.list.d/ubuntu.sources`. This keeps the build independent

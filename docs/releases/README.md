@@ -458,6 +458,9 @@ preview/audio helpers, using a fabricated missing-camera ID so no device opens.
 Rust CI's `linux` result also requires the racing, headset and receiver
 matrix on X11 and Wayland. Each combination verifies the same source revision
 and compiled executables, and publishes its own diagnostics on failure.
+The existing Device and assignment workflows result also requires the
+separate device controls, onboard profile and assignment workers. All share
+the same verified QA artifacts and retain their own failure diagnostics.
 The release candidate must pass the complete Rust CI and package checks.
 
 The preview/Discard desktop flow and its published-asset checks are release gates;

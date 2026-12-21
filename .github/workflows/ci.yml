@@ -242,8 +242,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  devices:
-    name: Device and assignment workflows
+  device_controls:
+    name: Device controls workflows
     needs: build
     runs-on: ubuntu-24.04
     steps:
@@ -294,6 +294,19 @@ jobs:
         run: |
           QA_MODE=camera_profile LOGILUX_UI_OUT="$PWD/target/camera-profile-x11" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
           QA_MODE=camera_profile LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/camera-profile-wayland" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
+      - *desktop_diagnostics
+
+  onboard_profiles:
+    name: Onboard profile workflows
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *linux_dependencies
+      - *download_native_qa
+      - *clear_native_qa_download
+      - *retry_native_qa_download
+      - *verify_native_qa
       - name: Exercise onboard profile read and clipboard export
         run: |
           QA_MODE=onboard_profiles LOGILUX_UI_OUT="$PWD/target/onboard-x11" python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
@@ -338,6 +351,19 @@ jobs:
           QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 QA_SHIFT_FORMAT=4 QA_SHIFT_WRITE=1 QA_ONBOARD_LIGHTSYNC=1 QA_ONBOARD_SCALAR=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-lightsync-scalar-wayland" python3 tests/native_ui.py < tests/onboard_lightsync_scalar_ui.jsonl
           QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 QA_SHIFT_FORMAT=4 QA_SHIFT_WRITE=1 QA_ONBOARD_SUPERLIGHT=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-superlight-name-wayland" python3 tests/native_ui.py < tests/onboard_superlight_name_ui.jsonl
           QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 QA_SHIFT_FORMAT=2 QA_SHIFT_WRITE=1 QA_ONBOARD_G502=spectrum LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-g502-spectrum-wayland" python3 tests/native_ui.py < tests/onboard_g502_format2_ui.jsonl
+      - *desktop_diagnostics
+
+  assignments:
+    name: Assignment and button macro workflows
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *linux_dependencies
+      - *download_native_qa
+      - *clear_native_qa_download
+      - *retry_native_qa_download
+      - *verify_native_qa
       - name: Exercise HID++ button reads and remapping on both desktops
         run: |
           QA_MODE=assignment_controls LOGILUX_UI_OUT="$PWD/target/assignment-controls-x11" python3 tests/native_ui.py < tests/assignment_controls_ui.jsonl
@@ -365,6 +391,24 @@ jobs:
           QA_MODE=assignment_capture LOGILUX_UI_OUT="$PWD/target/assignment-capture-x11" python3 tests/native_ui.py < tests/assignment_capture_ui.jsonl
           QA_MODE=assignment_capture LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/assignment-capture-wayland" python3 tests/native_ui.py < tests/assignment_capture_ui.jsonl
       - *desktop_diagnostics
+
+  devices:
+    name: Device and assignment workflows
+    needs: [device_controls, onboard_profiles, assignments]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all device workflows
+        env:
+          CONTROLS_RESULT: ${{ needs.device_controls.result }}
+          ONBOARD_RESULT: ${{ needs.onboard_profiles.result }}
+          ASSIGNMENTS_RESULT: ${{ needs.assignments.result }}
+        run: |
+          printf 'Device controls %s\nOnboard profiles %s\nAssignments %s\n' \
+            "$CONTROLS_RESULT" "$ONBOARD_RESULT" "$ASSIGNMENTS_RESULT"
+          test "$CONTROLS_RESULT" = success
+          test "$ONBOARD_RESULT" = success
+          test "$ASSIGNMENTS_RESULT" = success
 
   audio_and_profiles:
     name: Audio and profile editing workflows

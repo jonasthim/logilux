@@ -8040,3 +8040,11 @@ LADSPA labels. An older loaded policy cannot claim the new renderer. Cover
 previous-policy automatic fallback as a private service case in the release
 audio workflow.
 [Voicing verification](research/2026-12-21-surround-speaker-voicing.md).
+
+### Parallel device compatibility checks (2026-12-21)
+
+Separate the device controls, onboard profile and assignment desktop
+workflows into independent hosted jobs that verify the same compiled native
+QA artifact. The existing device and aggregate Linux status checks still
+require all of the original tests. This reduces the serial critical path as
+more compatibility cases are added.
