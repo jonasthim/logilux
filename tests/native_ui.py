@@ -109,6 +109,14 @@ if os.environ.get('QA_CAMERA_MX_IMAGE')=='1':
   for control_id,name,maximum,default,current in [
    (0x10000002,'Tint',100,50,50),(0x10000003,'Exposure compensation',255,128,128),
    (0x10000004,'Vibrance',255,128,128),(0x10000005,'White balance warmth',100,50,62)]]]
+if os.environ.get('QA_CAMERA_SHOW_MODE')=='1':
+ camera.update(device('046d:0944','CAMERA','MX Brio'),hid_path=None)
+ brightness=next(c for c in controls if c['id']==9963776)
+ zoom=next(c for c in controls if c['id']==0x009a090d)
+ zoom['current']=350
+ controls=[brightness,zoom,
+  dict(id=0x10000001,name='Field of view',kind=3,minimum=65,maximum=90,step=1,default=90,current=78,flags=0,menu={65:'65°',78:'78°',90:'90°'}),
+  dict(id=0x10000006,name='Show mode',kind=2,minimum=0,maximum=1,step=1,default=0,current=0,flags=0,menu={})]
 if os.environ.get('QA_CAMERA_STABILIZATION')=='1':
  zoom=next(c for c in controls if c['id']==0x009a090d)
  brightness=next(c for c in controls if c['id']==9963776)
@@ -905,6 +913,9 @@ def serve():
       control['current']=value
       if os.environ.get('QA_CAMERA_STABILIZATION')=='1' and control['id']==0x009a0916 and value==1:
        next(c for c in controls if c['id']==0x009a090d)['current']=180
+      if os.environ.get('QA_CAMERA_SHOW_MODE')=='1' and control['id']==0x10000006 and value==1:
+       next(c for c in controls if c['id']==0x10000001)['current']=65
+       next(c for c in controls if c['id']==0x009a090d)['current']=100
       dependencies={9963788:(9963802,value!=0),10094849:(10094850,value!=1),10094860:(10094858,value!=0)}
       if control['id'] in dependencies:
        target,automatic=dependencies[control['id']];dependent=next(c for c in controls if c['id']==target);dependent['flags']=(dependent['flags']|0x10) if automatic else (dependent['flags']&~0x10)

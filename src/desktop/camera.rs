@@ -2,7 +2,7 @@ use super::*;
 use crate::camera::control::unreadable_mode_dependency;
 use crate::camera::{
     BACKLIGHT_COMPENSATION, CameraControl, HDR_BACKLIGHT_NAME, HDR_SENSOR_MODE,
-    IMAGE_STABILIZATION, WIDE_DYNAMIC_RANGE,
+    IMAGE_STABILIZATION, SHOW_MODE, WIDE_DYNAMIC_RANGE,
 };
 const PROCESSING_GROUP: usize = 4;
 
@@ -24,6 +24,7 @@ fn group(c: &CameraControl) -> usize {
         || n.contains("pan")
         || n.contains("tilt")
         || n == "field of view"
+        || c.id == SHOW_MODE
     {
         3
     } else {
@@ -62,7 +63,12 @@ fn default_edits(controls: &[CameraControl]) -> Vec<(u32, i32)> {
         })
         .map(|c| (c.id, c.default))
         .collect();
-    edits.sort_by_key(|(id, _)| matches!(*id, 0x0098090c | 0x009a0901 | 0x009a090c));
+    edits.sort_by_key(|(id, _)| {
+        (
+            *id != SHOW_MODE,
+            matches!(*id, 0x0098090c | 0x009a0901 | 0x009a090c),
+        )
+    });
     edits
 }
 fn control(

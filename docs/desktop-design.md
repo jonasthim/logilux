@@ -818,6 +818,16 @@ camera provides no default.
 
 [BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
 
+For MX Brio and Brio 500 with the matching Video Pipe extension, the same
+card includes the **Show mode** switch. Mode changes allow time for the
+camera's framing adjustment and reread the current zoom and angle. The live
+edit history restores the mode before the affected framing values on Discard.
+The operation uses the usual current-value checks and leaves preview running.
+
+![Show mode and framing values with generated MX Brio video](images/mx-brio-show-mode.png)
+
+[Show Mode verification](research/2026-12-21-camera-show-mode.md)
+
 **Image processing** appears when the driver reports wide dynamic range,
 image stabilization or a sensor HDR mode. The switches and menu use the
 camera's reported values and the same live readback and Discard flow as the

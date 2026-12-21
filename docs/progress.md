@@ -1,3 +1,15 @@
+## BRIO Show Mode and reversible framing
+
+Added the measured Show Mode switch on MX Brio and Brio 500. The live
+control and foreground profile group record dependent framing and restore
+mode before its manual values. Three generated UVC kernel trials verified
+delayed framing readback, stale request rejection and restoration while
+preview remained active. Both MX Brio compound saved-profile trials verified
+nine settings within the owned helper deadline. Native X11 and Weston
+Wayland desktop fixtures verified Discard with no physical writes. Physical
+tilt and optical acceptance are pending.
+[Reference and verification](research/2026-12-21-camera-show-mode.md).
+
 ## Integrate the 0.73.0 candidate
 
 Integrated the selected-model receiver pairing and removal-event handling,
