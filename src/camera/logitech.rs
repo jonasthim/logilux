@@ -21,7 +21,7 @@ const VIDEO_PIPE_GUID: [u8; 16] = [
 const DEVICE_INFO_GUID: [u8; 16] = [
     0xe4, 0x8e, 0x67, 0x69, 0x0f, 0x41, 0xdb, 0x40, 0xa8, 0x50, 0x74, 0x20, 0xd7, 0xd8, 0x24, 0x0e,
 ];
-const STREAMCAM_FIRMWARE_SELECTOR: u8 = 1;
+const APPLICATION_FIRMWARE_SELECTOR: u8 = 1;
 const GET_CUR: u8 = 0x81;
 const GET_MIN: u8 = 0x82;
 const GET_MAX: u8 = 0x83;
@@ -261,13 +261,13 @@ fn query(file: &File, unit: u8, selector: u8, request: u8, data: &mut [u8]) -> i
     ioctl(file, QUERY_CONTROL, &mut query)
 }
 
-pub(super) fn read_streamcam_firmware(file: &File, path: &Path) -> io::Result<[u8; 4]> {
+pub(super) fn read_application_firmware(file: &File, path: &Path) -> io::Result<[u8; 4]> {
     let unit =
-        find_unit(path, &DEVICE_INFO_GUID, STREAMCAM_FIRMWARE_SELECTOR).ok_or_else(|| {
+        find_unit(path, &DEVICE_INFO_GUID, APPLICATION_FIRMWARE_SELECTOR).ok_or_else(|| {
             io::Error::other("Camera does not advertise its firmware version control")
         })?;
     read_firmware_payload(|request, data| {
-        query(file, unit, STREAMCAM_FIRMWARE_SELECTOR, request, data)
+        query(file, unit, APPLICATION_FIRMWARE_SELECTOR, request, data)
     })
 }
 

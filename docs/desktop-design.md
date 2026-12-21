@@ -1128,6 +1128,7 @@ process exits. Physical firmware installation and recovery remain open.
 [Synthetic lost reply](images/firmware-inventory/camera-firmware-waiting.png) ·
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
 [Synthetic StreamCam version](images/firmware-inventory/streamcam.png) ·
+[Synthetic MX Brio version](images/firmware-inventory/mx-brio-firmware.png) ·
 [Synthetic G522 receiver and headset](images/firmware-inventory/g522-firmware.png) ·
 [Synthetic wired G522 headset](images/firmware-inventory/g522-wired-firmware.png) ·
 [Synthetic lookup in progress](images/firmware-inventory/checking.png) ·

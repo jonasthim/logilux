@@ -455,7 +455,7 @@ fn connection_in(file: &File, path: &Path, sysfs: &Path) -> Result<String> {
     ))
 }
 pub(crate) fn firmware_supported(device: &Device) -> bool {
-    device.kind == "CAMERA" && device.usb_id == "046d:0893"
+    device.kind == "CAMERA" && matches!(device.usb_id.as_str(), "046d:0893" | "046d:0944")
 }
 
 /// Run only in the owned camera helper.
@@ -468,7 +468,7 @@ fn read_firmware(device: &Device, expected_usb: &str) -> Result<[u8; 4]> {
     let (path, file) = open_capture_node(device, false, Some(expected_usb))?;
     let sysfs = Path::new("/sys");
     let connection = connection_in(&file, &path, sysfs)?;
-    let version = logitech::read_streamcam_firmware(&file, &path)?;
+    let version = logitech::read_application_firmware(&file, &path)?;
     if connection_in(&file, &path, sysfs)? != connection {
         return Err(Error::Unavailable(
             "Camera connection changed while reading firmware".into(),
@@ -494,6 +494,25 @@ pub fn read_device(device: &Device) -> Result<(String, Vec<CameraControl>)> {
 #[cfg(test)]
 mod node_identity_tests {
     use super::*;
+    #[test]
+    fn firmware_inventory_requires_a_documented_camera_model() {
+        let t = tempfile::tempdir().unwrap();
+        usb_video(t.path(), "5-2", "", &["video4"]);
+        let usb = t.path().join("devices/usb5/5-2");
+        for (product, expected) in [
+            ("0893", true),
+            ("0944", true),
+            ("086b", false),
+            ("091d", false),
+        ] {
+            fs::write(usb.join("idProduct"), product).unwrap();
+            let mut device = crate::devices::discover(t.path()).remove(0);
+            assert_eq!(firmware_supported(&device), expected, "{product}");
+            device.kind = "HEADSET".into();
+            assert!(!firmware_supported(&device));
+        }
+    }
+
     #[test]
     fn connection_proof_changes_when_same_port_usb_device_is_reenumerated() {
         let t = tempfile::tempdir().unwrap();

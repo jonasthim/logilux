@@ -34,6 +34,9 @@ def device(usb,kind,name):
 headset=device('046d:0af7','HEADSET','PRO X 2 LIGHTSPEED');camera=device('046d:0893','CAMERA','StreamCam')
 if os.environ.get('QA_MODE')=='firmware_versions':
  camera.update(id='046d:0893:usb-path::devices/fixture-streamcam',hid_path=None)
+if os.environ.get('QA_MODE')=='mx_brio_firmware':
+ camera=device('046d:0944','CAMERA','MX Brio')
+ camera.update(id='046d:0944:usb-path::devices/fixture-mx-brio',hid_path=None)
 if os.environ.get('QA_MODE')=='firmware_updates':
  headset.update(id='046d:0af7:usb-path::devices/fixture',name='Fixture USB Headset')
  camera=device('046d:086b','CAMERA','Fixture BRIO 4K Stream')
@@ -560,9 +563,10 @@ def serve():
     elif op=='FirmwareVersions':
      target=req['request']['data'];assert target['connection_epoch']>0
      if target['device_id']==camera['id']:
-      assert camera['usb_id']=='046d:0893'
+      assert camera['usb_id'] in ('046d:0893','046d:0944')
+      version='1.1.394' if camera['usb_id']=='046d:0944' else '2.7.605'
       result={'FirmwareVersions':{'device_id':camera['id'],'versions':[
-       {'component':'Device','entities':[{'kind':0,'name':'','version':'2.7.605'}],'issue':None}]}}
+       {'component':'Device','entities':[{'kind':0,'name':'','version':version}],'issue':None}]}}
      elif os.environ.get('QA_MODE')=='wheel_firmware':
       assert target['device_id'] in (g29['id'],g920['id'])
       base='U1 65.03.B0038' if target['device_id']==g29['id'] else 'U2 10.02.B0009'

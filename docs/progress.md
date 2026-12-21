@@ -1,3 +1,17 @@
+## Extend camera firmware inventory to MX Brio
+
+REA confirmed the four-byte native getter's field order, while a measured
+MX Brio snapshot identifies the Device Information selector and length. The
+ordinary camera firmware helper now serves MX Brio and StreamCam. Seven
+private UVC guests on two CachyOS kernels verified valid firmware versions,
+non-symmetric version fields, preview continuity and rejection of unreadable
+or incompatible values. No control writes were observed in the guest checks.
+The MX Brio X11 and Wayland Device pages and the existing receiver/StreamCam
+regression completed 53 commands and 33 requests. The workspace passed 1,343
+tests (73 ignored integration contracts), strict Clippy and both native and
+headless builds.
+[Camera firmware evidence](research/2026-12-11-firmware-inventory.md#mx-brio-application-firmware).
+
 ## Complete MX Brio image sliders with measured protocol evidence
 
 REA confirmed eight native registered-control wrappers for tint, exposure
@@ -61,7 +75,13 @@ Catalogue readability, focused G-SHIFT text and G915 selector verification fixes
 The combined tree passed 1,339 workspace tests (73 ignored), strict Clippy and
 the native build. Ten focused X11 and Wayland flows completed 226 commands and
 119 requests, including the corrected Catalogue, G-SHIFT and Lua selectors.
-Hosted duration still requires measurement after the workflow runs.
+[Hosted Rust CI](https://github.com/jonasthim/logilux/actions/runs/50804229798)
+passed all six hardware jobs and the aggregate `linux` check. The racing
+fixture steps took 606 seconds on X11 and 547 seconds on Wayland, compared
+with the earlier sequential wheel block of 1,127 seconds. The X11 racing
+job also spent 837 seconds installing dependencies, so the complete job
+elapsed time was longer. [Hosted package checks](https://github.com/jonasthim/logilux/actions/runs/50804229654)
+also passed.
 
 ## Keep sleeping receiver pairings and retire explicit removals
 
