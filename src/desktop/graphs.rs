@@ -107,12 +107,13 @@ pub(super) fn parametric_onboard_eq(
     };
     let mut focused = None;
     for (index, band) in bands.iter_mut().enumerate() {
-        let handle = ui.interact(
+        let mut handle = ui.interact(
             egui::Rect::from_center_size(position(*band), egui::vec2(22., 28.)),
             plot_id.with(index),
             egui::Sense::drag(),
         );
         let start_id = handle.id.with("drag-start-band");
+        let previous = *band;
         if handle.drag_started_by(egui::PointerButton::Primary)
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
         {
@@ -149,8 +150,18 @@ pub(super) fn parametric_onboard_eq(
             band.gain_steps = (band.gain_steps + step).clamp(-120, 120);
             focused = Some(position(*band));
         }
+        if *band != previous {
+            handle.mark_changed();
+        }
+        handle.widget_info(|| {
+            egui::WidgetInfo::slider(
+                handle.enabled(),
+                f64::from(band.gain_steps) / 20.,
+                format!("Band {}, {} Hz gain in dB", index + 1, band.frequency_hz),
+            )
+        });
         handle.on_hover_text(format!(
-            "{} Hz · {:+.2} dB · Q {:.3}",
+            "{} Hz · {:+.2} dB · Q {:.3}\nDrag to adjust frequency or gain; Up/Down adjusts gain.",
             band.frequency_hz,
             f32::from(band.gain_steps) / 20.,
             f32::from(band.q_steps) / 32.
@@ -318,6 +329,41 @@ mod tests {
             },
         ]
     }
+    #[test]
+    fn parametric_handles_expose_each_band_and_gain_to_accessibility() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut bands = std::array::from_fn(|index| crate::model::OnboardParametricBand {
+            frequency_hz: 100 * (index as u16 + 1),
+            gain_steps: index as i16 * 3,
+            q_steps: 32,
+        });
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(940., 640.),
+                )),
+                ..Default::default()
+            },
+            |ui| parametric_onboard_eq(ui, &mut bands, 240.),
+        );
+        output.textures_delta.clear();
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        for (index, band) in bands.iter().enumerate() {
+            let label = format!("Band {}, {} Hz gain in dB", index + 1, band.frequency_hz);
+            let node = nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(label.as_str()))
+                .unwrap();
+            assert_eq!(node.1.role(), egui::Role::Slider);
+            assert_eq!(
+                node.1.numeric_value(),
+                Some(f64::from(band.gain_steps) / 20.)
+            );
+        }
+    }
+
     #[test]
     fn playback_handles_drag_one_fixed_band_and_clamp_at_both_window_sizes() {
         for width in [1280., 940.] {

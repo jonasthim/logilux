@@ -746,23 +746,24 @@ impl<T: Transport> Centurion<T> {
         }
         let feature = self.feature(0x020d)?;
         let info = self.request(feature.index, 0, &[])?;
-        // A single instance with custom-only slots makes the active slot
-        // unambiguous. The native count expands mode 1 to two or three
-        // host contexts according to the advertised bit.
-        if info.len() != 13 || info[0] != 1 || info[1] & 0xf0 != 0 || info[1] & 0x0f == 0 {
+        // The native count expands mode 1 to two or three host contexts.
+        // Each context has its factory slots first, followed by custom slots.
+        if info.len() != 13 || info[0] != 1 || info[1] & 0x0f == 0 {
             return Err(protocol("Unsupported G522 parametric EQ slot layout"));
         }
+        let factory_slots = info[1] >> 4;
+        let slots_per_context = factory_slots + (info[1] & 0x0f);
         let contexts = match info[6] >> 4 {
             0 => 1,
             1 => 2 + u8::from(info[6] & 8 != 0),
             _ => return Err(protocol("Unsupported G522 parametric EQ host mode")),
         };
-        let slot_count = (info[1] & 0x0f) * contexts;
+        let slot_count = slots_per_context * contexts;
         let active = self.request(feature.index, 3, &[0])?;
         let [slot] = active.as_slice() else {
             return Err(protocol("Invalid G522 active EQ slot reply"));
         };
-        if *slot >= slot_count {
+        if *slot >= slot_count || *slot % slots_per_context < factory_slots {
             return Err(protocol(
                 "G522 active EQ is outside its custom slot inventory",
             ));
@@ -1488,13 +1489,49 @@ mod tests {
         );
         let mut mixed = info;
         mixed[1] = 0x12;
-        let requests = VecDeque::from([open.clone(), lookup.clone(), request(0, &[])]);
-        let replies = VecDeque::from([open_reply.clone(), lookup_reply(3), reply(0, &mixed)]);
-        let mut client =
-            Centurion::connect_until(AddressedReceiver { requests, replies }, Framing::G522, None)
-                .unwrap();
-        assert!(client.set_parametric_equalizer(edited).is_err());
-        assert!(client.transport.requests.is_empty());
+        for (host_mode, slot, custom) in [
+            (0, 0, false),
+            (0, 1, true),
+            (0, 3, false),
+            (0x10, 3, false),
+            (0x10, 4, true),
+            (0x18, 7, true),
+            (0x18, 9, false),
+        ] {
+            mixed[6] = host_mode;
+            let mut requests = VecDeque::from([
+                open.clone(),
+                lookup.clone(),
+                request(0, &[]),
+                request(0x30, &[0]),
+            ]);
+            let mut replies = VecDeque::from([
+                open_reply.clone(),
+                lookup_reply(3),
+                reply(0, &mixed),
+                reply(0x30, &[slot]),
+            ]);
+            if custom {
+                requests.push_back(request(0x10, &[0, slot]));
+                replies.push_back(reply(0x10, &previous));
+            }
+            let mut client = Centurion::connect_until(
+                AddressedReceiver { requests, replies },
+                Framing::G522,
+                None,
+            )
+            .unwrap();
+            if custom {
+                assert_eq!(
+                    client.parametric_equalizer().unwrap(),
+                    OnboardParametricEq { slot, ..original }
+                );
+            } else {
+                assert!(client.set_parametric_equalizer(edited).is_err());
+            }
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
         let wrong_slot = OnboardParametricEq { slot: 0, ..edited };
         let requests = VecDeque::from([
             open,

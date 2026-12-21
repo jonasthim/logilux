@@ -485,7 +485,7 @@ pub struct OnboardParametricEq {
 }
 impl OnboardParametricEq {
     pub fn valid(self) -> bool {
-        self.slot < 45 && self.bands.into_iter().all(OnboardParametricBand::valid)
+        self.slot < 90 && self.bands.into_iter().all(OnboardParametricBand::valid)
     }
 }
 
@@ -651,7 +651,7 @@ mod tests {
             q_steps: 255,
         };
         let eq = OnboardParametricEq {
-            slot: 44,
+            slot: 89,
             bands: [band; 10],
         };
         settings.onboard_parametric_eq = Some(eq);
@@ -659,7 +659,7 @@ mod tests {
         settings.onboard_eq = Some([0; 5]);
         assert!(settings.validate().is_err());
         settings.onboard_eq = None;
-        settings.onboard_parametric_eq = Some(OnboardParametricEq { slot: 45, ..eq });
+        settings.onboard_parametric_eq = Some(OnboardParametricEq { slot: 90, ..eq });
         assert!(settings.validate().is_err());
         let mut eq = eq;
         eq.bands[0].q_steps = 0;

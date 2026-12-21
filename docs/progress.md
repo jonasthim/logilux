@@ -6481,6 +6481,18 @@ including a frequency drag, exact gain and Q edits, one profile save, one
 synthetic device Apply and an automatic read. The fixture saved 65 Hz,
 1.15 dB and Q 33/32 to the expected band. Eight additional native runs
 verified existing G522 battery, sidetone and sleep-only workflows and PRO X 2
-partial reads on both backends. Mixed factory/custom inventory
-layouts and physical headset acceptance remain open.
+partial reads on both backends. Physical headset acceptance remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#parametric-onboard-eq).
+
+The follow-up REA slice verified the native custom-slot classifier. Mixed
+factory/custom inventories now allow the active custom slot in both supported
+host modes, while factory and out-of-range slots are rejected before writes.
+The full factory preset and slot selection workflow remains open.
+The expanded transport fixture exercised custom, factory and invalid slots
+across mode 0 and the two- and three-context variants. The workspace passed
+1,293 tests and strict Clippy. Review identified missing accessibility names
+and current gain values on graph handles. Each handle now exposes a slider
+with its band number, frequency and numeric gain. An AccessKit tree test
+verified all ten names, roles and values against the draft.
+The current desktop build also repeated the two native scenarios with 25
+commands and 14 requests each, one save, one Apply and automatic readback.
