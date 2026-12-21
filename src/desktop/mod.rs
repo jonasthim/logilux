@@ -1136,16 +1136,17 @@ impl App {
                     continue;
                 }
             }
-            if let Some(Request::ApplyOnboardGShift {
+            if let Some(Request::ApplyOnboardProfile {
                 device_id,
                 connection_epoch,
                 slot,
+                sensitivity,
                 ..
             }) = &request
             {
                 if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
                     let notice = match &result {
-                        Ok(Response::OnboardGShiftApplied {
+                        Ok(Response::OnboardProfileApplied {
                             device_id: returned,
                             slot: applied,
                             outcome,
@@ -1154,10 +1155,10 @@ impl App {
                             self.onboard_shift_draft = None;
                             let summary = match outcome {
                                 crate::devices::onboard::WriteOutcome::Verified => {
-                                    "Onboard G-SHIFT settings verified."
+                                    if sensitivity.is_some() { "Onboard profile settings verified." } else { "Onboard G-SHIFT settings verified." }
                                 }
                                 crate::devices::onboard::WriteOutcome::Unchanged => {
-                                    "The stored G-SHIFT settings already match."
+                                    if sensitivity.is_some() { "The stored onboard settings already match." } else { "The stored G-SHIFT settings already match." }
                                 }
                             };
                             (format!("{summary} Read onboard profiles to make another edit."), false)
@@ -1696,7 +1697,7 @@ impl App {
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
                         | Response::OnboardProfileSelected { .. }
-                        | Response::OnboardGShiftApplied { .. }
+                        | Response::OnboardProfileApplied { .. }
                         | Response::AssignmentControls { .. }
                         | Response::AssignmentReporting { .. } => {}
                         Response::Playback(_) => {

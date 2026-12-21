@@ -1,0 +1,142 @@
+//! Stored format-7 PRO X Superlight 2 sensitivity and link-specific rates.
+use super::{Backup, crc, encode_hex, writing};
+use crate::error::{Error, Result};
+use serde::{Deserialize, Serialize};
+
+pub(crate) const RATES: [u16; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
+pub(crate) const MIN_DPI: u16 = 100;
+pub(crate) const MAX_DPI: u16 = 32_000;
+pub(crate) const DPI_STEP: u16 = 50;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DpiStage {
+    pub x: u16,
+    pub y: u16,
+    pub lift_off: u8,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sensitivity {
+    pub wireless_hz: u16,
+    pub wired_hz: u16,
+    pub default_stage: u8,
+    pub shift_stage: u8,
+    pub stages: [Option<DpiStage>; 5],
+}
+
+impl Sensitivity {
+    pub(crate) fn validate(&self) -> Result<()> {
+        let dpi =
+            |value: u16| (MIN_DPI..=MAX_DPI).contains(&value) && value.is_multiple_of(DPI_STEP);
+        let active = |index: u8| {
+            self.stages
+                .get(usize::from(index))
+                .is_some_and(Option::is_some)
+        };
+        if !RATES.contains(&self.wireless_hz)
+            || !RATES[..4].contains(&self.wired_hz)
+            || self
+                .stages
+                .iter()
+                .flatten()
+                .any(|stage| !dpi(stage.x) || !dpi(stage.y) || !(1..=3).contains(&stage.lift_off))
+            || !active(self.default_stage)
+            || !active(self.shift_stage)
+        {
+            return Err(Error::Protocol("Choose DPI values from 100 to 32000 in steps of 50, active default and shift stages, and supported polling rates.".into()));
+        }
+        Ok(())
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let settings = bytes.get(..0x1d)?;
+        let mut stages = [None; 5];
+        for (stage, raw) in stages
+            .iter_mut()
+            .zip(settings[4..].as_chunks::<5>().0.iter())
+        {
+            let x = u16::from_le_bytes([raw[0], raw[1]]);
+            let y = u16::from_le_bytes([raw[2], raw[3]]);
+            if [x, y, u16::from(raw[4])] == [0; 3] {
+                continue;
+            }
+            *stage = Some(DpiStage {
+                x,
+                y,
+                lift_off: raw[4],
+            });
+        }
+        let value = Self {
+            wireless_hz: *RATES.get(usize::from(settings[0]))?,
+            wired_hz: *RATES.get(usize::from(settings[1]))?,
+            default_stage: settings[2],
+            shift_stage: settings[3],
+            stages,
+        };
+        value.validate().ok()?;
+        Some(value)
+    }
+
+    fn encode(&self, bytes: &mut [u8]) -> Result<()> {
+        self.validate()?;
+        let settings = bytes.get_mut(..0x1d).ok_or_else(invalid)?;
+        settings[0] = RATES
+            .iter()
+            .position(|rate| *rate == self.wireless_hz)
+            .unwrap() as u8;
+        settings[1] = RATES
+            .iter()
+            .position(|rate| *rate == self.wired_hz)
+            .unwrap() as u8;
+        settings[2] = self.default_stage;
+        settings[3] = self.shift_stage;
+        for (stage, raw) in self
+            .stages
+            .iter()
+            .zip(settings[4..].as_chunks_mut::<5>().0.iter_mut())
+        {
+            match stage {
+                None => raw.fill(0),
+                Some(stage) => {
+                    raw[..2].copy_from_slice(&stage.x.to_le_bytes());
+                    raw[2..4].copy_from_slice(&stage.y.to_le_bytes());
+                    raw[4] = stage.lift_off;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn invalid() -> Error {
+    Error::Unavailable(
+        "The stored sensitivity format or values are not verified for this mouse.".into(),
+    )
+}
+
+impl Backup {
+    pub(crate) fn sensitivity(&self, slot: u8) -> Option<Sensitivity> {
+        if self.model_id != writing::MODEL
+            || self.profile_format != 7
+            || usize::from(self.sector_size) != writing::SECTOR_SIZE
+        {
+            return None;
+        }
+        let (_, bytes) = self.verified_profile_sector(slot).ok()?;
+        Sensitivity::decode(&bytes)
+    }
+
+    pub(crate) fn edit_sensitivity(&self, slot: u8, value: &Sensitivity) -> Result<Self> {
+        // Never normalize a sector whose original sensitivity layout is unknown.
+        self.sensitivity(slot).ok_or_else(invalid)?;
+        let (index, mut bytes) = self.verified_profile_sector(slot)?;
+        let (payload, checksum) = bytes.split_last_chunk_mut::<2>().ok_or_else(invalid)?;
+        value.encode(payload)?;
+        *checksum = crc(payload).to_be_bytes();
+        let mut edited = self.clone();
+        edited.profiles[index].data_hex = encode_hex(&bytes);
+        Ok(edited)
+    }
+}

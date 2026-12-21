@@ -9,6 +9,7 @@ use std::{
 };
 
 mod editing;
+mod sensitivity;
 #[cfg(test)]
 mod write_probe;
 mod writing;
@@ -16,6 +17,9 @@ mod writing;
 pub use editing::{ButtonLayer, GShiftAction, ShiftEdit};
 #[cfg(feature = "desktop")]
 pub(crate) use editing::{G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
+pub use sensitivity::Sensitivity;
+#[cfg(feature = "desktop")]
+pub(crate) use sensitivity::{DPI_STEP, DpiStage, MAX_DPI, MIN_DPI, RATES};
 pub use writing::WriteOutcome;
 
 const WRITE_PREPARE: Duration = Duration::from_secs(8);
@@ -384,6 +388,11 @@ fn select_verified<T: Transport>(
     Ok(())
 }
 
+pub(crate) struct ProfileEdits {
+    pub(crate) buttons: Vec<ShiftEdit>,
+    pub(crate) sensitivity: Option<Sensitivity>,
+}
+
 pub(crate) struct WriteStart<F> {
     pub(crate) started_at: Instant,
     pub(crate) reserve: F,
@@ -444,7 +453,7 @@ impl WriteObservation {
         connections: &Connections,
         device: &Device,
         slot: u8,
-        edits: Vec<ShiftEdit>,
+        edits: ProfileEdits,
         start: WriteStart<impl FnOnce() -> Result<()>>,
     ) -> Result<WriteOutcome> {
         let stale =
@@ -458,15 +467,18 @@ impl WriteObservation {
         {
             return Err(stale());
         }
-        let edits = editing::validate_write_edits(edits)?;
+        let buttons = editing::validate_write_edits(edits.buttons)?;
         let prepare_deadline = start.started_at + WRITE_PREPARE;
         let mut client =
             registry::open_current_verified(sysfs, connections, device, prepare_deadline)?;
-        writing::write_spare_profile(
+        writing::write_profile(
             &mut client,
             &self.backup,
             slot,
-            &edits,
+            writing::ProfileChanges {
+                buttons: &buttons,
+                sensitivity: edits.sensitivity.as_ref(),
+            },
             |client| {
                 if !connections.owns_hid(sysfs, device) || !same_usb() {
                     return Err(stale());

@@ -2402,7 +2402,7 @@ impl Service {
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
-            | Request::ApplyOnboardGShift { device_id, .. }
+            | Request::ApplyOnboardProfile { device_id, .. }
             | Request::SelectOnboardProfile { device_id, .. }
             | Request::AssignmentControls { device_id, .. }
             | Request::AssignmentReporting { device_id, .. }
@@ -3340,11 +3340,12 @@ impl Service {
                 selection.select(&self.sysfs, &connections, &device, slot, now + budget)?;
                 return Ok(Response::OnboardProfileSelected { device_id, slot });
             }
-            Request::ApplyOnboardGShift {
+            Request::ApplyOnboardProfile {
                 device_id,
                 approval,
                 slot,
                 edits,
+                sensitivity,
                 ..
             } => {
                 let (physical, connections) =
@@ -3373,7 +3374,10 @@ impl Service {
                     &connections,
                     &device,
                     slot,
-                    edits,
+                    crate::devices::onboard::ProfileEdits {
+                        buttons: edits,
+                        sensitivity,
+                    },
                     crate::devices::onboard::WriteStart {
                         started_at: now,
                         reserve: || {
@@ -3391,7 +3395,7 @@ impl Service {
                 if outcome == crate::devices::onboard::WriteOutcome::Verified {
                     self.store.clear_onboard_write(&device_id)?;
                 }
-                return Ok(Response::OnboardGShiftApplied {
+                return Ok(Response::OnboardProfileApplied {
                     device_id,
                     slot,
                     outcome,

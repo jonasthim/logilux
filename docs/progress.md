@@ -7858,3 +7858,13 @@ on success. Five kernel hidraw guests exercised selection and restoration
 through the service, and verified the existing flash transaction independently.
 Native X11 and Wayland exercised selection success, failure and retry.
 [Evidence](research/2026-12-21-onboard-profile-selection.md).
+
+### Stored onboard sensitivity and polling (2026-12-21)
+
+Added the verified format-7 PRO X Superlight 2 DPI-stage and separate polling
+rate layout to the existing onboard profile editor. A combined draft retains
+G-SHIFT and sensitivity changes in one sector transaction and verifies the
+entire readback, with the established disabled/unselected wired-slot and
+reconnect guards. Five generated kernel checks verified combined changes and
+restoration through the real hidraw service path.
+[Evidence](research/2026-12-21-onboard-sensitivity.md).

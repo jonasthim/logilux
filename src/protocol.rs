@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 64;
+pub const VERSION: u32 = 65;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -273,12 +273,14 @@ pub enum Request {
         approval: Uuid,
         slot: u8,
     },
-    ApplyOnboardGShift {
+    ApplyOnboardProfile {
         device_id: String,
         connection_epoch: u64,
         approval: Uuid,
         slot: u8,
         edits: Vec<crate::devices::onboard::ShiftEdit>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sensitivity: Option<crate::devices::onboard::Sensitivity>,
     },
     AssignmentControls {
         device_id: String,
@@ -516,7 +518,7 @@ pub enum Response {
         device_id: String,
         slot: u8,
     },
-    OnboardGShiftApplied {
+    OnboardProfileApplied {
         device_id: String,
         slot: u8,
         outcome: crate::devices::onboard::WriteOutcome,
@@ -637,7 +639,7 @@ impl WireRequest {
         let needed = match self.request {
             Request::SetHostControl { .. } => HOST_CONTROL_WINDOW,
             Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
-            Request::ApplyOnboardGShift { .. } => crate::devices::onboard::WRITE_BUDGET,
+            Request::ApplyOnboardProfile { .. } => crate::devices::onboard::WRITE_BUDGET,
             Request::SelectOnboardProfile { .. } => crate::devices::onboard::SELECT_BUDGET,
             _ => Duration::ZERO,
         };

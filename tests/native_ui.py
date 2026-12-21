@@ -471,6 +471,9 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    data[normal:normal+12]=bytes([0xff]*12)
    if triggers:data[normal:normal+12]=bytes([0x80,1,0,8,0x90,0x0b,0,0,0x80,1,0,4])
    data[alternate:alternate+12]=bytes(byte for action in actions for byte in action)
+   if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
+    assert profile_format==7
+    data[:0x1d]=bytes([3,2,0,1,0x20,0x03,0x20,0x03,1,0xb0,0x04,0xb0,0x04,2]+[0]*15)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
@@ -694,18 +697,23 @@ def serve():
      fixture_selection_approval=None
      onboard_backup['selected_slot']=target['slot']
      result={'OnboardProfileSelected':{'device_id':mouse['id'],'slot':target['slot']}}
-    elif op=='ApplyOnboardGShift':
+    elif op=='ApplyOnboardProfile':
      target=req['request']['data']
      assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']
      assert target['connection_epoch']>0 and fixture_onboard_approval and target['approval']==fixture_onboard_approval
-     assert target['slot']==1 and target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
+     assert target['slot']==1
+     if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
+      assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
+      assert target['sensitivity']=={'wireless_hz':8000,'wired_hz':250,'default_stage':1,'shift_stage':1,'stages':[{'x':1600,'y':800,'lift_off':1},{'x':1200,'y':1200,'lift_off':2},None,None,None]},target
+     else:
+      assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None
      fixture_onboard_approval=None
      if os.environ.get('QA_SHIFT_WRITE_FAIL')=='1':
       fixture_onboard_write_pending=True
       error={'kind':'Unavailable','message':'Onboard profile write outcome is unconfirmed. Reconnect the mouse before writing again.'}
       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
       c.sendall(json.dumps(reply).encode()+b'\n');continue
-     result={'OnboardGShiftApplied':{'device_id':mouse['id'],'slot':1,'outcome':'verified'}}
+     result={'OnboardProfileApplied':{'device_id':mouse['id'],'slot':1,'outcome':'verified'}}
     elif op=='AssignmentControls':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'AssignmentControls':{'device_id':mouse['id'],'inventory':{'feature_version':2,'controls':[
@@ -1789,6 +1797,16 @@ try:
   if action=='assert_clipboard_onboard':
    assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
    continue
+  if action=='assert_clipboard_sensitivity':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   sector=bytearray.fromhex(profile['data_hex'])
+   sector[:4]=bytes([6,1,1,1]);sector[4:6]=(1600).to_bytes(2,'little')
+   sector[0x70:0x74]=bytes([0x80,1,0,2]);profile['g_shift']['alternate_actions'][0]=[0x80,1,0,2]
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
+   assert json.loads(clipboard_text())==expected,'Combined draft changed unexpected sector bytes'
+   continue
   if action=='assert_clipboard_shift_draft':
    from binascii import crc_hqx
    expected=copy.deepcopy(onboard_backup)
@@ -1946,6 +1964,24 @@ try:
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])
+  elif action=='scroll_into_view':
+   # Scroll by actual visible text, since native desktops deliver different
+   # wheel distances. Bound attempts and require the target in a safe band.
+   low,high=command.get('y_range',[120,650]);assert 0<=low<high
+   for attempt in range(10):
+    capture('scroll-target.png')
+    found=find_sparse_text(qa/'scroll-target.png',command['text'])
+    if found:
+     top=min(int(row['top']) for row in found);bottom=max(int(row['top'])+int(row['height']) for row in found)
+     y=(top+bottom)//2
+     if low<=y<=high:break
+     down=y>high
+    else:down=command.get('down',True)
+    motion(command.get('x',1000),command.get('y',680));x11.XFlush(display);time.sleep(.1)
+    for _ in range(2):
+     xtest.fake_input(xc,X.ButtonPress,5 if down else 4);xtest.fake_input(xc,X.ButtonRelease,5 if down else 4)
+    xc.sync();time.sleep(.35)
+   else:raise AssertionError(('Could not scroll target into view',command))
   elif action=='scroll':
    for _ in range(command.get('count',3)):
     xtest.fake_input(xc,X.ButtonPress,5 if command.get('down',True) else 4);xtest.fake_input(xc,X.ButtonRelease,5 if command.get('down',True) else 4)

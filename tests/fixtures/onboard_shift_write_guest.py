@@ -33,6 +33,8 @@ try:
         raise RuntimeError('The test did not verify both flash transactions')
     if process.stdout.splitlines().count('Verified two onboard selections through guest hidraw without flash writes') != 1:
         raise RuntimeError('The test did not verify onboard profile selection')
+    if process.stdout.splitlines().count('Verified combined stored sensitivity and button edits through guest hidraw') != 1:
+        raise RuntimeError('The test did not verify the combined profile write')
 finally:
     emulator.terminate()
     emulator.wait(timeout=3)

@@ -13,5 +13,5 @@
 {"action":"assert_text","contains":["Selected onboard profile at read: 2","Select onboard profile 1"]}
 {"action":"click_text","text":"Select onboard profile 1"}
 {"action":"assert_text","contains":["Selected onboard profile at read: 1","Select onboard profile 2"],"timeout_seconds":8}
-{"action":"assert_ops","sequence":["OnboardProfiles","SelectOnboardProfile","OnboardProfiles","SelectOnboardProfile","OnboardProfiles","SelectOnboardProfile","OnboardProfiles"],"counts":{"SelectOnboardProfile":3,"ApplyOnboardGShift":0,"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}
+{"action":"assert_ops","sequence":["OnboardProfiles","SelectOnboardProfile","OnboardProfiles","SelectOnboardProfile","OnboardProfiles","SelectOnboardProfile","OnboardProfiles"],"counts":{"SelectOnboardProfile":3,"ApplyOnboardProfile":0,"ApplyDevice":0,"SetHostControl":0,"SaveProfile":0}}
 {"action":"quit"}

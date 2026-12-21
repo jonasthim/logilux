@@ -1,6 +1,7 @@
 use super::*;
 use crate::devices::onboard::{
-    ButtonLayer, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits, is_g_shift_trigger,
+    ButtonLayer, DPI_STEP, DpiStage, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits, MAX_DPI,
+    MIN_DPI, RATES, Sensitivity, is_g_shift_trigger,
 };
 use presentation::Feature;
 
@@ -136,11 +137,124 @@ pub(super) struct GShiftDraft {
     layer: ButtonLayer,
     normal_actions: Vec<[u8; 4]>,
     edits: GShiftEdits,
+    sensitivity: Option<Sensitivity>,
+    original_sensitivity: Option<Sensitivity>,
+    show_sensitivity: bool,
 }
 
 impl GShiftDraft {
     pub(super) fn is_current(&self, readings: &readings::Readings) -> bool {
         readings.connection_epoch(&self.device_id) == Some(self.epoch)
+    }
+
+    fn sensitivity_edit(&self) -> Option<&Sensitivity> {
+        self.sensitivity
+            .as_ref()
+            .filter(|value| self.original_sensitivity.as_ref() != Some(value))
+    }
+
+    fn has_edits(&self) -> bool {
+        !self.edits.is_empty() || self.sensitivity_edit().is_some()
+    }
+
+    fn valid(&self) -> bool {
+        self.sensitivity_edit()
+            .is_none_or(|value| value.validate().is_ok())
+    }
+
+    fn edit_sensitivity(&mut self, ui: &mut egui::Ui) {
+        let Some(value) = self.sensitivity.as_mut() else {
+            return;
+        };
+        ui.label(title("Stored polling rates", 13.));
+        ui.horizontal_wrapped(|ui| {
+            for (name, rate, choices) in [
+                ("Wireless", &mut value.wireless_hz, &RATES[..]),
+                ("Wired", &mut value.wired_hz, &RATES[..4]),
+            ] {
+                ui.label(name);
+                egui::ComboBox::from_id_salt(("onboard-rate", name))
+                    .width(100.)
+                    .height(320.)
+                    .selected_text(format!("{} Hz", rate))
+                    .show_ui(ui, |ui| {
+                        for &choice in choices {
+                            ui.selectable_value(rate, choice, format!("{choice} Hz"));
+                        }
+                    });
+            }
+        });
+        ui.label(title("Stored DPI stages", 13.));
+        egui::Grid::new("onboard-dpi-stages")
+            .spacing([12., 6.])
+            .show(ui, |ui| {
+                for text in ["Stage", "X DPI", "Y DPI", "Lift-off distance"] {
+                    ui.label(RichText::new(text).small().color(MUTED));
+                }
+                ui.end_row();
+                for (index, stage) in value.stages.iter_mut().enumerate() {
+                    let mut enabled = stage.is_some();
+                    if ui
+                        .checkbox(&mut enabled, format!("{}", index + 1))
+                        .changed()
+                    {
+                        *stage = enabled.then_some(DpiStage {
+                            x: 800,
+                            y: 800,
+                            lift_off: 2,
+                        });
+                    }
+                    if let Some(stage) = stage {
+                        for dpi in [&mut stage.x, &mut stage.y] {
+                            ui.add(
+                                egui::DragValue::new(dpi)
+                                    .range(MIN_DPI..=MAX_DPI)
+                                    .speed(f64::from(DPI_STEP)),
+                            );
+                        }
+                        egui::ComboBox::from_id_salt(("lift-off", index))
+                            .width(100.)
+                            .selected_text(
+                                ["Low", "Medium", "High"][usize::from(stage.lift_off) - 1],
+                            )
+                            .show_ui(ui, |ui| {
+                                for (level, label) in [(1, "Low"), (2, "Medium"), (3, "High")] {
+                                    ui.selectable_value(&mut stage.lift_off, level, label);
+                                }
+                            });
+                    } else {
+                        for _ in 0..3 {
+                            ui.label("–");
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.horizontal_wrapped(|ui| {
+            for (label, index) in [
+                ("Default stage", &mut value.default_stage),
+                ("Shift stage", &mut value.shift_stage),
+            ] {
+                ui.label(label);
+                egui::ComboBox::from_id_salt(("onboard-stage", label))
+                    .width(90.)
+                    .selected_text(format!("Stage {}", u16::from(*index) + 1))
+                    .show_ui(ui, |ui| {
+                        for (slot, stage) in value.stages.iter().enumerate() {
+                            if stage.is_some() {
+                                ui.selectable_value(
+                                    index,
+                                    slot as u8,
+                                    format!("Stage {}", slot + 1),
+                                );
+                            }
+                        }
+                    });
+            }
+        });
+        if let Err(error) = value.validate() {
+            ui.colored_label(CAUTION, error.to_string());
+        }
     }
 
     fn trigger_slots(&self) -> Vec<u8> {
@@ -3023,11 +3137,21 @@ impl App {
                     );
                 }
                 if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
-                    ui.collapsing("G-SHIFT bindings", |ui| {
+                    let section_title = if backup
+                        .profiles
+                        .iter()
+                        .any(|slot| backup.sensitivity(slot.slot).is_some())
+                    {
+                        "Onboard profile settings"
+                    } else {
+                        "G-SHIFT bindings"
+                    };
+                    ui.collapsing(section_title, |ui| {
                         for profile in &backup.profiles {
                             let Some(layer) = &profile.g_shift else {
                                 continue;
                             };
+                            let sensitivity = backup.sensitivity(profile.slot);
                             let mut opened_draft = false;
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
@@ -3035,7 +3159,7 @@ impl App {
                                     && ui
                                         .add_enabled(
                                             ready && !read,
-                                            egui::Button::new("Edit G-SHIFT"),
+                                            egui::Button::new(if sensitivity.is_some() { "Edit onboard settings" } else { "Edit G-SHIFT" }),
                                         )
                                         .clicked()
                                 {
@@ -3049,6 +3173,9 @@ impl App {
                                                 layer: ButtonLayer::Alternate,
                                                 normal_actions,
                                                 edits: GShiftEdits::new(),
+                                                sensitivity: sensitivity.clone(),
+                                                original_sensitivity: sensitivity.clone(),
+                                                show_sensitivity: false,
                                             });
                                         }
                                         Err(error) => self.notice = Some((error.to_string(), true)),
@@ -3085,31 +3212,28 @@ impl App {
                             let mut discard = false;
                             if let Some(draft) = draft.as_deref_mut() {
                                 ui.horizontal_wrapped(|ui| {
-                                    let alternate = ui.selectable_value(
-                                        &mut draft.layer,
-                                        ButtonLayer::Alternate,
-                                        "Alternate actions",
-                                    );
+                                    let alternate = ui.selectable_label(!draft.show_sensitivity && draft.layer == ButtonLayer::Alternate, "Alternate actions");
                                     if opened_draft || alternate.clicked() {
+                                        draft.show_sensitivity=false;
+                                        draft.layer=ButtonLayer::Alternate;
                                         alternate.request_focus();
                                     }
-                                    let triggers = ui.selectable_value(
-                                        &mut draft.layer,
-                                        ButtonLayer::Normal,
-                                        "Trigger buttons",
-                                    );
+                                    let triggers = ui.selectable_label(!draft.show_sensitivity && draft.layer == ButtonLayer::Normal,"Trigger buttons");
                                     if triggers.clicked() {
+                                        draft.show_sensitivity=false;
+                                        draft.layer=ButtonLayer::Normal;
                                         triggers.request_focus();
                                     }
+                                    if draft.sensitivity.is_some() && ui.selectable_label(draft.show_sensitivity, "Stored sensitivity").clicked() { draft.show_sensitivity=true; }
                                     if ui
                                         .add_enabled(
-                                            ready && !draft.edits.is_empty(),
+                                            ready && draft.has_edits() && draft.valid(),
                                             egui::Button::new("Copy edited backup"),
                                         )
                                         .clicked()
                                     {
                                         match backup
-                                            .edit_g_shift(draft.slot, &draft.edits)
+                                            .edit_profile(draft.slot, &draft.edits, draft.sensitivity_edit())
                                             .and_then(|updated| {
                                                 serde_json::to_string_pretty(&updated)
                                                     .map_err(Into::into)
@@ -3126,14 +3250,14 @@ impl App {
                                             }
                                         }
                                     }
-                                    discard = ui.button("Discard G-SHIFT draft").clicked();
+                                    discard = ui.button(if draft.sensitivity.is_some() { "Discard onboard draft" } else { "Discard G-SHIFT draft" }).clicked();
                                 });
                                 let approval = readback.approval.filter(|_| {
                                     profile.flag == 0
                                         && backup
                                             .selected_slot
                                             .is_some_and(|active| active != profile.slot)
-                                        && !draft.edits.is_empty()
+                                        && draft.has_edits() && draft.valid()
                                 });
                                 if let Some(approval) = approval {
                                     let confirmation = OnboardConfirmation {
@@ -3150,7 +3274,7 @@ impl App {
                                             if ui
                                                 .add_enabled(
                                                     ready && !read,
-                                                    widgets::primary("Write G-SHIFT to mouse"),
+                                                    widgets::primary(if draft.sensitivity_edit().is_some() { "Write onboard settings to mouse" } else { "Write G-SHIFT to mouse" }),
                                                 )
                                                 .clicked()
                                             {
@@ -3170,12 +3294,13 @@ impl App {
                                                 previous.needs_read = true;
                                                 apply = Some((
                                                     previous,
-                                                    Request::ApplyOnboardGShift {
+                                                    Request::ApplyOnboardProfile {
                                                         device_id: device.id.clone(),
                                                         connection_epoch: epoch,
                                                         approval,
                                                         slot: profile.slot,
                                                         edits,
+                                                        sensitivity: draft.sensitivity_edit().cloned(),
                                                     },
                                                 ));
                                             }
@@ -3186,7 +3311,7 @@ impl App {
                                     } else if ui
                                         .add_enabled(
                                             ready && !read,
-                                            egui::Button::new("Apply G-SHIFT draft"),
+                                            egui::Button::new(if draft.sensitivity_edit().is_some() { "Apply onboard draft" } else { "Apply G-SHIFT draft" }),
                                         )
                                         .clicked()
                                     {
@@ -3196,6 +3321,9 @@ impl App {
                                     self.onboard_confirmation = None;
                                 }
                             }
+                            if let Some(draft) = draft.as_deref_mut().filter(|draft| draft.show_sensitivity) {
+                                ui.add_enabled_ui(ready && self.onboard_confirmation.is_none(), |ui| draft.edit_sensitivity(ui));
+                            } else {
                             egui::Grid::new(("onboard_shift_actions", profile.slot))
                                 .min_col_width(0.)
                                 .min_row_height(0.)
@@ -3235,6 +3363,7 @@ impl App {
                                         ui.end_row();
                                     }
                                 });
+                            }
                             if discard {
                                 self.onboard_shift_draft = None;
                                 self.onboard_confirmation = None;
@@ -3515,7 +3644,7 @@ impl App {
                 }
                 ui.label(
                     RichText::new(
-                        "Apply sets the active DPI. Onboard stage storage is not programmed.",
+                        "Apply sets the active DPI. Supported onboard memory settings are edited on Device.",
                     )
                     .small()
                     .color(MUTED),
@@ -5078,6 +5207,9 @@ mod tests {
             layer: ButtonLayer::Normal,
             normal_actions: vec![[0x80, 1, 0, 8]],
             edits: edits.clone(),
+            sensitivity: None,
+            original_sensitivity: None,
+            show_sensitivity: false,
         });
         events
             .send(worker::Event::DevicesChanged(worker::TopologyChanges {

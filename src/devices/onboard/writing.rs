@@ -48,11 +48,38 @@ pub(super) fn reserve_flash_window<T: Transport>(
     Ok(())
 }
 
+pub(super) struct ProfileChanges<'a> {
+    pub buttons: &'a GShiftEdits,
+    pub sensitivity: Option<&'a super::Sensitivity>,
+}
+
+#[cfg(test)]
 pub(super) fn write_spare_profile<T: Transport>(
     client: &mut Hidpp<T>,
     backup: &Backup,
     slot: u8,
     actions: &GShiftEdits,
+    verify_connection: impl FnMut(&mut Hidpp<T>) -> Result<()>,
+    reserve: impl FnOnce(&mut Hidpp<T>) -> Result<()>,
+) -> Result<WriteOutcome> {
+    write_profile(
+        client,
+        backup,
+        slot,
+        ProfileChanges {
+            buttons: actions,
+            sensitivity: None,
+        },
+        verify_connection,
+        reserve,
+    )
+}
+
+pub(super) fn write_profile<T: Transport>(
+    client: &mut Hidpp<T>,
+    backup: &Backup,
+    slot: u8,
+    changes: ProfileChanges<'_>,
     mut verify_connection: impl FnMut(&mut Hidpp<T>) -> Result<()>,
     reserve: impl FnOnce(&mut Hidpp<T>) -> Result<()>,
 ) -> Result<WriteOutcome> {
@@ -69,10 +96,12 @@ pub(super) fn write_spare_profile<T: Transport>(
     {
         return Err(unsupported());
     }
-    if actions.is_empty() || actions.len() > 2 * usize::from(FORMAT_7[5]) {
+    if (changes.buttons.is_empty() && changes.sensitivity.is_none())
+        || changes.buttons.len() > 2 * usize::from(FORMAT_7[5])
+    {
         return Err(Error::Protocol("Invalid number of G-SHIFT edits".into()));
     }
-    let edited = backup.edit_g_shift(slot, actions)?;
+    let edited = backup.edit_profile(slot, changes.buttons, changes.sensitivity)?;
     let stored = backup
         .profiles
         .iter()

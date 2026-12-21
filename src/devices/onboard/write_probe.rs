@@ -6,8 +6,10 @@ use super::{
         G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftAction, GShiftEdits,
     },
     read_hidpp,
+    sensitivity::DpiStage,
     writing::{
-        FORMAT_7, MODEL, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_spare_profile,
+        FORMAT_7, MODEL, ProfileChanges, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window,
+        write_profile, write_spare_profile,
     },
 };
 use crate::{
@@ -44,6 +46,9 @@ impl Default for Wire {
         directory[..8].copy_from_slice(&[0, 1, 1, 0xff, 0, 4, 0, 0xff]);
         checksum(&mut directory);
         let mut spare = [0xff; SECTOR_SIZE];
+        spare[..0x1d].fill(0);
+        spare[..4].copy_from_slice(&[3, 3, 0, 1]);
+        spare[4..14].copy_from_slice(&[0x20, 0x03, 0x20, 0x03, 1, 0xb0, 0x04, 0xb0, 0x04, 2]);
         spare[0x30..0x34].copy_from_slice(&[0x80, 1, 0, 8]);
         spare[0x34..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0]);
         spare[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 2]);
@@ -202,6 +207,123 @@ fn restore_trigger() -> GShiftEdits {
         ((Normal, 2), G_SHIFT_TRIGGER),
         ((Alternate, 1), action("Right click")),
     ])
+}
+
+#[test]
+fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
+    let (mut client, backup) = session();
+    let original = client.transport.spare;
+    let existing = backup.sensitivity(2).unwrap();
+    assert_eq!(
+        (
+            existing.wireless_hz,
+            existing.wired_hz,
+            existing.default_stage,
+            existing.shift_stage
+        ),
+        (1000, 1000, 0, 1)
+    );
+    assert_eq!(
+        existing.stages[0],
+        Some(DpiStage {
+            x: 800,
+            y: 800,
+            lift_off: 1
+        })
+    );
+    let mut desired = existing.clone();
+    desired.wireless_hz = 8000;
+    desired.wired_hz = 250;
+    desired.default_stage = 1;
+    desired.shift_stage = 2;
+    desired.stages[2] = Some(DpiStage {
+        x: 1600,
+        y: 2400,
+        lift_off: 3,
+    });
+    let buttons = move_trigger();
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &backup,
+            2,
+            ProfileChanges {
+                buttons: &buttons,
+                sensitivity: Some(&desired)
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    let mut expected = original;
+    expected[..4].copy_from_slice(&[6, 1, 1, 2]);
+    expected[14..19].copy_from_slice(&[0x40, 0x06, 0x60, 0x09, 3]);
+    expected[0x30..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0, 0x80, 1, 0, 2]);
+    expected[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 1]);
+    checksum(&mut expected);
+    assert_eq!(client.transport.spare, expected);
+    assert_eq!(client.transport.frames.len(), 18);
+    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    assert_eq!(updated.sensitivity(2), Some(desired));
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &updated,
+            2,
+            ProfileChanges {
+                buttons: &restore_trigger(),
+                sensitivity: Some(&existing)
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    assert_eq!(client.transport.spare, original);
+    assert_eq!(client.transport.frames.len(), 36);
+}
+
+#[test]
+fn format7_invalid_sensitivity_cannot_begin_flash_write() {
+    let (mut client, backup) = session();
+    let original = backup.sensitivity(2).unwrap();
+    let mut bad = original.clone();
+    bad.wired_hz = 8000;
+    assert!(backup.edit_sensitivity(2, &bad).is_err());
+    bad = original.clone();
+    bad.stages[0] = Some(DpiStage {
+        x: 825,
+        y: 800,
+        lift_off: 1,
+    });
+    assert!(backup.edit_sensitivity(2, &bad).is_err());
+    bad = original.clone();
+    bad.stages[0] = None;
+    assert!(
+        write_profile(
+            &mut client,
+            &backup,
+            2,
+            ProfileChanges {
+                buttons: &GShiftEdits::new(),
+                sensitivity: Some(&bad)
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .is_err()
+    );
+    assert!(client.transport.frames.is_empty());
+    let mut unknown = backup.clone();
+    let mut raw = client.transport.spare;
+    raw[8] = 0;
+    checksum(&mut raw);
+    unknown.profiles[1].data_hex = super::encode_hex(&raw);
+    assert!(unknown.sensitivity(2).is_none());
+    assert!(unknown.edit_sensitivity(2, &original).is_err());
 }
 
 #[test]
@@ -518,6 +640,7 @@ fn replay_through_guest_hidraw() {
     assert_eq!(wire.active, 1);
     println!("Verified and restored through guest hidraw and the service with 73 write reports");
     println!("Verified two onboard selections through guest hidraw without flash writes");
+    println!("Verified combined stored sensitivity and button edits through guest hidraw");
 }
 
 fn verify_service_on_guest_hidraw(
@@ -608,12 +731,13 @@ fn verify_service_on_guest_hidraw(
         assert_eq!(device_id, device.id);
         (backup, approval)
     };
-    let apply = |approval, slot, edits: GShiftEdits| {
-        client.request(Request::ApplyOnboardGShift {
+    let apply = |approval, slot, edits: GShiftEdits, sensitivity: Option<super::Sensitivity>| {
+        client.request(Request::ApplyOnboardProfile {
             device_id: device.id.clone(),
             connection_epoch: 1,
             approval,
             slot,
+            sensitivity,
             edits: edits
                 .into_iter()
                 .map(|((layer, button), action)| ShiftEdit {
@@ -626,24 +750,33 @@ fn verify_service_on_guest_hidraw(
     };
     let (original, initial) = read();
     assert_eq!(original.selected_slot, Some(1));
-    assert!(apply(uuid::Uuid::new_v4(), 2, move_trigger()).is_err());
-    assert!(apply(initial, 1, move_trigger()).is_err());
+    assert!(apply(uuid::Uuid::new_v4(), 2, move_trigger(), None).is_err());
+    assert!(apply(initial, 1, move_trigger(), None).is_err());
     assert!(
-        apply(initial, 2, move_trigger()).is_err(),
+        apply(initial, 2, move_trigger(), None).is_err(),
         "a consumed token cannot write"
     );
     let (_, approval) = read();
-    let changed = apply(approval, 2, move_trigger()).unwrap();
+    let original_sensitivity = original.sensitivity(2).unwrap();
+    let mut desired = original_sensitivity.clone();
+    desired.wireless_hz = 8000;
+    desired.wired_hz = 250;
+    desired.stages[1] = Some(DpiStage {
+        x: 1600,
+        y: 2400,
+        lift_off: 3,
+    });
+    let changed = apply(approval, 2, move_trigger(), Some(desired.clone())).unwrap();
     assert!(matches!(
         changed,
-        Response::OnboardGShiftApplied {
+        Response::OnboardProfileApplied {
             slot: 2,
             outcome: WriteOutcome::Verified,
             ..
         }
     ));
     assert!(
-        apply(approval, 2, restore_trigger()).is_err(),
+        apply(approval, 2, restore_trigger(), None).is_err(),
         "a write requires a new read"
     );
     let (updated, approval) = read();
@@ -651,10 +784,11 @@ fn verify_service_on_guest_hidraw(
         updated.profiles[1].g_shift.as_ref().unwrap().trigger_slots,
         [1]
     );
-    let restored = apply(approval, 2, restore_trigger()).unwrap();
+    assert_eq!(updated.sensitivity(2), Some(desired));
+    let restored = apply(approval, 2, restore_trigger(), Some(original_sensitivity)).unwrap();
     assert!(matches!(
         restored,
-        Response::OnboardGShiftApplied {
+        Response::OnboardProfileApplied {
             slot: 2,
             outcome: WriteOutcome::Verified,
             ..
@@ -664,7 +798,7 @@ fn verify_service_on_guest_hidraw(
     assert_eq!(restored, original);
 
     *fault.lock().unwrap() = Some(Fault::LostBegin);
-    let uncertain = apply(approval, 2, move_trigger()).unwrap_err();
+    let uncertain = apply(approval, 2, move_trigger(), None).unwrap_err();
     assert!(
         uncertain
             .to_string()
@@ -700,7 +834,7 @@ fn verify_service_on_guest_hidraw(
     assert_read_only();
     fs::remove_file(usb.join("devnum")).unwrap();
     assert_read_only();
-    let refused = apply(approval, 2, move_trigger()).unwrap_err();
+    let refused = apply(approval, 2, move_trigger(), None).unwrap_err();
     assert!(
         refused.to_string().contains("Reconnect the mouse"),
         "{refused}"
