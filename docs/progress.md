@@ -6344,7 +6344,8 @@ teardown. Extend the file-backed fixture to 240 seconds so it covers the
 180-second harness deadline without weakening the live-player assertion.
 The released-candidate helper and policy passed the private graph test,
 and a separate 75-second session verified the player remained alive beyond
-the former EOF. The exact previously failing hosted package also passed
-in an isolated Arch session using the corrected fixture, with unchanged
-default devices and no physical hardware.
+the former EOF. A private graph-test reproduction in isolated Arch also
+passed with the corrected fixture, using the helper and DSP extracted from
+the Debian package in the failing run's validation artifact. Defaults were
+unchanged and no physical hardware was used.
 [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#keep-the-recovery-test-stimulus-alive-for-its-deadline).
