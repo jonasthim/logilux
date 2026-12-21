@@ -750,6 +750,17 @@ Logitech extension show **Field of view** under **Image → Framing and power**.
 The setting follows the same live edit and Discard workflow as other camera
 controls. Physical verification of this control is pending.
 
+MX Brio (`046d:0944`) and Brio 500 (`046d:0943`) also show **Show mode**
+under **Framing and power** when the matching extension is available. The
+camera can adjust the framing when tilted. Logilux rereads the camera after
+a mode change and checks the current framing every second while Show Mode
+is on and Image is visible and idle. Leaving Image returns to the ordinary
+device read schedule. A conflicting framing change shows the actual camera
+value below your edited setting. Discard restores the mode and observed
+framing changes when their current values still match the edit. Physical tilt
+and restoration in Logilux remain to be verified.
+[Show Mode verification](docs/research/2026-12-21-camera-show-mode.md).
+
 **Image → Image processing** shows wide dynamic range, image stabilization and
 sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
@@ -774,10 +785,22 @@ with the 0.62.0 package preview.
 [Physical camera verification](docs/research/2026-12-16-streamcam-live-physical.md).
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
-your framing and **Stop preview** to release capture. Preview works independently
+your framing and **Stop preview** to release capture. Switch on **Mirror** to
+flip your preview horizontally or **Grid** for a rule-of-thirds framing guide. Both preferences are remembered separately for
+each camera, apply immediately to the displayed image, and leave the capture
+stream and hardware settings unchanged. Preview works independently
 of profiles and control reads, including when a camera returns no controls.
-Preview chooses an advertised rate near 30 fps for the negotiated format.
-When the driver provides no rate list, preview uses its default for that format.
+**Auto resolution** chooses the camera format automatically. Choose an advertised
+resolution from the same menu to use that exact size. Changing it during
+preview releases and reopens capture. Each camera remembers its selection;
+choose Auto again if a remembered resolution is unavailable. Capture above
+1920×1080 is downscaled for display while preserving aspect ratio. After choosing
+a resolution, the **Auto fps** menu offers the frame rates advertised for that
+size. Choose a rate to use it exactly, or leave Auto to choose an advertised
+rate near 30 fps. Changing a live rate restarts the preview while preserving
+the camera’s original capture format and rate on Stop. The rate is remembered
+with the resolution, and a new resolution resets the rate to Auto. When the
+driver provides no rate list, Auto uses its default for that format.
 Camera controls scroll independently, keeping the image and Stop visible at
 the minimum window size. With a profile, the save bar stays in place during edits.
 Frames stay in memory; preview does not record or save images. Navigation and

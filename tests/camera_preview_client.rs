@@ -94,6 +94,7 @@ impl Fixture {
                 let Request::StartCameraPreview {
                     device_id,
                     session_id,
+                    ..
                 } = wire.request
                 else {
                     panic!("Unexpected request")

@@ -1,8 +1,8 @@
 //! A single hardware adjustment distinguishes rejection from an uncertain write.
 use super::control_helper::{ApplyGuard, ApplyOutcome};
 use super::{
-    CameraControl, Control, IMAGE_STABILIZATION, SET_CONTROL, control_registered, controls_on_file,
-    ioctl,
+    CameraControl, Control, IMAGE_STABILIZATION, SET_CONTROL, SHOW_MODE, control_registered,
+    controls_on_file, ioctl,
     logitech::{
         FIELD_OF_VIEW, LogitechControl, VideoPipeControl, describe_backlight_hdr,
         uses_backlight_hdr,
@@ -269,14 +269,17 @@ fn check_guard(
         return Ok(());
     };
     let controls = io.controls()?;
+    let show_mode = show_mode_present(&controls)
+        || desired.contains_key(&SHOW_MODE)
+        || expected.iter().any(|&(id, _)| id == SHOW_MODE);
     for (id, value) in expected {
         // The per-mode guard can reject a changed manual baseline while
         // still applying independent settings in a foreground profile.
         if guard.require_mode_baseline
-            && (camera_dependency(*id).is_some_and(|mode| desired.contains_key(&mode))
+            && (camera_dependency(*id, show_mode).is_some_and(|mode| desired.contains_key(&mode))
                 || desired
                     .keys()
-                    .any(|&dependent| camera_dependency(dependent) == Some(*id)))
+                    .any(|&dependent| camera_dependency(dependent, show_mode) == Some(*id)))
         {
             continue;
         }
@@ -292,12 +295,19 @@ fn check_guard(
     Ok(())
 }
 
-pub(crate) fn camera_dependency(id: u32) -> Option<u32> {
+pub(crate) fn show_mode_present(controls: &[CameraControl]) -> bool {
+    controls.iter().any(|control| control.id == SHOW_MODE)
+}
+
+pub(crate) fn camera_dependency(id: u32, show_mode: bool) -> Option<u32> {
     match id {
-        0x0098091a => Some(0x0098090c),          // White balance temperature.
-        0x009a0902 => Some(0x009a0901),          // Exposure time.
-        0x009a090a => Some(0x009a090c),          // Focus distance.
-        0x009a090d => Some(IMAGE_STABILIZATION), // Zoom can be limited by stabilization.
+        0x0098091a => Some(0x0098090c), // White balance temperature.
+        0x009a0902 => Some(0x009a0901), // Exposure time.
+        0x009a090a => Some(0x009a090c), // Focus distance.
+        // Show Mode can change framing. The existing StreamCam stabilization
+        // path remains the zoom dependency when Show Mode is unavailable.
+        FIELD_OF_VIEW | 0x009a0908 | 0x009a0909 | 0x009a090d if show_mode => Some(SHOW_MODE),
+        0x009a090d => Some(IMAGE_STABILIZATION),
         _ => None,
     }
 }
@@ -306,16 +316,19 @@ pub(super) fn writable_mode_dependents(
     controls: &[CameraControl],
     mode: u32,
 ) -> impl Iterator<Item = &CameraControl> {
-    controls
-        .iter()
-        .filter(move |control| control.writable() && camera_dependency(control.id) == Some(mode))
+    let show_mode = mode == SHOW_MODE || show_mode_present(controls);
+    controls.iter().filter(move |control| {
+        control.writable() && camera_dependency(control.id, show_mode) == Some(mode)
+    })
 }
 
 pub(crate) fn unreadable_mode_dependency(
     controls: &[CameraControl],
     mode: u32,
 ) -> Option<&CameraControl> {
-    writable_mode_dependents(controls, mode).find(|control| control.current.is_none())
+    writable_mode_dependents(controls, mode).find(|control| {
+        control.current.is_none() || (mode == SHOW_MODE && control.flags & VOLATILE != 0)
+    })
 }
 
 pub(crate) const VOLATILE: u32 = 0x0080;
@@ -324,12 +337,13 @@ pub(super) fn readable_mode(control: &CameraControl) -> Option<i32> {
     control.current.filter(|_| control.flags & VOLATILE == 0)
 }
 
-const MODE_CONTROLS: [u32; 5] = [
+const MODE_CONTROLS: [u32; 6] = [
     0x0098090c,
     0x009a0901,
     0x009a090c,
     FIELD_OF_VIEW,
     IMAGE_STABILIZATION,
+    SHOW_MODE,
 ];
 
 fn has_current_mode_baseline(
@@ -352,9 +366,12 @@ fn has_current_mode_baseline(
         return false;
     }
     // Also protect a previously writable setting that stopped reporting.
+    let show_mode = mode == SHOW_MODE
+        || show_mode_present(controls)
+        || expected.iter().any(|&(id, _)| id == SHOW_MODE);
     expected
         .iter()
-        .filter(|(id, _)| camera_dependency(*id) == Some(mode))
+        .filter(|(id, _)| camera_dependency(*id, show_mode) == Some(mode))
         .all(|&(id, value)| {
             controls.iter().any(|control| {
                 control.id == id
@@ -394,7 +411,7 @@ fn apply_controls(
 
     let connection = io.connection()?;
     let mut requests: Vec<_> = desired.iter().collect();
-    requests.sort_by_key(|(id, _)| (!MODE_CONTROLS.contains(id), **id));
+    requests.sort_by_key(|(id, _)| (**id != SHOW_MODE, !MODE_CONTROLS.contains(id), **id));
     let changed =
         || Error::Unavailable("Camera connection changed while applying saved settings".into());
     if guard.is_some_and(|guard| guard.connection != connection) {
@@ -421,7 +438,10 @@ fn apply_controls(
                 .iter()
                 .find_map(|&(target, expected)| (target == id).then_some(expected))
         });
-        let mode = camera_dependency(id);
+        let show_mode = show_mode_present(&live)
+            || desired.contains_key(&SHOW_MODE)
+            || expected_values.is_some_and(|values| values.iter().any(|&(id, _)| id == SHOW_MODE));
+        let mode = camera_dependency(id, show_mode);
         let mode_applied = mode.is_some_and(|mode| confirmed_modes.contains(&mode));
         if let Some(values) = expected_values
             && let Some(mode) = mode
@@ -610,6 +630,11 @@ impl ControlIo for NativeControlIo {
     fn set(&mut self, id: u32, value: i32) -> Result<()> {
         if let Some(control) = self.extension_for(id)? {
             control.set(&self.file, value)?;
+            if id == SHOW_MODE {
+                // The camera's autonomous framing can settle about a second
+                // after Show Mode changes. The owned helper remains bounded.
+                std::thread::sleep(std::time::Duration::from_millis(1100));
+            }
         } else {
             ioctl(&self.file, SET_CONTROL, &mut Control { id, value })?;
         }
@@ -706,6 +731,10 @@ mod tests {
             if id == EXPOSURE && self.drift {
                 self.values.insert(BRIGHTNESS, 45);
             }
+            if id == SHOW_MODE && value == 1 {
+                self.values.insert(FIELD_OF_VIEW, 65);
+                self.values.insert(0x009a090d, 40);
+            }
             Ok(())
         }
 
@@ -721,6 +750,49 @@ mod tests {
             }
             Ok(value)
         }
+    }
+
+    #[test]
+    fn show_mode_precedes_and_guards_dependent_framing_writes() {
+        let zoom = 0x009a090d;
+        let mut driver = BatchCamera::new();
+        driver
+            .values
+            .extend([(SHOW_MODE, 0), (FIELD_OF_VIEW, 78), (zoom, 80)]);
+        let desired = BTreeMap::from([(SHOW_MODE, 1), (FIELD_OF_VIEW, 90), (zoom, 95)]);
+        let guard = ApplyGuard {
+            connection: "connection-1".into(),
+            expected: Some(vec![(SHOW_MODE, 0), (FIELD_OF_VIEW, 78), (zoom, 80)]),
+            require_mode_baseline: true,
+        };
+        let outcome = apply_saved_to(&mut driver, "camera", &desired, Some(&guard));
+        let ApplyOutcome::Verified {
+            report, written, ..
+        } = outcome
+        else {
+            panic!("Unexpected apply outcome: {outcome:?}");
+        };
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(written, [SHOW_MODE, FIELD_OF_VIEW, zoom]);
+        assert_eq!(driver.values[&FIELD_OF_VIEW], 90);
+        assert_eq!(driver.values[&zoom], 95);
+        assert_eq!(camera_dependency(zoom, false), Some(IMAGE_STABILIZATION));
+        assert_eq!(camera_dependency(zoom, true), Some(SHOW_MODE));
+
+        let mut stale = BatchCamera::new();
+        stale
+            .values
+            .extend([(SHOW_MODE, 0), (FIELD_OF_VIEW, 78), (zoom, 81)]);
+        let outcome = apply_saved_to(&mut stale, "camera", &desired, Some(&guard));
+        let ApplyOutcome::Verified {
+            report, written, ..
+        } = outcome
+        else {
+            panic!("Unexpected stale outcome: {outcome:?}");
+        };
+        assert!(!report.errors.is_empty());
+        assert!(written.is_empty());
+        assert_eq!(stale.values[&zoom], 81);
     }
 
     fn saved() -> BTreeMap<u32, i32> {

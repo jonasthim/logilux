@@ -2509,6 +2509,7 @@ impl Service {
             Request::StartCameraPreview {
                 device_id,
                 session_id,
+                selection,
             } => {
                 let physical = (self.camera_inventory)();
                 let device = physical
@@ -2518,7 +2519,8 @@ impl Service {
                         Error::Unavailable("Selected camera is no longer connected".into())
                     })?;
                 return Ok(Response::CameraPreviewSession(
-                    self.previews.start(device, session_id)?,
+                    self.previews
+                        .start_with_selection(device, session_id, selection)?,
                 ));
             }
             Request::SaveProfile {
@@ -2920,6 +2922,30 @@ impl Service {
                     device_id,
                     connection,
                     controls,
+                });
+            }
+            Request::CameraPreviewResolutions {
+                device_id,
+                rate_resolution,
+            } => {
+                let devices = (self.control_inventory)();
+                let mut matching = devices.iter().filter(|d| d.id == device_id);
+                let device = matching
+                    .next()
+                    .ok_or_else(|| Error::Unavailable("Camera is disconnected".into()))?;
+                if device.kind != "CAMERA" || matching.next().is_some() {
+                    return Err(Error::Unavailable(
+                        "Camera identity is unavailable or ambiguous".into(),
+                    ));
+                }
+                let (connection, inventory) = self
+                    .camera_controls
+                    .read_preview_resolutions(&device_id, rate_resolution)?;
+                return Ok(Response::CameraPreviewResolutions {
+                    device_id,
+                    connection,
+                    rate_resolution,
+                    inventory,
                 });
             }
             Request::SetAudioVolume {
@@ -8108,6 +8134,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             .request(Request::StartCameraPreview {
                 device_id: "generated-camera-a".into(),
                 session_id: uuid::Uuid::new_v4(),
+                selection: Default::default(),
             })
             .unwrap()
         else {
@@ -8124,7 +8151,8 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             client
                 .request(Request::StartCameraPreview {
                     device_id: "generated-camera-a".into(),
-                    session_id: uuid::Uuid::new_v4()
+                    session_id: uuid::Uuid::new_v4(),
+                    selection: Default::default(),
                 })
                 .is_err()
         );
@@ -8148,6 +8176,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             crate::client::Client::new(&state).request(Request::StartCameraPreview {
                 device_id: "generated-camera-a".into(),
                 session_id: uuid::Uuid::new_v4(),
+                selection: Default::default(),
             })
         });
         while !blocked.load(Ordering::Acquire) {

@@ -2,7 +2,7 @@ use super::*;
 use crate::camera::control::unreadable_mode_dependency;
 use crate::camera::{
     BACKLIGHT_COMPENSATION, CameraControl, HDR_BACKLIGHT_NAME, HDR_SENSOR_MODE,
-    IMAGE_STABILIZATION, WIDE_DYNAMIC_RANGE,
+    IMAGE_STABILIZATION, SHOW_MODE, WIDE_DYNAMIC_RANGE,
 };
 const PROCESSING_GROUP: usize = 4;
 
@@ -24,6 +24,7 @@ fn group(c: &CameraControl) -> usize {
         || n.contains("pan")
         || n.contains("tilt")
         || n == "field of view"
+        || c.id == SHOW_MODE
     {
         3
     } else {
@@ -62,7 +63,12 @@ fn default_edits(controls: &[CameraControl]) -> Vec<(u32, i32)> {
         })
         .map(|c| (c.id, c.default))
         .collect();
-    edits.sort_by_key(|(id, _)| matches!(*id, 0x0098090c | 0x009a0901 | 0x009a090c));
+    edits.sort_by_key(|(id, _)| {
+        (
+            *id != SHOW_MODE,
+            matches!(*id, 0x0098090c | 0x009a0901 | 0x009a090c),
+        )
+    });
     edits
 }
 fn control(
@@ -71,6 +77,7 @@ fn control(
     settings: &mut DeviceSettings,
     edited: bool,
     blocked_dependency: Option<&str>,
+    show_framing_readback: bool,
 ) -> bool {
     let mut value = display_value(c, settings, edited);
     let before = value;
@@ -139,6 +146,26 @@ fn control(
                 .color(FAINT),
             );
         }
+        if show_framing_readback
+            && edited
+            && let Some(current) = c.current
+            && before != Some(current)
+        {
+            let observed = match c.kind {
+                2 => if current == 0 { "Off" } else { "On" }.to_owned(),
+                3 | 9 => c
+                    .menu
+                    .get(&current)
+                    .cloned()
+                    .unwrap_or_else(|| current.to_string()),
+                _ => current.to_string(),
+            };
+            ui.label(
+                RichText::new(format!("Camera currently {observed}"))
+                    .small()
+                    .color(MUTED),
+            );
+        }
         ui.separator();
     });
     if let Some(value) = value
@@ -171,11 +198,19 @@ impl App {
             }
         });
         let eligible = self.camera_preview_device(ui.ctx()).as_deref() == Some(&d.id);
+        let previous_appearance = self
+            .preferences
+            .camera_preview
+            .get(&d.id)
+            .copied()
+            .unwrap_or_default();
+        let mut appearance = previous_appearance;
         ui.add_space(12.);
         if !compact {
             let controls_height = ui.available_height();
             ui.columns(2, |columns| {
-                self.preview.show(&mut columns[0], d, eligible, false);
+                self.preview
+                    .show(&mut columns[0], d, eligible, false, &mut appearance);
                 egui::ScrollArea::vertical()
                     .id_salt(("camera-controls", &d.id))
                     .max_height(controls_height)
@@ -183,13 +218,28 @@ impl App {
                     .show(&mut columns[1], |ui| self.camera_hardware_controls(ui, d));
             });
         } else {
-            self.preview.show(ui, d, eligible, true);
+            self.preview.show(ui, d, eligible, true, &mut appearance);
             ui.add_space(12.);
             egui::ScrollArea::vertical()
                 .id_salt(("camera-controls", &d.id))
                 .max_height(ui.available_height().max(1.))
                 .auto_shrink([false, false])
                 .show(ui, |ui| self.camera_hardware_controls(ui, d));
+        }
+        if appearance != previous_appearance {
+            if appearance == Default::default() {
+                self.preferences.camera_preview.remove(&d.id);
+            } else {
+                self.preferences
+                    .camera_preview
+                    .insert(d.id.clone(), appearance);
+            }
+            if let Err(error) = self.preferences.save(&self.state_dir) {
+                self.notice = Some((
+                    format!("Could not save interface preference: {error}"),
+                    true,
+                ));
+            }
         }
     }
     fn camera_hardware_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {
@@ -295,6 +345,9 @@ impl App {
         let mut changed = false;
         let mut edits = Vec::new();
         let current_values_available = controls.iter().any(|c| c.current.is_some() && c.writable());
+        let observe_framing = crate::camera::control::show_mode_present(&controls)
+            && !self.camera_live.busy()
+            && ui.ctx().dragged_id().is_none();
         let defaults = default_edits(&controls);
         ui.add_enabled_ui(editable, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -352,6 +405,10 @@ impl App {
                                 .is_some_and(|ctx| self.camera_live.touched(ctx, c.id)),
                             unreadable_mode_dependency(&controls, c.id)
                                 .map(|dependent| dependent.name.as_str()),
+                            observe_framing
+                                && (c.id == SHOW_MODE
+                                    || crate::camera::control::camera_dependency(c.id, true)
+                                        == Some(SHOW_MODE)),
                         ) {
                             changed = true;
                             edits.push((c.id, s.camera[&c.id]));

@@ -94,6 +94,15 @@ impl PreviewClient {
         self.device.as_deref()
     }
     pub fn start(&mut self, device: &str, notify: impl Fn() + Send + Sync + 'static) -> Result<()> {
+        self.start_with_selection(device, super::native::PreviewSelection::default(), notify)
+    }
+    pub fn start_with_selection(
+        &mut self,
+        device: &str,
+        choice: super::native::PreviewSelection,
+        notify: impl Fn() + Send + Sync + 'static,
+    ) -> Result<()> {
+        choice.validate()?;
         self.poll();
         if self.job.is_some() {
             return Err(Error::Unavailable(
@@ -126,7 +135,13 @@ impl PreviewClient {
             .name("camera-preview-client".into())
             .spawn(move || {
                 let result = run(
-                    &root, &device_id, session, deadline, &flag, &output, &repaint,
+                    &root,
+                    (&device_id, choice),
+                    session,
+                    deadline,
+                    &flag,
+                    &output,
+                    &repaint,
                 );
                 output.lock().unwrap().ended = true;
                 repaint();
@@ -351,15 +366,16 @@ fn stop_session(stream: &mut UnixStream, session: Uuid, sequence: &mut u64) -> R
 }
 fn run(
     root: &Path,
-    device: &str,
+    selection: (&str, super::native::PreviewSelection),
     session: Uuid,
     deadline: Instant,
     cancel: &AtomicBool,
     shared: &Mutex<Shared>,
     notify: &Arc<dyn Fn() + Send + Sync>,
 ) -> Result<()> {
+    let (device, choice) = selection;
     let (descriptor, pid) =
-        match Client::new(root).camera_preview(device, session, deadline, cancel) {
+        match Client::new(root).camera_preview(device, session, choice, deadline, cancel) {
             Ok(lease) => lease,
             Err(_) if cancel.load(Ordering::Acquire) => return Ok(()),
             Err(error) => return Err(error),

@@ -1,7 +1,7 @@
 //! Live camera intents and reversible, readback-checked preview history.
 use crate::camera::{
     CameraControl,
-    control::{Adjustment, VOLATILE, camera_dependency},
+    control::{Adjustment, VOLATILE, camera_dependency, show_mode_present},
     control_helper::{ControlCommand, ControlReply},
 };
 use crate::model::Profile;
@@ -323,6 +323,7 @@ impl State {
                     }
                 } else if *previous != reply.command.value {
                     self.sequence += 1;
+                    let show_mode = show_mode_present(before);
                     let dependencies: Vec<_> = before
                         .iter()
                         .filter(|c| {
@@ -331,7 +332,8 @@ impl State {
                                 && controls.iter().any(|after| {
                                     after.id == c.id
                                         && (!after.writable()
-                                            || (camera_dependency(c.id) == Some(reply.command.id)
+                                            || (camera_dependency(c.id, show_mode)
+                                                == Some(reply.command.id)
                                                 && (c.flags | after.flags) & VOLATILE == 0
                                                 && c.current.zip(after.current).is_some_and(
                                                     |(before, after)| before != after,
@@ -586,6 +588,9 @@ impl super::App {
         message: &str,
     ) {
         match request {
+            Some(crate::protocol::Request::CameraPreviewResolutions { device_id, .. }) => {
+                self.preview.resolution_read_failed(device_id, message);
+            }
             Some(crate::protocol::Request::SetCameraControl(command)) => {
                 self.camera_live.failed(command, message);
             }
@@ -1392,6 +1397,64 @@ mod tests {
             ),
             (1, 10, 25)
         );
+    }
+
+    #[test]
+    fn show_mode_restores_the_original_field_of_view_and_zoom() {
+        use crate::camera::SHOW_MODE;
+        let zoom = 0x009a090d;
+        let field_of_view = 0x1000_0001;
+        let c = context();
+        let mut s = State::default();
+        let now = Instant::now() + Duration::from_secs(1);
+        s.select(Some(c.clone()));
+        let mut before = controls(80);
+        before[0].id = zoom;
+        let mut field = controls(78).remove(0);
+        field.id = field_of_view;
+        before.push(field);
+        let mut mode = controls(0).remove(0);
+        mode.id = SHOW_MODE;
+        mode.kind = 2;
+        mode.maximum = 1;
+        before.push(mode);
+        s.enqueue(c.clone(), SHOW_MODE, 1, now - Duration::from_secs(1));
+        let enable = s.next(now, |_| Some(before.clone())).unwrap();
+        let mut enabled = before.clone();
+        enabled[0].current = Some(40);
+        enabled[1].current = Some(65);
+        enabled[2].current = Some(1);
+        verified(&mut s, &enable, 0, enabled.clone());
+        s.begin_restore_for(Some(c.profile), AfterRestore::Discard);
+        let disable = s.next(now, |_| Some(enabled.clone())).unwrap();
+        assert_eq!((disable.id, disable.value), (SHOW_MODE, 0));
+        enabled[2].current = Some(0);
+        verified(&mut s, &disable, 1, enabled.clone());
+        let restore_field = s.next(now, |_| Some(enabled.clone())).unwrap();
+        assert_eq!(
+            (
+                restore_field.id,
+                restore_field.value,
+                restore_field.expected_current
+            ),
+            (field_of_view, 78, 65)
+        );
+        enabled[1].current = Some(78);
+        verified(&mut s, &restore_field, 65, enabled.clone());
+        let restore_zoom = s.next(now, |_| Some(enabled.clone())).unwrap();
+        assert_eq!(
+            (
+                restore_zoom.id,
+                restore_zoom.value,
+                restore_zoom.expected_current
+            ),
+            (zoom, 80, 40)
+        );
+        enabled[0].current = Some(80);
+        verified(&mut s, &restore_zoom, 40, enabled.clone());
+        assert!(s.next(now, |_| Some(enabled.clone())).is_none());
+        assert!(!s.has_history());
+        assert!(s.error.is_none());
     }
 
     #[test]

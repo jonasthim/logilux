@@ -844,6 +844,7 @@ mod tests {
                 id: "camera".into(),
                 epoch: 1,
                 stamp: None,
+                interval: crate::desktop::automatic::DEVICE_INTERVAL,
             }],
             now,
         );

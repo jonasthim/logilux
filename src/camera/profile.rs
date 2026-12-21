@@ -1,7 +1,9 @@
 //! Foreground camera settings use the existing bounded control worker.
 use super::{
-    CameraControl,
-    control::{VOLATILE, camera_dependency, readable_mode, writable_mode_dependents},
+    CameraControl, SHOW_MODE,
+    control::{
+        VOLATILE, camera_dependency, readable_mode, show_mode_present, writable_mode_dependents,
+    },
     control_helper::{
         ApplyCommand, ApplyGuard, ApplyOutcome, ApplyReply, ControlHelpers, ControlOperation,
         ControlResult, ReadCommand, ReadOutcome, ReadReply,
@@ -70,7 +72,11 @@ impl Held {
             .map(|control| (control.id, control))
             .collect();
         // A mode and the values it can overwrite must be released together.
-        let group = |id| camera_dependency(id).unwrap_or(id);
+        // A missing mode must not reassign the historical framing group.
+        let show_mode =
+            self.restore.contains_key(&SHOW_MODE) || self.expected.contains_key(&SHOW_MODE);
+        let dependency = |id| camera_dependency(id, show_mode);
+        let group = |id| dependency(id).unwrap_or(id);
         let changed_groups: BTreeSet<_> = self
             .expected
             .iter()
@@ -116,7 +122,7 @@ impl Held {
                     None => {
                         // A verified mode write can expose a manual value that
                         // was unreadable before that write. Pin it before retry.
-                        let restored_mode = camera_dependency(id).is_some_and(|mode| {
+                        let restored_mode = dependency(id).is_some_and(|mode| {
                             written.contains(&mode)
                                 && controls.get(&mode).is_some_and(|control| {
                                     stable(control)
@@ -135,7 +141,7 @@ impl Held {
                 remaining.insert(group_id);
                 let can_restore_mode = control.flags & 0x17 == 0x10
                     && !self.expected.contains_key(&id)
-                    && camera_dependency(id).is_some_and(|mode| {
+                    && dependency(id).is_some_and(|mode| {
                         self.restore.get(&mode).is_some_and(|baseline| {
                             controls.get(&mode).is_some_and(|control| {
                                 stable(control)
@@ -471,7 +477,9 @@ impl Controller {
         let device = match &operation {
             ControlOperation::Apply(command) => command.device_id.clone(),
             ControlOperation::Read(command) => command.device_id.clone(),
-            ControlOperation::Adjust(_) | ControlOperation::Firmware(_) => {
+            ControlOperation::Adjust(_)
+            | ControlOperation::Firmware(_)
+            | ControlOperation::PreviewResolutions(_) => {
                 unreachable!("profile controls are read or applied")
             }
         };
@@ -764,9 +772,15 @@ fn stable(control: &CameraControl) -> bool {
 }
 
 impl Plan {
+    fn dependency(&self, id: u32) -> Option<u32> {
+        camera_dependency(id, show_mode_present(&self.before))
+    }
+
     fn affected(&self, id: u32) -> bool {
         self.desired.contains_key(&id)
-            || camera_dependency(id).is_some_and(|mode| self.desired.contains_key(&mode))
+            || self
+                .dependency(id)
+                .is_some_and(|mode| self.desired.contains_key(&mode))
     }
 
     fn check(&self) -> Result<(), String> {
@@ -786,7 +800,7 @@ impl Plan {
                 continue;
             }
             if control.flags & 0x17 == 0x10
-                && camera_dependency(*id).is_some_and(|mode| {
+                && self.dependency(*id).is_some_and(|mode| {
                     self.desired.get(&mode).is_some_and(|value| {
                         self.before.iter().any(|c| {
                             c.id == mode
@@ -810,7 +824,7 @@ impl Plan {
                 let is_mode = self
                     .desired
                     .keys()
-                    .any(|&id| camera_dependency(id) == Some(control.id));
+                    .any(|&id| self.dependency(id) == Some(control.id));
                 if is_mode || (self.affected(control.id) && stable(control)) {
                     readable_mode(control).map(|value| (control.id, value))
                 } else {
@@ -833,7 +847,7 @@ impl Plan {
             let Some(current) = after.iter().find(|candidate| candidate.id == control.id) else {
                 continue;
             };
-            let mode_changed = camera_dependency(control.id).is_some_and(|mode| {
+            let mode_changed = self.dependency(control.id).is_some_and(|mode| {
                 if written.is_some_and(|written| !written.contains(&mode)) {
                     return false;
                 }
@@ -865,7 +879,7 @@ impl Plan {
                 }
             }
         }
-        for mode in restore.keys().filter_map(|&id| camera_dependency(id)) {
+        for mode in restore.keys().filter_map(|&id| self.dependency(id)) {
             if !restore.contains_key(&mode)
                 && let Some(value) = self
                     .before
@@ -942,6 +956,44 @@ mod tests {
             .unwrap();
         assert_eq!(held.restore, [(MODE, 3)].into());
         assert_eq!(held.expected, [(MODE, 1)].into());
+    }
+
+    #[test]
+    fn show_mode_holds_and_releases_the_observed_framing_as_a_group() {
+        use crate::camera::logitech::FIELD_OF_VIEW;
+        let zoom = 0x009a090d;
+        let plan = Plan {
+            connection: "camera-1".into(),
+            desired: Values::from([(SHOW_MODE, 1)]),
+            before: vec![
+                control(SHOW_MODE, 0, 0),
+                control(FIELD_OF_VIEW, 78, 0),
+                control(zoom, 80, 0),
+            ],
+        };
+        plan.check().unwrap();
+        assert_eq!(
+            plan.expected(),
+            [(SHOW_MODE, 0), (FIELD_OF_VIEW, 78), (zoom, 80)].into()
+        );
+        let after = vec![
+            control(SHOW_MODE, 1, 0),
+            control(FIELD_OF_VIEW, 65, 0),
+            control(zoom, 40, 0),
+        ];
+        let mut held = plan.held(&after, Some(&[SHOW_MODE])).unwrap();
+        assert_eq!(held.restore, plan.expected());
+        let Restoration::Ready(restoration) = held.restore_state(&after, &[]) else {
+            panic!("Expected a guarded framing restoration");
+        };
+        assert_eq!(restoration.values, plan.expected());
+        let mut external = after;
+        external[2].current = Some(41);
+        assert!(matches!(
+            held.restore_state(&external, &[]),
+            Restoration::Complete
+        ));
+        assert!(held.skipped_outside_edit);
     }
 
     #[test]

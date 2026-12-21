@@ -1,6 +1,7 @@
 //! Owned, bounded camera reads and single-control adjustments.
 use super::{
     control::Adjustment,
+    native::{NativeStreamIo, PreviewInventory, PreviewResolution},
     transport::{DeadlineIo, nonblocking},
 };
 use crate::error::{Error, Result};
@@ -206,6 +207,21 @@ pub struct FirmwareReply {
     result: std::result::Result<[u8; 4], String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewResolutionsCommand {
+    device_id: String,
+    intent: Uuid,
+    resolution_inventory: bool,
+    rate_resolution: Option<PreviewResolution>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewResolutionsReply {
+    command: PreviewResolutionsCommand,
+    result: std::result::Result<(String, PreviewInventory), String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ControlOperation {
@@ -213,6 +229,7 @@ pub enum ControlOperation {
     Apply(ApplyCommand),
     Read(ReadCommand),
     Firmware(FirmwareCommand),
+    PreviewResolutions(PreviewResolutionsCommand),
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(untagged)]
@@ -221,6 +238,7 @@ pub enum ControlResult {
     Apply(ApplyReply),
     Read(ReadReply),
     Firmware(FirmwareReply),
+    PreviewResolutions(PreviewResolutionsReply),
 }
 pub(crate) fn valid_metadata(controls: &[super::CameraControl]) -> bool {
     controls.len() <= 512
@@ -296,6 +314,21 @@ impl ControlOperation {
                 }
                 Ok(())
             }
+            Self::PreviewResolutions(command) => {
+                if command.device_id.is_empty()
+                    || command.device_id.len() > 4096
+                    || command.intent.is_nil()
+                    || !command.resolution_inventory
+                    || command
+                        .rate_resolution
+                        .is_some_and(|resolution| resolution.validate().is_err())
+                {
+                    return Err(Error::Protocol(
+                        "Invalid camera preview resolution request".into(),
+                    ));
+                }
+                Ok(())
+            }
             Self::Read(command) => {
                 if command.device_id.is_empty()
                     || command.device_id.len() > 4096
@@ -333,6 +366,12 @@ impl ControlOperation {
                 command: command.clone(),
                 result: Err(message),
             }),
+            Self::PreviewResolutions(command) => {
+                ControlResult::PreviewResolutions(PreviewResolutionsReply {
+                    command: command.clone(),
+                    result: Err(message),
+                })
+            }
             Self::Read(command) => ControlResult::Read(ReadReply {
                 command: command.clone(),
                 outcome: if unknown {
@@ -355,6 +394,20 @@ impl ControlResult {
                 Ok(())
             }
             (Self::Apply(reply), ControlOperation::Apply(command)) => reply.validate_for(command),
+            (Self::PreviewResolutions(reply), ControlOperation::PreviewResolutions(command))
+                if reply.command == *command =>
+            {
+                if let Ok((connection, inventory)) = &reply.result
+                    && (connection.is_empty()
+                        || connection.len() > 1024
+                        || !inventory.valid_for(command.rate_resolution))
+                {
+                    return Err(Error::Protocol(
+                        "Invalid camera preview resolution inventory".into(),
+                    ));
+                }
+                Ok(())
+            }
             _ => Err(Error::Protocol(
                 "Camera reply belongs to another operation".into(),
             )),
@@ -545,6 +598,27 @@ impl ControlHelpers {
         reply.result.map_err(Error::Unavailable)
     }
 
+    pub(crate) fn read_preview_resolutions(
+        &mut self,
+        device_id: &str,
+        rate_resolution: Option<PreviewResolution>,
+    ) -> Result<(String, PreviewInventory)> {
+        let response = self.submit(ControlOperation::PreviewResolutions(
+            PreviewResolutionsCommand {
+                device_id: device_id.into(),
+                intent: Uuid::new_v4(),
+                resolution_inventory: true,
+                rate_resolution,
+            },
+        ))?;
+        let ControlResult::PreviewResolutions(reply) = response else {
+            return Err(Error::Protocol(
+                "Unexpected camera preview resolution reply".into(),
+            ));
+        };
+        reply.result.map_err(Error::Unavailable)
+    }
+
     pub fn apply(
         &mut self,
         device_id: &str,
@@ -725,6 +799,9 @@ fn exchange(
         ControlOperation::Apply(_) => ControlResult::Apply(serde_json::from_slice(&bytes)?),
         ControlOperation::Read(_) => ControlResult::Read(serde_json::from_slice(&bytes)?),
         ControlOperation::Firmware(_) => ControlResult::Firmware(serde_json::from_slice(&bytes)?),
+        ControlOperation::PreviewResolutions(_) => {
+            ControlResult::PreviewResolutions(serde_json::from_slice(&bytes)?)
+        }
     };
     response.validate_for(operation)?;
     if Instant::now() >= deadline {
@@ -794,6 +871,17 @@ pub fn run() -> Result<()> {
                         .and_then(|device| super::read_firmware(&device, &command.usb_instance))
                         .map_err(|error| error.to_string());
                     ControlResult::Firmware(FirmwareReply {
+                        command: command.clone(),
+                        result,
+                    })
+                }
+                ControlOperation::PreviewResolutions(command) => {
+                    let result = selected_camera(&devices, &command.device_id)
+                        .and_then(|device| {
+                            NativeStreamIo::read_preview_inventory(&device, command.rate_resolution)
+                        })
+                        .map_err(|error| error.to_string());
+                    ControlResult::PreviewResolutions(PreviewResolutionsReply {
                         command: command.clone(),
                         result,
                     })

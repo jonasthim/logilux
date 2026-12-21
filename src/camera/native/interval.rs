@@ -1,3 +1,4 @@
+use super::PreviewFrameInterval;
 use std::cmp::Ordering;
 
 /// V4L2 represents the interval as seconds per frame.
@@ -14,6 +15,60 @@ impl Interval {
 
     pub(super) fn words(self) -> [u32; 2] {
         [self.0, self.1]
+    }
+
+    pub(super) fn requested(value: PreviewFrameInterval) -> Option<Self> {
+        Self::read(&[value.numerator, value.denominator])
+    }
+
+    pub(super) fn canonical(self) -> PreviewFrameInterval {
+        let (mut a, mut b) = (self.0, self.1);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        PreviewFrameInterval {
+            numerator: self.0 / a,
+            denominator: self.1 / a,
+        }
+    }
+
+    fn steps_to(self, end: Self, step: Self) -> Option<(u128, u128)> {
+        if end.cmp(self).is_lt() {
+            return None;
+        }
+        let difference =
+            u128::from(end.0) * u128::from(self.1) - u128::from(self.0) * u128::from(end.1);
+        let numerator = difference * u128::from(step.1);
+        let denominator = u128::from(end.1) * u128::from(self.1) * u128::from(step.0);
+        Some((numerator / denominator, numerator % denominator))
+    }
+
+    pub(super) fn in_range(self, min: Self, max: Self, step: Option<Self>) -> bool {
+        self.cmp(min).is_ge()
+            && self.cmp(max).is_le()
+            && step.is_none_or(|step| {
+                min.steps_to(self, step)
+                    .is_some_and(|(_, remainder)| remainder == 0)
+            })
+    }
+
+    pub(super) fn range_choices(min: Self, max: Self, step: Option<Self>) -> Option<Vec<Self>> {
+        let preferred = Self::within_range(min, max, step)?;
+        let last = match step {
+            Some(step) => min.add_steps(step, min.steps_to(max, step)?.0),
+            None => Some(max),
+        };
+        // Bounded representative choices for ranged descriptors, all on the
+        // driver's interval grid. Discrete and fractional modes are kept exact.
+        let mut choices = vec![min, preferred];
+        choices.extend(last);
+        for fps in [5, 10, 15, 20, 24, 25, 30, 48, 50, 60, 90, 120, 144, 240] {
+            let rate = Self(1, fps);
+            if rate.in_range(min, max, step) {
+                choices.push(rate);
+            }
+        }
+        Some(choices)
     }
 
     pub(super) fn cmp(self, other: Self) -> Ordering {
@@ -43,15 +98,8 @@ impl Interval {
         let Some(step) = step else {
             return Some(target);
         };
-        let steps_to = |end: Self| {
-            let difference =
-                u128::from(end.0) * u128::from(min.1) - u128::from(min.0) * u128::from(end.1);
-            let numerator = difference * u128::from(step.1);
-            let denominator = u128::from(end.1) * u128::from(min.1) * u128::from(step.0);
-            numerator / denominator
-        };
-        let lower = steps_to(target);
-        let last = steps_to(max);
+        let lower = min.steps_to(target, step)?.0;
+        let last = min.steps_to(max, step)?.0;
         // Only construct in-range rationals. A representable minimum is always
         // available even if a very fine step produces unrepresentable fractions.
         [Some(lower), (lower < last).then_some(lower + 1), Some(0)]

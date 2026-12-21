@@ -10,6 +10,99 @@ use crate::{
 use abi::{MJPG, PixFormat, YUYV};
 pub use io::NativeStreamIo;
 
+pub(crate) const MAX_PREVIEW_RESOLUTIONS: usize = 512;
+
+/// A capture resolution advertised by the selected V4L2 camera.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewResolution {
+    pub width: u32,
+    pub height: u32,
+}
+impl PreviewResolution {
+    pub fn validate(self) -> Result<()> {
+        preview_dimensions(self.width, self.height).map(|_| ())
+    }
+}
+
+/// Exact V4L2 time per frame, in seconds.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewFrameInterval {
+    pub numerator: u32,
+    pub denominator: u32,
+}
+impl PreviewFrameInterval {
+    pub fn validate(self) -> Result<()> {
+        if self.numerator == 0 || self.denominator == 0 {
+            return Err(Error::Protocol("Invalid preview frame interval".into()));
+        }
+        Ok(())
+    }
+    pub fn frames_per_second(self) -> f64 {
+        f64::from(self.denominator) / f64::from(self.numerator)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PreviewSelection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<PreviewResolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_interval: Option<PreviewFrameInterval>,
+}
+impl PreviewSelection {
+    pub fn validate(self) -> Result<()> {
+        if let Some(resolution) = self.resolution {
+            resolution.validate()?;
+        }
+        if let Some(interval) = self.frame_interval {
+            interval.validate()?;
+            if self.resolution.is_none() {
+                return Err(Error::Protocol(
+                    "Choose a preview resolution before setting a frame rate".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) const MAX_PREVIEW_INTERVALS: usize = 256;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewInventory {
+    pub resolutions: Vec<PreviewResolution>,
+    pub intervals: Vec<PreviewFrameInterval>,
+}
+impl PreviewInventory {
+    pub(crate) fn valid_for(&self, resolution: Option<PreviewResolution>) -> bool {
+        self.resolutions.len() <= MAX_PREVIEW_RESOLUTIONS
+            && self.resolutions.iter().all(|mode| mode.validate().is_ok())
+            && self.resolutions.windows(2).all(|pair| pair[0] < pair[1])
+            && self.intervals.len() <= MAX_PREVIEW_INTERVALS
+            && self
+                .intervals
+                .iter()
+                .all(|interval| interval.validate().is_ok())
+            && self.intervals.windows(2).all(|pair| pair[0] < pair[1])
+            && (self.intervals.is_empty()
+                || resolution.is_some_and(|chosen| self.resolutions.contains(&chosen)))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SizeSelection {
+    Automatic,
+    Exact(PreviewResolution),
+    Inventory,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Mode {
     width: u32,
@@ -19,14 +112,15 @@ struct Mode {
 fn unavailable(s: &str) -> Error {
     Error::Unavailable(s.into())
 }
+fn supported_mode(mode: Mode) -> bool {
+    preview_dimensions(mode.width, mode.height).is_ok()
+        && (mode.fourcc == MJPG || (mode.fourcc == YUYV && mode.width.is_multiple_of(2)))
+}
 fn ranked_modes(modes: &[Mode]) -> Result<Vec<Mode>> {
     let mut ranked: Vec<_> = modes
         .iter()
         .copied()
-        .filter(|m| {
-            preview_dimensions(m.width, m.height).is_ok()
-                && (m.fourcc == MJPG || (m.fourcc == YUYV && m.width.is_multiple_of(2)))
-        })
+        .filter(|m| supported_mode(*m))
         .collect();
     ranked.sort_by_key(|m| {
         (

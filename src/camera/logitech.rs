@@ -1,7 +1,7 @@
 //! Logitech-specific UVC control descriptions and Video Pipe extension controls.
 use super::{
     BACKLIGHT_COMPENSATION, CameraControl, HDR_BACKLIGHT_NAME, HDR_SENSOR_MODE,
-    IMAGE_STABILIZATION, WIDE_DYNAMIC_RANGE, ioctl,
+    IMAGE_STABILIZATION, SHOW_MODE, WIDE_DYNAMIC_RANGE, ioctl,
 };
 use std::{
     fs::{self, File},
@@ -87,6 +87,7 @@ const QUERY_CONTROL: libc::c_ulong = (3 << 30)
 pub(super) enum VideoPipeControl {
     FieldOfView,
     Stabilization,
+    ShowMode,
     Tint,
     ExposureCompensation,
     Vibrance,
@@ -100,12 +101,14 @@ impl VideoPipeControl {
         match usb_id {
             "046d:0944" => &[
                 Self::FieldOfView,
+                Self::ShowMode,
                 Self::Tint,
                 Self::ExposureCompensation,
                 Self::Vibrance,
                 Self::WhiteBalanceWarmth,
             ],
-            "046d:085e" | "046d:086b" | "046d:0943" | "046d:0946" | "046d:0919" | "046d:091d" => {
+            "046d:0943" => &[Self::FieldOfView, Self::ShowMode],
+            "046d:085e" | "046d:086b" | "046d:0946" | "046d:0919" | "046d:091d" => {
                 &[Self::FieldOfView]
             }
             "046d:0893" => &[Self::Stabilization],
@@ -117,6 +120,7 @@ impl VideoPipeControl {
         match self {
             Self::FieldOfView => FIELD_OF_VIEW,
             Self::Stabilization => IMAGE_STABILIZATION,
+            Self::ShowMode => SHOW_MODE,
             Self::Tint => TINT,
             Self::ExposureCompensation => EXPOSURE_COMPENSATION,
             Self::Vibrance => VIBRANCE,
@@ -127,7 +131,12 @@ impl VideoPipeControl {
     pub(super) fn is_extension_only_id(id: u32) -> bool {
         matches!(
             id,
-            FIELD_OF_VIEW | TINT | EXPOSURE_COMPENSATION | VIBRANCE | WHITE_BALANCE_WARMTH
+            FIELD_OF_VIEW
+                | TINT
+                | EXPOSURE_COMPENSATION
+                | VIBRANCE
+                | WHITE_BALANCE_WARMTH
+                | SHOW_MODE
         )
     }
 
@@ -135,6 +144,7 @@ impl VideoPipeControl {
         match self {
             Self::FieldOfView => 5,
             Self::Stabilization => 7,
+            Self::ShowMode => 13,
             Self::Tint => 18,
             Self::ExposureCompensation => 19,
             Self::Vibrance => 20,
@@ -146,6 +156,7 @@ impl VideoPipeControl {
         match self {
             Self::FieldOfView => "Field of view",
             Self::Stabilization => "Image stabilization",
+            Self::ShowMode => "Show mode",
             Self::Tint => "Tint",
             Self::ExposureCompensation => "Exposure compensation",
             Self::Vibrance => "Vibrance",
@@ -156,7 +167,7 @@ impl VideoPipeControl {
     fn numeric_max(self) -> Option<u8> {
         match self {
             Self::FieldOfView => None,
-            Self::Stabilization => Some(1),
+            Self::Stabilization | Self::ShowMode => Some(1),
             Self::Tint | Self::WhiteBalanceWarmth => Some(100),
             Self::ExposureCompensation | Self::Vibrance => Some(255),
         }
@@ -357,7 +368,9 @@ fn control_metadata(
                 .map(|&angle| (angle, format!("{angle}°")))
                 .collect(),
         ),
-        VideoPipeControl::Stabilization => (2, 0, 1, Default::default()),
+        VideoPipeControl::Stabilization | VideoPipeControl::ShowMode => {
+            (2, 0, 1, Default::default())
+        }
         VideoPipeControl::Tint | VideoPipeControl::WhiteBalanceWarmth => {
             (1, 0, 100, Default::default())
         }
@@ -550,16 +563,16 @@ mod tests {
         let config = [9, 2, 0, 0, 1, 1, 0, 0, 0, 9, 4, 0, 0, 0, 0x0e, 1, 0, 0];
         let full = [
             config.as_slice(),
-            &extension_with_bitmap(10, &[0x10, 0, 0x1e]),
+            &extension_with_bitmap(10, &[0x10, 0x10, 0x1e]),
         ]
         .concat();
-        for selector in [5, 18, 19, 20, 21] {
+        for selector in [5, 13, 18, 19, 20, 21] {
             assert_eq!(
                 extension_unit(&full, 1, 0, &VIDEO_PIPE_GUID, selector),
                 Some(10)
             );
         }
-        for selector in [0, 2, 7, 17, 22] {
+        for selector in [0, 2, 7, 12, 14, 17, 22] {
             assert_eq!(
                 extension_unit(&full, 1, 0, &VIDEO_PIPE_GUID, selector),
                 None
@@ -575,8 +588,9 @@ mod tests {
     }
 
     #[test]
-    fn mx_brio_numeric_controls_confirm_layout_permissions_and_values() {
+    fn brio_extension_controls_confirm_layout_permissions_and_values() {
         for (kind, selector, maximum, default) in [
+            (VideoPipeControl::ShowMode, 13, 1, 0),
             (VideoPipeControl::Tint, 18, 100, 50),
             (VideoPipeControl::ExposureCompensation, 19, 255, 128),
             (VideoPipeControl::Vibrance, 20, 255, 128),
@@ -612,7 +626,7 @@ mod tests {
             let control = metadata(3).unwrap();
             assert_eq!(
                 (control.kind, control.minimum, control.maximum, control.step),
-                (1, 0, i32::from(maximum), 1)
+                (if maximum == 1 { 2 } else { 1 }, 0, i32::from(maximum), 1)
             );
             assert_eq!(control.default, i32::from(default));
             assert_eq!(control.current, Some(i32::from(maximum)));
@@ -714,7 +728,6 @@ mod tests {
             "046d:086b",
             "046d:0919",
             "046d:091d",
-            "046d:0943",
             "046d:0946",
         ] {
             assert_eq!(
@@ -726,11 +739,16 @@ mod tests {
             VideoPipeControl::for_usb_id("046d:0944"),
             &[
                 VideoPipeControl::FieldOfView,
+                VideoPipeControl::ShowMode,
                 VideoPipeControl::Tint,
                 VideoPipeControl::ExposureCompensation,
                 VideoPipeControl::Vibrance,
                 VideoPipeControl::WhiteBalanceWarmth,
             ]
+        );
+        assert_eq!(
+            VideoPipeControl::for_usb_id("046d:0943"),
+            &[VideoPipeControl::FieldOfView, VideoPipeControl::ShowMode]
         );
         assert_eq!(
             VideoPipeControl::for_usb_id("046d:0893"),
