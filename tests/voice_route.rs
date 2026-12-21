@@ -813,8 +813,23 @@ fn verify_cleanup_live_edits(
         ],
     };
     let observe = || {
-        std::thread::sleep(Duration::from_millis(1500));
-        recording.as_file().metadata().unwrap().len() as usize / 4
+        let frames = || recording.as_file().metadata().unwrap().len() as usize / 4;
+        let start = frames();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            let end = frames();
+            // Measure 1.5 seconds of captured PCM even when graph scheduling
+            // shifts the first delivery; a stalled recorder still fails.
+            if end >= start + 72000 {
+                break end;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "retained recorder delivered only {} of 72000 frames",
+                end.saturating_sub(start)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     };
     let mut ends = vec![observe()];
     for (revision, enabled) in [(5, true), (6, false)] {
