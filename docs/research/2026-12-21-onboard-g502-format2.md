@@ -1,10 +1,13 @@
 # Guarded onboard profile writes for G502 format 2
 
-The independently captured HID++ 0x8100 headers establish the direct-connect
-G502 (`046d:c07d`, catalogue `g502_core`) and G502 HERO (`046d:c08b`, catalogue
-`g502_hero`). Their format-2 geometries differ in advertised profile count
-(three and five), but both have sixteen sectors of 256 bytes and eleven button
-slots. The base-v1 layout has normal and alternate button records at `0x20` and
+The independent HID++ 0x8100 fixtures establish a three-profile G502
+format-2 geometry and a five-profile G502 HERO geometry, both with sixteen
+256-byte sectors and eleven button slots. The three stored-sector captures
+are identified as PID `046d:c332` (G502 Spectrum) in the source. Logilux's
+G502 Core (`046d:c07d`, catalogue `g502_core`) implementation requires the
+same three-profile geometry to be reported live. The five-profile HERO
+(`046d:c08b`, catalogue `g502_hero`) uses its independently recorded header.
+The Core's exact physical geometry still needs confirmation. The base-v1 layout has normal and alternate button records at `0x20` and
 `0x60`. The name is a 48-byte UTF-16LE region at `0xa0`. The captured G502
 names are terminated and zero-padded. [Captured headers, directory, sector and
 name fixtures](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/src/drivers/logitech/onboard-profiles.test.ts).

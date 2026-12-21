@@ -19,8 +19,9 @@ AppImage ran four generated camera desktop workflows with 131 commands and
 ## Extend stored profile writes to wired G502 models
 
 Independent format-2 captures establish different three-slot and five-slot
-geometries for the direct-connect G502 and G502 HERO. Both use a 256-byte
-sector and eleven button slots. The existing guarded name, G-SHIFT and
+geometries for the G502 family and G502 HERO. Both use a 256-byte sector
+and eleven button slots. The three-slot sector dumps are from G502 Spectrum;
+Logilux Core support requires the same header on the connected device. The existing guarded name, G-SHIFT and
 directory workflows now accept those exact identities and headers, with the
 sector length and button bound derived from the verified geometry.
 [Layout and verification](research/2026-12-21-onboard-g502-format2.md).
