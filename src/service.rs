@@ -2693,16 +2693,18 @@ impl Service {
                         &device,
                         Instant::now() + Duration::from_secs(6),
                         |headset| {
-                            match headset.set_sidetone(settings.headset.sidetone) {
-                                Ok(()) => {
+                            match headset.apply_sidetone(settings.headset.sidetone) {
+                                Ok(true) => {
                                     report.applied.push("Sidetone (readback verified)".into())
                                 }
+                                Ok(false) => {}
                                 Err(e) => report.errors.push(format!("Sidetone: {e}")),
                             }
-                            match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
-                                Ok(()) => report
+                            match headset.apply_sleep_minutes(settings.headset.sleep_minutes) {
+                                Ok(true) => report
                                     .applied
                                     .push("Sleep timer (readback verified)".into()),
+                                Ok(false) => {}
                                 Err(e) => report.errors.push(format!("Sleep timer: {e}")),
                             }
                             if device.has_pro_x2_hid()

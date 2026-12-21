@@ -939,13 +939,19 @@ impl<T: Transport> Centurion<T> {
         )?;
         Ok(matches!(status.as_slice(), [_, _, 0, 0, ..]))
     }
-    pub fn feature(&mut self, id: u16) -> Result<Feature> {
+    fn available_feature(&mut self, id: u16) -> Result<Option<Feature>> {
         let data = self.request(0, 0, &id.to_be_bytes())?;
-        parse_feature(&data)?
+        parse_feature(&data)
+    }
+    pub fn feature(&mut self, id: u16) -> Result<Feature> {
+        self.available_feature(id)?
             .ok_or_else(|| Error::Unavailable(format!("Headset feature {id:04x} is not available")))
     }
     fn sidetone_raw(&mut self) -> Result<(Feature, Vec<u8>, u16)> {
         let feature = self.feature(0x0604)?;
+        self.sidetone_raw_for_feature(feature)
+    }
+    fn sidetone_raw_for_feature(&mut self, feature: Feature) -> Result<(Feature, Vec<u8>, u16)> {
         let data = self.request(feature.index, 0, &[])?;
         let required = if feature.version <= 1 { 3 } else { 4 };
         if data.len() < required || data[0] == 0 {
@@ -976,6 +982,12 @@ impl<T: Transport> Centurion<T> {
     }
     fn sleep_timer_raw(&mut self) -> Result<(Feature, Vec<u8>, usize)> {
         let feature = self.feature(0x0108)?;
+        self.sleep_timer_raw_for_feature(feature)
+    }
+    fn sleep_timer_raw_for_feature(
+        &mut self,
+        feature: Feature,
+    ) -> Result<(Feature, Vec<u8>, usize)> {
         let data = self.request(feature.index, 0, &[])?;
         let index = if feature.version == 3 { 1 } else { 0 };
         let required = if feature.version >= 4 { 3 } else { index + 1 };
@@ -1062,7 +1074,7 @@ impl<T: Transport> Centurion<T> {
             (None, None)
         };
         let lighting = if self.framing.is_g522() {
-            match self.read_lighting() {
+            match self.lighting_inventory() {
                 Ok(value) => Some(value),
                 Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
                 Err(error) => {
@@ -1084,6 +1096,14 @@ impl<T: Transport> Centurion<T> {
             }
         } else {
             BTreeMap::new()
+        };
+        // The optional name request can poison this session. Keep it after all
+        // functional reads so an unavailable name cannot hide verified controls.
+        let lighting = if let Some((feature, mut lighting)) = lighting {
+            self.read_custom_lighting_name(feature, &mut lighting)?;
+            Some(lighting)
+        } else {
+            None
         };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
@@ -1116,8 +1136,17 @@ impl<T: Transport> Centurion<T> {
             signature_lighting,
         })
     }
-    pub(crate) fn read_lighting(&mut self) -> Result<HeadsetLighting> {
+    #[cfg(test)]
+    fn read_lighting(&mut self) -> Result<HeadsetLighting> {
         let (feature, mut lighting) = self.lighting_inventory()?;
+        self.read_custom_lighting_name(feature, &mut lighting)?;
+        Ok(lighting)
+    }
+    fn read_custom_lighting_name(
+        &mut self,
+        feature: Feature,
+        lighting: &mut HeadsetLighting,
+    ) -> Result<()> {
         if lighting.effects.contains_key(&5) {
             lighting.custom_name = match self.request(feature.index, 4, &[]) {
                 Ok(reply) => parse_custom_lighting_name(&reply),
@@ -1125,7 +1154,7 @@ impl<T: Transport> Centurion<T> {
                 Err(_) => None,
             };
         }
-        Ok(lighting)
+        Ok(())
     }
 
     fn lighting_inventory(&mut self) -> Result<(Feature, HeadsetLighting)> {
@@ -1430,10 +1459,24 @@ impl<T: Transport> Centurion<T> {
         Ok(())
     }
     pub fn set_sidetone(&mut self, percent: u8) -> Result<()> {
+        self.apply_sidetone(percent)?
+            .then_some(())
+            .ok_or_else(|| Error::Unavailable("Headset feature 0604 is not available".into()))
+    }
+    pub(crate) fn apply_sidetone(&mut self, percent: u8) -> Result<bool> {
         if percent > 100 {
             return Err(protocol("Sidetone must be between 0 and 100"));
         }
-        let (f, data, steps) = self.sidetone_raw()?;
+        let Some(feature) = self.available_feature(0x0604)? else {
+            return if self.framing.is_g522() {
+                Ok(false)
+            } else {
+                Err(Error::Unavailable(
+                    "Headset feature 0604 is not available".into(),
+                ))
+            };
+        };
+        let (f, data, steps) = self.sidetone_raw_for_feature(feature)?;
         let level = (((steps - 1) * u16::from(percent) + 50) / 100) as u8;
         let params = if f.version <= 1 {
             vec![data[1], level]
@@ -1453,16 +1496,30 @@ impl<T: Transport> Centurion<T> {
                 "Sidetone readback did not match the requested setting",
             ));
         }
-        Ok(())
+        Ok(true)
     }
     pub fn set_sleep_minutes(&mut self, minutes: u16) -> Result<()> {
+        self.apply_sleep_minutes(minutes)?
+            .then_some(())
+            .ok_or_else(|| Error::Unavailable("Headset feature 0108 is not available".into()))
+    }
+    pub(crate) fn apply_sleep_minutes(&mut self, minutes: u16) -> Result<bool> {
         let limit = if self.framing.is_g522() { 90 } else { 60 };
         if minutes > limit {
             return Err(Error::Protocol(format!(
                 "Sleep timer must be between 0 and {limit} minutes"
             )));
         }
-        let (feature, mut data, index) = self.sleep_timer_raw()?;
+        let Some(feature) = self.available_feature(0x0108)? else {
+            return if self.framing.is_g522() {
+                Ok(false)
+            } else {
+                Err(Error::Unavailable(
+                    "Headset feature 0108 is not available".into(),
+                ))
+            };
+        };
+        let (feature, mut data, index) = self.sleep_timer_raw_for_feature(feature)?;
         data[index] = minutes as u8;
         self.request(feature.index, 1, &data)?;
         let (returned, readback, returned_index) = self.sleep_timer_raw()?;
@@ -1479,7 +1536,7 @@ impl<T: Transport> Centurion<T> {
         } else if u16::from(readback[returned_index]) != minutes {
             return Err(protocol("Sleep timer readback did not match"));
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -2035,6 +2092,74 @@ mod tests {
         assert!(!read[&Shutdown].settings.enabled);
         assert_eq!(read[&Passive].settings.secondary_color, [255, 0, 171]);
         assert!(client.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn optional_custom_name_failure_preserves_signature_state() {
+        let swid = SOFTWARE_ID;
+        let mut exchanges: Vec<_> = [[1, 4], [6, 4], [1, 8], [2, 0x0d]]
+            .into_iter()
+            .map(|[high, low]| {
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, high, low],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+                )
+            })
+            .collect();
+        exchanges.extend(animated_lighting_exchanges([0, 0, 5, 0, 0, 0, 0, 0, 0, 0]));
+        exchanges.extend(signature_inventory_exchanges(7));
+        for selector in 0..3 {
+            exchanges.extend(signature_read_exchanges(selector, 50, 1));
+        }
+        exchanges.push((vec![0x50, 2, 3, 0, 7, 0x40 | swid], vec![]));
+        let mut client = wired_lighting_fixture(exchanges);
+        let state = client.state().unwrap();
+        assert_eq!(state.lighting.unwrap().custom_name, None);
+        assert_eq!(state.signature_lighting.len(), 3);
+        assert!(
+            state
+                .signature_lighting
+                .values()
+                .all(|reading| reading.settings.enabled)
+        );
+        assert!(!client.healthy);
+        assert!(client.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn g522_apply_skips_only_initially_absent_headset_features() {
+        let swid = SOFTWARE_ID;
+        let feature = |id: u16, index, version| {
+            let [high, low] = id.to_be_bytes();
+            (
+                vec![0x50, 2, 5, 0, 0, swid, high, low],
+                vec![vec![0x50, 2, 6, 0, 0, swid, index, 0, version]],
+            )
+        };
+        let mut absent = wired_lighting_fixture(vec![feature(0x0604, 0, 0), feature(0x0108, 0, 0)]);
+        assert!(!absent.apply_sidetone(67).unwrap());
+        assert!(!absent.apply_sleep_minutes(75).unwrap());
+        assert!(absent.transport.exchanges.is_empty());
+        assert!(absent.healthy);
+
+        let mut rejected = wired_lighting_fixture(vec![
+            feature(0x0108, 8, 4),
+            (
+                vec![0x50, 2, 3, 0, 8, swid],
+                vec![vec![0x50, 2, 6, 0, 8, swid, 25, 4, 6]],
+            ),
+            (
+                vec![0x50, 2, 6, 0, 8, 0x10 | swid, 75, 4, 6],
+                vec![vec![0x50, 2, 3, 0, 8, 0x10 | swid]],
+            ),
+            feature(0x0108, 0, 0),
+        ]);
+        assert!(rejected.apply_sleep_minutes(75).is_err());
+        assert!(rejected.transport.exchanges.is_empty());
+        let mut failed_discovery =
+            wired_lighting_fixture(vec![(vec![0x50, 2, 5, 0, 0, swid, 6, 4], vec![])]);
+        assert!(failed_discovery.apply_sidetone(67).is_err());
+        assert!(failed_discovery.transport.exchanges.is_empty());
     }
 
     #[test]

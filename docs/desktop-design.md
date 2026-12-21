@@ -451,8 +451,10 @@ Onboard EQ supports a successfully read active custom slot from the G522’s ten
 ![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
 
 When a headset omits one of these features, its slider remains disabled and
-the other verified controls remain applicable. A verified battery alone does
-not enable hardware Apply.
+the other verified controls remain applicable. G522 Apply skips controls whose
+fresh discovery confirms they are absent, while a failed write or readback
+remains visible as an error. A verified battery alone does not enable
+hardware Apply.
 
 ![Synthetic partial G522 headset read on Headphones](images/g522-sidetone.png)
 

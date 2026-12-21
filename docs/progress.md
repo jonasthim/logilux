@@ -7020,3 +7020,35 @@ receiver inventory (X11, 22 commands), and corrected wheel accessory flow
 (X11 and Wayland, 59 commands each). All five desktop fixtures completed
 without errors or retained state, and used no physical writes. Physical
 G522, modern receiver and vendor audio acceptance remain outstanding.
+
+With the same integrated source and optimized DSP module, three private
+PipeWire 1.6.12/WirePlumber 0.5.21 sessions passed. The microphone contract
+exercised 22 graph/source-rate and channel combinations on the original
+input, plus unsupported-clock fallback (81.00 seconds). Its live noise,
+EQ, high-pass, limiter, gate/compressor and band-cleanup assertions passed.
+Direct directional surround (17.52 seconds) and fallback rendering
+(9.34 seconds) verified saved profiles and measured PCM. All three sessions
+preserved the audio defaults and kept their servers alive, with no physical
+hardware in their inventories. This establishes integrated synthetic audio
+behavior; physical and complete vendor fidelity remain outstanding.
+
+### 2026-12-21 — Integration review corrections for partial G522 controls
+
+The optional stored-pattern name lookup now follows functional reads. A
+controlled name timeout leaves the already verified lighting cluster and
+all three Signature lifecycle readings available. A separate transport
+fixture distinguishes a genuinely absent sidetone or sleep feature before
+Apply from a failed discovery or a feature that disappears during readback.
+The service skips only the former on G522, and the available control's
+successful Apply clears the pending revision.
+
+The 1,313 workspace tests (73 ignored integration contracts), strict Clippy
+and native build passed. The partial sidetone X11 and sleep-only Wayland
+fixtures completed 17 commands and 12 requests each, with the saved revision
+cleared after Apply. A hosted lifecycle fixture reported the lowercase OCR
+variant of a correctly rendered label. Its region-limited control lookup
+now ignores case while preserving the original operation and exact saved
+setting assertions. Both lifecycle desktop backends passed after the
+correction (20 commands, 12 and 13 requests). The stored Custom effect X11
+regression also passed (15 commands, 11 requests). All fixtures use synthetic
+state. [Evidence](research/2026-12-21-g522-centurion.md#partial-headset-apply-and-optional-lighting-metadata).
