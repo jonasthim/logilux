@@ -533,6 +533,8 @@ jobs:
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-keyboard-wayland" python3 tests/native_ui.py < tests/catalogue_keyboard_ui.jsonl
           QA_MODE=modern_receiver QA_RECEIVER_CATALOGUE=1 LOGILUX_UI_OUT="$PWD/target/receiver-catalogue-x11" python3 tests/native_ui.py < tests/receiver_catalogue_ui.jsonl
           QA_MODE=modern_receiver QA_RECEIVER_CATALOGUE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/receiver-catalogue-wayland" python3 tests/native_ui.py < tests/receiver_catalogue_ui.jsonl
+          LOGILUX_UI_OUT="$PWD/target/pairing-target-catalogue-x11" python3 tests/native_ui.py < tests/pairing_target_catalogue_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-target-catalogue-wayland" python3 tests/native_ui.py < tests/pairing_target_catalogue_ui.jsonl
           QA_MODE=shared_usb_identity LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-x11" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
           QA_MODE=shared_usb_identity LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-wayland" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
       - name: Exercise application profile selection on a private X11 desktop

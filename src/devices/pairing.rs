@@ -29,6 +29,34 @@ pub enum PairingProtocol {
     Modern,
 }
 
+/// Model-specific physical action from the receiver-pairing descriptor.
+#[cfg(feature = "desktop")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PairingActivation {
+    PowerCycle,
+    HoldConnectivity,
+    HoldLightspeed,
+}
+
+#[cfg(feature = "desktop")]
+impl PairingActivation {
+    pub(crate) fn instruction(self) -> &'static str {
+        match self {
+            Self::PowerCycle => "Turn the device off, then on",
+            Self::HoldConnectivity => "Hold the connectivity button",
+            Self::HoldLightspeed => "Hold the LIGHTSPEED button",
+        }
+    }
+}
+
+#[cfg(feature = "desktop")]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+pub(crate) struct PairingTargetMetadata {
+    pub family: String,
+    pub activation: PairingActivation,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PairingSlot {
     pub slot: u8,

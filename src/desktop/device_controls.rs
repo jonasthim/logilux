@@ -3125,6 +3125,18 @@ impl App {
                 {
                     ui.label(format!("Receiver family: {family}"));
                 }
+                if let Some(pairing) = self
+                    .catalogue_models
+                    .iter()
+                    .find(|model| model.model_id == d.model_id)
+                    .and_then(|model| model.receiver_pairing.as_ref())
+                {
+                    ui.label(format!("Pairing family: {}", pairing.family));
+                    ui.label(format!(
+                        "Pairing action: {}",
+                        pairing.activation.instruction()
+                    ));
+                }
                 if let Some(path) = &d.hid_path {
                     ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());
                 }

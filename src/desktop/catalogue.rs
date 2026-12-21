@@ -68,6 +68,13 @@ ui.label(label(presentation::catalogue_kind_label(&m.kind)));
 widgets::badge(ui,presentation::model_support(&m,&self.editor.snapshot,&self.readings));
 ui.label(RichText::new("Recognition is separate from implemented controls. Device pages show per-feature support after connecting and reading.").small().color(MUTED));
 ui.separator();
+if let Some(pairing)=&m.receiver_pairing {
+ui.label(label("RECEIVER PAIRING FAMILY"));
+ui.label(&pairing.family);
+ui.label(label("DEVICE PAIRING ACTION"));
+ui.label(pairing.activation.instruction());
+ui.separator();
+}
 ui.label(label("USB IDS"));
 for id in &m.usb_ids{
 ui.label(mono(id,11.5));

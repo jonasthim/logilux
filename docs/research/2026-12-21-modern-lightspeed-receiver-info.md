@@ -380,3 +380,50 @@ removal. All eight flows processed 172 commands and 126 requests without
 fixture errors, physical writes or retained state.
 [Synthetic Gear list](../images/announced-endpoint-gear.png) ·
 [Synthetic child Device page](../images/announced-endpoint-device.png).
+
+## Pairing target metadata and method selection
+
+The decoded peripheral definitions contain `capabilities.receiverPairing`
+records. Among the 160 existing Catalogue entries, 21 named mice or keyboards
+have exact matching records. Twenty declare `LS2` and one declares `LSX`.
+Their activation action describes either a power cycle, a held connectivity
+button or a held LIGHTSPEED button. Four additional variant model IDs in the
+reference definitions do not have standalone Logilux catalogue entries; their
+records have not been attributed to unrelated identities. No new model
+identities were added. The native application separately queries compatibility
+between a receiver and the selected target, in agreement with the
+[official pairing workflow](https://support.logi.com/hc/en-gb/articles/4410826049303-Using-the-Device-Pairing-Tool-in-G-HUB).
+
+The pinned executable's embedded pairing protocol descriptor at file offset
+`0x44f46ef` names method value 1 Standard, value 2 Unifying and value 3 Dual.
+The receiver interface method at VA `0x141879000` compares the method with 1
+at `0x141879074` and calls the bus vtable slot `+0x40` at `0x141879084`.
+It compares with 3 at `0x14187908b` and calls slot `+0x48` at `0x14187909f`.
+The AccessoryBus vtable at VA `0x1441b7b40` maps those slots to the previously
+traced normal and LS2 open methods. This links the two high-level pairing
+methods directly to the respective `0x1894` function 2 payloads `01 00 00`
+and `07 00 00`. The receiver interface also passes `20000` to another
+method after dispatch at `0x1418791ef`; that call's timer ownership requires
+further confirmation before treating it as the hardware window duration.
+
+The `0x1894` notification handler at VA `0x141f3e0f0` accepts event selector
+zero, requires three payload bytes, and reads lock state, error and the third
+byte. Lock state is true on byte value 1. This establishes the wire selector
+and the event boundary. It does not establish that a closed event proves a
+particular device was stored. Firmware-specific acceptance, complete
+compatibility and the observed-versus-stored inventory boundary remain open.
+
+The Catalogue now shows the normalized pairing family and physical activation
+instruction for the matching model. Connected Device details reuse the same
+model record. The family code is searchable without treating it as a complete
+compatibility matrix. The existing receiver controls still require live feature
+and connection evidence.
+
+REA/Ghidra assembled the two bounded native slices and decoded the eleven
+selected dispatch and lock-event instructions. The workspace passed 1,335
+tests (73 ignored integration contracts), strict Clippy and the native build.
+The two generated native X11 and Wayland workflows each completed 23 commands
+and eight requests. They showed the three different activation actions,
+searched the LSX model, confirmed no invented pairing entry on the StreamCam,
+and displayed the matching G502 X Device details. No physical writes,
+pairing mutations, fixture errors or retained temporary state were reported.

@@ -1,0 +1,23 @@
+{"action":"route","query":"catalogue"}
+{"action":"click","x":465,"y":164}
+{"action":"text","text":"pro_x_2_wireless_mouse"}
+{"action":"assert_text","contains":["PRO X SUPERLIGHT 2","RECEIVER PAIRING FAMILY","LS2","DEVICE PAIRING ACTION","Turn the device off, then on"],"timeout_seconds":4}
+{"action":"capture","path":"pairing-target-catalogue.png"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"g715"}
+{"action":"assert_text","contains":["G715","LS2","Hold the connectivity button"],"timeout_seconds":4}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"pro_x_tkl"}
+{"action":"assert_text","contains":["PRO X TKL","LS2","Hold the LIGHTSPEED button"],"timeout_seconds":4}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"pro_x_3_superstrike_wireless_mouse"}
+{"action":"assert_text","contains":["PRO X3 SUPERSTRIKE","LSX","Turn the device off, then on"],"timeout_seconds":4}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"046d:0893"}
+{"action":"assert_text","contains":["StreamCam"],"absent":["RECEIVER PAIRING FAMILY","DEVICE PAIRING ACTION"]}
+{"action":"devices","ids":["qa-headset","qa-camera","qa-mouse"]}
+{"action":"route","query":"g502 x lightspeed device"}
+{"action":"assert_text","contains":["G502 X LIGHTSPEED","Pairing family: LS2","Pairing action: Turn the device off, then on"],"timeout_seconds":5}
+{"action":"capture","path":"pairing-target-device.png"}
+{"action":"assert_ops","sequence":[],"counts":{"PairingStart":0,"PairingRemove":0,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}

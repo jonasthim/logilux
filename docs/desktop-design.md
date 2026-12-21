@@ -151,9 +151,11 @@ matching result. The detail pane scrolls independently, including at the
 minimum window size. The type filter, result rows and details use names such
 as **Racing wheel** and **Charging pad**. Search accepts these names alongside
 the catalogue codes, USB IDs and recorded product names such as **BRIO 4K
-Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported.
+Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported. For peripheral models with a recorded pairing descriptor, Catalogue and Device show the physical activation action and pairing family. The Catalogue family search includes those peripherals. These details help identify the target before selecting a receiver; actual receiver compatibility is determined separately.
 [Synthetic receiver catalogue](images/receiver-catalogue.png) ·
 [Synthetic receiver identity](images/receiver-identity.png).
+[Pairing target catalogue details](images/pairing-target-catalogue.png) ·
+[Pairing target Device details](images/pairing-target-device.png).
 
 ![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 

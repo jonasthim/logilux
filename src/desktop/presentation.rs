@@ -132,6 +132,8 @@ pub(super) struct CatalogueModel {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub receiver_family: Option<String>,
+    #[serde(default)]
+    pub receiver_pairing: Option<crate::devices::pairing::PairingTargetMetadata>,
 }
 pub(super) fn catalogue() -> Vec<CatalogueModel> {
     #[derive(Deserialize)]
@@ -177,14 +179,17 @@ pub(super) fn filter_catalogue<'a>(
                 return true;
             }
             let hay = format!(
-                "{} {} {} {} {} {} {}",
+                "{} {} {} {} {} {} {} {}",
                 m.name,
                 m.model_id,
                 m.kind,
                 catalogue_kind_label(&m.kind),
                 m.aliases.join(" "),
                 m.usb_ids.join(" "),
-                m.receiver_family.as_deref().unwrap_or("")
+                m.receiver_family.as_deref().unwrap_or(""),
+                m.receiver_pairing
+                    .as_ref()
+                    .map_or("", |pairing| pairing.family.as_str())
             )
             .to_lowercase();
             words.iter().all(|w| hay.contains(w))
@@ -601,6 +606,49 @@ mod tests {
         d.revision += 1;
         assert_eq!(draft_changes(Some(&p), &d), 0);
     }
+    #[test]
+    fn catalogue_has_model_specific_pairing_activation_without_inferred_families() {
+        use crate::devices::pairing::PairingActivation;
+        let models = catalogue();
+        let pairing = |model_id: &str| {
+            models
+                .iter()
+                .find(|m| m.model_id == model_id)
+                .unwrap()
+                .receiver_pairing
+                .as_ref()
+        };
+        assert_eq!(
+            models
+                .iter()
+                .filter(|m| m.receiver_pairing.is_some())
+                .count(),
+            21
+        );
+        assert_eq!(
+            pairing("pro_x_2_wireless_mouse").unwrap().activation,
+            PairingActivation::PowerCycle
+        );
+        assert_eq!(
+            pairing("g715").unwrap().activation,
+            PairingActivation::HoldConnectivity
+        );
+        assert_eq!(
+            pairing("pro_x_tkl").unwrap().activation,
+            PairingActivation::HoldLightspeed
+        );
+        assert_eq!(
+            pairing("pro_x_3_superstrike_wireless_mouse")
+                .unwrap()
+                .family,
+            "LSX"
+        );
+        assert!(pairing("g305").is_none());
+        assert!(pairing("receiver_c541").is_none());
+        assert_eq!(filter_catalogue(&models, "LSX", Some("MOUSE")).len(), 1);
+        assert_eq!(filter_catalogue(&models, "LS2", Some("KEYBOARD")).len(), 7);
+    }
+
     #[test]
     fn catalogue_search_includes_usb_identity_without_inventing_adapters() {
         let c = catalogue();

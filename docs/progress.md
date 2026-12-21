@@ -7492,3 +7492,25 @@ Four native X11 and Wayland removal and changed-inventory workflows completed
 78 commands and 63 requests without fixture errors, retained state or physical
 writes.
 [Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).
+
+### 2026-12-21 — Normalize modern pairing target actions
+
+The pinned reference's peripheral metadata supplies 21 exact existing
+catalogue models with LS2 or LSX pairing families and one of three physical
+pairing actions. Logilux shows the model-specific action near the top of the
+Catalogue details and on the connected Device page. Family search includes
+the target models. The Catalogue retains all 160 existing identities.
+
+The embedded pairing protocol descriptor and REA/Ghidra verify that native
+method 1 Standard selects the AccessoryBus normal open operation and method
+3 Dual selects its LS2 open operation. Eleven selected instructions in two
+bounded slices establish the dispatch and lock-change report selector. This
+supports future receiver-window operations; a model family alone does not
+establish full receiver compatibility or the stored-pairing state.
+
+The workspace passed 1,335 tests (73 ignored), strict Clippy, native build,
+formatter and workflow lint. The final two native X11 and Wayland workflows
+completed 46 commands and 16 requests without errors, retained state or
+physical writes. The initial workflow revealed that long USB identity lists
+could hide the action below the fold; the final layout places it above them.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#pairing-target-metadata-and-method-selection).
