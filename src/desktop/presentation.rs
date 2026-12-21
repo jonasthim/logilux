@@ -2,7 +2,7 @@
 use crate::{devices::Device, model::Profile, protocol::Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::Path,
@@ -421,10 +421,21 @@ pub(super) enum HomeView {
     Tile,
     List,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct PreviewAppearance {
+    pub mirror: bool,
+    pub grid: bool,
+    #[serde(flatten)]
+    pub selection: crate::camera::native::PreviewSelection,
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Preferences {
     pub home_view: HomeView,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub camera_preview: BTreeMap<String, PreviewAppearance>,
 }
+const MAX_UI_PREFERENCE_BYTES: usize = 64 * 1024;
+
 impl Preferences {
     fn private_dir(state: &Path) -> std::io::Result<()> {
         let m = std::fs::symlink_metadata(state)?;
@@ -446,9 +457,9 @@ impl Preferences {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(state.join("ui-preferences.json"))?
-            .take(4097)
+            .take((MAX_UI_PREFERENCE_BYTES + 1) as u64)
             .read_to_end(&mut bytes)?;
-        if bytes.len() > 4096 {
+        if bytes.len() > MAX_UI_PREFERENCE_BYTES {
             return Err(std::io::Error::other(
                 "Interface preferences exceed size limit",
             ));
@@ -465,6 +476,12 @@ impl Preferences {
                 "Interface preference path must be a regular file",
             ));
         }
+        let bytes = serde_json::to_vec(self).map_err(std::io::Error::other)?;
+        if bytes.len() > MAX_UI_PREFERENCE_BYTES {
+            return Err(std::io::Error::other(
+                "Interface preferences exceed size limit",
+            ));
+        }
         let tmp = state.join(format!(".ui-preferences-{}.tmp", uuid::Uuid::new_v4()));
         let mut file = std::fs::OpenOptions::new()
             .write(true)
@@ -473,7 +490,7 @@ impl Preferences {
             .custom_flags(libc::O_CLOEXEC)
             .open(&tmp)?;
         let result = (|| {
-            file.write_all(&serde_json::to_vec(self).map_err(std::io::Error::other)?)?;
+            file.write_all(&bytes)?;
             file.sync_all()?;
             std::fs::rename(&tmp, path)
         })();
@@ -753,6 +770,7 @@ mod tests {
         std::fs::set_permissions(t.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let prefs = Preferences {
             home_view: HomeView::List,
+            ..Default::default()
         };
         prefs.save(t.path()).unwrap();
         assert_eq!(
@@ -768,6 +786,59 @@ mod tests {
             0o600
         );
     }
+    #[test]
+    fn preview_appearance_roundtrips_independently_for_each_camera() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(t.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut prefs = Preferences {
+            home_view: HomeView::List,
+            ..Default::default()
+        };
+        let mirror = PreviewAppearance {
+            mirror: true,
+            grid: false,
+            selection: Default::default(),
+        };
+        let grid = PreviewAppearance {
+            mirror: false,
+            grid: true,
+            selection: crate::camera::native::PreviewSelection {
+                resolution: Some(crate::camera::native::PreviewResolution {
+                    width: 1920,
+                    height: 1080,
+                }),
+                frame_interval: Some(crate::camera::native::PreviewFrameInterval {
+                    numerator: 1001,
+                    denominator: 30000,
+                }),
+            },
+        };
+        prefs.camera_preview.insert("camera-one".into(), mirror);
+        prefs.camera_preview.insert("camera-two".into(), grid);
+        // Persist a larger remembered inventory than the old single-setting
+        // file was able to accommodate, within the same private file format.
+        for camera in 0..50 {
+            prefs
+                .camera_preview
+                .insert(format!("camera-{camera}-{}", "x".repeat(128)), mirror);
+        }
+        prefs.save(t.path()).unwrap();
+        let loaded = Preferences::load(t.path()).unwrap();
+        assert_eq!(loaded.home_view, HomeView::List);
+        assert_eq!(loaded.camera_preview, prefs.camera_preview);
+        assert_eq!(
+            loaded
+                .camera_preview
+                .get("another-camera")
+                .copied()
+                .unwrap_or_default(),
+            PreviewAppearance::default()
+        );
+        let default_preferences: Preferences =
+            serde_json::from_str(r#"{"home_view":"Tile"}"#).unwrap();
+        assert!(default_preferences.camera_preview.is_empty());
+    }
+
     #[test]
     fn preferences_refuse_symlink_targets() {
         use std::os::unix::fs::{PermissionsExt, symlink};

@@ -1,3 +1,40 @@
+## Add the camera preview mirror and grid controls
+
+The recovered video preview definitions expose mirror and grid preferences.
+Logilux now offers both controls in the preview card, persists the choices
+for each camera in the existing private interface preferences and uses the
+same camera session. The mirror is a texture-coordinate change. The grid
+follows the fitted image, including letterboxing at minimum window size.
+Generated native X11 and Wayland fixtures verify the actual rendered pixels,
+independent preferences for two cameras and the previous preview and
+compact-control workflows.
+[Reference and verification](research/2026-12-21-camera-preview-appearance.md).
+
+## Keep active Show Mode framing synchronized
+
+The visible Image page uses a one-second automatic read cadence while Show
+Mode is enabled, preserving the existing single-flight, connection and retry
+guards. External framing updates appear while preview remains active. A user
+draft retains its intended setting and displays a differing observed angle.
+The ordinary Discard path rejects stale restoration and preserves the
+external framing. Two native desktops verified automatic updates, conflict
+feedback and the return to normal polling after leaving Image. Two generated
+USB guests verified the automatic service read following a separate delayed
+orientation change while the preview continued.
+[Reference and verification](research/2026-12-21-camera-show-mode.md).
+
+## BRIO Show Mode and reversible framing
+
+Added the measured Show Mode switch on MX Brio and Brio 500. The live
+control and foreground profile group record dependent framing and restore
+mode before its manual values. Three generated UVC kernel trials verified
+delayed framing readback, stale request rejection and restoration while
+preview remained active. Both MX Brio compound saved-profile trials verified
+nine settings within the owned helper deadline. Native X11 and Weston
+Wayland desktop fixtures verified Discard with no physical writes. Physical
+tilt and optical acceptance are pending.
+[Reference and verification](research/2026-12-21-camera-show-mode.md).
+
 ## Keep virtual playback running through repeated slow server inventories
 
 The 0.73.0 Ubuntu 26 package preview exposed a false playback stop during
@@ -7768,3 +7805,45 @@ completed 46 commands and 16 requests without errors, retained state or
 physical writes. The initial workflow revealed that long USB identity lists
 could hide the action below the fold; the final layout places it above them.
 [Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#pairing-target-metadata-and-method-selection).
+
+### Preview resolution selection (2026-12-21)
+
+Added the camera-advertised resolution menu, read-only inventory through IPC 62,
+exact native negotiation and per-camera selection. A live size change releases
+its previous capture and starts a fresh owned session. Two isolated UVC kernel
+guests verified both advertised sizes, rejection of an unavailable size and
+restoration of the original format and rate. Native generated video verified
+that the picture follows the explicit selection. Physical resolution and
+user-selected frame-rate acceptance remain open.
+[Evidence](research/2026-12-21-camera-preview-resolution.md).
+
+### Preview frame-rate selection (2026-12-21)
+
+Added size-specific driver interval inventory and exact rate selection through
+IPC 63. Rate preferences survive reopening; switching resolution resets to
+Auto. Changing rate during preview retires and restarts the owned capture.
+Generated UVC verified exact driver rate readback, unsupported-rate rejection
+and restoration. Native desktop acceptance exercises live changes, rate
+availability by size and persistent preferences.
+[Evidence](research/2026-12-21-camera-preview-frame-rate.md).
+
+### Public 0.73.0 delivery (2026-12-21)
+
+The stable release passed all six distribution/package targets and public
+verification. Independent download and comparison verified all nine files
+and the exact source tag. The product page links select all four current
+package assets. Three privately generated released-AppImage desktop flows
+completed 82 commands and 72 service requests without physical writes or
+retained state. [Evidence](research/2026-12-21-0.73.0-release-acceptance.md).
+
+### Compact BRIO and Show Mode hosted fixture corrections
+
+The 0.74 development stack's hosted desktop checks exposed two fixture timing
+and viewport assumptions. Compact BRIO now verifies that scrolling exposes a
+lower image or exposure control while the preview and Refresh remain visible.
+The Show Mode fixture waits for the actual verified write response before
+injecting the conflicting external orientation, and waits for a new automatic
+read response containing that orientation before checking the rendered warning.
+This preserves the existing requirement for conflict-aware Discard and avoids
+racing the slower hosted OCR capture. Both corrected flows passed on private
+X11 and Wayland with no physical writes or retained private state.

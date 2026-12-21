@@ -2,7 +2,7 @@
 """Exercise reversible camera controls on private native displays and generated frames."""
 import argparse,json,os,subprocess,sys
 from pathlib import Path
-CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr','brio-hdr','mx-brio-image']
+CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr','brio-hdr','mx-brio-image','show-mode','show-mode-sync']
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--backend',choices=['x11','wayland'],required=True)
 p.add_argument('--out-root',type=Path)
@@ -17,6 +17,8 @@ for case in a.cases:
  env['QA_CAMERA_HDR']='1' if case in ('hdr','brio-hdr') else '0'
  env['QA_CAMERA_BRIO_HDR']='1' if case=='brio-hdr' else '0'
  env['QA_CAMERA_MX_IMAGE']='1' if case=='mx-brio-image' else '0'
+ env['QA_CAMERA_SHOW_MODE']='1' if case in ('show-mode','show-mode-sync') else '0'
+ env['QA_CAMERA_SHOW_MODE_ACTIVE']='1' if case=='show-mode-sync' else '0'
  print(f'Running camera live {case} on {a.backend}',flush=True)
  with (folder/'commands.jsonl').open() as commands,(folder/'run.log').open('w') as log:
   result=subprocess.run([sys.executable,str(root/'tests/native_ui.py')],stdin=commands,stdout=log,stderr=log,env=env,cwd=root)

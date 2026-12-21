@@ -818,6 +818,23 @@ camera provides no default.
 
 [BRIO field of view verification](research/2026-12-11-brio-field-of-view.md)
 
+For MX Brio and Brio 500 with the matching Video Pipe extension, the same
+card includes the **Show mode** switch. Mode changes allow time for the
+camera's framing adjustment and reread the current zoom and angle. The live
+edit history restores the mode before the affected framing values on Discard.
+The operation uses the usual current-value checks and leaves preview running.
+When Show Mode is on, the visible Image page checks the camera every second
+between edits. Untouched values display the latest observed framing. If the
+camera's framing differs from a user's edited setting, the row shows the
+current camera value below the draft. Leaving Image restores the normal read
+cadence. A stale restoration attempt shows the existing confirmation dialog.
+
+![Show mode and framing values with generated MX Brio video](images/mx-brio-show-mode.png)
+
+![Current camera angle displayed alongside the edited angle](images/mx-brio-show-mode-current.png)
+
+[Show Mode verification](research/2026-12-21-camera-show-mode.md)
+
 **Image processing** appears when the driver reports wide dynamic range,
 image stabilization or a sensor HDR mode. The switches and menu use the
 camera's reported values and the same live readback and Discard flow as the
@@ -849,6 +866,29 @@ Exposure compensation under **Exposure**, and White balance warmth under
 ![MX Brio extension sliders with generated video](images/mx-brio-image-controls.png)
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
+
+The preview card offers **Mirror** and **Grid** beneath the image. They work
+before or during capture and store per-camera interface preferences. Mirror
+flips the displayed texture horizontally. Grid draws two vertical and two
+horizontal guides within the fitted image, including a letterboxed compact
+preview. Neither control requires starting a new camera session or saving a
+hardware profile. The resolution menu defaults to **Auto resolution**. An
+explicit choice uses the selected advertised size, restarts an active preview
+after releasing its previous lease, and is remembered independently for each
+camera. An unavailable remembered choice can be replaced with Auto or an
+available resolution. After choosing a size, the **Auto fps** menu offers that
+size’s advertised frame rates. An explicit rate is remembered with the size,
+and changing the size resets the rate to Auto. Changing either setting during
+capture reopens the owned preview. The control pane remains independently
+scrollable.
+
+![Generated preview with an explicit 60 fps choice](images/camera-preview-frame-rate.png)
+
+![Generated preview at an explicit 640 × 360 resolution](images/camera-preview-resolution.png)
+
+![Mirrored generated preview with framing guides](images/camera-preview-mirror-grid.png)
+
+![Framing guides within a compact preview](images/camera-preview-mirror-grid-compact.png)
 
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a

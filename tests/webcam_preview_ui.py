@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','redraw-timeout'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','redraw-timeout','appearance','resolution','frame-rate'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -199,7 +199,9 @@ elif args.case=='unread':
   # Keep automatic reads failing, so clearing the manual fault cannot race one.
   {'action':'assert_auto_reads','counts':{'qa-camera':3,'qa-headset':3},'timeout':12},
   {'action':'assert_text','contains':['Camera controls unavailable','Stop preview']},
-  {'action':'assert_text','region':[342,417,552,32],
+  {'action':'move','x':550,'y':490},
+  {'action':'scroll','count':8},
+  {'action':'assert_text','region':[342,449,300,31], 'fallback_regions':[[342,417,300,32]],
    'contains':['permission denied reading this device']},
   {'action':'capture','path':'preview-unread.png'},
   {'action':'fail','ops':['AutomaticReadDevice']},
@@ -217,6 +219,113 @@ elif args.case=='unread':
   {'action':'capture','path':'preview-empty-controls.png'},
   {'action':'click_text','text':'Stop preview'},
   {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'stopped':2,'active':0}},
+ ]
+elif args.case=='appearance':
+ def appearance(path,mirror,grid):
+  return {'action':'assert_preview_appearance','path':path,'mirror':mirror,'grid':grid}
+ def preference(mirror,grid,device_id='qa-camera'):
+  return {'action':'assert_preview_preference','mirror':mirror,'grid':grid,'device_id':device_id}
+ commands += [
+  {'action':'preview_fixture','mode':'appearance'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  appearance('preview-unmodified.png',False,False),
+  {'action':'click_text','text':'Mirror'},preference(True,False),
+  appearance('preview-mirrored.png',True,False),
+  {'action':'click_text','text':'Grid'},preference(True,True),
+  appearance('preview-mirror-grid.png',True,True),
+  {'action':'assert_preview','counts':{'opens':1,'active':1}},
+  {'action':'route','query':'gear'},
+  {'action':'assert_preview','counts':{'opens':1,'stopped':1,'active':0}},
+  {'action':'connect_fixture_camera','id':'qa-other-camera'},
+  {'action':'assert_auto_reads','minimum':{'qa-other-camera':1},'timeout':5},
+  {'action':'route','query':'background fixture camera image'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':2,'active':1},'minimum':{'frames':8}},
+  appearance('preview-second-camera-unmodified.png',False,False),
+  {'action':'click_text','text':'Grid'},preference(False,True,'qa-other-camera'),
+  appearance('preview-second-camera-grid.png',False,True),preference(True,True),
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'stopped':2,'active':0}},
+  {'action':'route','query':'streamcam image'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':3,'active':1},'minimum':{'frames':12}},
+  appearance('preview-reopened-mirror-grid.png',True,True),
+  {'action':'resize','width':940,'height':640},
+  appearance('preview-compact-mirror-grid.png',True,True),
+  {'action':'click_text','text':'Mirror','region':[657,285,52,32]},preference(False,True),
+  appearance('preview-grid-only.png',False,True),
+  {'action':'click_text','text':'Grid','region':[750,285,45,32]},preference(False,False),preference(False,True,'qa-other-camera'),
+  appearance('preview-compact-unmodified.png',False,False),
+  {'action':'assert_preview','counts':{'opens':3,'active':1}},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'stopped':3,'active':0}},
+  {'action':'assert_ops','sequence':['StartCameraPreview']*3,'counts':{'StartCameraPreview':3,'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='resolution':
+ small={'width':320,'height':240};wide={'width':640,'height':360}
+ def image(path,aspect):
+  return {'action':'assert_preview_appearance','path':path,'mirror':False,'grid':False,'aspect':aspect}
+ commands += [
+  {'action':'preview_fixture','mode':'appearance'},
+  {'action':'click_text','text':'Auto resolution'},
+  {'action':'assert_text','contains':['320','240','640','360'],'timeout_seconds':5},
+  {'action':'click_text','text':'320','region':[523,565,115,35]},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  image('preview-320x240.png',4/3),
+  {'action':'assert_preview_resolutions','resolutions':[small]},
+  {'action':'click_text','text':'320x240','region':[516,485,135,33]},
+  {'action':'click_text','text':'640','region':[523,606,115,35]},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':1,'stopped':1,'active':1},'minimum':{'frames':8}},
+  image('preview-640x360.png',16/9),
+  {'action':'assert_preview_resolutions','resolutions':[small,wide]},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'active':0}},
+  {'action':'route','query':'gear'},
+  {'action':'route','query':'streamcam image'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':3,'active':1},'minimum':{'frames':12}},
+  {'action':'assert_preview_resolutions','resolutions':[small,wide,wide]},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'stopped':3,'active':0}},
+  {'action':'assert_ops','sequence':['CameraPreviewResolutions','StartCameraPreview','StartCameraPreview','StartCameraPreview'],'counts':{'StartCameraPreview':3,'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='frame-rate':
+ small={'width':320,'height':240};wide={'width':640,'height':360}
+ fast={'numerator':1,'denominator':60};slow={'numerator':1,'denominator':15};normal={'numerator':1,'denominator':30}
+ commands += [
+  {'action':'preview_fixture','mode':'appearance'},
+  {'action':'click_text','text':'Auto resolution'},
+  {'action':'click_text','text':'320','region':[523,565,115,35]},
+  {'action':'click_text','text':'Auto fps'},
+  {'action':'assert_text','contains':['15 fps','30 fps','60 fps'],'timeout_seconds':5},
+  {'action':'click_text','text':'60 fps'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  {'action':'assert_preview_resolutions','resolutions':[small],'intervals':[fast]},
+  {'action':'capture','path':'preview-60fps.png'},
+  {'action':'click_text','text':'60 fps'},
+  {'action':'click_text','text':'15 fps'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':1,'stopped':1,'active':1}},
+  {'action':'assert_preview_resolutions','resolutions':[small,small],'intervals':[fast,slow]},
+  {'action':'click_text','text':'320x240','region':[516,485,135,33]},
+  {'action':'click_text','text':'640','region':[523,606,115,35]},
+  {'action':'assert_preview','counts':{'opens':3,'cleanups':2,'stopped':2,'active':1}},
+  {'action':'assert_preview_resolutions','resolutions':[small,small,wide],'intervals':[fast,slow,None]},
+  {'action':'click_text','text':'Auto fps'},
+  {'action':'assert_text','contains':['15 fps','30 fps'],'absent':['60 fps'],'timeout_seconds':5},
+  {'action':'click_text','text':'30 fps'},
+  {'action':'assert_preview','counts':{'opens':4,'cleanups':3,'stopped':3,'active':1}},
+  {'action':'route','query':'gear'},
+  {'action':'assert_preview','counts':{'opens':4,'cleanups':4,'stopped':4,'active':0}},
+  {'action':'route','query':'streamcam image'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':5,'active':1}},
+  {'action':'assert_preview_resolutions','resolutions':[small,small,wide,wide,wide],'intervals':[fast,slow,None,normal,normal]},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':5,'cleanups':5,'stopped':5,'active':0}},
+  {'action':'assert_ops','sequence':['CameraPreviewResolutions','StartCameraPreview','StartCameraPreview','StartCameraPreview','StartCameraPreview','StartCameraPreview'],'counts':{'StartCameraPreview':5,'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
  ]
 commands.append({'action':'quit'})
 out=args.out or Path(__file__).resolve().parents[1]/'target'/f'webcam-preview-ui-{args.case}';out.mkdir(parents=True,exist_ok=True)

@@ -138,6 +138,8 @@ pub(crate) const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
 pub(crate) const IMAGE_STABILIZATION: u32 = 0x009a0916;
 pub(crate) const HDR_SENSOR_MODE: u32 = 0x009a0924;
 pub(crate) const HDR_BACKLIGHT_NAME: &str = "HDR";
+// Logilux profile ID outside the V4L2 control ID mask.
+pub(crate) const SHOW_MODE: u32 = 0x1000_0006;
 fn open(path: &Path, write: bool) -> Result<File> {
     Ok(OpenOptions::new()
         .read(true)

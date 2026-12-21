@@ -109,6 +109,14 @@ if os.environ.get('QA_CAMERA_MX_IMAGE')=='1':
   for control_id,name,maximum,default,current in [
    (0x10000002,'Tint',100,50,50),(0x10000003,'Exposure compensation',255,128,128),
    (0x10000004,'Vibrance',255,128,128),(0x10000005,'White balance warmth',100,50,62)]]]
+if os.environ.get('QA_CAMERA_SHOW_MODE')=='1':
+ camera.update(device('046d:0944','CAMERA','MX Brio'),hid_path=None)
+ brightness=next(c for c in controls if c['id']==9963776)
+ zoom=next(c for c in controls if c['id']==0x009a090d)
+ zoom['current']=350
+ controls=[brightness,zoom,
+  dict(id=0x10000001,name='Field of view',kind=3,minimum=65,maximum=90,step=1,default=90,current=78,flags=0,menu={65:'65°',78:'78°',90:'90°'}),
+  dict(id=0x10000006,name='Show mode',kind=2,minimum=0,maximum=1,step=1,default=0,current=int(os.environ.get('QA_CAMERA_SHOW_MODE_ACTIVE','0')),flags=0,menu={})]
 if os.environ.get('QA_CAMERA_STABILIZATION')=='1':
  zoom=next(c for c in controls if c['id']==0x009a090d)
  brightness=next(c for c in controls if c['id']==9963776)
@@ -414,6 +422,7 @@ restart_reply_input=None
 voice_baseline=None
 preview=PreviewFixture(stop,errors)
 camera_live_mode="normal";camera_generation=1;camera_writes=0;camera_editing=[]
+verified_camera_replies=[];automatic_framing_replies=[]
 def camera_connection():return f'fixture-connection-{camera_generation}'
 if os.environ.get("QA_MODE")=="camera_live":preview.control_value=lambda: next(c["current"] for c in controls if c["id"]==9963776)
 if os.environ.get("QA_MODE")=="preview_unread":fail_ops.update(["AutomaticReadDevice","CameraControls"])
@@ -499,6 +508,13 @@ def serve():
      # Keep the entire fixture synthetic; the spawned candidate sees this valid
      # current peer and never binds or inventories physical devices.
      service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
+    elif op=='CameraPreviewResolutions':
+     target=req['request']['data']['device_id']
+     assert any(d['id']==target and d['kind']=='CAMERA' for d in snapshot['devices']),target
+     size=req['request']['data'].get('rate_resolution')
+     modes=[{'width':320,'height':240},{'width':640,'height':360}]
+     intervals=[{'numerator':1,'denominator':fps} for fps in ([15,30,60] if size==modes[0] else [15,30] if size==modes[1] else [])]
+     result={'CameraPreviewResolutions':{'device_id':target,'connection':camera_connection(),'rate_resolution':size,'inventory':{'resolutions':modes,'intervals':intervals}}}
     elif op=='StartCameraPreview':result={'CameraPreviewSession':preview.start(req['request']['data'],snapshot['devices'])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='MicrophoneStatus':
@@ -905,6 +921,9 @@ def serve():
       control['current']=value
       if os.environ.get('QA_CAMERA_STABILIZATION')=='1' and control['id']==0x009a0916 and value==1:
        next(c for c in controls if c['id']==0x009a090d)['current']=180
+      if os.environ.get('QA_CAMERA_SHOW_MODE')=='1' and control['id']==0x10000006 and value==1:
+       next(c for c in controls if c['id']==0x10000001)['current']=65
+       next(c for c in controls if c['id']==0x009a090d)['current']=100
       dependencies={9963788:(9963802,value!=0),10094849:(10094850,value!=1),10094860:(10094858,value!=0)}
       if control['id'] in dependencies:
        target,automatic=dependencies[control['id']];dependent=next(c for c in controls if c['id']==target);dependent['flags']=(dependent['flags']|0x10) if automatic else (dependent['flags']&~0x10)
@@ -1159,7 +1178,15 @@ def serve():
      result={'Playback':snapshot['playback']}
     elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None,surround_activity=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
-    c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+    reply_bytes=json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n'
+    c.sendall(reply_bytes)
+    if os.environ.get('QA_CAMERA_SHOW_MODE')=='1':
+     sent=json.loads(reply_bytes)['result']['Ok']
+     if op=='SetCameraControl' and sent['CameraControl']['outcome']['status']=='verified':
+      verified_camera_replies.append(sent['CameraControl']['command']['intent'])
+     if op=='AutomaticReadDevice' and 'CameraControls' in sent:
+      observed={c['id']:c['current'] for c in sent['CameraControls']['controls']}
+      automatic_framing_replies.append((observed.get(0x10000001),observed.get(0x009a090d)))
    except (BrokenPipeError,ConnectionResetError) as e:
     if op=='StartCameraPreview':preview.increment('cancelled_replies')
     else:errors.append(str(e))
@@ -1321,7 +1348,7 @@ try:
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
   if action=='preview_fixture':
-   assert command['mode'] in ('normal','error','busy','replaced','disconnected','delay','stall')
+   assert command['mode'] in ('normal','error','busy','replaced','disconnected','delay','stall','appearance')
    preview.mode=command['mode'];continue
   if action == 'assert_preview_stops_without_redraw':
    # Pause only this fixture's compositor, which sends no visibility event.
@@ -1398,6 +1425,22 @@ try:
    snapshot['devices']=[*snapshot['devices'],dict(camera,id=device_id,name='Background fixture camera')]
    continue
   if action=='camera_reconnect':camera_generation+=1;continue
+  if action=='camera_external_framing':
+   assert os.environ.get('QA_CAMERA_SHOW_MODE')=='1'
+   assert next(c['current'] for c in controls if c['id']==0x10000006)==1
+   deadline=time.monotonic()+8
+   while len(verified_camera_replies)<command.get('after_verified_write',0):
+    assert time.monotonic()<deadline,('Camera write reply not delivered',verified_camera_replies,command)
+    time.sleep(.025)
+   start=len(automatic_framing_replies)
+   next(c for c in controls if c['id']==0x10000001)['current']=command['fov']
+   next(c for c in controls if c['id']==0x009a090d)['current']=command['zoom']
+   deadline=time.monotonic()+8
+   expected=(command['fov'],command['zoom'])
+   while expected not in automatic_framing_replies[start:]:
+    assert time.monotonic()<deadline,('No automatic framing reply after external event',expected,automatic_framing_replies[start:])
+    time.sleep(.025)
+   continue
   if action=='assert_camera_writes':
    assert camera_writes==command['count'],('Unexpected camera writes',camera_writes,command)
    continue
@@ -1432,6 +1475,50 @@ try:
    expected_code=0 if action=='assert_same_crop' else 1
    assert result.returncode==expected_code,(action,region,paths,result.stderr)
    continue
+  if action=='assert_preview_preference':
+   path=state/'ui-preferences.json';assert path.is_file() and path.stat().st_mode&0o777==0o600
+   prefs=json.loads(path.read_text()).get('camera_preview',{})
+   expected=dict(mirror=command['mirror'],grid=command['grid']);device_id=command.get('device_id',camera['id'])
+   assert prefs.get(device_id,dict(mirror=False,grid=False))==expected,prefs
+   if not any(expected.values()):assert device_id not in prefs,prefs
+   continue
+  if action=='assert_preview_resolutions':
+   actual=[r['data'].get('resolution') for r in request_details if r['op']=='StartCameraPreview']
+   assert actual==command['resolutions'],(actual,command)
+   if 'intervals' in command:
+    intervals=[r['data'].get('frame_interval') for r in request_details if r['op']=='StartCameraPreview']
+    assert intervals==command['intervals'],(intervals,command)
+   continue
+  if action=='assert_preview_appearance':
+   path=qa/command['path'];capture(command['path'])
+   convert=shutil.which('magick') or shutil.which('convert')
+   width,height=map(int,subprocess.check_output([convert,str(path),'-format','%w %h','info:'],text=True).split())
+   raw=subprocess.check_output([convert,str(path),'-alpha','off','-depth','8','rgb:-'])
+   assert len(raw)==width*height*3
+   blue,orange=(40,72,160),(160,55,40)
+   left,right=(orange,blue) if command['mirror'] else (blue,orange)
+   def pixel(x,y):
+    start=(y*width+x)*3;return tuple(raw[start:start+3])
+   points=[(i%width,i//width) for i in range(width*height) if tuple(raw[3*i:3*i+3]) in (blue,orange)]
+   assert len(points)>1000,'Generated asymmetric preview not rendered'
+   x0=min(x for x,y in points);x1=max(x for x,y in points)
+   y0=min(y for x,y in points);y1=max(y for x,y in points)
+   assert x1-x0>100 and y1-y0>60,(x0,y0,x1,y1)
+   if 'aspect' in command:
+    assert abs((x1-x0+1)/(y1-y0+1)-command['aspect'])<.035,((x0,y0,x1,y1),command)
+   def x(f):return round(x0+(x1-x0)*f)
+   def y(f):return round(y0+(y1-y0)*f)
+   assert pixel(x(.25),y(.5))==left and pixel(x(.75),y(.5))==right,(pixel(x(.25),y(.5)),pixel(x(.75),y(.5)),command)
+   for fraction in (1/3,2/3):
+    for other in (1/6,5/6):
+     vertical=[sum(pixel(x(fraction)+delta,y(other))) for delta in range(-2,3)]
+     horizontal=[sum(pixel(x(other),y(fraction)+delta)) for delta in range(-2,3)]
+     v_base=sum(left if fraction<.5 else right);h_base=sum(left if other<.5 else right)
+     if command['grid']:
+      assert max(vertical)>v_base+65 and max(horizontal)>h_base+65,(vertical,horizontal,command)
+     else:
+      assert max(vertical)==v_base and max(horizontal)==h_base,(vertical,horizontal,command)
+   continue
   if action=='assert_preview_pixels':
    for name in command['paths']:
     result=subprocess.check_output([shutil.which('magick') or 'convert',str(qa/name),'-depth','8','-format','%c','histogram:info:-'],text=True)
@@ -1441,6 +1528,12 @@ try:
    result=subprocess.run([*compare,'-metric','AE',str(qa/command['paths'][0]),str(qa/command['paths'][1]),'null:'],capture_output=True,text=True)
    assert result.returncode in (0,1),result.stderr
    assert float(result.stderr.strip().split()[0])>1000,('Preview did not change',result.stderr)
+   continue
+  if action=='assert_auto_reads_quiet':
+   device_id=command['device_id']
+   count=lambda:sum(r['op']=='AutomaticReadDevice' and r['data']['device_id']==device_id for r in request_details)
+   before=count();duration=float(command['seconds']);assert 0<duration<=5
+   time.sleep(duration);assert count()==before,(device_id,before,count())
    continue
   if action=='assert_auto_reads':
    wait=float(command.get('timeout',0));assert 0<=wait<=30
