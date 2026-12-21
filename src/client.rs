@@ -29,7 +29,7 @@ impl Client {
                 Request::SelectOnboardProfile { .. } => {
                     crate::devices::onboard::SELECT_BUDGET + Duration::from_secs(1)
                 }
-                Request::ApplyOnboardProfile { .. } => {
+                Request::ApplyOnboardProfile { .. } | Request::SetOnboardProfileEnabled { .. } => {
                     crate::devices::onboard::WRITE_BUDGET + Duration::from_secs(1)
                 }
                 _ => APPLY_DEVICE_WINDOW + Duration::from_secs(1),

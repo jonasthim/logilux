@@ -2403,6 +2403,7 @@ impl Service {
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
             | Request::ApplyOnboardProfile { device_id, .. }
+            | Request::SetOnboardProfileEnabled { device_id, .. }
             | Request::SelectOnboardProfile { device_id, .. }
             | Request::AssignmentControls { device_id, .. }
             | Request::AssignmentReporting { device_id, .. }
@@ -3340,15 +3341,41 @@ impl Service {
                 selection.select(&self.sysfs, &connections, &device, slot, now + budget)?;
                 return Ok(Response::OnboardProfileSelected { device_id, slot });
             }
-            Request::ApplyOnboardProfile {
-                device_id,
-                approval,
-                slot,
-                edits,
-                sensitivity,
-                name,
-                ..
-            } => {
+            request @ (Request::ApplyOnboardProfile { .. }
+            | Request::SetOnboardProfileEnabled { .. }) => {
+                use crate::devices::onboard::ProfileWrite;
+                let (device_id, approval, slot, change) = match request {
+                    Request::ApplyOnboardProfile {
+                        device_id,
+                        approval,
+                        slot,
+                        edits,
+                        sensitivity,
+                        name,
+                        ..
+                    } => (
+                        device_id,
+                        approval,
+                        slot,
+                        ProfileWrite::Settings {
+                            buttons: edits,
+                            sensitivity,
+                            name,
+                        },
+                    ),
+                    Request::SetOnboardProfileEnabled {
+                        device_id,
+                        approval,
+                        slot,
+                        enabled,
+                        ..
+                    } => (device_id, approval, slot, ProfileWrite::Enabled(enabled)),
+                    _ => unreachable!(),
+                };
+                let enabled = match &change {
+                    ProfileWrite::Enabled(value) => Some(*value),
+                    _ => None,
+                };
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
@@ -3356,6 +3383,20 @@ impl Service {
                     return Err(Error::Unavailable(
                         "Reconnect the mouse before writing another onboard draft.".into(),
                     ));
+                }
+                if enabled.is_some()
+                    && (self.button_macros.contains_key(&device_id)
+                        || self
+                            .store
+                            .button_diversions()?
+                            .iter()
+                            .any(|stored| stored.recovery.target().0 == device_id)
+                        || self.script_input_route_matches(|device| device.id == device_id)?
+                        || self
+                            .profile_mappings
+                            .has_pending_device(|device| device == device_id))
+                {
+                    return Err(Error::Unavailable("Restore active button mappings and stop device input subscriptions before changing enabled onboard profiles.".into()));
                 }
                 let current = self.onboard_writes.get(&device_id).is_some_and(|write| {
                     write.approval == approval && write.matches(&connections, &device)
@@ -3375,11 +3416,7 @@ impl Service {
                     &connections,
                     &device,
                     slot,
-                    crate::devices::onboard::ProfileEdits {
-                        buttons: edits,
-                        sensitivity,
-                        name,
-                    },
+                    change,
                     crate::devices::onboard::WriteStart {
                         started_at: now,
                         reserve: || {
@@ -3396,6 +3433,13 @@ impl Service {
                 )?;
                 if outcome == crate::devices::onboard::WriteOutcome::Verified {
                     self.store.clear_onboard_write(&device_id)?;
+                }
+                if let Some(enabled) = enabled {
+                    return Ok(Response::OnboardProfileEnabled {
+                        device_id,
+                        slot,
+                        enabled,
+                    });
                 }
                 return Ok(Response::OnboardProfileApplied {
                     device_id,

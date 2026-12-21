@@ -128,6 +128,7 @@ pub(super) struct OnboardRead {
 pub(super) struct OnboardConfirmation {
     slot: u8,
     approval: uuid::Uuid,
+    enabled: Option<bool>,
 }
 
 pub(super) struct GShiftDraft {
@@ -3105,6 +3106,7 @@ impl App {
         let mut read = false;
         let mut apply = None;
         let mut select = None;
+        let mut directory_change = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Onboard memory", 14.));
             read = ui
@@ -3118,6 +3120,15 @@ impl App {
                 .is_some_and(|draft| draft.device_id != device.id)
         {
             self.onboard_shift_draft = None;
+            self.onboard_confirmation = None;
+        }
+        if self.onboard_confirmation.is_some_and(|confirmation| {
+            self.onboard
+                .result(&device.id, epoch)
+                .and_then(|result| result.as_ref().ok())
+                .and_then(|readback| readback.approval)
+                != Some(confirmation.approval)
+        }) {
             self.onboard_confirmation = None;
         }
         match self
@@ -3163,6 +3174,7 @@ impl App {
                                         && !readback.needs_read
                                         && !readback.write_pending
                                         && self.onboard_shift_draft.is_none()
+                                        && self.onboard_confirmation.is_none()
                                         && self
                                             .readings
                                             .hidpp
@@ -3196,6 +3208,82 @@ impl App {
                         "Reconnect the mouse before writing another onboard draft.",
                     );
                 }
+                if let Some(approval) = readback.approval
+                    && !readback.needs_read
+                    && !readback.write_pending
+                    && backup
+                        .profiles
+                        .iter()
+                        .any(|profile| backup.profile_enable_change(profile.slot).is_some())
+                {
+                    ui.collapsing("Enabled onboard profiles", |ui| {
+                        for profile in &backup.profiles {
+                            let slot = profile.slot;
+                            let state = if Some(slot) == backup.selected_slot {
+                                "Selected"
+                            } else if profile.flag == 1 {
+                                "Enabled"
+                            } else {
+                                "Disabled"
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(format!("Profile {slot} · {state}"));
+                                if let Some(name) =
+                                    backup.profile_name(slot).filter(|name| !name.is_empty())
+                                {
+                                    ui.label(name);
+                                }
+                                if let Some(enabled) = backup.profile_enable_change(slot) {
+                                    let confirmation = OnboardConfirmation {
+                                        slot,
+                                        approval,
+                                        enabled: Some(enabled),
+                                    };
+                                    let action = if enabled { "Enable" } else { "Disable" };
+                                    if self.onboard_confirmation == Some(confirmation) {
+                                        ui.label(format!("{action} onboard profile {slot}?"));
+                                        if ui
+                                            .add_enabled(
+                                                ready && !read,
+                                                widgets::primary(&format!("Confirm {action}")),
+                                            )
+                                            .clicked()
+                                        {
+                                            let mut previous = readback.clone();
+                                            previous.approval = None;
+                                            previous.selection = None;
+                                            previous.needs_read = true;
+                                            directory_change = Some((
+                                                previous,
+                                                Request::SetOnboardProfileEnabled {
+                                                    device_id: device.id.clone(),
+                                                    connection_epoch: epoch,
+                                                    approval,
+                                                    slot,
+                                                    enabled,
+                                                },
+                                            ));
+                                        }
+                                        if ui.button("Cancel change").clicked() {
+                                            self.onboard_confirmation = None;
+                                        }
+                                    } else if ui
+                                        .add_enabled(
+                                            ready
+                                                && !read
+                                                && self.onboard_shift_draft.is_none()
+                                                && self.onboard_confirmation.is_none(),
+                                            egui::Button::new(format!("{action} profile {slot}")),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.onboard_confirmation = Some(confirmation);
+                                    }
+                                }
+                            });
+                        }
+                    });
+                }
                 if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
                     let section_title = if backup.profiles.iter().any(|slot| {
                         backup.sensitivity(slot.slot).is_some()
@@ -3222,7 +3310,7 @@ impl App {
                                 if self.onboard_shift_draft.is_none()
                                     && ui
                                         .add_enabled(
-                                            ready && !read,
+                                            ready && !read && self.onboard_confirmation.is_none(),
                                             egui::Button::new(if settings_available { "Edit onboard settings" } else { "Edit G-SHIFT" }),
                                         )
                                         .clicked()
@@ -3330,6 +3418,7 @@ impl App {
                                     let confirmation = OnboardConfirmation {
                                         slot: profile.slot,
                                         approval,
+                                        enabled: None,
                                     };
                                     if self.onboard_confirmation == Some(confirmation) {
                                         ui.label(format!(
@@ -3449,6 +3538,11 @@ impl App {
         }
         ui.separator();
         if let Some((previous, request)) = apply.filter(|_| self.onboard_shift_draft.is_some()) {
+            self.onboard_confirmation = None;
+            self.onboard.complete(&device.id, epoch, Ok(previous));
+            self.send(request);
+        }
+        if let Some((previous, request)) = directory_change {
             self.onboard_confirmation = None;
             self.onboard.complete(&device.id, epoch, Ok(previous));
             self.send(request);

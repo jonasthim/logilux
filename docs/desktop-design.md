@@ -373,6 +373,17 @@ device** action enables onboard control.
 
 ![Synthetic verified onboard profile selection](images/onboard-profile-selection.png)
 
+On the wired format-7 PRO X Superlight 2, **Enabled onboard profiles** lists
+selected, enabled and disabled slots from the verified directory. Enable or
+disable an inactive slot, then confirm the change. The service verifies the
+new directory and preserves the selected slot. A fresh read offers selection
+of the newly enabled slot. The selected slot cannot be disabled from this
+control. The same reconnect requirement applies after an unconfirmed write.
+
+![Synthetic directory change confirmation](images/onboard-enable-confirm.png)
+
+![Synthetic verified newly enabled slot](images/onboard-enabled-profile.png)
+
 For a validated format-7 PRO X Superlight 2 profile, **Onboard profile
 settings → Edit onboard settings → Stored sensitivity** opens polling rates,
 five DPI stages with X/Y and lift-off values, and default/shift stage choices.

@@ -391,10 +391,13 @@ fn select_verified<T: Transport>(
     Ok(())
 }
 
-pub(crate) struct ProfileEdits {
-    pub(crate) buttons: Vec<ShiftEdit>,
-    pub(crate) sensitivity: Option<Sensitivity>,
-    pub(crate) name: Option<String>,
+pub(crate) enum ProfileWrite {
+    Settings {
+        buttons: Vec<ShiftEdit>,
+        sensitivity: Option<Sensitivity>,
+        name: Option<String>,
+    },
+    Enabled(bool),
 }
 
 pub(crate) struct WriteStart<F> {
@@ -429,6 +432,7 @@ impl WriteObservation {
                     && backup
                         .selected_slot
                         .is_some_and(|active| active != profile.slot)
+                    || backup.profile_enable_change(profile.slot).is_some()
             })
         {
             return None;
@@ -457,7 +461,7 @@ impl WriteObservation {
         connections: &Connections,
         device: &Device,
         slot: u8,
-        edits: ProfileEdits,
+        change: ProfileWrite,
         start: WriteStart<impl FnOnce() -> Result<()>>,
     ) -> Result<WriteOutcome> {
         let stale =
@@ -471,35 +475,53 @@ impl WriteObservation {
         {
             return Err(stale());
         }
-        let buttons = editing::validate_write_edits(edits.buttons)?;
         let prepare_deadline = start.started_at + WRITE_PREPARE;
         let mut client =
             registry::open_current_verified(sysfs, connections, device, prepare_deadline)?;
-        writing::write_profile(
-            &mut client,
-            &self.backup,
-            slot,
-            writing::ProfileChanges {
-                buttons: &buttons,
-                sensitivity: edits.sensitivity.as_ref(),
-                name: edits.name.as_deref(),
-            },
-            |client| {
+        let verify_connection = |client: &mut Hidpp<_>| {
+            if !connections.owns_hid(sysfs, device) || !same_usb() {
+                return Err(stale());
+            }
+            registry::verify_identity(client, &self.address)
+        };
+        let reserve = |client: &mut Hidpp<_>| {
+            writing::reserve_flash_window(client, prepare_deadline, || {
+                (start.reserve)()?;
                 if !connections.owns_hid(sysfs, device) || !same_usb() {
                     return Err(stale());
                 }
-                registry::verify_identity(client, &self.address)
-            },
-            |client| {
-                writing::reserve_flash_window(client, prepare_deadline, || {
-                    (start.reserve)()?;
-                    if !connections.owns_hid(sysfs, device) || !same_usb() {
-                        return Err(stale());
-                    }
-                    Ok(())
-                })
-            },
-        )
+                Ok(())
+            })
+        };
+        match change {
+            ProfileWrite::Settings {
+                buttons,
+                sensitivity,
+                name,
+            } => {
+                let buttons = editing::validate_write_edits(buttons)?;
+                writing::write_profile(
+                    &mut client,
+                    &self.backup,
+                    slot,
+                    writing::ProfileChanges {
+                        buttons: &buttons,
+                        sensitivity: sensitivity.as_ref(),
+                        name: name.as_deref(),
+                    },
+                    verify_connection,
+                    reserve,
+                )
+            }
+            ProfileWrite::Enabled(enabled) => writing::write_profile_enabled(
+                &mut client,
+                &self.backup,
+                slot,
+                enabled,
+                verify_connection,
+                reserve,
+            ),
+        }
     }
 }
 
@@ -544,6 +566,23 @@ fn current_profile<T: Transport>(client: &mut Hidpp<T>, feature: u8) -> Result<u
 }
 
 impl Backup {
+    pub(crate) fn profile_enable_change(&self, slot: u8) -> Option<bool> {
+        let active = self.selected_slot?;
+        if slot == active
+            || self.profiles.iter().any(|profile| profile.flag > 1)
+            || !self
+                .profiles
+                .iter()
+                .any(|profile| profile.slot == active && profile.flag == 1)
+        {
+            return None;
+        }
+        self.profiles
+            .iter()
+            .find(|profile| profile.slot == slot)
+            .map(|profile| profile.flag == 0)
+    }
+
     fn selectable_slots(&self) -> Vec<u8> {
         let Some(active) = self.selected_slot else {
             return Vec::new();

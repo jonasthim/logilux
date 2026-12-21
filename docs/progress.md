@@ -1,3 +1,12 @@
+## Enable or disable a verified stored user profile
+
+The G HUB native enable and disable paths share a routine that updates the third
+byte of a four-byte directory record. Logilux now offers the corresponding
+confirmed directory operation on the verified wired format-7 PRO X Superlight 2.
+The selected profile remains enabled, unknown directory flags block mutation,
+and a complete directory/target readback precedes refreshed selection choices.
+[REA evidence and verification](research/2026-12-21-onboard-profile-enable.md).
+
 ## Rename a verified stored profile
 
 The format-7 PRO X Superlight 2 editor recognizes the independently recovered

@@ -1136,6 +1136,30 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::SetOnboardProfileEnabled {
+                device_id,
+                connection_epoch,
+                slot,
+                enabled,
+                ..
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    match &result {
+                        Ok(Response::OnboardProfileEnabled { device_id: returned, slot: applied, enabled: observed }) if returned == device_id && applied == slot && observed == enabled => {
+                            let state = if *enabled { "enabled" } else { "disabled" };
+                            self.notice = Some((format!("Onboard profile {slot} {state} and verified."), false));
+                            self.onboard.clear(device_id);
+                            self.send(Request::OnboardProfiles { device_id: device_id.clone(), connection_epoch: *connection_epoch });
+                        }
+                        Ok(_) => self.notice = Some(("The onboard directory change could not be confirmed. Read onboard profiles again.".into(), true)),
+                        Err(error) => self.notice = Some((error.message.clone(), true)),
+                    }
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
             if let Some(Request::ApplyOnboardProfile {
                 device_id,
                 connection_epoch,
@@ -1699,6 +1723,7 @@ impl App {
                         | Response::OnboardProfiles { .. }
                         | Response::OnboardProfileSelected { .. }
                         | Response::OnboardProfileApplied { .. }
+                        | Response::OnboardProfileEnabled { .. }
                         | Response::AssignmentControls { .. }
                         | Response::AssignmentReporting { .. } => {}
                         Response::Playback(_) => {

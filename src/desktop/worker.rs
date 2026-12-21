@@ -426,6 +426,7 @@ fn run_worker<M: DeviceMonitor>(
                         ..
                     }
                     | Request::ApplyOnboardProfile { .. }
+                    | Request::SetOnboardProfileEnabled { .. }
                     | Request::SelectOnboardProfile { .. }
                     | Request::ApplyDevice { .. }
                     | Request::SetHostControl { .. }

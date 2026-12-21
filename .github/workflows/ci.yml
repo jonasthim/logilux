@@ -297,7 +297,9 @@ jobs:
           QA_MODE=onboard_profiles LOGILUX_UI_OUT="$PWD/target/onboard-x11" python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
           QA_MODE=onboard_profiles LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-wayland" python3 tests/native_ui.py < tests/onboard_profiles_ui.jsonl
           QA_MODE=onboard_profiles QA_ONBOARD_SELECT=1 LOGILUX_UI_OUT="$PWD/target/onboard-selection-x11" python3 tests/native_ui.py < tests/onboard_selection_ui.jsonl
+          QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 QA_SHIFT_FORMAT=7 QA_SHIFT_WRITE=1 QA_ONBOARD_ENABLE=1 LOGILUX_UI_OUT="$PWD/target/onboard-enable-x11" python3 tests/native_ui.py < tests/onboard_profile_enable_ui.jsonl
           QA_MODE=onboard_profiles QA_ONBOARD_SELECT=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-selection-wayland" python3 tests/native_ui.py < tests/onboard_selection_ui.jsonl
+          QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 QA_SHIFT_FORMAT=7 QA_SHIFT_WRITE=1 QA_ONBOARD_ENABLE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/onboard-enable-wayland" python3 tests/native_ui.py < tests/onboard_profile_enable_ui.jsonl
       - name: Exercise stored G-SHIFT inspection on both desktops
         run: |
           QA_MODE=onboard_profiles QA_SHIFT_LAYOUT=1 LOGILUX_UI_OUT="$PWD/target/onboard-shift-x11" python3 tests/native_ui.py < tests/onboard_shift_ui.jsonl

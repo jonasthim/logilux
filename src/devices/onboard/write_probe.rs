@@ -9,7 +9,7 @@ use super::{
     sensitivity::DpiStage,
     writing::{
         FORMAT_7, MODEL, ProfileChanges, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window,
-        write_profile, write_spare_profile,
+        write_profile, write_profile_enabled, write_spare_profile,
     },
 };
 use crate::{
@@ -26,7 +26,7 @@ enum Fault {
     DroppedCommit,
     BadChecksum,
     ChangedDirectory,
-    SelectableSlots,
+    OnboardMode,
 }
 
 struct Wire {
@@ -35,7 +35,7 @@ struct Wire {
     active: u16,
     frames: Vec<Vec<u8>>,
     selected_addresses: Vec<u16>,
-    staged: Option<Vec<u8>>,
+    staged: Option<(u16, Vec<u8>)>,
     reply: Option<Vec<u8>>,
     fault: Option<Fault>,
 }
@@ -77,10 +77,6 @@ fn checksum(sector: &mut [u8; SECTOR_SIZE]) {
 impl Transport for Wire {
     fn send(&mut self, data: &[u8]) -> Result<()> {
         self.reply = None;
-        if self.fault == Some(Fault::SelectableSlots) && self.directory[6] != 1 {
-            self.directory[6] = 1;
-            checksum(&mut self.directory);
-        }
         let payload = match &data[2..4] {
             [0, 0x1c] => vec![2, 0, data[6]],
             [0, 0x0c] => match &data[4..7] {
@@ -89,8 +85,8 @@ impl Transport for Wire {
                 feature => panic!("unexpected HID++ feature search: {feature:?}"),
             },
             [0x1e, 0x0c] => FORMAT_7.to_vec(),
-            [0x1e, 0x2c] if self.fault == Some(Fault::SelectableSlots) => vec![1],
-            [0x1e, 0x3c] if self.fault == Some(Fault::SelectableSlots) => {
+            [0x1e, 0x2c] if self.fault == Some(Fault::OnboardMode) => vec![1],
+            [0x1e, 0x3c] if self.fault == Some(Fault::OnboardMode) => {
                 let selected = u16::from_be_bytes([data[4], data[5]]);
                 assert!(matches!(selected, 1 | 4));
                 self.selected_addresses.push(selected);
@@ -115,8 +111,10 @@ impl Transport for Wire {
             }
             [0x1e, 0x6c] => {
                 assert_eq!(data.len(), 20);
-                assert_eq!(&data[4..10], &[0, 4, 0, 0, 0, 255]);
-                assert!(self.staged.replace(Vec::new()).is_none());
+                let address = u16::from_be_bytes([data[4], data[5]]);
+                assert!(matches!(address, 0 | 4));
+                assert_eq!(&data[6..10], &[0, 0, 0, 255]);
+                assert!(self.staged.replace((address, Vec::new())).is_none());
                 self.frames.push(data.to_vec());
                 if self.fault == Some(Fault::LostBegin) {
                     return Ok(());
@@ -125,7 +123,7 @@ impl Transport for Wire {
             }
             [0x1e, 0x7c] => {
                 assert_eq!(data.len(), 20);
-                let staged = self.staged.as_mut().expect("chunk without begin");
+                let (_, staged) = self.staged.as_mut().expect("chunk without begin");
                 staged.extend_from_slice(&data[4..]);
                 self.frames.push(data.to_vec());
                 if self.fault == Some(Fault::LostChunk(staged.len() / READ_SIZE)) {
@@ -135,16 +133,21 @@ impl Transport for Wire {
             }
             [0x1e, 0x8c] => {
                 assert_eq!(&data[4..], &[0; 3]);
-                let staged = self.staged.take().expect("commit without begin");
+                let (address, staged) = self.staged.take().expect("commit without begin");
                 assert_eq!(staged.len(), 256);
                 assert_eq!(staged[255], 0xff);
-                check_crc(4, &staged[..255])?;
+                check_crc(address, &staged[..255])?;
                 self.frames.push(data.to_vec());
+                let target = if address == 0 {
+                    &mut self.directory
+                } else {
+                    &mut self.spare
+                };
                 if self.fault != Some(Fault::DroppedCommit) {
-                    self.spare.copy_from_slice(&staged[..255]);
+                    target.copy_from_slice(&staged[..255]);
                 }
                 if self.fault == Some(Fault::BadChecksum) {
-                    self.spare[254] ^= 1;
+                    target[254] ^= 1;
                 }
                 if self.fault == Some(Fault::ChangedDirectory) {
                     self.directory[6] = 1;
@@ -430,6 +433,63 @@ fn unconfigured_bunny_hopping_and_profile_names_remain_distinct_from_unknown_byt
 }
 
 #[test]
+fn directory_enable_and_disable_changes_only_verified_flag_and_crc() {
+    let (mut client, mut backup) = session();
+    backup.selected_slot = Some(1);
+    let initial_directory = client.transport.directory;
+    let initial_spare = client.transport.spare;
+    assert_eq!(backup.profile_enable_change(2), Some(true));
+    assert_eq!(backup.profile_enable_change(1), None);
+    assert!(write_profile_enabled(&mut client, &backup, 1, false, |_| Ok(()), |_| Ok(())).is_err());
+    client.transport.active = 4;
+    assert!(write_profile_enabled(&mut client, &backup, 2, true, |_| Ok(()), |_| Ok(())).is_err());
+    assert!(client.transport.frames.is_empty());
+    client.transport.active = 1;
+    assert_eq!(
+        write_profile_enabled(&mut client, &backup, 2, true, |_| Ok(()), |_| Ok(())).unwrap(),
+        WriteOutcome::Verified
+    );
+    let mut expected = initial_directory;
+    expected[6] = 1;
+    checksum(&mut expected);
+    assert_eq!(client.transport.directory, expected);
+    assert_eq!(client.transport.spare, initial_spare);
+    assert_eq!(client.transport.active, 1);
+    assert_eq!(client.transport.frames.len(), 18);
+    assert_eq!(&client.transport.frames[0][4..10], &[0, 0, 0, 0, 0, 255]);
+    assert!(write_profile_enabled(&mut client, &backup, 2, true, |_| Ok(()), |_| Ok(())).is_err());
+    assert_eq!(client.transport.frames.len(), 18);
+    let mut updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    updated.selected_slot = Some(1);
+    assert_eq!(updated.profile_enable_change(2), Some(false));
+    assert_eq!(updated.selectable_slots(), [2]);
+    assert_eq!(
+        write_profile_enabled(&mut client, &updated, 2, false, |_| Ok(()), |_| Ok(())).unwrap(),
+        WriteOutcome::Verified
+    );
+    assert_eq!(client.transport.directory, initial_directory);
+    assert_eq!(client.transport.spare, initial_spare);
+    assert_eq!(client.transport.frames.len(), 36);
+}
+
+#[test]
+fn directory_write_rejects_unknown_flags_and_does_not_retry_lost_commit() {
+    let (mut client, mut backup) = session();
+    backup.selected_slot = Some(1);
+    let mut unknown = backup.clone();
+    unknown.profiles[1].flag = 2;
+    assert!(write_profile_enabled(&mut client, &unknown, 2, true, |_| Ok(()), |_| Ok(())).is_err());
+    assert!(client.transport.frames.is_empty());
+    client.transport.fault = Some(Fault::LostCommit);
+    let error =
+        write_profile_enabled(&mut client, &backup, 2, true, |_| Ok(()), |_| Ok(())).unwrap_err();
+    assert!(error.to_string().contains("outcome is unconfirmed"));
+    assert_eq!(client.transport.frames.len(), 18);
+    assert_eq!(client.transport.directory[6], 1);
+    assert_eq!(client.transport.spare, Wire::default().spare);
+}
+
+#[test]
 fn format7_flash_replay_verifies_edit_and_explicit_restore() {
     let (mut client, backup) = session();
     let original = client.transport.spare;
@@ -675,7 +735,12 @@ fn replay_through_guest_hidraw() {
             assert!(matches!(size[0], 7 | 20));
             let mut request = vec![0; usize::from(size[0])];
             relay.read_exact(&mut request).unwrap();
-            wire.fault = *relay_fault.lock().unwrap();
+            let fault = *relay_fault.lock().unwrap();
+            if fault == Some(Fault::OnboardMode) && wire.fault != fault {
+                // The guest replaced the USB parent before entering onboard mode.
+                wire.staged = None;
+            }
+            wire.fault = fault;
             wire.send(&request).unwrap();
             let reply = match wire.receive(Duration::ZERO) {
                 Ok(reply) => reply,
@@ -737,11 +802,13 @@ fn replay_through_guest_hidraw() {
     verify_service_on_guest_hidraw(&path, &uevent, &fault);
     bridge.shutdown(Shutdown::Both).unwrap();
     let wire = firmware.join().unwrap();
-    assert_eq!(wire.frames.len(), 73);
+    assert_eq!(wire.frames.len(), 109);
+    assert_eq!(wire.directory, Wire::default().directory);
     assert_eq!(wire.spare, Wire::default().spare);
     assert_eq!(wire.selected_addresses, [4, 1]);
     assert_eq!(wire.active, 1);
-    println!("Verified and restored through guest hidraw and the service with 73 write reports");
+    println!("Verified and restored through guest hidraw and the service with 109 write reports");
+    println!("Verified and restored the enabled profile directory through guest hidraw");
     println!("Verified two onboard selections through guest hidraw without flash writes");
     println!("Verified combined stored sensitivity and button edits through guest hidraw");
 }
@@ -981,10 +1048,29 @@ fn verify_service_on_guest_hidraw(
         )
         .unwrap();
     }
-    assert_eq!(read().0, original);
+    let (before_enable, approval) = read();
+    assert_eq!(before_enable, original);
 
-    // The generated device now independently reports two selectable user slots.
-    *fault.lock().unwrap() = Some(Fault::SelectableSlots);
+    *fault.lock().unwrap() = Some(Fault::OnboardMode);
+    let set_enabled = |approval, slot, enabled| {
+        client.request(Request::SetOnboardProfileEnabled {
+            device_id: device.id.clone(),
+            connection_epoch: 1,
+            approval,
+            slot,
+            enabled,
+        })
+    };
+    assert!(matches!(
+        set_enabled(approval, 2, true).unwrap(),
+        Response::OnboardProfileEnabled {
+            slot: 2,
+            enabled: true,
+            ..
+        }
+    ));
+    assert!(set_enabled(approval, 2, true).is_err());
+
     let read_selection = || {
         let reply = client
             .request(Request::OnboardProfiles {
@@ -1028,6 +1114,17 @@ fn verify_service_on_guest_hidraw(
     ));
     let (restored, _) = read_selection();
     assert_eq!(restored, first);
+    let (enabled_backup, approval) = read();
+    assert_eq!(enabled_backup, first);
+    assert!(matches!(
+        set_enabled(approval, 2, false).unwrap(),
+        Response::OnboardProfileEnabled {
+            slot: 2,
+            enabled: false,
+            ..
+        }
+    ));
+    assert_eq!(read().0, original);
 
     stop.store(true, Ordering::Release);
     worker.join().unwrap();

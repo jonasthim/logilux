@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 67;
+pub const VERSION: u32 = 68;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -273,6 +273,13 @@ pub enum Request {
         approval: Uuid,
         slot: u8,
     },
+    SetOnboardProfileEnabled {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+        slot: u8,
+        enabled: bool,
+    },
     ApplyOnboardProfile {
         device_id: String,
         connection_epoch: u64,
@@ -520,6 +527,11 @@ pub enum Response {
         device_id: String,
         slot: u8,
     },
+    OnboardProfileEnabled {
+        device_id: String,
+        slot: u8,
+        enabled: bool,
+    },
     OnboardProfileApplied {
         device_id: String,
         slot: u8,
@@ -641,7 +653,9 @@ impl WireRequest {
         let needed = match self.request {
             Request::SetHostControl { .. } => HOST_CONTROL_WINDOW,
             Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
-            Request::ApplyOnboardProfile { .. } => crate::devices::onboard::WRITE_BUDGET,
+            Request::ApplyOnboardProfile { .. } | Request::SetOnboardProfileEnabled { .. } => {
+                crate::devices::onboard::WRITE_BUDGET
+            }
             Request::SelectOnboardProfile { .. } => crate::devices::onboard::SELECT_BUDGET,
             _ => Duration::ZERO,
         };

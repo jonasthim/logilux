@@ -28,11 +28,13 @@ try:
     print(process.stdout, end='', flush=True)
     if process.returncode:
         raise SystemExit(process.returncode)
-    receipt = 'Verified and restored through guest hidraw and the service with 73 write reports'
+    receipt = 'Verified and restored through guest hidraw and the service with 109 write reports'
     if process.stdout.splitlines().count(receipt) != 1:
         raise RuntimeError('The test did not verify both flash transactions')
     if process.stdout.splitlines().count('Verified two onboard selections through guest hidraw without flash writes') != 1:
         raise RuntimeError('The test did not verify onboard profile selection')
+    if process.stdout.splitlines().count('Verified and restored the enabled profile directory through guest hidraw') != 1:
+        raise RuntimeError('The test did not verify directory enable and disable')
     if process.stdout.splitlines().count('Verified combined stored sensitivity and button edits through guest hidraw') != 1:
         raise RuntimeError('The test did not verify the combined profile write')
 finally:

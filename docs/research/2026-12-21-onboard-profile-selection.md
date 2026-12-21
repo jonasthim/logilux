@@ -52,3 +52,8 @@ advances to 64.
 
 Physical selection and flag interpretation on other models, disabled slot
 activation, factory slots and persistent profile contents remain open.
+
+A subsequent development iteration adds a verified enable/disable directory
+transaction for the wired format-7 PRO X Superlight 2. A newly enabled slot is
+then eligible for the same runtime selection workflow.
+[Directory enable and disable evidence](2026-12-21-onboard-profile-enable.md).
