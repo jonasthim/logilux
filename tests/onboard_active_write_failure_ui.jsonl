@@ -1,0 +1,20 @@
+{"action":"route","query":"superlight 2 device"}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"assert_text","contains":["Selected onboard profile at read: 1"]}
+{"action":"click_text","text":"G-SHIFT bindings"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":4}
+{"action":"click_text","text":"Edit G-SHIFT"}
+{"action":"click_text","text":"Keep stored action"}
+{"action":"click_text","text":"Right click"}
+{"action":"click_text","text":"Apply G-SHIFT draft"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Write draft to active onboard profile 1","Keep the mouse connected","Write G-SHIFT to mouse","Cancel write"]}
+{"action":"click_text","text":"Write G-SHIFT to mouse"}
+{"action":"assert_text","contains":["Onboard profile write outcome is unconfirmed","Reconnect the mouse"],"timeout_seconds":8,"fallback_regions":[[867,662,340,18],[867,680,340,18]]}
+{"action":"scroll_into_view","text":"Read onboard profiles","down":false,"y_range":[140,650],"x":800,"y":500}
+{"action":"click_text","text":"Read onboard profiles","expect_read":"OnboardProfiles"}
+{"action":"assert_text","contains":["Reconnect the mouse before writing another onboard draft","Copy backup JSON"],"absent":["Apply G-SHIFT draft"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":["OnboardProfiles","ApplyOnboardProfile","AutomaticReadDevice","OnboardProfiles"],"counts":{"OnboardProfiles":2,"ApplyOnboardProfile":1,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}

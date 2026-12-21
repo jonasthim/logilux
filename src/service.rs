@@ -2393,6 +2393,154 @@ impl Service {
         });
     }
 
+    #[cfg(test)]
+    pub(crate) fn exercise_onboard_input_ownership_fixture(
+        &mut self,
+        device: &crate::devices::Device,
+    ) {
+        use crate::devices::{
+            onboard::{ButtonLayer, ShiftEdit, WriteOutcome},
+            script_inputs::{ScriptInputKind, ScriptInputRoute},
+        };
+        let device_id = &device.id;
+        let read = |service: &mut Self| {
+            let Response::OnboardProfiles {
+                backup,
+                approval: Some(approval),
+                write_pending: false,
+                ..
+            } = service
+                .dispatch(Request::OnboardProfiles {
+                    device_id: device_id.clone(),
+                    connection_epoch: 1,
+                })
+                .unwrap()
+            else {
+                panic!("Expected a fresh verified onboard approval");
+            };
+            (backup, approval)
+        };
+        let apply = |service: &mut Self, approval, slot, record| {
+            service.dispatch(Request::ApplyOnboardProfile {
+                device_id: device_id.clone(),
+                connection_epoch: 1,
+                approval,
+                slot,
+                edits: vec![ShiftEdit {
+                    layer: ButtonLayer::Alternate,
+                    button: 11,
+                    action: serde_json::from_value(serde_json::json!(record)).unwrap(),
+                }],
+                sensitivity: None,
+                name: None,
+            })
+        };
+        let set_enabled = |service: &mut Self, value| {
+            let (_, approval) = read(service);
+            assert!(
+                matches!(service.dispatch(Request::SetOnboardProfileEnabled {
+                device_id: device_id.clone(), connection_epoch: 1, approval, slot: 4, enabled: value,
+            }).unwrap(), Response::OnboardProfileEnabled { slot: 4, enabled, .. } if enabled == value)
+            );
+        };
+        let right_click = [0x80_u8, 1, 0, 2];
+        let left_click = [0x80_u8, 1, 0, 1];
+        let blocked = |service: &mut Self, approval, slot| {
+            let error = apply(service, approval, slot, right_click).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("Restore active button mappings and stop device input subscriptions"),
+                "Unexpected write result: {error}"
+            );
+            assert_eq!(service.onboard_writes[device_id].approval, approval);
+            assert!(
+                service
+                    .store
+                    .pending_onboard_write(device_id)
+                    .unwrap()
+                    .is_none()
+            );
+        };
+        let exercise = |service: &mut Self, enabled: bool| {
+            let (original, approval) = read(service);
+            assert_eq!(original.selected_slot, Some(1));
+            blocked(service, approval, 1);
+            if enabled {
+                blocked(service, approval, 4);
+            } else {
+                assert!(matches!(
+                    apply(service, approval, 4, right_click).unwrap(),
+                    Response::OnboardProfileApplied {
+                        slot: 4,
+                        outcome: WriteOutcome::Verified,
+                        ..
+                    }
+                ));
+                let (changed, approval) = read(service);
+                assert_ne!(changed, original);
+                assert!(matches!(
+                    apply(service, approval, 4, left_click).unwrap(),
+                    Response::OnboardProfileApplied {
+                        slot: 4,
+                        outcome: WriteOutcome::Verified,
+                        ..
+                    }
+                ));
+                assert_eq!(read(service).0, original);
+            }
+        };
+        let (original, _) = read(self);
+        for enabled in [false, true] {
+            let (_, connections) = crate::devices::discover_with_connections(&self.sysfs);
+            let connection = connections.observed_hid(device).unwrap();
+            let mut recovery = serde_json::json!({
+                "device": device, "connection": connection, "boot_id": boot_id().unwrap(),
+                "baseline": {"control_id": 195, "flags": 0, "mapped_to": null},
+            });
+            let route =
+                ScriptInputRoute::prepare(device, &connections, boot_id().unwrap()).unwrap();
+            let macro_session =
+                crate::button_macro::ButtonMacro::fixture_reservation(device.clone(), connections);
+            self.button_macros.insert(device_id.clone(), macro_session);
+            exercise(self, enabled);
+            self.button_macros
+                .remove(device_id)
+                .unwrap()
+                .stop()
+                .unwrap();
+
+            let diversion = serde_json::from_value(recovery.clone()).unwrap();
+            let key = self.store.record_button_diversion(&diversion).unwrap();
+            exercise(self, enabled);
+            self.store.clear_button_diversion(&key).unwrap();
+
+            self.store
+                .record_script_input_route(ScriptInputKind::Mouse, &route)
+                .unwrap();
+            exercise(self, enabled);
+            self.store
+                .clear_script_input_route(ScriptInputKind::Mouse)
+                .unwrap();
+
+            recovery["applied"] =
+                serde_json::json!({"control_id": 195, "flags": 0, "mapped_to": 196});
+            let mapping = serde_json::from_value(recovery).unwrap();
+            self.store.record_mapping_recovery(&mapping).unwrap();
+            self.profile_mappings
+                .load(self.store.mapping_journal().unwrap());
+            exercise(self, enabled);
+            self.store.clear_mapping_recovery(device_id, 195).unwrap();
+            self.profile_mappings = profile_mappings::ProfileMappings::default();
+
+            set_enabled(self, !enabled);
+        }
+        assert_eq!(read(self).0, original);
+        println!(
+            "Verified each input owner blocks active and enabled settings writes while permitting disabled-slot writes and restoration"
+        );
+    }
+
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         self.dispatch_until(request, None)
     }
