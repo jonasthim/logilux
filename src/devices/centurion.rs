@@ -358,6 +358,13 @@ impl HeadsetLighting {
             .collect()
     }
 
+    pub(crate) fn wave_direction_or_default(
+        &self,
+        direction: Option<LightingWaveDirection>,
+    ) -> Option<LightingWaveDirection> {
+        direction.or_else(|| self.wave_directions().first().copied())
+    }
+
     pub fn supports_effect(&self, effect: LightingEffect) -> bool {
         let flags = |id| self.effects.get(&id).copied().unwrap_or_default();
         match effect {
@@ -443,7 +450,13 @@ impl HeadsetLighting {
                 parameters[6] = lighting.saturation.unwrap_or(100);
                 if lighting.effect == LightingEffect::Wave {
                     let directions = self.wave_directions();
-                    let direction = lighting.wave_direction.unwrap_or(directions[0]);
+                    let direction = self
+                        .wave_direction_or_default(lighting.wave_direction)
+                        .ok_or_else(|| {
+                            Error::Unavailable(
+                                "The saved G522 wave direction is unavailable".into(),
+                            )
+                        })?;
                     if !directions.contains(&direction) {
                         return Err(Error::Unavailable(
                             "The saved G522 wave direction is unavailable".into(),
@@ -1687,7 +1700,7 @@ mod tests {
 
     #[test]
     fn g522_animated_effects_require_advertised_parameters_and_direction() {
-        let live = HeadsetLighting {
+        let mut live = HeadsetLighting {
             location: 0,
             effects: BTreeMap::from([(0, 1), (1, 0x06), (2, 0x17), (3, 0x03)]),
             current: [0; 10],
@@ -1701,6 +1714,10 @@ mod tests {
             ]
         );
         assert_eq!(live.wave_directions(), [LightingWaveDirection::Vertical]);
+        assert_eq!(
+            live.wave_direction_or_default(None),
+            Some(LightingWaveDirection::Vertical)
+        );
         let mut lighting = Lighting {
             effect: LightingEffect::Wave,
             period_ms: 500,
@@ -1717,6 +1734,21 @@ mod tests {
         lighting.wave_direction = Some(LightingWaveDirection::Vertical);
         lighting.saturation = Some(101);
         assert!(live.encode_effect(&lighting).is_err());
+
+        live.effects.insert(2, 0x7f);
+        lighting.saturation = Some(40);
+        lighting.wave_direction = None;
+        assert_eq!(
+            live.wave_direction_or_default(None),
+            Some(LightingWaveDirection::Horizontal)
+        );
+        assert_eq!(live.encode_effect(&lighting).unwrap().0[7], 0);
+        lighting.wave_direction = Some(LightingWaveDirection::ReverseVertical);
+        assert_eq!(
+            live.wave_direction_or_default(lighting.wave_direction),
+            lighting.wave_direction
+        );
+        assert_eq!(live.encode_effect(&lighting).unwrap().0[7], 3);
     }
 
     #[test]

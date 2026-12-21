@@ -407,7 +407,9 @@ effect ID. Enable **Include when applying** and choose an advertised Off,
 Static, Breathing, Cycle or Wave effect. The available parameters include
 color, brightness, period, saturation and supported wave directions. **Use
 current color** or **Use current settings** copies the last verified
-readback into the draft. The preview reflects the draft settings. Logilux
+readback into the draft. The preview reflects the draft settings. For Wave,
+the preview and direction selector share the first advertised direction when
+the draft has none saved. Logilux
 saves the cluster identity with the included effect and verifies its
 parameters during Apply. Removing the inclusion clears that saved lighting
 setting. Signature, custom and synchronized effect adjustments remain open.
