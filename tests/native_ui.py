@@ -128,10 +128,22 @@ modern_unpair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('Q
 modern_pair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_PAIR')=='1'
 modern_choice={'model_id':'g502x_lightspeed','name':'G502 X LIGHTSPEED','activation':'power_cycle','method':'dual'}
 modern_paired_mouse={'slot':2,'wireless_pid':'409f','device_type':2,'name':'G502 X LIGHTSPEED'}
-modern_standard=modern_pair and os.environ.get('QA_MODERN_PAIR_STANDARD')=='1'
+modern_high_rate=modern_pair and os.environ.get('QA_MODERN_PAIR_HIGH_RATE')=='1'
+modern_standard=modern_pair and (os.environ.get('QA_MODERN_PAIR_STANDARD')=='1' or modern_high_rate)
 if modern_standard:
  modern_choice={'model_id':'pro_x_3_superstrike_wireless_mouse','name':'PRO X3 SUPERSTRIKE','activation':'power_cycle','method':'standard'}
  modern_paired_mouse={'slot':2,'wireless_pid':'40be','device_type':2,'name':'PRO X3 SUPERSTRIKE'}
+if modern_high_rate:
+ modern_choice={'model_id':'g305_x','name':'G305 X SUPERLIGHT','activation':'hold_connectivity','method':'standard'}
+ modern_paired_mouse={'slot':2,'wireless_pid':'40bb','device_type':2,'name':'G305 X SUPERLIGHT'}
+modern_choices=[modern_choice]
+if modern_high_rate:
+ modern_choices.extend({'model_id':model,'name':name,'activation':'power_cycle','method':'standard'} for model,name in [
+  ('pro_2_wireless_mouse','PRO 2 LIGHTSPEED'),
+  ('pro_x_2_compact_wireless_mouse','PRO X SUPERLIGHT 2c'),
+  ('pro_x_2_superstrike_wireless_mouse','PRO X2 SUPERSTRIKE'),
+  ('pro_x_2_wireless_mouse','PRO X SUPERLIGHT 2'),
+  ('pro_x_r_wireless_mouse','PRO X SUPERLIGHT 2 DEX')])
 pairing_approval=None
 paired_fixture_mouse={'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}
 paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fixture Keyboard'}
@@ -151,7 +163,7 @@ if os.environ.get('QA_MODE')=='modern_receiver':
   receiver.update(usb_id='046d:c541',model_id='receiver_c541')
   modern_pairing['pairing_inventory']=[paired_fixture_other]
   if modern_standard:
-   receiver.update(usb_id='046d:c54f',model_id='receiver_c54f')
+   receiver.update(usb_id='046d:c54d' if modern_high_rate else '046d:c54f',model_id='receiver_c54d' if modern_high_rate else 'receiver_c54f')
    modern_pairing['pairing']['pairing_slots']=1
    modern_pairing['pairing']['information_bytes'][2]=1
    modern_pairing['pairing_inventory']=[]
@@ -545,7 +557,7 @@ def serve():
      if os.environ.get('QA_MODE')=='modern_receiver':
       slots=modern_pairing['pairing_inventory']
       removable=[2] if modern_unpair and paired_fixture_mouse in slots else []
-      choices=[modern_choice] if modern_pair and modern_paired_mouse not in slots else []
+      choices=modern_choices if modern_pair and modern_paired_mouse not in slots else []
       pairing_approval=str(uuid.uuid4()) if removable or choices else None
       result={'PairingInventory':{'device_id':receiver['id'],'protocol':'modern','slots':slots,'approval':pairing_approval,'removable_slots':removable,'pairing_choices':choices}}
      elif unpair_session:

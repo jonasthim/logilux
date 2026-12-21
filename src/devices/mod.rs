@@ -65,6 +65,8 @@ struct CatalogModel {
     capabilities: Vec<String>,
     receiver_family: Option<String>,
     receiver_kind: Option<String>,
+    #[serde(default)]
+    pairing_supports_2khz: bool,
     receiver_pairing: Option<pairing::PairingTargetMetadata>,
 }
 

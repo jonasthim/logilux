@@ -1,3 +1,19 @@
+## Recover modern receiver compatibility filtering
+
+The REA native receiver-to-model query and protobuf serialization trace show
+how the standard compatibility filter uses the receiver's 2 kHz requirement
+and the model's wireless capability. The Catalogue now records the two
+receiver requirements and seven model declarations. c54d offers six
+matching LS2 mice and c54f offers the LSX PRO X3 SUPERSTRIKE. Eligible LS2
+keyboard receivers offer thirteen matching mice using the native family and
+role checks. Four disposable kernel guests verified the exact choices and
+rejected an incompatible c54d request before opening. The emulated G305 X
+was observed after pairing. The workspace passed 1,337 tests (73 ignored),
+strict Clippy and the native build. Native X11 and Wayland flows completed 40
+commands and 35 requests with clean receipts. Physical pairing, additional
+receiver families and complete stored inventory remain open.
+[Compatibility evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#native-receiver-target-filter).
+
 ## Open guarded modern LIGHTSPEED pairing windows
 
 The Device page offers candidate mouse or keyboard models on eligible LS2 and

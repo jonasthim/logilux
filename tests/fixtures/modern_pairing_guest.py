@@ -149,18 +149,31 @@ def verify_window(product, wrong=False):
             return request('PairingInventory', {'device_id':receiver['id'],'connection_epoch':1},timeout=12)['Ok']['PairingInventory']
         dual = product == 'c541'
         original = [{'slot':5,'wireless_pid':'4028','device_type':1,'name':'Fixture Keys'}] if dual else []
-        model_id = 'g502x_lightspeed' if dual else 'pro_x_3_superstrike_wireless_mouse'
+        high_rate = product == 'c54d'
+        model_id = 'g502x_lightspeed' if dual else 'g305_x' if high_rate else 'pro_x_3_superstrike_wireless_mouse'
+        expected_pid = '409f' if dual else '40bb' if high_rate else '40be'
         current = inventory()
         assert current['slots'] == original and current['protocol'] == 'modern', current
+        models = {choice['model_id'] for choice in current['pairing_choices']}
+        if high_rate:
+            assert models == {'g305_x','pro_2_wireless_mouse','pro_x_2_compact_wireless_mouse',
+                              'pro_x_2_superstrike_wireless_mouse','pro_x_2_wireless_mouse','pro_x_r_wireless_mouse'},models
+        elif dual:
+            assert len(models)==13 and 'g305_x' in models and 'g304x' in models,models
+        else:
+            assert models=={'pro_x_3_superstrike_wireless_mouse'},models
         choice = next(choice for choice in current['pairing_choices'] if choice['model_id'] == model_id)
         assert choice['method'] == ('dual' if dual else 'standard'), choice
-        assert choice['activation'] == 'power_cycle', choice
+        assert choice['activation'] == ('hold_connectivity' if high_rate else 'power_cycle'), choice
         def start(inv, selected=choice):
             return request('PairingStart',{'device_id':receiver['id'],'connection_epoch':1,'approval':inv['approval'],'target':selected},timeout=12)
         def phase(progress):
             return request('PairingStatus',{'job_id':progress['job_id']},timeout=12)['Ok']['PairingProgress']['phase']
         denied = start(current,dict(choice,model_id='unapproved'))
         assert 'Err' in denied,denied
+        if high_rate:
+            denied = start(current,dict(choice,model_id='g502x_lightspeed',name='G502 X LIGHTSPEED',activation='power_cycle'))
+            assert 'Err' in denied,denied
         job = start(current)['Ok']['PairingProgress']
         until(lambda:phase(job)=='open','pairing window open',timeout=6)
         assert 'Err' in request('PairingInventory',{'device_id':receiver['id'],'connection_epoch':1}), 'inventory read escaped active window'
@@ -183,9 +196,9 @@ def verify_window(product, wrong=False):
                 state=phase(success)
                 return state.get('modern_pairing_observed') if isinstance(state,dict) else None
             paired=until(observed,'selected pairing observed',timeout=10)
-            assert paired['slot']==2 and paired['wireless_pid']==('409f' if dual else '40be'),paired
+            assert paired['slot']==2 and paired['wireless_pid']==expected_pid,paired
         final=inventory()
-        expected_pid='40ab' if wrong else '409f' if dual else '40be'
+        expected_pid='40ab' if wrong else expected_pid
         assert final['slots']==[{'slot':2,'wireless_pid':expected_pid,'device_type':2,'name':'Fixture Mouse'}]+original,final
         assert 'Err' in start(fresh), 'consumed approval reused'
         cli('stop'); assert service.wait(timeout=5)==0
@@ -210,7 +223,7 @@ with ExitStack() as cleanup:
     listener = start_claim_listener(cleanup)()
     for product in ('eeee', 'c541'):
         verify_receiver(product)
-    for product in ('c541','c54f'):
+    for product in ('c541','c54d','c54f'):
         verify_window(product)
     verify_window('c54f',wrong=True)
     assert listener.poll() is None, 'HID++ claim listener stopped unexpectedly'

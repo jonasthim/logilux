@@ -477,3 +477,57 @@ desktops, with the same clean receipts.
 [Synthetic dual confirmation](../images/modern-pair-confirmation.png) ·
 [Synthetic open window](../images/modern-pair-window.png) ·
 [Synthetic selected device](../images/modern-pair-observed.png).
+
+
+## Native receiver target filter
+
+The embedded pairing protocol and the reference desktop request confirm
+that `/receivers/compatible_devices` takes a receiver ID and pairing method.
+The response contains the compatible model details, pairing info and wireless
+capabilities. The native method at VA `0x14174fc00` implements the receiver-to-
+model query. At `0x1417502bd` it skips definitions lacking the pairing record.
+The copies at `0x1417502e5` and `0x141750316` use the RTTI-identified
+`Capabilities_ReceiverPairing` and `wireless::Capabilities` records. The
+protobuf descriptors map receiver family values LS2 to 3 and LSX to 5,
+and the device type values keyboard to 1 and mouse to 2.
+
+The `Receiver_Metadata` serializer at `0x14138d430` writes offsets 0x10,
+0x11 and 0x12 as fields 1, 2 and 3. The matching descriptor identifies them
+as restricted devices, chargepad and 2 kHz support. The `wireless::Capabilities`
+serializer at `0x141461c70` writes offset 0x10 as field 1, which the descriptor
+identifies as 2 kHz support. Its copy operation at `0x1415f2b30` copies this
+field into the local wireless record. At `0x14175034f` and `0x141750355`, the
+compatibility query uses the receiver's 2 kHz flag and candidate's 2 kHz flag;
+for ordinary non-chargepad receivers the failed requirement excludes a
+standard candidate at `0x1417503e3`. The family comparison at `0x14175039d`
+requires the declared receiver family unless a hybrid-receiver case applies.
+The dual path requires a keyboard receiver at `0x1417500c5` and a mouse model
+at `0x1417503f0`. It shares the family check. Restricted receivers and the
+other receiver-specific cases require additional predicates and are outside
+the current LS2/LSX pairing window scope.
+
+The hash-verified receiver definitions mark c54d (LS2) and c54f (LSX) with the
+2 kHz requirement. Seven normalized model definitions with pairing descriptors
+also declare `wirelessSupport.supports2khz`. Logilux records the boolean for
+both sides of the comparison. The c54d standard candidate set now excludes
+ordinary LS2 mice that lack the flag, including the G502 X. It includes six
+models, while the LSX c54f retains the PRO X3 SUPERSTRIKE. The LS2 keyboard
+receiver candidate rule uses the recovered family and mouse-type conditions
+and all thirteen known matching mice, replacing the first implementation's
+nine-model published-list subset. The exact observed receiver inventory,
+positive capacity and one-use approval remain required. These predicates
+cover the known unrestricted receiver definitions in this development path.
+Physical firmware acceptance, complete stored inventory and other receiver
+families remain open.
+
+REA/Ghidra opened and assembled the four focused native slices and inspected
+22 selected filter, serialization and copy instructions. The workspace passed
+1,337 tests (73 ignored integration contracts), strict Clippy and the native
+build. Four disposable Linux kernel guests verified the exact c54d candidate
+set and rejected an explicit unapproved G502 X choice before opening, then
+paired the emulated G305 X SUPERLIGHT. They also verified the thirteen LS2
+mouse candidates on c541, both previous pairing methods, stale acknowledgement
+cleanup, cancellation and wrong-target rejection. Two X11 and Wayland native
+model-selection workflows completed 40 commands and 35 requests with clean
+fixture receipts. [2 kHz candidate list](../images/modern-high-rate-candidates.png)
+· [G305 X activation](../images/modern-high-rate-confirmation.png).

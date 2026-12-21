@@ -451,7 +451,8 @@
       "receiver_pairing": {
         "family": "LS2",
         "activation": "hold_connectivity"
-      }
+      },
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "g309",
@@ -1884,7 +1885,8 @@
       "receiver_pairing": {
         "family": "LS2",
         "activation": "power_cycle"
-      }
+      },
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "pro_71_gaming_headset",
@@ -2218,7 +2220,8 @@
       "receiver_pairing": {
         "family": "LS2",
         "activation": "power_cycle"
-      }
+      },
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "pro_x_2_superstrike_wireless_mouse",
@@ -2253,7 +2256,8 @@
       "receiver_pairing": {
         "family": "LS2",
         "activation": "power_cycle"
-      }
+      },
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "pro_x_2_wireless_mouse",
@@ -2284,7 +2288,8 @@
       "receiver_pairing": {
         "family": "LS2",
         "activation": "power_cycle"
-      }
+      },
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "pro_x_3_superstrike_wireless_mouse",
@@ -2318,7 +2323,8 @@
       "receiver_pairing": {
         "family": "LSX",
         "activation": "power_cycle"
-      }
+      },
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "pro_x_60",
@@ -2376,7 +2382,8 @@
       "receiver_pairing": {
         "family": "LS2",
         "activation": "power_cycle"
-      }
+      },
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "pro_x_tkl",
@@ -2577,7 +2584,8 @@
       ],
       "capabilities": [],
       "receiver_family": "LS2",
-      "receiver_kind": "MOUSE"
+      "receiver_kind": "MOUSE",
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "receiver_c54f",
@@ -2588,7 +2596,8 @@
       ],
       "capabilities": [],
       "receiver_family": "LSX",
-      "receiver_kind": "MOUSE"
+      "receiver_kind": "MOUSE",
+      "pairing_supports_2khz": true
     },
     {
       "model_id": "rs50_base_drive",

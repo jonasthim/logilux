@@ -56,7 +56,8 @@ fn target_choices(
     }
     let (method, kind) = if slots.is_empty() {
         (ModernPairingMethod::Standard, role)
-    } else if role == "KEYBOARD"
+    } else if family == "LS2"
+        && role == "KEYBOARD"
         && capacity.is_some_and(|n| n >= 2)
         && matches!(slots, [slot] if slot.device_type == 1)
     {
@@ -72,21 +73,12 @@ fn target_choices(
             if metadata.family != family || model.kind != kind {
                 return None;
             }
-            // The vendor's dual-device compatibility article identifies these
-            // models. A shared family alone does not establish dual compatibility.
-            if method == ModernPairingMethod::Dual
-                && !matches!(
-                    model.model_id.as_str(),
-                    "g502x_plus"
-                        | "g502x_lightspeed"
-                        | "g502x_wl"
-                        | "g705"
-                        | "pro_x_2_wireless_mouse"
-                        | "pro_x_r_wireless_mouse"
-                        | "pro_2_wireless_mouse"
-                        | "g309"
-                        | "pro_x_2_superstrike_wireless_mouse"
-                )
+            // The native standard compatibility query compares the receiver's
+            // 2 kHz requirement with the device's wireless capability. Dual
+            // compatibility on an LS2 keyboard receiver selects LS2 mice.
+            if method == ModernPairingMethod::Standard
+                && receiver.pairing_supports_2khz
+                && !model.pairing_supports_2khz
             {
                 return None;
             }
@@ -622,10 +614,39 @@ mod tests {
                     && *kind == 2
                     && choice.method == ModernPairingMethod::Dual)
         );
+        assert!(dual.iter().any(|(choice, pids, kind)| {
+            choice.model_id == "g305_x"
+                && pids == &["40bb"]
+                && *kind == 2
+                && choice.method == ModernPairingMethod::Dual
+        }));
+        assert_eq!(dual.len(), 13);
         assert!(
-            !dual
+            dual.iter()
+                .all(|(choice, _, _)| { choice.model_id != "pro_x_3_superstrike_wireless_mouse" })
+        );
+        let high_rate = target_choices("046d:c54d", &[], Some(1));
+        let expected = [
+            "g305_x",
+            "pro_2_wireless_mouse",
+            "pro_x_2_compact_wireless_mouse",
+            "pro_x_2_superstrike_wireless_mouse",
+            "pro_x_2_wireless_mouse",
+            "pro_x_r_wireless_mouse",
+        ];
+        assert_eq!(
+            high_rate
                 .iter()
-                .any(|(choice, _, _)| choice.model_id == "g305_x")
+                .map(|(choice, _, _)| choice.model_id.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        let ordinary = target_choices("046d:c543", &[], Some(1));
+        assert_eq!(ordinary.len(), dual.len());
+        assert!(
+            ordinary
+                .iter()
+                .any(|(choice, _, _)| choice.model_id == "g502x_lightspeed")
         );
         assert!(target_choices("046d:c541", std::slice::from_ref(&keyboard), Some(1)).is_empty());
         assert!(target_choices("046d:c541", &[keyboard.clone(), keyboard], Some(2)).is_empty());

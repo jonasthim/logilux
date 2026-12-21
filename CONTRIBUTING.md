@@ -1425,10 +1425,11 @@ wrong-target rejection and retained slot identities.
 ```bash
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/modern_pairing_window_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_HIGH_RATE=1 python3 tests/native_ui.py < tests/modern_pairing_compatibility_ui.jsonl
 python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.72.0 --ipc 60 --modern-pairing
 ```
 
-Set `LOGILUX_UI_BACKEND=wayland` for the two desktop commands. Use the same
+Set `LOGILUX_UI_BACKEND=wayland` for the three desktop commands. Use the same
 built binary and its matching version and IPC for the kernel fixture.
 
 ### Foreground camera controls

@@ -1149,8 +1149,11 @@ the outcome of the follow-up slot read and any observed remaining devices.
 **Refresh pairings** obtains a fresh inventory and confirmation.
 
 When the observed slots and capacity admit a target, **Pair a device** or
-**Pair a second device** opens a model chooser. Selecting a model presents
-its activation action and asks the user to confirm receiver compatibility.
+**Pair a second device** opens a model chooser. The standard list follows the
+receiver family, device role and declared 2 kHz compatibility requirement.
+The dual list on eligible LS2 keyboard receivers contains LS2 mice. Selecting
+a model presents its activation action and asks the user to confirm receiver
+compatibility.
 It also explains that an unobserved sleeping pairing may be replaced.
 **Back** dismisses the selection. **Start pairing** revalidates the receiver,
 and the progress state repeats the selected model's action once the window
@@ -1163,6 +1166,8 @@ open.
 [Modern slot confirmation](images/modern-receiver-confirm.png) ·
 [Modern removal acknowledgement](images/modern-receiver-removal.png) ·
 [Modern target confirmation](images/modern-pair-confirmation.png) ·
+[2 kHz receiver model choices](images/modern-high-rate-candidates.png) ·
+[Model-specific activation](images/modern-high-rate-confirmation.png) ·
 [Modern pairing window](images/modern-pair-window.png) ·
 [Selected device observed](images/modern-pair-observed.png) ·
 [Modern protocol on an overlapping receiver ID](images/modern-receiver-overlap.png) ·

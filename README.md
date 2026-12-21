@@ -1120,11 +1120,14 @@ retrying an uncertain removal.
 
 For the modern protocol, when the observed inventory is empty and the receiver
 reports a capacity, **Pair a device** offers same-family, same-role model
-candidates from the Catalogue. Confirm that the receiver is compatible with
-the selected model. A sleeping, unobserved device may already occupy the
-receiver and can be replaced. On eligible LS2 keyboard receivers with one
-observed keyboard and capacity for two devices, **Pair a second device** offers
-supported mice from the [vendor's dual-device list](https://support.logi.com/hc/en-001/articles/7707694960663-Connect-two-LIGHTSPEED-devices-to-one-receiver-using-the-Device-Pairing-Tool).
+candidates from the Catalogue. Receivers whose descriptors require the 2 kHz
+wireless capability offer only candidates declaring that capability. Confirm
+that the receiver is compatible with the selected model. A sleeping,
+unobserved device may already occupy the receiver and can be replaced. On
+eligible LS2 keyboard receivers with one observed keyboard and capacity for
+two devices, **Pair a second device** offers the known LS2 mouse candidates
+using the recovered native family and role checks.
+[Compatibility evidence](docs/research/2026-12-21-modern-lightspeed-receiver-info.md#native-receiver-target-filter).
 Choose the model, select **Start pairing**, and perform the displayed physical
 action when the pairing window opens. Logilux waits up to 20 seconds, or use
 **Cancel pairing** to close the window earlier. The service requests a
