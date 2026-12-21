@@ -213,6 +213,12 @@ speech cases passed through the original 48 kHz PipeWire input. Early
 room noise is louder in the isolated stage test, and two backgrounds
 move closer to the guarded native reference with factory presets.
 [Startup noise measurements](research/2026-12-16-startup-noise-estimate.md).
+A later isolation replay of Warm and Vintage and AM matched the guarded
+reference within 0.025% RMS with noise attenuation set to zero. With factory
+settings, Logilux suppresses these steady backgrounds more strongly. A
+generated speech regression covers the initial fan and speech onset after
+up to three seconds of silence.
+[Noise isolation and startup speech](research/2026-12-21-noise-preroll-isolation.md).
 
 Guarded native live parameter measurements showed that recreating the noise
 reduction processor loses the buffered microphone history for the first

@@ -21,4 +21,6 @@ the start of an original sentence spoken by eSpeak NG 1.50 with voice
 `en-gb+f2`. The mix adds seeded filtered noise and 132 Hz and 264 Hz tones.
 The sentence starts at frame 61,440. The test measures background attenuation
 before that frame and projects the first 80 ms of output onto the clean voice.
+The same test prepends 0.25, 0.6, 1, 1.3 and 3 seconds of digital silence
+to exercise the startup calibration before the fan and speech.
 [Speech fixture measurements](../../../docs/research/2026-12-13-native-voice-noise.md#generated-speech-and-background-levels).

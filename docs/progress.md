@@ -1,3 +1,15 @@
+## Verify steady-noise differences and speech after startup
+
+Replayed the earlier guarded stereo room-noise stimulus with Warm and Vintage
+and AM, holding all factory parameters except maximum noise attenuation at
+0 dB. The native reference completed 2,880 guarded calls. With zero attenuation,
+the aligned Rust plugin matched all four preset/channel results within 0.025%
+RMS. With the original attenuation, Logilux suppresses those backgrounds more
+strongly. The startup regression now covers six digital-silence lengths up to
+three seconds before generated fan noise and soft speech, requiring background
+attenuation and sufficient onset projection. No processing parameters changed.
+[Noise isolation evidence](research/2026-12-21-noise-preroll-isolation.md).
+
 ## Parallelize the native hardware verification
 
 A hosted 0.72 candidate recorded 38 wheel workflows in one sequential block
