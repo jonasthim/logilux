@@ -412,7 +412,7 @@ the preview and direction selector share the first advertised direction when
 the draft has none saved. Logilux
 saves the cluster identity with the included effect and verifies its
 parameters during Apply. Removing the inclusion clears that saved lighting
-setting. Saved overrides can also be removed if the cluster is no longer available. Custom and synchronized effect adjustments remain open.
+setting. Saved overrides can also be removed if the cluster is no longer available. When advertised, **Custom** selects the existing headset-stored pattern and displays its device-reported name. The draft preview explicitly reports that the stored pattern cannot be displayed. Color, brightness, and period controls are omitted for this stored selection. Creating or uploading custom patterns and synchronized effects remains open.
 The separate **Startup, shutdown and passive effects** cards appear for
 reported lifecycle selectors. Include an effect to store its enabled state,
 two colors and brightness. If the device does not advertise complete color
@@ -433,6 +433,8 @@ Removing an inclusion leaves that device effect out of subsequent applies.
 ![Synthetic G522 breathing effect readback](images/g522-lighting-breathing.png)
 
 ![Synthetic G522 startup and passive effects applied](images/g522-lifecycle-lighting.png)
+
+![Synthetic G522 stored custom effect](images/g522-stored-custom-lighting.png)
 Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
 applies the saved controls, preserves the lighting inactivity timers and
 refreshes the live readings without waiting for the normal 30-second interval.

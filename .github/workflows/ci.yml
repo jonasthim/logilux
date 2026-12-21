@@ -306,6 +306,8 @@ jobs:
           QA_MODE=g522_signature_lighting QA_G522_LIGHTING_MISSING=1 QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-signature-missing-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_lighting_missing_ui.jsonl
           QA_MODE=g522_signature_states LOGILUX_UI_OUT="$PWD/target/g522-signature-states-x11" python3 tests/native_ui.py < tests/g522_signature_states_ui.jsonl
           QA_MODE=g522_signature_states QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-signature-states-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_states_ui.jsonl
+          QA_MODE=g522_stored_custom LOGILUX_UI_OUT="$PWD/target/g522-stored-custom-x11" python3 tests/native_ui.py < tests/g522_stored_custom_ui.jsonl
+          QA_MODE=g522_stored_custom QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-stored-custom-wired-wayland" python3 tests/native_ui.py < tests/g522_stored_custom_ui.jsonl
       - name: Exercise firmware version reads and refresh recovery
         run: |
           QA_MODE=firmware_versions LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl

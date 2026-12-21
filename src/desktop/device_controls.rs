@@ -3335,6 +3335,12 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     "Device Signature · {}% brightness",
                     current.brightness
                 ));
+            } else if current.effect == LightingEffect::Custom {
+                if let Some(name) = live.custom_name.as_deref().filter(|name| !name.is_empty()) {
+                    ui.label(format!("Device stored custom effect · {name}"));
+                } else {
+                    ui.label("Device stored custom effect");
+                }
             } else {
                 ui.label(format!(
                     "Device {:?} · {} ms · {}% brightness",
@@ -3410,6 +3416,12 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     &draft,
                     live.supports_effect(draft.effect),
                 );
+                if draft.effect == LightingEffect::Custom {
+                    ui.label(
+                        RichText::new("The stored device pattern cannot be previewed.")
+                            .color(MUTED),
+                    );
+                }
             });
             card().show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -3432,6 +3444,24 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                         edited |= before != draft.effect;
                         if !live.supports_effect(draft.effect) {
                             ui.colored_label(CAUTION, "Saved effect unavailable on this device");
+                        } else if draft.effect == LightingEffect::Custom {
+                            ui.label(label("STORED CUSTOM EFFECT"));
+                            ui.label(
+                                live.custom_name
+                                    .as_deref()
+                                    .filter(|name| !name.is_empty())
+                                    .unwrap_or(if live.custom_name.is_some() {
+                                        "Unnamed"
+                                    } else {
+                                        "Name unavailable"
+                                    }),
+                            );
+                            ui.label(
+                                RichText::new(
+                                    "Apply selects the pattern already stored on the headset.",
+                                )
+                                .color(MUTED),
+                            );
                         } else if draft.effect != LightingEffect::Off {
                             if matches!(
                                 draft.effect,

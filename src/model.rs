@@ -532,6 +532,7 @@ pub enum LightingEffect {
     Cycle,
     Wave,
     Signature,
+    Custom,
     Reactive,
     Audio,
     Screen,

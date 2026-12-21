@@ -42,7 +42,7 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
  headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
  if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
@@ -61,6 +61,9 @@ if os.environ.get('QA_MODE')=='g522_signature_lighting':
  headset_state['lighting']={'location':4660,'effects':{'0':1,'4':7},'current':[0,0,4,0,184,252,255,0,171,100]}
  if os.environ.get('QA_G522_LIGHTING_MISSING')=='1':
   headset_state.pop('lighting')
+
+if os.environ.get('QA_MODE')=='g522_stored_custom':
+ headset_state['lighting']={'location':4660,'effects':{'0':1,'5':0},'current':[0,0,0,35,100,150,0,0,0,0],'custom_name':'My RGB'}
 
 if os.environ.get('QA_MODE')=='g522_signature_states':
  headset_state['signature_lighting']={kind:{'flags':flags,'settings':{'enabled':True,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':brightness}} for kind,flags,brightness in [('Startup',7,100),('Shutdown',7,100),('Passive',3,50)]}
@@ -836,6 +839,13 @@ def serve():
       assert lighting['effect']=='Signature' and lighting['brightness']==60,lighting
       assert lighting['color']==[0,184,252] and lighting['secondary_color']==[255,0,171],lighting
       headset_state['lighting']['current']=[0,0,4,0,184,252,255,0,171,60]
+      applied='Lighting (effect readback verified)'
+     if os.environ.get('QA_MODE')=='g522_stored_custom':
+      assert data['device_id']==headset['id']
+      zones=saved['devices'][headset['id']]['lighting_zones']
+      assert len(zones)==1 and zones['0']['location']==4660,zones
+      assert zones['0']['lighting']['effect']=='Custom',zones
+      headset_state['lighting']['current']=[0,0,5,9,8,7,6,5,4,3]
       applied='Lighting (effect readback verified)'
      if os.environ.get('QA_MODE')=='g522_signature_states':
       assert data['device_id']==headset['id']

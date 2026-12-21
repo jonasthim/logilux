@@ -332,6 +332,14 @@ pub struct HeadsetLighting {
     pub location: u16,
     pub effects: BTreeMap<u16, u8>,
     pub current: [u8; 10],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_name: Option<String>,
+}
+
+fn parse_custom_lighting_name(reply: &[u8]) -> Option<String> {
+    let (&length, bytes) = reply.split_first()?;
+    let name = std::str::from_utf8(bytes.get(..usize::from(length))?).ok()?;
+    (!name.chars().any(char::is_control)).then(|| name.to_owned())
 }
 
 pub(crate) const G522_SIGNATURE_SECONDARY: [u8; 3] = [255, 0, 171];
@@ -381,6 +389,7 @@ impl HeadsetLighting {
             LightingEffect::Wave => flags(2) & 0x07 == 0x07 && !self.wave_directions().is_empty(),
             LightingEffect::Breathing => flags(3) & 0x07 == 0x07,
             LightingEffect::Signature => flags(4) & 0x07 == 0x07,
+            LightingEffect::Custom => self.effects.contains_key(&5),
             _ => false,
         }
     }
@@ -393,6 +402,7 @@ impl HeadsetLighting {
             LightingEffect::Cycle,
             LightingEffect::Wave,
             LightingEffect::Signature,
+            LightingEffect::Custom,
         ]
         .into_iter()
         .filter(|&effect| self.supports_effect(effect))
@@ -435,6 +445,7 @@ impl HeadsetLighting {
                 lighting.secondary_color = Some([current[6], current[7], current[8]]);
                 lighting.brightness = current[9];
             }
+            5 => lighting.effect = LightingEffect::Custom,
             _ => return None,
         }
         lighting.parameters_valid().then_some(lighting)
@@ -500,6 +511,13 @@ impl HeadsetLighting {
                     .copy_from_slice(&lighting.secondary_color.unwrap_or(G522_SIGNATURE_SECONDARY));
                 parameters[9] = lighting.brightness;
                 10
+            }
+            LightingEffect::Custom => {
+                // The native setter sends an all-zero parameter tail for the
+                // one stored custom effect. Only the cluster and ID are
+                // meaningful in the corresponding native readback.
+                parameters[2] = 5;
+                3
             }
             _ => {
                 return Err(Error::Unavailable(
@@ -1099,7 +1117,15 @@ impl<T: Transport> Centurion<T> {
         })
     }
     pub(crate) fn read_lighting(&mut self) -> Result<HeadsetLighting> {
-        self.lighting_inventory().map(|(_, lighting)| lighting)
+        let (feature, mut lighting) = self.lighting_inventory()?;
+        if lighting.effects.contains_key(&5) {
+            lighting.custom_name = match self.request(feature.index, 4, &[]) {
+                Ok(reply) => parse_custom_lighting_name(&reply),
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(_) => None,
+            };
+        }
+        Ok(lighting)
     }
 
     fn lighting_inventory(&mut self) -> Result<(Feature, HeadsetLighting)> {
@@ -1146,6 +1172,7 @@ impl<T: Transport> Centurion<T> {
                 location,
                 effects,
                 current,
+                custom_name: None,
             },
         ))
     }
@@ -1669,6 +1696,12 @@ mod tests {
         exchanges
     }
 
+    fn custom_name_exchange(reply: &[u8]) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let mut frame = vec![0x50, 2, (3 + reply.len()) as u8, 0, 7, 0x40 | SOFTWARE_ID];
+        frame.extend(reply);
+        (vec![0x50, 2, 3, 0, 7, 0x40 | SOFTWARE_ID], vec![frame])
+    }
+
     #[test]
     fn g522_animated_effects_round_trip_every_native_parameter() {
         let swid = SOFTWARE_ID;
@@ -1738,12 +1771,56 @@ mod tests {
                 assert_eq!(result.is_err(), mismatch);
                 assert!(client.transport.exchanges.is_empty());
             }
-            let mut reader = wired_lighting_fixture(animated_lighting_exchanges(parameters));
-            assert_eq!(
-                reader.read_lighting().unwrap().current_lighting(),
-                Some(lighting)
-            );
+            let mut exchanges = animated_lighting_exchanges(parameters);
+            exchanges.push(custom_name_exchange(b"\x06My RGB"));
+            let mut reader = wired_lighting_fixture(exchanges);
+            let live = reader.read_lighting().unwrap();
+            assert_eq!(live.current_lighting(), Some(lighting));
+            assert_eq!(live.custom_name.as_deref(), Some("My RGB"));
         }
+    }
+
+    #[test]
+    fn g522_stored_custom_effect_uses_native_selector_without_writing_pattern_data() {
+        let swid = SOFTWARE_ID;
+        let custom = Lighting {
+            effect: LightingEffect::Custom,
+            ..Lighting::default()
+        };
+        for mismatch in [false, true] {
+            let mut exchanges = animated_lighting_exchanges([0; 10]);
+            exchanges.push((
+                vec![0x50, 2, 13, 0, 7, 0x30 | swid, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0],
+                vec![vec![0x50, 2, 3, 0, 7, 0x30 | swid]],
+            ));
+            // The native decoder uses only the cluster and custom effect ID.
+            let current = [0, 0, if mismatch { 4 } else { 5 }, 9, 8, 7, 6, 5, 4, 3];
+            exchanges.extend(animated_lighting_exchanges(current));
+            let mut client = wired_lighting_fixture(exchanges);
+            let result = client.set_lighting(&ZoneLighting {
+                location: 0x1234,
+                lighting: custom.clone(),
+            });
+            assert_eq!(result.is_err(), mismatch);
+            assert!(client.transport.exchanges.is_empty());
+        }
+        let mut exchanges = animated_lighting_exchanges([0, 0, 5, 9, 8, 7, 6, 5, 4, 3]);
+        exchanges.push(custom_name_exchange(b"\x06My RGB\x00"));
+        let mut reader = wired_lighting_fixture(exchanges);
+        let live = reader.read_lighting().unwrap();
+        assert_eq!(live.custom_name.as_deref(), Some("My RGB"));
+        assert_eq!(live.current_lighting(), Some(custom));
+        assert!(live.available_effects().contains(&LightingEffect::Custom));
+        assert!(reader.transport.exchanges.is_empty());
+
+        for reply in [&[][..], b"\x05abc", b"\x03a\x00b", b"\x01\xff"] {
+            assert!(parse_custom_lighting_name(reply).is_none());
+        }
+        assert_eq!(parse_custom_lighting_name(b"\x00").as_deref(), Some(""));
+        assert_eq!(
+            parse_custom_lighting_name(b"\x02\xc3\xa9").as_deref(),
+            Some("é")
+        );
     }
 
     #[test]
@@ -1752,6 +1829,7 @@ mod tests {
             location: 0,
             effects: BTreeMap::from([(0, 1), (1, 0x06), (2, 0x17), (3, 0x03), (4, 0x05)]),
             current: [0; 10],
+            custom_name: None,
         };
         assert_eq!(
             live.available_effects(),
