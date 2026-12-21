@@ -56,6 +56,7 @@ replay('c09b', 'replay_through_guest_hidraw', [
 for product, profile_format in (('c07d', 2), ('c332', 2), ('c08b', 2), ('c08d', 3)):
     replay(product, 'replay_legacy_through_guest_hidraw', [
         f'Verified format-{profile_format} {product} guest directory, name, scalar settings and eleven-button writes and restoration, including enabled and active slots',
+        *(['Verified each input owner blocks active and enabled settings writes while permitting disabled-slot writes and restoration'] if product == 'c08d' else []),
     ])
 replay('c092', 'replay_legacy_through_guest_hidraw', [
     'Verified format-4 c092 guest single active profile sensitivity, name and trigger write and restoration',

@@ -2247,9 +2247,15 @@ fn replay_legacy_fixture<const SIZE: usize>(
     fs::create_dir(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
     let executable = std::env::current_exe().unwrap();
-    let service =
+    let mut service =
         Service::bind_with_platform(&state, "/nonexistent-logilux-audio", &executable, &sysfs)
             .unwrap();
+    let owner_guard_reports = if header == FORMAT_3_LIGHTSPEED {
+        service.exercise_onboard_input_ownership_fixture(device);
+        180
+    } else {
+        0
+    };
     let client = Client::new(&state);
     let stop = Arc::new(AtomicBool::new(false));
     let service_stop = stop.clone();
@@ -2484,7 +2490,7 @@ fn replay_legacy_fixture<const SIZE: usize>(
         } if slot == target_slot
     ));
     assert_eq!(read().0, original);
-    finish(144, &[4, 1]);
+    finish(144 + owner_guard_reports, &[4, 1]);
     println!(
         "Verified format-{} {product} guest directory, name, scalar settings and {}-button writes and restoration, including enabled and active slots",
         header[1],

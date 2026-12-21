@@ -7976,3 +7976,14 @@ factory sector verifies the scalar DPI/rate parser and five button records.
 The existing combined name, sensitivity, G-SHIFT, selection and directory
 transactions are available when the live direct endpoint and geometry match.
 [Evidence](research/2026-12-21-onboard-pro-x-superlight.md).
+
+
+### Active onboard write review (2026-12-21)
+
+An unconfirmed current-slot write now retires any prior live HID++ values and
+verification proof and schedules a read-only refresh. The service’s reconnect
+reservation remains in effect. The guest exercises active macro ownership,
+diversion recovery, script routing and pending native mapping recovery with
+real service requests, checking that blocked enabled/active writes retain the
+approval and that disabled-slot writes still complete and restore.
+[Evidence](research/2026-12-21-onboard-active-write-review.md).

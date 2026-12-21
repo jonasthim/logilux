@@ -109,6 +109,32 @@ impl Drop for ButtonTriggers {
 }
 
 impl ButtonMacro {
+    #[cfg(test)]
+    pub(crate) fn fixture_reservation(device: Device, connections: Connections) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancellation = stop.clone();
+        let (sender, presses) = sync_channel(4);
+        let worker = thread::spawn(move || {
+            let _sender = sender;
+            while !cancellation.load(Ordering::Relaxed) {
+                thread::park_timeout(Duration::from_millis(5));
+            }
+            Ok(())
+        });
+        Self {
+            device,
+            connections: Arc::new(connections),
+            bindings: BTreeMap::new(),
+            modes: Arc::new(Mutex::new(BTreeMap::new())),
+            presses,
+            deferred_press: None,
+            stop,
+            active: Arc::new(Mutex::new(None)),
+            worker,
+            identity_worker: None,
+        }
+    }
+
     pub fn observer(
         sysfs: &Path,
         connections: &Connections,

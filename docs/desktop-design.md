@@ -445,6 +445,8 @@ uses the live advertised scalar limits for stored changes.
 
 ![Synthetic active onboard profile write confirmation](images/onboard-active-write-confirmation.png)
 
+![Synthetic reconnect requirement after an unconfirmed active-slot write](images/onboard-active-unconfirmed.png)
+
 ![Synthetic enabled onboard profile write confirmation](images/onboard-enabled-write-confirmation.png)
 
 A supported G-SHIFT layout adds **G-SHIFT bindings** or **Onboard profile
@@ -485,8 +487,9 @@ experimental.
 write. **Cancel write** returns to the
 same draft. After verified readback, the app clears the draft and prompts you
 to read onboard profiles again. A verified change to the selected profile
-also triggers a fresh read of the device’s controls. If confirmation of the
-write is lost, the
+also triggers a fresh read of the device’s controls. An unconfirmed current-slot
+write clears previous live values and triggers the same read-only refresh. If
+confirmation of the write is lost, the
 app asks you to reconnect the mouse before another write. You can still copy
 a verified backup when the firmware returns valid sectors.
 [Write verification scope](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service)
