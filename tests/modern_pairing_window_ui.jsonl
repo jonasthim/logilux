@@ -1,0 +1,33 @@
+{"action":"route","query":"fixture modern receiver device"}
+{"action":"assert_text","contains":["Observed paired devices","Fixture Keyboard"],"timeout_seconds":8}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":5}
+{"action":"click_text","text":"Pair a second device..."}
+{"action":"click_text","text":"G502 X LIGHTSPEED"}
+{"action":"assert_text","contains":["Pair G502 X LIGHTSPEED","Turn the device off, then on","Start pairing"]}
+{"action":"capture","path":"modern-pair-confirmation.png"}
+{"action":"click_text","text":"Back","region":[450,670,64,38]}
+{"action":"assert_ops","sequence":["PairingInventory"],"counts":{"PairingStart":0}}
+{"action":"click_text","text":"Pair a second device..."}
+{"action":"click_text","text":"G502 X LIGHTSPEED"}
+{"action":"click_text","text":"Start pairing"}
+{"action":"assert_text","contains":["Checking the selected device and receiver","Cancel pairing"]}
+{"action":"pairing_phase","phase":"open"}
+{"action":"assert_text","contains":["Pairing window open for G502 X LIGHTSPEED","Turn the device off, then on","Cancel pairing"],"timeout_seconds":6}
+{"action":"capture","path":"modern-pair-window.png"}
+{"action":"click_text","text":"Cancel pairing"}
+{"action":"pairing_phase","phase":"cancelled"}
+{"action":"assert_text","contains":["Pairing cancelled","Refresh pairings"],"timeout_seconds":6}
+{"action":"click_text","text":"Refresh pairings"}
+{"action":"click_text","text":"Pair a second device..."}
+{"action":"click_text","text":"G502 X LIGHTSPEED"}
+{"action":"click_text","text":"Start pairing"}
+{"action":"pairing_phase","phase":"open"}
+{"action":"assert_text","contains":["Pairing window open for G502 X LIGHTSPEED"],"timeout_seconds":6}
+{"action":"pairing_phase","phase":"modern_pairing_observed"}
+{"action":"assert_text","contains":["Selected device observed after pairing","G502 X LIGHTSPEED"],"timeout_seconds":6}
+{"action":"capture","path":"modern-pair-observed.png"}
+{"action":"click_text","text":"Refresh pairings"}
+{"action":"assert_text","contains":["G502 X LIGHTSPEED","Fixture Keyboard"],"absent":["Pair a second device"]}
+{"action":"assert_ops","sequence":["PairingInventory","PairingStart","PairingCancel","PairingInventory","PairingStart","PairingInventory"],"counts":{"PairingStart":2,"PairingCancel":1,"PairingInventory":3,"PairingRemove":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"quit"}

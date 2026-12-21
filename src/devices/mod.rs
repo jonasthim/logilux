@@ -63,9 +63,17 @@ struct CatalogModel {
     kind: String,
     usb_ids: Vec<String>,
     capabilities: Vec<String>,
+    receiver_family: Option<String>,
+    receiver_kind: Option<String>,
+    receiver_pairing: Option<pairing::PairingTargetMetadata>,
 }
 
 impl Catalog {
+    fn load() -> Self {
+        serde_json::from_str(include_str!("../../data/device-catalog.json"))
+            .expect("built-in catalogue must parse")
+    }
+
     fn by_usb_id<'a>(&'a self, usb_id: &str) -> impl Iterator<Item = &'a CatalogModel> {
         self.models
             .iter()
@@ -107,8 +115,7 @@ fn discover_observed(
     Connections,
 ) {
     use std::{collections::BTreeMap, fs};
-    let catalog: Catalog = serde_json::from_str(include_str!("../../data/device-catalog.json"))
-        .expect("built-in catalogue must parse");
+    let catalog = Catalog::load();
     let mut connections = Connections::default();
     let entries = fs::read_dir(sysfs.join("class/hidraw"));
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();

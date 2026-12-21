@@ -127,9 +127,90 @@ def verify_receiver(product):
             fixture.wait(timeout=3)
             print(fixture.stdout.read())
 
+def verify_window(product, wrong=False):
+    mode = 'wrong' if wrong else 'window'
+    fixture = subprocess.Popen(['/usr/bin/hidpp-assignment-fixture', product, mode], stdout=subprocess.PIPE, text=True)
+    service = None
+    try:
+        def device_node():
+            return next((Path('/dev') / node.name for node in Path('/sys/class/hidraw').glob('hidraw*')
+                         if f'HID_UNIQ=logilux-pairing-qa-{product}-{mode}' in (node / 'device/uevent').read_text() and
+                         (Path('/dev') / node.name).exists()), None)
+        path = until(device_node, 'emulated pairing-window receiver')
+        os.chown(path,USER,USER); os.chmod(path,0o600)
+        def cli(*args):
+            response = subprocess.run([APP,*args,'--state-dir',str(STATE)], **AS_USER,capture_output=True,text=True,timeout=12)
+            assert response.returncode == 0, response.stderr
+            return response.stdout
+        receiver = next(row for row in json.loads(cli('devices')) if row['usb_id'] == f'046d:{product}')
+        service = subprocess.Popen([APP,'daemon','--state-dir',str(STATE)], **AS_USER)
+        until(lambda: (STATE/'service.sock').exists(),'pairing-window daemon socket')
+        def inventory():
+            return request('PairingInventory', {'device_id':receiver['id'],'connection_epoch':1},timeout=12)['Ok']['PairingInventory']
+        dual = product == 'c541'
+        original = [{'slot':5,'wireless_pid':'4028','device_type':1,'name':'Fixture Keys'}] if dual else []
+        model_id = 'g502x_lightspeed' if dual else 'pro_x_3_superstrike_wireless_mouse'
+        current = inventory()
+        assert current['slots'] == original and current['protocol'] == 'modern', current
+        choice = next(choice for choice in current['pairing_choices'] if choice['model_id'] == model_id)
+        assert choice['method'] == ('dual' if dual else 'standard'), choice
+        assert choice['activation'] == 'power_cycle', choice
+        def start(inv, selected=choice):
+            return request('PairingStart',{'device_id':receiver['id'],'connection_epoch':1,'approval':inv['approval'],'target':selected},timeout=12)
+        def phase(progress):
+            return request('PairingStatus',{'job_id':progress['job_id']},timeout=12)['Ok']['PairingProgress']['phase']
+        denied = start(current,dict(choice,model_id='unapproved'))
+        assert 'Err' in denied,denied
+        job = start(current)['Ok']['PairingProgress']
+        until(lambda:phase(job)=='open','pairing window open',timeout=6)
+        assert 'Err' in request('PairingInventory',{'device_id':receiver['id'],'connection_epoch':1}), 'inventory read escaped active window'
+        assert 'Ok' in request('PairingCancel',{'job_id':job['job_id']})
+        until(lambda:phase(job)=='cancelled','explicit pairing cancellation',timeout=10)
+        fresh=inventory(); assert fresh['slots']==original,fresh
+        failed=start(fresh)['Ok']['PairingProgress']
+        def failure(job):
+            state=phase(job)
+            return state.get('failed') if isinstance(state,dict) else None
+        issue=until(lambda:failure(failed),'lost open acknowledgement cleanup',timeout=10)
+        assert 'closing' in issue.lower() and 'acknowledgement unavailable' in issue, issue
+        fresh=inventory(); assert fresh['slots']==original,fresh
+        success=start(fresh)['Ok']['PairingProgress']
+        if wrong:
+            issue=until(lambda:failure(success),'wrong target rejection',timeout=10)
+            assert 'selected device was not verified' in issue,issue
+        else:
+            def observed():
+                state=phase(success)
+                return state.get('modern_pairing_observed') if isinstance(state,dict) else None
+            paired=until(observed,'selected pairing observed',timeout=10)
+            assert paired['slot']==2 and paired['wireless_pid']==('409f' if dual else '40be'),paired
+        final=inventory()
+        expected_pid='40ab' if wrong else '409f' if dual else '40be'
+        assert final['slots']==[{'slot':2,'wireless_pid':expected_pid,'device_type':2,'name':'Fixture Mouse'}]+original,final
+        assert 'Err' in start(fresh), 'consumed approval reused'
+        cli('stop'); assert service.wait(timeout=5)==0
+        fixture.terminate(); stdout,_=fixture.communicate(timeout=3)
+        lines=stdout.splitlines()
+        opens=[line.split() for line in lines if line.startswith('WINDOW_OPEN ')]
+        closes=[line.split() for line in lines if line.startswith('WINDOW_CLOSE ')]
+        assert len(opens)==3 and [entry[1] for entry in opens]==['1','2','3'],stdout
+        assert all(entry[2]==('7' if dual else '1') for entry in opens),stdout
+        assert [entry[1] for entry in closes]==['1','2','3'],stdout
+        assert opens[1][-1]!=closes[1][-1] and opens[1][-1]!=opens[2][-1],stdout
+        print(f'Modern {choice["method"]} pairing window: cancellation, lost acknowledgement cleanup, target {"rejection" if wrong else "observation"} and separate command IDs verified on {os.uname().release}')
+    finally:
+        if service is not None and service.poll() is None:
+            service.terminate(); service.wait(timeout=4)
+        if fixture.poll() is None:
+            fixture.terminate(); fixture.wait(timeout=3); print(fixture.stdout.read())
+
+
 prepare_user()
 with ExitStack() as cleanup:
     listener = start_claim_listener(cleanup)()
     for product in ('eeee', 'c541'):
         verify_receiver(product)
+    for product in ('c541','c54f'):
+        verify_window(product)
+    verify_window('c54f',wrong=True)
     assert listener.poll() is None, 'HID++ claim listener stopped unexpectedly'

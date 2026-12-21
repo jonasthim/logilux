@@ -1416,6 +1416,21 @@ QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_u
 QA_MODE=pairing_session python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
 ```
 
+The modern desktop fixtures exercise standard and dual model selection,
+confirmation, cancellation, observed identity and refresh. Run both on X11
+and Wayland. The kernel fixture exercises the real service with a generated
+UHID receiver, including lost open acknowledgements, explicit closure,
+wrong-target rejection and retained slot identities.
+
+```bash
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/modern_pairing_window_ui.jsonl
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
+python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.72.0 --ipc 60 --modern-pairing
+```
+
+Set `LOGILUX_UI_BACKEND=wayland` for the two desktop commands. Use the same
+built binary and its matching version and IPC for the kernel fixture.
+
 ### Foreground camera controls
 
 The desktop fixture holds an automatic read for a second camera during

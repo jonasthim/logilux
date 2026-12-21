@@ -299,7 +299,7 @@ sent exactly one Disconnect. A separate CachyOS run with an unchanged peer
 identity confirmed removal. These tests use kernel hidraw and an emulated
 receiver.
 
-Physical receiver validation, complete slot-removal verification and pairing-window changes for HID++ feature `0x1894` remain open.
+Physical receiver validation and complete stored-slot enumeration remain open. The later [modern receiver implementation](2026-12-21-modern-lightspeed-receiver-info.md#guarded-standard-and-dual-pairing-windows) adds guarded standard and dual pairing windows, with synthetic slot readback.
 [Synthetic removal confirmation](../images/unpair-slot.png).
 
 ## Pairing confirmation during automatic device reads

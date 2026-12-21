@@ -2488,7 +2488,8 @@
         "046d:c539"
       ],
       "capabilities": [],
-      "receiver_family": "LS1"
+      "receiver_family": "LS1",
+      "receiver_kind": "MOUSE"
     },
     {
       "model_id": "receiver_c53a",
@@ -2498,7 +2499,8 @@
         "046d:c53a"
       ],
       "capabilities": [],
-      "receiver_family": "LS_HYBRID"
+      "receiver_family": "LS_HYBRID",
+      "receiver_kind": "MOUSE"
     },
     {
       "model_id": "receiver_c53d",
@@ -2508,7 +2510,8 @@
         "046d:c53d"
       ],
       "capabilities": [],
-      "receiver_family": "LS1"
+      "receiver_family": "LS1",
+      "receiver_kind": "KEYBOARD"
     },
     {
       "model_id": "receiver_c53f",
@@ -2518,7 +2521,8 @@
         "046d:c53f"
       ],
       "capabilities": [],
-      "receiver_family": "LS1"
+      "receiver_family": "LS1",
+      "receiver_kind": "MOUSE"
     },
     {
       "model_id": "receiver_c541",
@@ -2528,7 +2532,8 @@
         "046d:c541"
       ],
       "capabilities": [],
-      "receiver_family": "LS2"
+      "receiver_family": "LS2",
+      "receiver_kind": "KEYBOARD"
     },
     {
       "model_id": "receiver_c543",
@@ -2538,7 +2543,8 @@
         "046d:c543"
       ],
       "capabilities": [],
-      "receiver_family": "LS2"
+      "receiver_family": "LS2",
+      "receiver_kind": "MOUSE"
     },
     {
       "model_id": "receiver_c545",
@@ -2548,7 +2554,8 @@
         "046d:c545"
       ],
       "capabilities": [],
-      "receiver_family": "LS2"
+      "receiver_family": "LS2",
+      "receiver_kind": "KEYBOARD"
     },
     {
       "model_id": "receiver_c547",
@@ -2558,7 +2565,8 @@
         "046d:c547"
       ],
       "capabilities": [],
-      "receiver_family": "LS2"
+      "receiver_family": "LS2",
+      "receiver_kind": "MOUSE"
     },
     {
       "model_id": "receiver_c54d",
@@ -2568,7 +2576,8 @@
         "046d:c54d"
       ],
       "capabilities": [],
-      "receiver_family": "LS2"
+      "receiver_family": "LS2",
+      "receiver_kind": "MOUSE"
     },
     {
       "model_id": "receiver_c54f",
@@ -2578,7 +2587,8 @@
         "046d:c54f"
       ],
       "capabilities": [],
-      "receiver_family": "LSX"
+      "receiver_family": "LSX",
+      "receiver_kind": "MOUSE"
     },
     {
       "model_id": "rs50_base_drive",

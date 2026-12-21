@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 59;
+pub const VERSION: u32 = 60;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -131,6 +131,7 @@ pub enum PairingPhase {
         status: String,
     },
     Paired(crate::devices::pairing::PairingSlot),
+    ModernPairingObserved(crate::devices::pairing::PairingSlot),
     Cancelled,
     Failed(String),
 }
@@ -150,6 +151,8 @@ pub struct PairingProgress {
     pub job_id: Uuid,
     pub device_id: String,
     pub phase: PairingPhase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<crate::devices::pairing::ModernPairingChoice>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -245,6 +248,8 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
         approval: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<crate::devices::pairing::ModernPairingChoice>,
     },
     PairingRemove {
         device_id: String,
@@ -480,6 +485,8 @@ pub enum Response {
         approval: Option<Uuid>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         removable_slots: Vec<u8>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pairing_choices: Vec<crate::devices::pairing::ModernPairingChoice>,
     },
     PairingProgress(PairingProgress),
     OnboardProfiles {

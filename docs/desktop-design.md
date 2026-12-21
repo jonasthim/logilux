@@ -1146,11 +1146,25 @@ Logilux closes the outdated confirmation, refreshes the eligible records, and
 resumes automatic device reads.
 The page shows removal progress, the receiver's slot-specific acknowledgement,
 the outcome of the follow-up slot read and any observed remaining devices.
-**Refresh pairings** obtains a fresh inventory and confirmation. Complete
-stored-slot enumeration and opening a modern pairing window remain open.
+**Refresh pairings** obtains a fresh inventory and confirmation.
+
+When the observed slots and capacity admit a target, **Pair a device** or
+**Pair a second device** opens a model chooser. Selecting a model presents
+its activation action and asks the user to confirm receiver compatibility.
+It also explains that an unobserved sleeping pairing may be replaced.
+**Back** dismisses the selection. **Start pairing** revalidates the receiver,
+and the progress state repeats the selected model's action once the window
+is open. **Cancel pairing** or the title-bar **Stop pairing** closes the
+window. After confirmed closure and a fresh identity read, the page shows
+the selected device if it was observed. An uncertain result requires a
+refresh. Complete stored-slot enumeration and physical acceptance remain
+open.
 [Synthetic receiver capacity and observed inventory](images/modern-receiver-capacity.png) ·
 [Modern slot confirmation](images/modern-receiver-confirm.png) ·
 [Modern removal acknowledgement](images/modern-receiver-removal.png) ·
+[Modern target confirmation](images/modern-pair-confirmation.png) ·
+[Modern pairing window](images/modern-pair-window.png) ·
+[Selected device observed](images/modern-pair-observed.png) ·
 [Modern protocol on an overlapping receiver ID](images/modern-receiver-overlap.png) ·
 [Announced slot 7 in Gear](images/announced-endpoint-gear.png) ·
 [Announced keyboard's Device page](images/announced-endpoint-device.png).

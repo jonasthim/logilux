@@ -3114,14 +3114,21 @@ impl Service {
                         );
                     }
                     let removable_slots = targets.iter().map(|target| target.slot).collect();
-                    let approval = if targets.is_empty() {
+                    let pairing = receiver
+                        .pairing_targets(&slots, &targets)
+                        .unwrap_or_default();
+                    let pairing_choices =
+                        pairing.iter().map(|target| target.choice.clone()).collect();
+                    let approval = if targets.is_empty() && pairing.is_empty() {
                         self.pairing.invalidate_approval(&device_id);
                         None
                     } else {
-                        Some(
-                            self.pairing
-                                .approve_modern(device_id.clone(), receiver, targets),
-                        )
+                        Some(self.pairing.approve_modern(
+                            device_id.clone(),
+                            receiver,
+                            targets,
+                            pairing,
+                        ))
                     };
                     return Ok(Response::PairingInventory {
                         device_id,
@@ -3129,6 +3136,7 @@ impl Service {
                         slots,
                         approval,
                         removable_slots,
+                        pairing_choices,
                     });
                 }
                 let (receiver, slots, targets) = receiver_pairing::ReceiverConnection::observe(
@@ -3161,11 +3169,13 @@ impl Service {
                     slots,
                     approval,
                     removable_slots,
+                    pairing_choices: Vec::new(),
                 });
             }
             Request::PairingStart {
                 device_id,
                 approval,
+                target,
                 ..
             } => {
                 if self.script_input_route_matches(|device| {
@@ -3181,7 +3191,7 @@ impl Service {
                     ));
                 }
                 return Ok(Response::PairingProgress(
-                    self.pairing.start(device_id, approval)?,
+                    self.pairing.start(device_id, approval, target)?,
                 ));
             }
             Request::PairingRemove {

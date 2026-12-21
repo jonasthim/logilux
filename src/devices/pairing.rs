@@ -10,7 +10,9 @@ use super::{
 };
 use crate::error::{Error, Result};
 pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
-pub(crate) use modern::{ModernReceiverConnection, ModernRemovalResult, ModernRemovalTarget};
+pub(crate) use modern::{
+    ModernPairingTarget, ModernReceiverConnection, ModernRemovalResult, ModernRemovalTarget,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,10 +32,9 @@ pub enum PairingProtocol {
 }
 
 /// Model-specific physical action from the receiver-pairing descriptor.
-#[cfg(feature = "desktop")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum PairingActivation {
+pub enum PairingActivation {
     PowerCycle,
     HoldConnectivity,
     HoldLightspeed,
@@ -50,11 +51,25 @@ impl PairingActivation {
     }
 }
 
-#[cfg(feature = "desktop")]
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
 pub(crate) struct PairingTargetMetadata {
     pub family: String,
     pub activation: PairingActivation,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModernPairingMethod {
+    Standard,
+    Dual,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ModernPairingChoice {
+    pub model_id: String,
+    pub name: String,
+    pub activation: PairingActivation,
+    pub method: ModernPairingMethod,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

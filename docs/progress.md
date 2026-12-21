@@ -1,3 +1,21 @@
+## Open guarded modern LIGHTSPEED pairing windows
+
+The Device page offers candidate mouse or keyboard models on eligible LS2 and
+LSX receivers and supported second-device targets on eligible LS2 keyboards.
+It displays the exact model activation action, checks the observed receiver
+and identities, opens the corresponding native function 2 command and
+requests a confirmed close. Selected-device success requires a matching
+wireless PID and device type in the follow-up observed inventory and matching
+previously observed identities. The durable journal retires ambiguous command
+IDs and separates the cleanup close from the missing open acknowledgement.
+The workspace passed 1,337 tests (73 ignored), formatting, strict Clippy and
+the native build. Four emulated receiver kernel guests verified both methods,
+cancellation, lost acknowledgements, explicit close and wrong-target rejection.
+Four native desktop flows on X11 and Wayland completed 102 commands and 92
+requests without fixture errors or physical writes. The full vendor
+compatibility query, complete stored inventory and physical pairing remain
+open. [Modern pairing evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#guarded-standard-and-dual-pairing-windows).
+
 ## Preserve the live de-popper and de-esser history
 
 Repeated guarded mono and stereo reference runs verified all twelve scalar

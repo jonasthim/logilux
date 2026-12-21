@@ -1,6 +1,7 @@
 //! Slot-specific removal on a live modern LIGHTSPEED receiver.
 use super::{
-    PairedSlot, PairingSlot, pairing_feature, read_receiver_inventory_until,
+    ModernPairingChoice, ModernPairingMethod, PairedSlot, PairingSlot, PairingWindow,
+    ReceiverPairingInfo, pairing_feature, read_receiver_feature, read_receiver_inventory_until,
     read_slot_with_feature, slot_bytes,
 };
 use crate::{
@@ -16,8 +17,103 @@ use crate::{
 };
 use std::{
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+
+const PAIRING_WINDOW: Duration = Duration::from_secs(20);
+
+#[derive(Clone, Eq, PartialEq)]
+pub(crate) struct ModernPairingTarget {
+    pub choice: ModernPairingChoice,
+    wireless_pids: Vec<String>,
+    device_type: u8,
+    before: Vec<ModernRemovalTarget>,
+    feature: Feature,
+    receiver: ReceiverPairingInfo,
+}
+
+fn target_choices(
+    usb_id: &str,
+    slots: &[PairingSlot],
+    capacity: Option<u8>,
+) -> Vec<(ModernPairingChoice, Vec<String>, u8)> {
+    let catalogue = crate::devices::Catalog::load();
+    let Some(receiver) = catalogue
+        .by_usb_id(usb_id)
+        .find(|model| model.kind == "RECEIVER")
+    else {
+        return Vec::new();
+    };
+    let (Some(family @ ("LS2" | "LSX")), Some(role)) = (
+        receiver.receiver_family.as_deref(),
+        receiver.receiver_kind.as_deref(),
+    ) else {
+        return Vec::new();
+    };
+    if capacity.is_none() {
+        return Vec::new();
+    }
+    let (method, kind) = if slots.is_empty() {
+        (ModernPairingMethod::Standard, role)
+    } else if role == "KEYBOARD"
+        && capacity.is_some_and(|n| n >= 2)
+        && matches!(slots, [slot] if slot.device_type == 1)
+    {
+        (ModernPairingMethod::Dual, "MOUSE")
+    } else {
+        return Vec::new();
+    };
+    catalogue
+        .models
+        .iter()
+        .filter_map(|model| {
+            let metadata = model.receiver_pairing.as_ref()?;
+            if metadata.family != family || model.kind != kind {
+                return None;
+            }
+            // The vendor's dual-device compatibility article identifies these
+            // models. A shared family alone does not establish dual compatibility.
+            if method == ModernPairingMethod::Dual
+                && !matches!(
+                    model.model_id.as_str(),
+                    "g502x_plus"
+                        | "g502x_lightspeed"
+                        | "g502x_wl"
+                        | "g705"
+                        | "pro_x_2_wireless_mouse"
+                        | "pro_x_r_wireless_mouse"
+                        | "pro_2_wireless_mouse"
+                        | "g309"
+                        | "pro_x_2_superstrike_wireless_mouse"
+                )
+            {
+                return None;
+            }
+            let wireless_pids: Vec<_> = model
+                .usb_ids
+                .iter()
+                .filter_map(|id| {
+                    let pid = id.strip_prefix("046d:")?;
+                    pid.starts_with("40").then(|| pid.to_owned())
+                })
+                .collect();
+            if wireless_pids.is_empty() {
+                return None;
+            }
+            Some((
+                ModernPairingChoice {
+                    model_id: model.model_id.clone(),
+                    name: model.name.clone(),
+                    activation: metadata.activation,
+                    method,
+                },
+                wireless_pids,
+                if kind == "KEYBOARD" { 1 } else { 2 },
+            ))
+        })
+        .collect()
+}
 
 /// The complete observed slot record is a connection-bound fingerprint.
 /// It is kept in the service, never in the desktop confirmation token.
@@ -147,6 +243,219 @@ impl ModernReceiverConnection {
         Ok((slots, targets))
     }
 
+    pub(crate) fn pairing_targets(
+        &self,
+        slots: &[PairingSlot],
+        before: &[ModernRemovalTarget],
+    ) -> Result<Vec<ModernPairingTarget>> {
+        // Only complete identities of the currently observed entries may be
+        // presented for a pairing operation. Sleeping, unannounced pairings
+        // may still exist; the UI explicitly requires replacement consent.
+        if slots.len() != before.len()
+            || target_choices(&self.device.usb_id, slots, Some(u8::MAX)).is_empty()
+        {
+            return Ok(Vec::new());
+        }
+        let connections = self.connections();
+        let (feature, receiver) = super::read_current(
+            &self.sysfs,
+            &connections,
+            &self.device,
+            Instant::now() + Duration::from_secs(2),
+            |client| {
+                let feature = pairing_feature(client)?;
+                Ok((feature, read_receiver_feature(client, feature)?))
+            },
+        )?;
+        Ok(
+            target_choices(&self.device.usb_id, slots, receiver.pairing_slots)
+                .into_iter()
+                .map(|(choice, wireless_pids, device_type)| ModernPairingTarget {
+                    choice,
+                    wireless_pids,
+                    device_type,
+                    before: before.to_vec(),
+                    feature,
+                    receiver: receiver.clone(),
+                })
+                .collect(),
+        )
+    }
+
+    pub(crate) fn pair(
+        &self,
+        target: &ModernPairingTarget,
+        software_id: u8,
+        ids: &mut LightingSoftwareIds,
+        cancel: &AtomicBool,
+        mut window: impl FnMut(PairingWindow),
+    ) -> Result<Option<PairingSlot>> {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let (slots, current) = self.inspect_slots()?;
+        if !self.pairing_targets(&slots, &current)?.contains(target) {
+            return Err(Error::Unavailable(
+                "The receiver or selected pairing changed. Refresh pairings.".into(),
+            ));
+        }
+        let connections = self.connections();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut client = registry::open_lighting_verified(
+            &self.sysfs,
+            &connections,
+            &self.device,
+            deadline,
+            software_id,
+            ids,
+            false,
+        )?;
+        let preflight = (|| {
+            let feature = pairing_feature(&mut client)?;
+            if feature != target.feature
+                || read_receiver_feature(&mut client, feature)? != target.receiver
+            {
+                return Err(Error::Unavailable(
+                    "Receiver pairing capability changed".into(),
+                ));
+            }
+            for previous in &target.before {
+                if read_slot_with_feature(&mut client, feature, previous.slot)? != previous.record {
+                    return Err(Error::Unavailable(
+                        "Receiver pairing identity changed".into(),
+                    ));
+                }
+            }
+            self.check()
+        })();
+        if !client.is_healthy() {
+            ids.retire(software_id);
+        }
+        preflight?;
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let mut lock = LockEvents::default();
+        let params = match target.choice.method {
+            ModernPairingMethod::Standard => [1, 0, 0],
+            ModernPairingMethod::Dual => [7, 0, 0],
+        };
+        client.set_operation_deadline(Some(Instant::now() + Duration::from_secs(2)));
+        let opened = client.request_echo_observing(target.feature.index, 2, &params, |report| {
+            lock.observe(report, target.feature.index)
+        });
+        if let Err(error) = opened {
+            if !client.is_healthy() {
+                ids.retire(software_id);
+                drop(client);
+                window(PairingWindow::Closing);
+                let cleanup = self.close_after_uncertain(target.feature, ids).err();
+                return Err(Error::Unavailable(format!("Pairing window acknowledgement unavailable ({error}). {}",cleanup.map_or_else(|| "Receiver acknowledged closing; refresh pairings.".into(), |error| format!("Closing could not be confirmed ({error}); reconnect and refresh pairings.")))));
+            }
+            return Err(error);
+        }
+        window(PairingWindow::Open);
+        let observed = await_lock(&mut client, target.feature.index, &mut lock, cancel, || {
+            self.check()
+        });
+        window(PairingWindow::Closing);
+        if let Err(error) = observed.as_ref() {
+            // A receive failure after acknowledged open can leave the window active.
+            ids.retire(software_id);
+            drop(client);
+            let cleanup = self.close_after_uncertain(target.feature, ids);
+            return Err(Error::Unavailable(format!(
+                "Pairing observation failed ({error}). {}",
+                cleanup.err().map_or_else(
+                    || "Receiver acknowledged closing; refresh pairings.".into(),
+                    |error| format!(
+                        "Closing could not be confirmed ({error}); reconnect and refresh pairings."
+                    )
+                )
+            )));
+        }
+        let closed = observed?;
+        // A notification has no command ID and could belong to an earlier
+        // window. Always obtain a matching close acknowledgement after an
+        // acknowledged open, even when a closed notification ended the wait.
+        self.check()?;
+        client.set_operation_deadline(Some(Instant::now() + Duration::from_secs(2)));
+        let result = client.request(target.feature.index, 3, &[]);
+        if !client.is_healthy() {
+            ids.retire(software_id);
+        }
+        result.map_err(|error| Error::Unavailable(format!("Pairing window close could not be confirmed ({error}); reconnect and refresh pairings.")))?;
+        drop(client);
+        self.check()?;
+        let (after, records) = self.inspect_slots()?;
+        self.check()?;
+        if let Some(error) = closed.filter(|error| *error != 0) {
+            return Err(Error::Unavailable(format!(
+                "Receiver closed the pairing window with error {error:02x}. Refresh pairings."
+            )));
+        }
+        if !target
+            .before
+            .iter()
+            .all(|previous| records.contains(previous))
+        {
+            return Err(Error::Unavailable("A previously observed pairing changed. Refresh the receiver before another attempt.".into()));
+        }
+        let new: Vec<_> = after
+            .into_iter()
+            .filter(|slot| {
+                !target
+                    .before
+                    .iter()
+                    .any(|previous| same_summary(&previous.record, slot))
+            })
+            .collect();
+        if let [slot] = new.as_slice()
+            && target.wireless_pids.contains(&slot.wireless_pid)
+            && slot.device_type == target.device_type
+            && records
+                .iter()
+                .any(|record| same_summary(&record.record, slot))
+        {
+            return Ok(Some(slot.clone()));
+        }
+        if new.is_empty() && cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        Err(Error::Unavailable("The selected device was not verified in the observed pairing inventory. Refresh before trying again.".into()))
+    }
+
+    fn close_after_uncertain(&self, feature: Feature, ids: &mut LightingSoftwareIds) -> Result<()> {
+        self.check()?;
+        let id = ids
+            .available(None)
+            .ok_or_else(|| Error::Unavailable("No safe command ID remains".into()))?;
+        let connections = self.connections();
+        let mut client = registry::open_lighting_verified(
+            &self.sysfs,
+            &connections,
+            &self.device,
+            Instant::now() + Duration::from_secs(2),
+            id,
+            ids,
+            false,
+        )?;
+        let result = (|| {
+            if pairing_feature(&mut client)? != feature {
+                return Err(Error::Unavailable(
+                    "Receiver pairing feature changed".into(),
+                ));
+            }
+            self.check()?;
+            client.request(feature.index, 3, &[])?;
+            self.check()
+        })();
+        if !client.is_healthy() {
+            ids.retire(id);
+        }
+        result
+    }
+
     pub(crate) fn journal_endpoint(&self) -> Result<(&Path, &Hid)> {
         self.check()?;
         let endpoint =
@@ -184,6 +493,58 @@ impl ModernReceiverConnection {
             read_receiver_inventory_until(&self.sysfs, &connections, &self.device, deadline).ok();
         self.check()?;
         Ok(ModernRemovalResult { observed, status })
+    }
+}
+
+#[derive(Default)]
+struct LockEvents {
+    opened: bool,
+    closed: Option<u8>,
+}
+
+impl LockEvents {
+    fn observe(&mut self, report: &[u8], feature: u8) {
+        let length = match report.first() {
+            Some(0x10) => 7,
+            Some(0x11) => 20,
+            Some(0x12) => 64,
+            _ => return,
+        };
+        if report.len() != length || report[1..4] != [0xff, feature, 0] {
+            return;
+        }
+        match report[4] {
+            1 => {
+                self.opened = true;
+                self.closed = None;
+            }
+            0 if self.opened => self.closed = Some(report[5]),
+            _ => {}
+        }
+    }
+}
+
+fn await_lock<T: Transport>(
+    client: &mut Hidpp<T>,
+    feature: u8,
+    lock: &mut LockEvents,
+    cancel: &AtomicBool,
+    check: impl Fn() -> Result<()>,
+) -> Result<Option<u8>> {
+    // The matching open acknowledgement establishes that further events may
+    // describe this window even if an open notification was not delivered.
+    lock.opened = true;
+    let deadline = Instant::now() + PAIRING_WINDOW;
+    loop {
+        check()?;
+        if lock.closed.is_some() || cancel.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            return Ok(lock.closed);
+        }
+        match client.transport.receive(Duration::from_millis(100)) {
+            Ok(report) => lock.observe(&report, feature),
+            Err(Error::Timeout) => {}
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -235,4 +596,59 @@ pub(super) fn remove_once<T: Transport>(
     };
     check_connection()?;
     Ok(status.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_targets_use_receiver_role_family_and_observed_inventory() {
+        let standard = target_choices("046d:c54f", &[], Some(1));
+        assert_eq!(standard.len(), 1);
+        assert_eq!(standard[0].0.model_id, "pro_x_3_superstrike_wireless_mouse");
+        assert_eq!(standard[0].0.method, ModernPairingMethod::Standard);
+        assert_eq!(standard[0].1, ["40be"]);
+        let keyboard = PairingSlot {
+            slot: 5,
+            wireless_pid: "4028".into(),
+            device_type: 1,
+            name: None,
+        };
+        let dual = target_choices("046d:c541", std::slice::from_ref(&keyboard), Some(2));
+        assert!(
+            dual.iter()
+                .any(|(choice, _, kind)| choice.model_id == "g502x_lightspeed"
+                    && *kind == 2
+                    && choice.method == ModernPairingMethod::Dual)
+        );
+        assert!(
+            !dual
+                .iter()
+                .any(|(choice, _, _)| choice.model_id == "g305_x")
+        );
+        assert!(target_choices("046d:c541", std::slice::from_ref(&keyboard), Some(1)).is_empty());
+        assert!(target_choices("046d:c541", &[keyboard.clone(), keyboard], Some(2)).is_empty());
+        assert!(target_choices("046d:eeee", &[], Some(2)).is_empty());
+        assert!(target_choices("046d:c541", &[], None).is_empty());
+    }
+
+    #[test]
+    fn pairing_lock_events_require_matching_receiver_feature_and_open_state() {
+        let mut lock = LockEvents::default();
+        lock.observe(&[0x10, 0xff, 9, 0, 0, 0, 0], 9);
+        assert!(lock.closed.is_none());
+        lock.observe(&[0x10, 0xff, 9, 0, 1, 0, 0], 9);
+        assert!(lock.opened);
+        for unrelated in [
+            [0x10, 2, 9, 0, 0, 0, 0],
+            [0x10, 0xff, 10, 0, 0, 0, 0],
+            [0x10, 0xff, 9, 1, 0, 0, 0],
+        ] {
+            lock.observe(&unrelated, 9);
+        }
+        assert!(lock.closed.is_none());
+        lock.observe(&[0x10, 0xff, 9, 0, 0, 3, 0], 9);
+        assert_eq!(lock.closed, Some(3));
+    }
 }

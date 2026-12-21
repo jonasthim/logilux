@@ -1,8 +1,8 @@
 //! Connection-bound pairing approval and the receiver worker lifecycle.
 use crate::{
     devices::pairing::{
-        ModernReceiverConnection, ModernRemovalTarget, PairingWindow, ReceiverConnection,
-        RemovalTarget,
+        ModernPairingChoice, ModernPairingTarget, ModernReceiverConnection, ModernRemovalTarget,
+        PairingWindow, ReceiverConnection, RemovalTarget,
     },
     error::{Error, Result},
     protocol::{PairingPhase, PairingProgress},
@@ -42,7 +42,10 @@ impl PairingConnection {
 pub(super) enum ApprovalScope {
     Pair,
     Remove(Vec<RemovalTarget>),
-    ModernRemove(Vec<ModernRemovalTarget>),
+    Modern {
+        removal: Vec<ModernRemovalTarget>,
+        pairing: Vec<ModernPairingTarget>,
+    },
 }
 
 struct Job {
@@ -115,11 +118,15 @@ impl Controller {
         device_id: String,
         connection: ModernReceiverConnection,
         targets: Vec<ModernRemovalTarget>,
+        pairing: Vec<ModernPairingTarget>,
     ) -> Uuid {
         self.approve_connection(
             device_id,
             PairingConnection::Modern(Box::new(connection)),
-            ApprovalScope::ModernRemove(targets),
+            ApprovalScope::Modern {
+                removal: targets,
+                pairing,
+            },
         )
     }
 
@@ -165,25 +172,63 @@ impl Controller {
             })
     }
 
-    pub fn start(&mut self, device_id: String, token: Uuid) -> Result<PairingProgress> {
-        let Approval { connection, .. } = self.take_approval(&device_id, token, |scope| {
-            matches!(scope, ApprovalScope::Pair)
+    pub fn start(
+        &mut self,
+        device_id: String,
+        token: Uuid,
+        target: Option<ModernPairingChoice>,
+    ) -> Result<PairingProgress> {
+        let Approval {
+            connection, scope, ..
+        } = self.take_approval(&device_id, token, |scope| match (scope, &target) {
+            (ApprovalScope::Pair, None) => true,
+            (ApprovalScope::Modern { pairing, .. }, Some(choice)) => {
+                pairing.iter().any(|target| &target.choice == choice)
+            }
+            _ => false,
         })?;
-        self.start_job(
-            device_id,
-            connection,
-            PairingPhase::Preparing,
-            |connection, cancel, window| {
-                let PairingConnection::Legacy(connection) = connection else {
-                    return Err(Error::Unavailable(
-                        "This receiver cannot open a pairing window".into(),
-                    ));
-                };
-                Ok(connection
-                    .pair_empty(cancel, |stage| window.store(stage as u8, Ordering::Release))?
-                    .map_or(PairingPhase::Cancelled, PairingPhase::Paired))
-            },
-        )
+        match (scope, target) {
+            (ApprovalScope::Pair, None) => self.start_job(
+                device_id,
+                connection,
+                PairingPhase::Preparing,
+                None,
+                |connection, cancel, window| {
+                    let PairingConnection::Legacy(connection) = connection else {
+                        return Err(Error::Unavailable(
+                            "This receiver cannot open a pairing window".into(),
+                        ));
+                    };
+                    Ok(connection
+                        .pair_empty(cancel, |stage| window.store(stage as u8, Ordering::Release))?
+                        .map_or(PairingPhase::Cancelled, PairingPhase::Paired))
+                },
+            ),
+            (ApprovalScope::Modern { pairing, .. }, Some(choice)) => {
+                let selected = pairing
+                    .into_iter()
+                    .find(|target| target.choice == choice)
+                    .ok_or_else(|| Error::Unavailable("Refresh pairing choices".into()))?;
+                self.start_job(
+                    device_id,
+                    connection,
+                    PairingPhase::Preparing,
+                    Some(choice),
+                    move |connection, cancel, window| {
+                        let PairingConnection::Modern(connection) = connection else {
+                            return Err(Error::Unavailable("Select a modern receiver".into()));
+                        };
+                        Ok(
+                            guarded_modern_pair(&connection, &selected, cancel, |stage| {
+                                window.store(stage as u8, Ordering::Release)
+                            })?
+                            .map_or(PairingPhase::Cancelled, PairingPhase::ModernPairingObserved),
+                        )
+                    },
+                )
+            }
+            _ => Err(Error::Unavailable("Refresh pairing choices".into())),
+        }
     }
 
     pub fn remove(&mut self, device_id: String, token: Uuid, slot: u8) -> Result<PairingProgress> {
@@ -191,8 +236,8 @@ impl Controller {
             connection, scope, ..
         } = self.take_approval(&device_id, token, |scope| match scope {
             ApprovalScope::Remove(targets) => targets.iter().any(|target| target.slot == slot),
-            ApprovalScope::ModernRemove(targets) => {
-                targets.iter().any(|target| target.slot == slot)
+            ApprovalScope::Modern { removal, .. } => {
+                removal.iter().any(|target| target.slot == slot)
             }
             ApprovalScope::Pair => false,
         })?;
@@ -207,6 +252,7 @@ impl Controller {
                     device_id,
                     connection,
                     PairingPhase::Removing,
+                    None,
                     move |connection, _, _| {
                         let PairingConnection::Legacy(connection) = connection else {
                             return Err(missing());
@@ -216,8 +262,8 @@ impl Controller {
                     },
                 )
             }
-            ApprovalScope::ModernRemove(targets) => {
-                let target = targets
+            ApprovalScope::Modern { removal, .. } => {
+                let target = removal
                     .into_iter()
                     .find(|target| target.slot == slot)
                     .ok_or_else(missing)?;
@@ -225,6 +271,7 @@ impl Controller {
                     device_id,
                     connection,
                     PairingPhase::Removing,
+                    None,
                     move |connection, _, _| {
                         let PairingConnection::Modern(connection) = connection else {
                             return Err(missing());
@@ -269,6 +316,7 @@ impl Controller {
         device_id: String,
         connection: PairingConnection,
         phase: PairingPhase,
+        target: Option<ModernPairingChoice>,
         operate: impl FnOnce(PairingConnection, &AtomicBool, &AtomicU8) -> Result<PairingPhase>
         + Send
         + 'static,
@@ -291,6 +339,7 @@ impl Controller {
             job_id: Uuid::new_v4(),
             device_id,
             phase,
+            target,
         };
         self.progress = Some(progress.clone());
         self.progress_connection = Some(observed);
@@ -399,6 +448,34 @@ fn guarded_modern_remove(
     result
 }
 
+fn guarded_modern_pair(
+    connection: &ModernReceiverConnection,
+    target: &ModernPairingTarget,
+    cancel: &AtomicBool,
+    window: impl FnMut(PairingWindow),
+) -> Result<Option<crate::devices::pairing::PairingSlot>> {
+    let (endpoint, observed) = connection.journal_endpoint()?;
+    let boot = super::boot_id()?;
+    let journal = super::lighting_journal::Journal::acquire(endpoint, 0xff, &boot, observed)?;
+    connection.check()?;
+    let mut ids = journal.read()?;
+    let software_id = ids.available(None).ok_or_else(|| {
+        Error::Unavailable("Reconnect the receiver before trying another pairing".into())
+    })?;
+    // A lost open acknowledgement requires a different command ID to close
+    // the same receiver. Reserve both before allowing the window to open.
+    if ids.available(Some(software_id)).is_none() {
+        return Err(Error::Unavailable(
+            "Reconnect the receiver before opening another pairing window".into(),
+        ));
+    }
+    journal.write(ids.reserve_lighting())?;
+    let result = connection.pair(target, software_id, &mut ids, cancel, window);
+    connection.check()?;
+    journal.write(ids)?;
+    result
+}
+
 impl Drop for Controller {
     fn drop(&mut self) {
         self.stop();
@@ -447,14 +524,14 @@ mod tests {
         let token = controller.approve(id.clone(), connection, ApprovalScope::Pair);
         assert!(
             controller
-                .start("different-receiver".into(), token)
+                .start("different-receiver".into(), token, None)
                 .is_err()
         );
-        assert!(controller.start(id.clone(), Uuid::new_v4()).is_err());
+        assert!(controller.start(id.clone(), Uuid::new_v4(), None).is_err());
         assert!(!controller.active());
-        assert!(controller.start(id.clone(), token).is_ok());
+        assert!(controller.start(id.clone(), token, None).is_ok());
         controller.stop();
-        assert!(controller.start(id, token).is_err());
+        assert!(controller.start(id, token, None).is_err());
     }
 
     #[test]
@@ -468,7 +545,7 @@ mod tests {
             "HID_ID=0003:0000046D:0000C539\nHID_UNIQ=replacement\n",
         )
         .unwrap();
-        let error = controller.start(id, token).unwrap_err();
+        let error = controller.start(id, token, None).unwrap_err();
         assert!(error.to_string().contains("USB receiver changed"));
         assert!(!controller.active());
     }
@@ -488,7 +565,8 @@ mod tests {
         assert!(controller.modern_observed(&id, &connections));
         controller.invalidate_approval(&id);
         assert!(controller.modern_observed(&id, &connections));
-        let modern_token = controller.approve_modern(id.clone(), modern.clone(), Vec::new());
+        let modern_token =
+            controller.approve_modern(id.clone(), modern.clone(), Vec::new(), Vec::new());
         controller.record_modern(id.clone(), modern, &connections);
         assert!(
             controller

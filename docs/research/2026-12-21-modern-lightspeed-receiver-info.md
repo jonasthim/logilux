@@ -427,3 +427,53 @@ and eight requests. They showed the three different activation actions,
 searched the LSX model, confirmed no invented pairing entry on the StreamCam,
 and displayed the matching G502 X Device details. No physical writes,
 pairing mutations, fixture errors or retained temporary state were reported.
+
+
+## Guarded standard and dual pairing windows
+
+The service uses the native method mapping established above. For standard
+pairing, it sends feature function 2 with exactly `01 00 00`; the dual form uses
+`07 00 00`. Both require the matching payload echo. A selector-zero lock
+notification may end the local 20-second observation window, but every
+acknowledged open must also receive a function 3 close acknowledgement. An
+uncertain open or observation failure retires the command ID and uses a
+distinct available ID to request close on the original verified connection.
+The existing durable command-ID journal covers the operation across service
+restarts. An uncertain close is reported and the service does not silently
+retry the open.
+
+The ten receiver records now include their declared mouse or keyboard role.
+Standard candidate selection requires the LS2 or LSX family, the receiver
+role, a reported capacity, and an empty observed inventory. Dual selection
+requires an eligible LS2 keyboard receiver, a single observed keyboard, and
+capacity for two devices. The candidate mouse list is intersected with the
+[vendor dual-device list](https://support.logi.com/hc/en-001/articles/7707694960663-Connect-two-LIGHTSPEED-devices-to-one-receiver-using-the-Device-Pairing-Tool).
+The catalogue's wireless product IDs and declared device kind determine the
+expected follow-up identity. These candidates do not reconstruct the complete
+native compatibility query, and an empty observed inventory can omit a sleeping
+device. Confirmation explicitly covers that possibility.
+
+IPC 60 carries the selected model, activation action, method and one-use
+approval. Before opening, the service rereads the receiver feature, capacity,
+connection and previously observed identities. After confirmed closure, it
+checks those identities again and requires one new observed slot with a
+matching wireless PID and device type. A different target or changed previous
+record fails the operation. Status describes the observed selected device;
+complete stored-slot enumeration and physical acceptance remain open.
+
+The workspace passed 1,337 tests (73 ignored integration contracts), strict
+Clippy, the native build and formatting. Emulated receivers in disposable
+CachyOS 7.3.9, Debian 6.12.117, Ubuntu 24.04 6.8.0 and Ubuntu 22.04 5.15.0
+guests exercised the unprivileged service through kernel hidraw. All four
+verified standard and dual windows, cancellation, lost-open acknowledgement
+cleanup, stale pre-open closed events, explicit close, selected target
+observation, wrong-target rejection and distinct command IDs. They also
+passed the previous modern sparse-slot and selected removal cases. A CachyOS
+legacy receiver regression passed. Four native X11 and Wayland model-selection
+flows completed 102 commands and 92 requests without fixture errors, physical
+writes or retained temporary state. The existing legacy pairing and modern
+removal workflows passed a further 124 commands and 94 requests on both
+desktops, with the same clean receipts.
+[Synthetic dual confirmation](../images/modern-pair-confirmation.png) ·
+[Synthetic open window](../images/modern-pair-window.png) ·
+[Synthetic selected device](../images/modern-pair-observed.png).

@@ -156,8 +156,98 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     send_report(fd, reply, sizeof(reply));
 }
 
+static int window_mode;
+static int wrong_target;
+static unsigned window_attempt;
+static uint8_t open_id;
+static int window_paired;
+
+static void lock_event(int fd, uint8_t state) {
+    const uint8_t event[20] = {0x11, 0xff, 9, 0, state, 0, 0};
+    send_report(fd, event, sizeof(event));
+}
+
+static void window_arrival(int fd, uint8_t slot, uint8_t type, uint8_t pid) {
+    const uint8_t event[20] = {0x11, 0xff, 10, 0x10, slot, 1, type, pid, 0x40};
+    send_report(fd, event, sizeof(event));
+}
+
+static void answer_window(int fd, const uint8_t *request, size_t length) {
+    const int keyboard = window_mode == 1;
+    const uint8_t mouse_pid = wrong_target ? 0xab : keyboard ? 0x9f : 0xbe;
+    const uint8_t endpoint = request[1], function = request[3] >> 4;
+    uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
+    if (endpoint != 0xff && !(keyboard && endpoint == 5) && !(window_paired && endpoint == 2)) {
+        reply[2] = 0xff; reply[3] = request[2]; reply[4] = request[3]; reply[5] = 2;
+    } else if (request[2] == 0 && function == 1) {
+        reply[4] = 2; reply[6] = request[6];
+    } else if (request[2] == 0 && function == 0) {
+        if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x94) {
+            reply[4] = 9; reply[6] = 2;
+        } else if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x95) {
+            reply[4] = 10; reply[6] = 1;
+        }
+    } else if (endpoint == 0xff && request[2] == 9 && function == 0) {
+        reply[4] = 0xa0;
+    } else if (endpoint == 0xff && request[2] == 9 && function == 1) {
+        reply[6] = keyboard ? 2 : 1;
+    } else if (endpoint == 0xff && request[2] == 9 && function == 2) {
+        uint8_t mode = keyboard ? 7 : 1;
+        if (request[4] != mode) exit(4);
+        for (size_t byte = 5; byte < length; byte++) if (request[byte] != 0) exit(4);
+        window_attempt++;
+        open_id = request[3] & 0x0f;
+        printf("WINDOW_OPEN %u %u %u\n", window_attempt, mode, open_id);
+        fflush(stdout);
+        if (window_attempt == 3) lock_event(fd, 0); /* delayed earlier close event */
+        lock_event(fd, 1);
+        if (window_attempt == 2) return; /* open command reached receiver, reply absent */
+        reply[4] = mode;
+        send_report(fd, reply, sizeof(reply));
+        if (window_attempt == 3) {
+            window_paired = 1;
+            lock_event(fd, 0);
+        }
+        return;
+    } else if (endpoint == 0xff && request[2] == 9 && function == 3) {
+        for (size_t byte = 4; byte < length; byte++) if (request[byte] != 0) exit(4);
+        uint8_t close_id = request[3] & 0x0f;
+        printf("WINDOW_CLOSE %u %u\n", window_attempt, close_id);
+        fflush(stdout);
+        if (window_attempt == 2 && close_id == open_id) exit(5);
+        lock_event(fd, 0);
+    } else if (endpoint == 0xff && request[2] == 10 && function == 2) {
+        if (keyboard) window_arrival(fd, 5, 1, 0x28);
+        send_report(fd, reply, sizeof(reply));
+        if (window_paired) window_arrival(fd, 2, 2, mouse_pid);
+        return;
+    } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 &&
+               ((keyboard && request[4] == 5) || (window_paired && request[4] == 2))) {
+        uint8_t slot = request[4];
+        reply[4] = slot;
+        if (function == 5) {
+            const char *name = slot == 5 ? "Fixture Keys" : "Fixture Mouse";
+            memcpy(reply + 5, name, strlen(name));
+        } else if (function == 6) {
+            reply[6] = 0x40; reply[7] = slot == 5 ? 0x28 : mouse_pid;
+            reply[10] = slot == 5 ? 1 : 2;
+        }
+    } else {
+        fprintf(stderr, "Unexpected pairing window operation endpoint=%u feature=%u function=%u\n",endpoint,request[2],function);
+        exit(3);
+    }
+    send_report(fd, reply, sizeof(reply));
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2 || (strcmp(argv[1], "eeee") != 0 && strcmp(argv[1], "c541") != 0)) return 1;
+    if (argc != 2 && argc != 3) return 1;
+    if (argc == 3) {
+        if (strcmp(argv[2], "window") != 0 && strcmp(argv[2], "wrong") != 0) return 1;
+        if (strcmp(argv[1], "c541") == 0) window_mode = 1;
+        else if (strcmp(argv[1], "c54f") == 0) window_mode = 2;
+        else return 1;
+        wrong_target = strcmp(argv[2], "wrong") == 0;
+    } else if (strcmp(argv[1], "eeee") != 0 && strcmp(argv[1], "c541") != 0) return 1;
     overlap_receiver = strcmp(argv[1], "c541") == 0;
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
@@ -166,7 +256,7 @@ int main(int argc, char **argv) {
     }
     struct uhid_event create = { .type = UHID_CREATE2 };
     memcpy(create.u.create2.name, "Logilux Pairing QA", sizeof("Logilux Pairing QA"));
-    snprintf((char *)create.u.create2.uniq, sizeof(create.u.create2.uniq), "logilux-pairing-qa-%s", argv[1]);
+    snprintf((char *)create.u.create2.uniq, sizeof(create.u.create2.uniq), "logilux-pairing-qa-%s%s", argv[1], window_mode ? wrong_target ? "-wrong" : "-window" : "");
     create.u.create2.bus = BUS_USB;
     create.u.create2.vendor = 0x046d;
     create.u.create2.product = (uint32_t)strtoul(argv[1], NULL, 16);
@@ -183,7 +273,8 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (event.type == UHID_OUTPUT) {
-            answer(fd, event.u.output.data, event.u.output.size);
+            if (window_mode) answer_window(fd,event.u.output.data,event.u.output.size);
+            else answer(fd, event.u.output.data, event.u.output.size);
         }
     }
 }
