@@ -565,12 +565,30 @@ impl OnboardParametricEq {
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum HeadsetPromptFrequency {
+    Disabled,
+    Enabled,
+    Partial,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum HeadsetPromptSound {
+    Tones,
+    EnglishVoice1,
+    EnglishVoice2,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct HeadsetSettings {
     pub sidetone: u8,
     pub sleep_minutes: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery_saver: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_frequency: Option<HeadsetPromptFrequency>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_sound: Option<HeadsetPromptSound>,
     pub volume: u8,
     pub microphone_gain: u8,
     pub microphone_muted: bool,
@@ -581,6 +599,8 @@ impl Default for HeadsetSettings {
             sidetone: 0,
             sleep_minutes: 30,
             battery_saver: None,
+            prompt_frequency: None,
+            prompt_sound: None,
             volume: 70,
             microphone_gain: 70,
             microphone_muted: false,

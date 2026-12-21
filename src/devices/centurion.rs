@@ -18,7 +18,9 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+mod audio_prompts;
 mod signature_lighting;
+pub use audio_prompts::PromptSoundReading;
 pub use signature_lighting::SignatureLightingReading;
 
 const SOFTWARE_ID: u8 = 0x0d;
@@ -314,6 +316,10 @@ pub struct HeadsetState {
     pub sleep_minutes: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery_saver: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_frequency: Option<crate::model::HeadsetPromptFrequency>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_sound: Option<PromptSoundReading>,
     pub diagnostics: Vec<String>,
     pub onboard_eq: Option<[EqBand; 5]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1130,12 +1136,26 @@ impl<T: Transport> Centurion<T> {
         } else {
             None
         };
+        let (prompt_frequency, prompt_sound) = if self.framing.is_g522() {
+            match self.read_audio_prompts(&mut diagnostics) {
+                Ok(readings) => readings,
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(error) => {
+                    diagnostics.push(format!("Audio prompts: {error}"));
+                    (None, None)
+                }
+            }
+        } else {
+            (None, None)
+        };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
             Err(error) => {
                 if sidetone.is_none()
                     && sleep_minutes.is_none()
                     && battery_saver.is_none()
+                    && prompt_frequency.is_none()
+                    && prompt_sound.is_none()
                     && onboard_eq.is_none()
                     && onboard_parametric_eq.is_none()
                     && onboard_parametric_slots.is_none()
@@ -1154,6 +1174,8 @@ impl<T: Transport> Centurion<T> {
             sidetone,
             sleep_minutes,
             battery_saver,
+            prompt_frequency,
+            prompt_sound,
             diagnostics,
             onboard_eq,
             onboard_parametric_eq,
@@ -2179,6 +2201,114 @@ mod tests {
         }
     }
 
+    fn prompt_feature_exchange(index: u8, version: u8) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let swid = SOFTWARE_ID;
+        (
+            vec![0x50, 2, 5, 0, 0, swid, 6, 0x0b],
+            vec![vec![0x50, 2, 6, 0, 0, swid, index, 0, version]],
+        )
+    }
+
+    fn prompt_exchange(function: u8, params: &[u8], reply: &[u8]) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let command = (function << 4) | SOFTWARE_ID;
+        let mut frame = vec![0x50, 2, (3 + params.len()) as u8, 0, 8, command];
+        frame.extend(params);
+        let mut response = vec![0x50, 2, (3 + reply.len()) as u8, 0, 8, command];
+        response.extend(reply);
+        (frame, vec![response])
+    }
+
+    #[test]
+    fn g522_prompt_frequency_uses_all_three_native_states() {
+        use crate::model::HeadsetPromptFrequency as Frequency;
+        for (requested, native) in [
+            (Frequency::Disabled, 0),
+            (Frequency::Enabled, 1),
+            (Frequency::Partial, 2),
+        ] {
+            for mismatch in [false, true] {
+                let before = (native + 1) % 3;
+                let mut client = wired_lighting_fixture(vec![
+                    prompt_feature_exchange(8, 1),
+                    prompt_exchange(0, &[], &[before]),
+                    prompt_exchange(1, &[native], &[]),
+                    prompt_feature_exchange(8, 1),
+                    prompt_exchange(0, &[], &[if mismatch { before } else { native }]),
+                ]);
+                assert_eq!(client.set_prompt_frequency(requested).is_ok(), !mismatch);
+                assert!(client.transport.exchanges.is_empty());
+            }
+        }
+        let mut invalid = wired_lighting_fixture(vec![
+            prompt_feature_exchange(8, 1),
+            prompt_exchange(0, &[], &[3]),
+        ]);
+        assert!(invalid.set_prompt_frequency(Frequency::Enabled).is_err());
+        assert!(invalid.transport.exchanges.is_empty());
+        let mut unchanged = wired_lighting_fixture(vec![
+            prompt_feature_exchange(8, 1),
+            prompt_exchange(0, &[], &[2]),
+        ]);
+        unchanged.set_prompt_frequency(Frequency::Partial).unwrap();
+        assert!(unchanged.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn g522_prompt_sound_uses_reported_big_endian_inventory() {
+        use crate::model::HeadsetPromptSound as Sound;
+        let inventory = [3, 0, 0, 0, 1, 0, 2];
+        let observed = |current: u8| {
+            vec![
+                prompt_feature_exchange(8, 1),
+                prompt_exchange(3, &[], &inventory),
+                prompt_exchange(4, &[], &[0, current]),
+            ]
+        };
+        for mismatch in [false, true] {
+            let mut exchanges = observed(0);
+            exchanges.push(prompt_exchange(5, &[0, 2], &[]));
+            exchanges.extend(observed(if mismatch { 1 } else { 2 }));
+            let mut client = wired_lighting_fixture(exchanges);
+            assert_eq!(
+                client.set_prompt_sound(Sound::EnglishVoice2).is_ok(),
+                !mismatch
+            );
+            assert!(client.transport.exchanges.is_empty());
+        }
+        let mut unavailable = wired_lighting_fixture(vec![
+            prompt_feature_exchange(8, 1),
+            prompt_exchange(3, &[], &[2, 0, 0, 0, 1]),
+            prompt_exchange(4, &[], &[0, 0]),
+        ]);
+        assert!(unavailable.set_prompt_sound(Sound::EnglishVoice2).is_err());
+        assert!(unavailable.transport.exchanges.is_empty());
+        for invalid in [&[2, 0, 0][..], &[2, 0, 1, 0, 1][..]] {
+            let mut client = wired_lighting_fixture(vec![
+                prompt_feature_exchange(8, 1),
+                prompt_exchange(3, &[], invalid),
+            ]);
+            assert!(client.set_prompt_sound(Sound::EnglishVoice2).is_err());
+            assert!(client.transport.exchanges.is_empty());
+        }
+        let mut unchanged = wired_lighting_fixture(observed(1));
+        unchanged.set_prompt_sound(Sound::EnglishVoice1).unwrap();
+        assert!(unchanged.transport.exchanges.is_empty());
+        let mut partial = wired_lighting_fixture(vec![
+            prompt_feature_exchange(8, 1),
+            prompt_exchange(0, &[], &[2]),
+            prompt_exchange(3, &[], &[2, 0, 0, 0, 1]),
+            prompt_exchange(4, &[], &[0, 3]),
+        ]);
+        let mut diagnostics = Vec::new();
+        let (frequency, sound) = partial.read_audio_prompts(&mut diagnostics).unwrap();
+        assert_eq!(
+            frequency,
+            Some(crate::model::HeadsetPromptFrequency::Partial)
+        );
+        assert!(sound.is_none() && diagnostics.len() == 1);
+        assert!(partial.transport.exchanges.is_empty());
+    }
+
     #[test]
     fn g522_lighting_only_read_keeps_verified_state() {
         let swid = SOFTWARE_ID;
@@ -2198,6 +2328,10 @@ mod tests {
         ));
         exchanges.push((
             vec![0x50, 2, 5, 0, 0, swid, 6, 0x18],
+            vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+        ));
+        exchanges.push((
+            vec![0x50, 2, 5, 0, 0, swid, 6, 0x0b],
             vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
         ));
         let mut client = wired_lighting_fixture(exchanges);
@@ -2472,6 +2606,24 @@ mod tests {
                 swid,
                 6,
                 0x18,
+            ]);
+            transport
+                .replies
+                .push_back(vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0]);
+            transport.requests.push_back(vec![
+                0x50,
+                0x23,
+                10,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                5,
+                0,
+                0,
+                swid,
+                6,
+                0x0b,
             ]);
             transport
                 .replies

@@ -401,7 +401,7 @@ battery, sidetone, auto-sleep and battery saver. **Refresh headset** repeats the
 Verified sidetone and auto-sleep values enable their saved-profile sliders.
 The observed battery-saver state is shown in the same inspector. Enable
 **Include battery saver**, choose the state, save the profile and select
-**Apply hardware**. The device state is refreshed after the write. If the feature later becomes unavailable, **Remove saved battery saver** clears the profile choice without a device write.
+**Apply hardware**. The device state is refreshed after the write. If the feature later becomes unavailable, **Remove saved battery saver** clears the profile choice without a device write. The **Audio prompts** section reads the current prompt frequency and the reported sound types. Choose **Follow device** to omit a setting from a profile, or save a specific frequency and sound. Apply verifies each included setting independently. A saved unavailable choice can be removed.
 The wired device has the same controls when its direct Centurion features
 report the expected values. Receiver-only connection recovery applies to
 wireless mode. The **Lighting** page reads the all-device cluster and
@@ -454,6 +454,8 @@ Onboard EQ supports a successfully read active custom slot from the G522’s ten
 ![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
 
 ![Synthetic G522 battery-saver profile applied](images/g522-battery-saver.png)
+
+![Synthetic G522 audio prompts applied](images/g522-audio-prompts.png)
 
 When a headset omits one of these features, its slider remains disabled and
 the other verified controls remain applicable. A verified battery alone does

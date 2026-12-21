@@ -254,6 +254,9 @@ impl Readings {
                 if state.battery_saver.is_some() {
                     f.insert(Feature::BatterySaver);
                 }
+                if state.prompt_frequency.is_some() || state.prompt_sound.is_some() {
+                    f.insert(Feature::AudioPrompts);
+                }
                 if state.onboard_eq.is_some()
                     || state.onboard_parametric_eq.is_some()
                     || state.onboard_parametric_slots.is_some()

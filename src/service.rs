@@ -2715,6 +2715,26 @@ impl Service {
                                     }
                                 }
                             }
+                            if let Some(frequency) = settings.headset.prompt_frequency {
+                                match headset.set_prompt_frequency(frequency) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Prompt frequency (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Prompt frequency: {error}"))
+                                    }
+                                }
+                            }
+                            if let Some(sound) = settings.headset.prompt_sound {
+                                match headset.set_prompt_sound(sound) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Prompt sound (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Prompt sound: {error}"))
+                                    }
+                                }
+                            }
                             if device.has_pro_x2_hid()
                                 && let Some(gains) = settings.onboard_eq
                             {
@@ -6642,6 +6662,8 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             sidetone: Some(40),
             sleep_minutes: None,
             battery_saver: None,
+            prompt_frequency: None,
+            prompt_sound: None,
             diagnostics: Vec::new(),
             onboard_eq: None,
             onboard_parametric_eq: None,

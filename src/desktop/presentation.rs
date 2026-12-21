@@ -35,6 +35,7 @@ pub(super) enum Feature {
     Sidetone,
     Sleep,
     BatterySaver,
+    AudioPrompts,
     OnboardEq,
     SoftwareEq,
     Voice,

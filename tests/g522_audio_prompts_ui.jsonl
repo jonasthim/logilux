@@ -1,0 +1,15 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 headphones"}
+{"action":"assert_text","contains":["AUDIO PROMPTS","Prompt frequency","Sound type","Device: Enabled","Device: Tones only"]}
+{"action":"click_text","text":"Prompt frequency","offset":[0,22],"hold_before_release":0.12}
+{"action":"click_text","text":"Partially enabled","hold_before_release":0.12}
+{"action":"click_text","text":"Sound type","offset":[0,22],"hold_before_release":0.12}
+{"action":"click_text","text":"English voice 2","hold_before_release":0.12}
+{"action":"assert_text","contains":["Save profile","Partially enabled","English voice 2","Device: Enabled","Device: Tones only"]}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply hardware","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device: Partially enabled","Device: English voice 2"],"timeout_seconds":8}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
+{"action":"capture","path":"g522-audio-prompts.png"}
+{"action":"quit"}

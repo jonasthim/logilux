@@ -452,6 +452,94 @@ impl App {
         }
     }
 
+    fn headset_prompt_controls(
+        &self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        settings: &mut crate::model::HeadsetSettings,
+        changed: &mut bool,
+    ) {
+        use crate::model::{HeadsetPromptFrequency as Frequency, HeadsetPromptSound as Sound};
+        let frequency_label = |value| match value {
+            Frequency::Disabled => "Disabled",
+            Frequency::Enabled => "Enabled",
+            Frequency::Partial => "Partially enabled",
+        };
+        let sound_label = |value| match value {
+            Sound::Tones => "Tones only",
+            Sound::EnglishVoice1 => "English voice 1",
+            Sound::EnglishVoice2 => "English voice 2",
+        };
+        let reading = self.readings.headsets.get(&device.id);
+        let frequency = reading.and_then(|state| state.prompt_frequency);
+        let sound = reading.and_then(|state| state.prompt_sound.as_ref());
+        if frequency.is_none()
+            && sound.is_none()
+            && settings.prompt_frequency.is_none()
+            && settings.prompt_sound.is_none()
+        {
+            return;
+        }
+        ui.separator();
+        ui.label(label("AUDIO PROMPTS"));
+        if self.readings.verified(&device.id, Feature::AudioPrompts) {
+            widgets::badge(ui, presentation::Support::VerifiedRead);
+        }
+        if let Some(live) = frequency {
+            ui.label("Prompt frequency");
+            let before = settings.prompt_frequency;
+            egui::ComboBox::from_id_salt("headset-prompt-frequency")
+                .selected_text(before.map_or("Follow device", frequency_label))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut settings.prompt_frequency, None, "Follow device");
+                    for frequency in [Frequency::Disabled, Frequency::Enabled, Frequency::Partial] {
+                        ui.selectable_value(
+                            &mut settings.prompt_frequency,
+                            Some(frequency),
+                            frequency_label(frequency),
+                        );
+                    }
+                });
+            *changed |= settings.prompt_frequency != before;
+            ui.label(mono(format!("Device: {}", frequency_label(live)), 11.5));
+        } else if settings.prompt_frequency.is_some()
+            && ui.button("Remove saved prompt frequency").clicked()
+        {
+            settings.prompt_frequency = None;
+            *changed = true;
+        }
+        if let Some(live) = sound {
+            ui.label("Sound type");
+            let before = settings.prompt_sound;
+            egui::ComboBox::from_id_salt("headset-prompt-sound")
+                .selected_text(before.map_or("Follow device", sound_label))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut settings.prompt_sound, None, "Follow device");
+                    for &sound in &live.available {
+                        ui.selectable_value(
+                            &mut settings.prompt_sound,
+                            Some(sound),
+                            sound_label(sound),
+                        );
+                    }
+                });
+            *changed |= settings.prompt_sound != before;
+            ui.label(mono(format!("Device: {}", sound_label(live.current)), 11.5));
+            if before.is_some_and(|sound| !live.available.contains(&sound)) {
+                ui.label(
+                    RichText::new("Saved sound is unavailable")
+                        .small()
+                        .color(MUTED),
+                );
+            }
+        } else if settings.prompt_sound.is_some()
+            && ui.button("Remove saved prompt sound").clicked()
+        {
+            settings.prompt_sound = None;
+            *changed = true;
+        }
+    }
+
     fn headphone_inspector(
         &mut self,
         ui: &mut egui::Ui,
@@ -550,6 +638,9 @@ impl App {
                     *changed = true;
                 }
             }
+        }
+        if d.is_g522() {
+            self.headset_prompt_controls(ui, d, &mut s.headset, changed);
         }
         ui.separator();
         ui.label(label(format!(

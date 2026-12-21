@@ -7051,3 +7051,21 @@ and sidetone desktop regressions also completed their 16 commands. All used
 synthetic device state. The separate custom-pattern persistence investigation
 identified an onboard profile-card association path; its transfer protocol
 is still open. [Evidence](research/2026-12-21-g522-centurion.md#battery-saver--eco-mode).
+
+
+### 2026-12-21 — G522 audio prompts and sound types
+
+The reference exposes disabled, enabled and partially enabled prompt
+frequency independently of its reported onboard sound sets. Centurion
+feature `0x060b` returns a native frequency byte, a counted big-endian
+inventory and a big-endian selected sound ID. Logilux displays those choices
+and stores optional profile fields. Fresh reads verify a changed frequency
+or sound, and missing, invalid and unadvertised choices cannot authorize a
+write. The desktop can remove unavailable saved selections. Synthetic
+protocol tests cover all frequency states, verified and mismatched writes,
+partial reads, missing or malformed inventories, and unchanged selections.
+The 1,315 workspace tests (73 ignored integration contracts), strict Clippy
+and native build passed. Native X11 receiver and Wayland wired fixtures
+completed 15 commands and 14 requests each, with exact saved choices and
+readbacks and no retained fixture state. No physical headset was used.
+[Evidence](research/2026-12-21-g522-centurion.md#audio-prompts-and-onboard-sound-types).
