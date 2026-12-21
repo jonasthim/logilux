@@ -421,6 +421,10 @@ respectively. With verified live scalar DPI and report-rate options,
 stages, including default and shift stage selectors. The advertised DPI grid
 varies by mouse. Enabled stages must be consecutive, and the draft preserves
 previous stage values through temporary disablement.
+The same scalar editor supports the independently captured format-4 G203/G102
+LIGHTSYNC endpoint `046d:c092`, with one user slot and six button records.
+The only slot can be edited in verified onboard mode. Its enable/disable and
+profile selection controls are unavailable because there is no alternate slot.
 
 ![Synthetic G502 HERO onboard profile draft](images/onboard-g502-format2.png)
 
@@ -429,6 +433,8 @@ previous stage values through temporary disablement.
 ![Synthetic scalar G502 sensitivity draft](images/onboard-scalar-sensitivity.png)
 
 ![Synthetic direct USB G502 LIGHTSPEED settings draft](images/onboard-g502-lightspeed.png)
+
+![Synthetic single-slot G203 LIGHTSYNC stored sensitivity draft](images/onboard-lightsync-sensitivity.png)
 
 ![Synthetic active onboard profile write confirmation](images/onboard-active-write-confirmation.png)
 

@@ -7956,3 +7956,13 @@ entire readback, with the established disabled/unselected wired-slot and
 reconnect guards. Five generated kernel checks verified combined changes and
 restoration through the real hidraw service path.
 [Evidence](research/2026-12-21-onboard-sensitivity.md).
+
+
+### G203/G102 LIGHTSYNC onboard memory (2026-12-21)
+
+Added the exact direct USB `046d:c092` single-slot format-4 geometry to the
+guarded onboard editor. The existing active-slot transaction can change a
+recognized name, scalar sensitivity and G-SHIFT records while the device reports
+onboard mode. The captured sector and directory are replayed unchanged before
+editing and the full original bytes are restored in the unit fixture.
+[Evidence](research/2026-12-21-onboard-g203-lightsync.md).

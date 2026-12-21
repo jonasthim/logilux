@@ -8,9 +8,9 @@ use super::{
     read_hidpp,
     sensitivity::DpiStage,
     writing::{
-        FORMAT_2_G502, FORMAT_2_HERO, FORMAT_3_LIGHTSPEED, FORMAT_7, MODEL, ProfileChanges,
-        SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_profile, write_profile_buttons,
-        write_profile_enabled,
+        FORMAT_2_G502, FORMAT_2_HERO, FORMAT_3_LIGHTSPEED, FORMAT_4_LIGHTSYNC, FORMAT_7, MODEL,
+        ProfileChanges, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_profile,
+        write_profile_buttons, write_profile_enabled,
     },
 };
 use crate::{
@@ -87,15 +87,27 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
             [0, 0x0c] => match &data[4..7] {
                 [0x81, 0, 0] => vec![0x1e, 0, 1],
                 [0, 3, 0] => vec![0, 0, 0],
-                [0x22, 2, 0] | [0x80, 0x61, 0] if matches!(self.header[1], 2 | 3) => vec![0, 0, 0],
-                [0x22, 1, 0] if matches!(self.header[1], 2 | 3) => vec![0x22, 0, 1],
-                [0x80, 0x60, 0] if matches!(self.header[1], 2 | 3) => vec![0x23, 0, 1],
+                [0x22, 2, 0] | [0x80, 0x61, 0] if matches!(self.header[1], 2..=4) => vec![0, 0, 0],
+                [0x22, 1, 0] if matches!(self.header[1], 2..=4) => vec![0x22, 0, 1],
+                [0x80, 0x60, 0] if matches!(self.header[1], 2..=4) => vec![0x23, 0, 1],
                 feature => panic!("unexpected HID++ feature search: {feature:?}"),
             },
             [0x22, 0x0c] => vec![1],
             [0x22, 0x1c] => {
-                let mut reply = vec![0, 0, 100, 0xe0, 50];
-                let max: u16 = if matches!(self.header, FORMAT_2_HERO | FORMAT_3_LIGHTSPEED) {
+                let mut reply = vec![
+                    0,
+                    0,
+                    if self.header == FORMAT_4_LIGHTSYNC {
+                        50
+                    } else {
+                        100
+                    },
+                    0xe0,
+                    50,
+                ];
+                let max: u16 = if self.header == FORMAT_4_LIGHTSYNC {
+                    8000
+                } else if matches!(self.header, FORMAT_2_HERO | FORMAT_3_LIGHTSPEED) {
                     25600
                 } else {
                     12000
@@ -134,6 +146,7 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
                 let sector = match &data[4..6] {
                     [0, 0] => self.directory,
                     [0, 4] => self.spare,
+                    [0, 1] if self.header == FORMAT_4_LIGHTSYNC => self.spare,
                     [0, 1] => {
                         let mut active = [0x42; SIZE];
                         checksum(&mut active);
@@ -151,7 +164,9 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
             [0x1e, 0x6c] => {
                 assert_eq!(data.len(), 20);
                 let address = u16::from_be_bytes([data[4], data[5]]);
-                assert!(matches!(address, 0 | 4));
+                assert!(
+                    matches!(address, 0 | 4) || self.header == FORMAT_4_LIGHTSYNC && address == 1
+                );
                 assert_eq!(&data[6..8], &[0, 0]);
                 assert_eq!(&data[8..10], &(SIZE as u16).to_be_bytes());
                 assert!(self.staged.replace((address, Vec::new())).is_none());
@@ -254,6 +269,135 @@ fn legacy_wire<const SIZE: usize>(header: [u8; 11]) -> Wire<SIZE> {
         reply: None,
         fault: None,
     }
+}
+
+fn lightsync_wire<const SIZE: usize>() -> Wire<SIZE> {
+    assert_eq!(SIZE, 255);
+    // Independently captured G102 LIGHTSYNC sector and directory, CRC intact.
+    let mut wire = legacy_wire(FORMAT_4_LIGHTSYNC);
+    wire.directory.fill(0xff);
+    wire.directory[..8].copy_from_slice(&[0, 1, 1, 0, 0xff, 0xff, 0, 0]);
+    wire.directory[253..].copy_from_slice(&[0x58, 0x7c]);
+    wire.spare = super::editing::decode_sector(
+        concat!(
+            "0101013200d007400600000000ffffff",
+            "ffffffffffffffffffffffffffffffff",
+            "80010001800100028001000480010008",
+            "800100109005ff00ffffffffffffffff",
+            "ffffffffffffffffffffffffffffffff",
+            "ffffffffffffffffffffffffffffffff",
+            "ffffffffffffffffffffffffffffffff",
+            "ffffffffffffffffffffffffffffffff",
+            "ffffffffffffffffffffffffffffffff",
+            "ffffffffffffffffffffffffffffffff",
+            "500052004f00460049004c0045005f00",
+            "4e0041004d0045005f00440045004600",
+            "410055004c0054000000000000000000",
+            "00000000000000000000000000000000",
+            "00000000000000000000000000000000",
+            "000000000000000000000000ff6827",
+        ),
+        255,
+    )
+    .unwrap()
+    .try_into()
+    .unwrap();
+    check_crc(0, &wire.directory).unwrap();
+    check_crc(1, &wire.spare).unwrap();
+    wire.fault = Some(Fault::OnboardMode);
+    wire
+}
+
+#[test]
+fn format4_lightsync_single_slot_writes_and_restores_captured_sector() {
+    let mut client = Hidpp::connect(
+        lightsync_wire(),
+        0xff,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+    )
+    .unwrap();
+    let read = |client: &mut Hidpp<Wire<255>>| {
+        let (mut backup, known) =
+            super::read_verified(client, "g203_lightsync", "046d:c092", |_| Ok(())).unwrap();
+        assert!(known);
+        backup.onboard_mode = client.onboard_mode().unwrap();
+        backup
+    };
+    let original = read(&mut client);
+    assert_eq!(original.profiles.len(), 1);
+    assert_eq!(original.selected_slot, Some(1));
+    assert_eq!(
+        original.profile_edit_target(1),
+        Some(super::ProfileEditTarget::Active)
+    );
+    assert!(original.profile_enable_change(1).is_none());
+    assert!(original.selectable_slots().is_empty());
+    assert_eq!(
+        original.profile_name(1).as_deref(),
+        Some("PROFILE_NAME_DEFAULT")
+    );
+    let sensitivity = original.scalar_sensitivity(1).unwrap();
+    assert_eq!(
+        sensitivity.stages,
+        [Some(50), Some(2000), Some(1600), None, None]
+    );
+    let mut desired = sensitivity.clone();
+    desired.rate_hz = 500;
+    desired.stages[1] = Some(1000);
+    let buttons = GShiftEdits::from([((Normal, 4), G_SHIFT_TRIGGER)]);
+    let apply = |client: &mut Hidpp<Wire<255>>,
+                 backup: &Backup,
+                 buttons: &GShiftEdits,
+                 name: &str,
+                 settings: super::ScalarSensitivity| {
+        write_profile(
+            client,
+            backup,
+            1,
+            ProfileChanges {
+                buttons,
+                sensitivity: Some(&super::StoredSensitivity::Scalar(settings)),
+                name: Some(name),
+            },
+            |_| Ok(()),
+            |_| Ok(()),
+        )
+    };
+    assert_eq!(
+        apply(&mut client, &original, &buttons, "Ranked", desired.clone()).unwrap(),
+        WriteOutcome::Verified
+    );
+    let updated = read(&mut client);
+    assert_eq!(updated.scalar_sensitivity(1), Some(desired));
+    assert_eq!(updated.profile_name(1).as_deref(), Some("Ranked"));
+    assert_eq!(
+        updated.profiles[0].g_shift.as_ref().unwrap().trigger_slots,
+        [4]
+    );
+    let restore = GShiftEdits::from([((Normal, 4), action("Back"))]);
+    assert_eq!(
+        apply(
+            &mut client,
+            &updated,
+            &restore,
+            "PROFILE_NAME_DEFAULT",
+            sensitivity
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    assert_eq!(read(&mut client), original);
+    let pristine = lightsync_wire::<255>();
+    assert_eq!(client.transport.directory, pristine.directory);
+    assert_eq!(client.transport.spare, pristine.spare);
+    assert_eq!(client.transport.frames.len(), 36);
+    assert_eq!(&client.transport.frames[0][4..10], &[0, 1, 0, 0, 0, 255]);
+    assert_eq!(&client.transport.frames[18][4..10], &[0, 1, 0, 0, 0, 255]);
+    assert!(client.transport.selected_addresses.is_empty());
 }
 
 #[test]
@@ -1904,6 +2048,7 @@ fn replay_legacy_through_guest_hidraw() {
         "c332" => replay_legacy_fixture::<256>(&product, "g502_spectrum", FORMAT_2_G502, 2),
         "c08b" => replay_legacy_fixture::<256>(&product, "g502_hero", FORMAT_2_HERO, 2),
         "c08d" => replay_legacy_fixture::<255>(&product, "g502_wireless", FORMAT_3_LIGHTSPEED, 4),
+        "c092" => replay_legacy_fixture::<255>(&product, "g203_lightsync", FORMAT_4_LIGHTSYNC, 1),
         _ => panic!("Unexpected legacy profile fixture product"),
     }
 }
@@ -1954,12 +2099,19 @@ fn replay_legacy_fixture<const SIZE: usize>(
             .lines()
             .any(|line| line == format!("HID_ID=0006:0000046D:0000{}", product.to_uppercase()))
     );
+    let initial_wire = move || {
+        if header == FORMAT_4_LIGHTSYNC {
+            lightsync_wire::<SIZE>()
+        } else {
+            legacy_wire::<SIZE>(header)
+        }
+    };
     let bridge = UnixStream::connect("/tmp/logilux-flash-qa.sock").unwrap();
     let relay = bridge.try_clone().unwrap();
     let firmware = thread::spawn(move || {
         relay_wire(
             relay,
-            legacy_wire::<SIZE>(header),
+            initial_wire(),
             Arc::new(Mutex::new(Some(Fault::OnboardMode))),
         )
     });
@@ -2024,6 +2176,7 @@ fn replay_legacy_fixture<const SIZE: usize>(
         };
         (backup, approval, selection)
     };
+    let single_slot = header == FORMAT_4_LIGHTSYNC;
     let apply = |approval, action, name: &str, sensitivity| {
         client
             .request(Request::ApplyOnboardProfile {
@@ -2032,8 +2185,8 @@ fn replay_legacy_fixture<const SIZE: usize>(
                 approval,
                 slot: target_slot,
                 edits: vec![ShiftEdit {
-                    layer: Alternate,
-                    button: 11,
+                    layer: if single_slot { Normal } else { Alternate },
+                    button: if single_slot { 4 } else { 11 },
                     action,
                 }],
                 sensitivity: Some(super::StoredSensitivity::Scalar(sensitivity)),
@@ -2062,9 +2215,63 @@ fn replay_legacy_fixture<const SIZE: usize>(
             })
             .unwrap()
     };
-    let (original, approval, _) = read();
+    let finish = |expected_frames, selected: &[u16]| {
+        stop.store(true, Ordering::Release);
+        worker.join().unwrap();
+        bridge.shutdown(Shutdown::Both).unwrap();
+        let wire = firmware.join().unwrap();
+        let initial = initial_wire();
+        assert_eq!(wire.frames.len(), expected_frames);
+        assert_eq!(wire.directory, initial.directory);
+        assert_eq!(wire.spare, initial.spare);
+        assert_eq!(wire.active, 1);
+        assert_eq!(wire.selected_addresses, selected);
+    };
+    let (original, approval, selection) = read();
     assert_eq!(original.selected_slot, Some(1));
     let original_sensitivity = original.scalar_sensitivity(target_slot).unwrap();
+    if single_slot {
+        assert!(selection.is_none());
+        assert!(original.profile_enable_change(1).is_none());
+        let mut desired = original_sensitivity.clone();
+        desired.rate_hz = 500;
+        desired.stages[1] = Some(1000);
+        assert!(matches!(
+            apply(approval, G_SHIFT_TRIGGER, "Ranked", desired.clone()),
+            Response::OnboardProfileApplied {
+                slot: 1,
+                outcome: WriteOutcome::Verified,
+                ..
+            }
+        ));
+        let (updated, approval, selection) = read();
+        assert!(selection.is_none());
+        assert_eq!(updated.scalar_sensitivity(1), Some(desired));
+        assert_eq!(updated.profile_name(1).as_deref(), Some("Ranked"));
+        assert_eq!(
+            updated.profiles[0].g_shift.as_ref().unwrap().trigger_slots,
+            [4]
+        );
+        assert!(matches!(
+            apply(
+                approval,
+                action("Back"),
+                "PROFILE_NAME_DEFAULT",
+                original_sensitivity
+            ),
+            Response::OnboardProfileApplied {
+                slot: 1,
+                outcome: WriteOutcome::Verified,
+                ..
+            }
+        ));
+        assert_eq!(read().0, original);
+        finish(36, &[]);
+        println!(
+            "Verified format-4 c092 guest single active profile sensitivity, name and trigger write and restoration"
+        );
+        return;
+    }
     let mut desired = original_sensitivity.clone();
     desired.rate_hz = 250;
     desired.stages[0] = Some(1200);
@@ -2175,16 +2382,7 @@ fn replay_legacy_fixture<const SIZE: usize>(
         } if slot == target_slot
     ));
     assert_eq!(read().0, original);
-    stop.store(true, Ordering::Release);
-    worker.join().unwrap();
-    bridge.shutdown(Shutdown::Both).unwrap();
-    let wire = firmware.join().unwrap();
-    let initial = legacy_wire::<SIZE>(header);
-    assert_eq!(wire.frames.len(), 144);
-    assert_eq!(wire.directory, initial.directory);
-    assert_eq!(wire.spare, initial.spare);
-    assert_eq!(wire.active, 1);
-    assert_eq!(wire.selected_addresses, [4, 1]);
+    finish(144, &[4, 1]);
     println!(
         "Verified format-{} {product} guest directory, name, scalar settings and eleven-button writes and restoration, including enabled and active slots",
         header[1]
