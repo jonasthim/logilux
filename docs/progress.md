@@ -6517,3 +6517,12 @@ selection save, one synthetic Apply and an automatic read. The existing
 parametric graph workflow passed 25 commands and 13 requests on each backend.
 Friendly names and physical G522 verification remain open.
 [Evidence](research/2026-12-21-g522-centurion.md#factory-presets-and-active-slot-selection).
+
+Review identified a partial-read case in which the G522 inventory verified
+an active factory slot but its bands did not read successfully. The factory
+notice and removal action now remain available even without its curve. The
+workspace again passed 1,294 tests, strict Clippy and the desktop build.
+Native X11 and Wayland each completed nine commands and seven requests for
+this partial read, with one saved removal and no Apply request. The full
+factory-to-custom scenarios also passed, with 18 commands and 13 requests
+on each backend.

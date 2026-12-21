@@ -78,6 +78,8 @@ if os.environ.get('QA_MODE')=='g522_presets':
  profile['devices'][headset['id']]['onboard_eq']=None
  profile['devices'][headset['id']]['onboard_parametric_eq']=copy.deepcopy(headset_state['onboard_parametric_eq'])
  profile['devices'][headset['id']]['onboard_parametric_eq']['slot']=1
+ if os.environ.get('QA_G522_FACTORY_BANDS_MISSING')=='1':
+  headset_state['onboard_parametric_eq']=None
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
@@ -752,6 +754,8 @@ def serve():
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
+     if os.environ.get('QA_G522_FACTORY_BANDS_MISSING')=='1':
+      assert profile['devices'][headset['id']].get('onboard_parametric_eq') is None
      exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
      snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
      if os.environ.get('QA_MODE') in ('profile_script','profile_gaming_keys','profile_mouse_buttons'):

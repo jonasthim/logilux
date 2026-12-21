@@ -303,15 +303,6 @@ impl App {
             );
             return;
         }
-        let Some(live) = live else {
-            ui.label(
-                RichText::new("The active EQ bands could not be read.")
-                    .small()
-                    .color(FAINT),
-            );
-            return;
-        };
-        let mut included = custom && settings.onboard_parametric_eq.is_some();
         if !custom {
             ui.label(
                 RichText::new("Factory preset · read-only bands")
@@ -328,6 +319,15 @@ impl App {
                 });
             }
         }
+        let Some(live) = live else {
+            ui.label(
+                RichText::new("The active EQ bands could not be read.")
+                    .small()
+                    .color(FAINT),
+            );
+            return;
+        };
+        let mut included = custom && settings.onboard_parametric_eq.is_some();
         if custom {
             ui.horizontal_wrapped(|ui| {
                 if widgets::toggle(ui, &mut included, "Include when applying").changed() {
