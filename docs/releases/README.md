@@ -384,8 +384,12 @@ The native packages stage the Logilux configuration fragment and Lua component
 under `/usr/share/wireplumber`. Arch package acceptance uses the installed
 component and default LADSPA search path. It checks generated capture and
 playback, then restarts the private WirePlumber process during stereo EQ and
-microphone processing. It checks graph cleanup, retention of an independent
-effect and capture through the original microphone.
+microphone processing. The installed EQ policy is tested separately with
+active playback, an idle output and a suspended output; each private case is restricted to
+one available CPU and records its affinity. It verifies old graph removal,
+resumed playback, retention of an independent effect and a new EQ lease.
+The microphone case checks capture through the original input. Failure logs
+and receipts identify the affected private session.
 The microphone check also exercises a separate 48 kHz AUX0 fixture. The
 graph recovery check exercises 16 and 24 kHz on the original input and
 checks recovery from an unsupported 12 kHz graph.
