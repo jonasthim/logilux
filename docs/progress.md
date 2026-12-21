@@ -7966,3 +7966,13 @@ recognized name, scalar sensitivity and G-SHIFT records while the device reports
 onboard mode. The captured sector and directory are replayed unchanged before
 editing and the full original bytes are restored in the unit fixture.
 [Evidence](research/2026-12-21-onboard-g203-lightsync.md).
+
+
+### Original PRO X SUPERLIGHT onboard memory (2026-12-21)
+
+Added the original PRO X SUPERLIGHT `046d:c094` direct USB identity and its
+captured five-slot format-4 layout to the guarded onboard editor. The saved
+factory sector verifies the scalar DPI/rate parser and five button records.
+The existing combined name, sensitivity, G-SHIFT, selection and directory
+transactions are available when the live direct endpoint and geometry match.
+[Evidence](research/2026-12-21-onboard-pro-x-superlight.md).

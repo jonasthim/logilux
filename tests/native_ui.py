@@ -487,6 +487,13 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
   for profile in onboard_backup['profiles']:
    data=bytearray(range(sector_size-2))+bytearray(2)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=data.hex()
+ if os.environ.get('QA_ONBOARD_SUPERLIGHT')=='1':
+  from binascii import crc_hqx
+  assert os.environ.get('QA_SHIFT_WRITE')=='1'
+  mouse.update(name='PRO X SUPERLIGHT',model_id='pro_x_wireless_mouse',usb_id='046d:c094')
+  onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],profile_format=4)
+  if os.environ.get('QA_ONBOARD_SCALAR')=='1':
+   onboard_backup['scalar_limits']={'dpi':list(range(100,25601,50)),'rates':[1000,500,250,125]}
  if os.environ.get('QA_ONBOARD_LIGHTSYNC')=='1':
   from binascii import crc_hqx
   assert os.environ.get('QA_SHIFT_WRITE')=='1' and os.environ.get('QA_ONBOARD_SCALAR')=='1'
@@ -513,8 +520,9 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
     data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
     if os.environ.get('QA_ONBOARD_SCALAR')=='1':data[:13]=bytes([1,0,0,0xa4,0x06]+[0]*8)
    if profile_format==4:
-    actions.extend([[0x80,1,0,1] for _ in range(3)])
-    data[normal+12:normal+24]=b'\xff'*12
+    button_count=5 if os.environ.get('QA_ONBOARD_SUPERLIGHT')=='1' else 6
+    actions.extend([[0x80,1,0,1] for _ in range(button_count-3)])
+    data[normal+12:normal+4*button_count]=b'\xff'*(4*(button_count-3))
     data[0xa0:0xd0]='Practice'.encode('utf-16le').ljust(48,b'\0')
     data[:13]=bytes([1,0,0,0xa4,0x06]+[0]*8)
    data[alternate:alternate+4*len(actions)]=bytes(byte for action in actions for byte in action)
@@ -776,6 +784,8 @@ def serve():
      assert target['slot']==1
      if os.environ.get('QA_ONBOARD_SCALAR')=='1':
       assert target['edits']==[] and target.get('name') is None and target['sensitivity']=={'rate_hz':250,'default_stage':0,'shift_stage':0,'stages':[1200,None,None,None,None]},target
+     elif os.environ.get('QA_ONBOARD_SUPERLIGHT')=='1':
+      assert target['edits']==[{'layer':'alternate','button':5,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target['name']=='Ranked',target
      elif os.environ.get('QA_ONBOARD_G502'):
       assert target['edits']==[{'layer':'alternate','button':11,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target['name']=='Ranked',target
      elif os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':

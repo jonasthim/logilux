@@ -726,7 +726,7 @@ From the checkout, set `app` to the candidate executable beside its audio
 helper. Set `logilux_version` and `logilux_protocol` to that candidate's
 version and IPC values. Build the test and strip debug symbols from a separate
 copy to limit the size of the initramfs. The guest exercises both the
-low-level write transaction, combined sensitivity and button edits, guarded onboard profile selection and the ordinary service with the emulated mouse. The replay also exercises the guarded format-2 and format-3 G502 profiles and the single-slot format-4 G203/G102 LIGHTSYNC sector, including restoration through the unprivileged service.
+low-level write transaction, combined sensitivity and button edits, guarded onboard profile selection and the ordinary service with the emulated mouse. The replay also exercises the guarded format-2 and format-3 G502 profiles and format-4 G203/G102 LIGHTSYNC and original PRO X SUPERLIGHT sectors, including restoration through the unprivileged service.
 
 ```sh
 qa_dir=$(mktemp -d)

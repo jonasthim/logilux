@@ -425,6 +425,9 @@ The same scalar editor supports the independently captured format-4 G203/G102
 LIGHTSYNC endpoint `046d:c092`, with one user slot and six button records.
 The only slot can be edited in verified onboard mode. Its enable/disable and
 profile selection controls are unavailable because there is no alternate slot.
+The original PRO X SUPERLIGHT on direct USB `046d:c094` uses a five-slot
+format-4 layout with five button records and scalar DPI stages. The editor
+uses the live advertised scalar limits for stored changes.
 
 ![Synthetic G502 HERO onboard profile draft](images/onboard-g502-format2.png)
 
@@ -435,6 +438,10 @@ profile selection controls are unavailable because there is no alternate slot.
 ![Synthetic direct USB G502 LIGHTSPEED settings draft](images/onboard-g502-lightspeed.png)
 
 ![Synthetic single-slot G203 LIGHTSYNC stored sensitivity draft](images/onboard-lightsync-sensitivity.png)
+
+![Synthetic original PRO X SUPERLIGHT scalar sensitivity draft](images/onboard-superlight-scalar.png)
+
+![Synthetic original PRO X SUPERLIGHT name and alternate button draft](images/onboard-superlight-draft.png)
 
 ![Synthetic active onboard profile write confirmation](images/onboard-active-write-confirmation.png)
 
