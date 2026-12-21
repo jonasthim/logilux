@@ -1,7 +1,7 @@
 //! Verified sector replacement for explicitly supported wired onboard profiles.
 use super::{
-    Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, WRITE_FINISH, check_crc, crc,
-    current_profile,
+    Backup, DIRECTORY, GET_MODE, Geometry, Hidpp, ProfileEditTarget, READ_MEMORY, READ_SIZE,
+    WRITE_FINISH, check_crc, crc, current_profile,
     editing::{GShiftEdits, decode_sector},
     read_sector,
 };
@@ -78,7 +78,7 @@ pub(super) struct ProfileChanges<'a> {
 }
 
 #[cfg(test)]
-pub(super) fn write_spare_profile<T: Transport>(
+pub(super) fn write_profile_buttons<T: Transport>(
     client: &mut Hidpp<T>,
     backup: &Backup,
     slot: u8,
@@ -123,6 +123,9 @@ pub(super) fn write_profile<T: Transport>(
     {
         return Err(Error::Protocol("Invalid onboard settings draft".into()));
     }
+    let target = backup.profile_edit_target(slot).ok_or_else(|| Error::Unavailable(
+        "The onboard profile is unavailable for writing. Read profiles in onboard mode before editing an enabled slot.".into()
+    ))?;
     let edited = backup.edit_profile(slot, changes.buttons, changes.sensitivity, changes.name)?;
     let stored = backup
         .profiles
@@ -157,10 +160,8 @@ pub(super) fn write_profile<T: Transport>(
         return Err(stale());
     }
     let entries = geometry.entries(&directory)?;
-    if entries.get(usize::from(slot) - 1) != Some(&(sector, 0)) {
-        return Err(Error::Unavailable(
-            "The target must be a disabled onboard profile.".into(),
-        ));
+    if entries.get(usize::from(slot) - 1) != Some(&(sector, stored.flag)) {
+        return Err(stale());
     }
     let read = |client: &mut Hidpp<T>, address| {
         read_sector(address, geometry.size, &mut |params| {
@@ -171,10 +172,26 @@ pub(super) fn write_profile<T: Transport>(
         return Err(stale());
     }
     let active = current_profile(client, feature.index)?;
-    if active == sector || !entries.iter().any(|&(address, _)| address == active) {
-        return Err(Error::Unavailable(
-            "The current onboard profile cannot be ruled out as the write target.".into(),
-        ));
+    if !entries
+        .iter()
+        .any(|&(address, flag)| address == active && flag == 1)
+    {
+        return Err(stale());
+    }
+    if target == ProfileEditTarget::Disabled {
+        if active == sector {
+            return Err(stale());
+        }
+    } else {
+        let expected = backup
+            .profiles
+            .iter()
+            .find(|profile| Some(profile.slot) == backup.selected_slot)
+            .ok_or_else(stale)?
+            .address;
+        if active != expected || client.request(feature.index, GET_MODE, &[])?.first() != Some(&1) {
+            return Err(stale());
+        }
     }
     verify_connection(client)?;
     if original == edited {
@@ -186,6 +203,16 @@ pub(super) fn write_profile<T: Transport>(
     let readback = read(client, sector).map_err(uncertain)?;
     check_crc(sector, &readback).map_err(uncertain)?;
     if readback != edited || read(client, DIRECTORY).map_err(uncertain)? != directory {
+        return Err(uncertain(stale()));
+    }
+    if target != ProfileEditTarget::Disabled
+        && (current_profile(client, feature.index).map_err(uncertain)? != active
+            || client
+                .request(feature.index, GET_MODE, &[])
+                .map_err(uncertain)?
+                .first()
+                != Some(&1))
+    {
         return Err(uncertain(stale()));
     }
     verify_connection(client).map_err(uncertain)?;

@@ -43,13 +43,14 @@ def replay(product, test, receipts):
 
 prepare_user()
 replay('c09b', 'replay_through_guest_hidraw', [
-    'Verified and restored through guest hidraw and the service with 109 write reports',
+    'Verified and restored through guest hidraw and the service with 181 write reports',
     'Verified two onboard selections through guest hidraw without flash writes',
     'Verified and restored the enabled profile directory through guest hidraw',
+    'Verified and restored enabled and active format-7 profile settings through guest hidraw',
     'Verified combined stored sensitivity and button edits through guest hidraw',
 ])
 for product, profile_format in (('c07d', 2), ('c332', 2), ('c08b', 2), ('c08d', 3)):
     replay(product, 'replay_legacy_through_guest_hidraw', [
-        f'Verified format-{profile_format} {product} guest directory, name, scalar settings and eleven-button writes and restoration',
+        f'Verified format-{profile_format} {product} guest directory, name, scalar settings and eleven-button writes and restoration, including enabled and active slots',
     ])
 print(f'Unprivileged guest flash test passed on {os.uname().release}')

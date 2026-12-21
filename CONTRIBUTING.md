@@ -1449,7 +1449,7 @@ QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/mode
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_HIGH_RATE=1 python3 tests/native_ui.py < tests/modern_pairing_compatibility_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_POWERPLAY=1 python3 tests/native_ui.py < tests/modern_pairing_powerplay_ui.jsonl
-python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.75.0 --ipc 69 --modern-pairing
+python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.75.0 --ipc 70 --modern-pairing
 ```
 
 Set `LOGILUX_UI_BACKEND=wayland` for the four desktop commands. Use the same

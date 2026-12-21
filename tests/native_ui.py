@@ -459,6 +459,15 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
   onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],selected_slot=2)
   fixture_onboard_approval=None
   fixture_onboard_write_pending=False
+ onboard_target=os.environ.get('QA_ONBOARD_ACTIVE_TARGET')
+ if onboard_target:
+  from binascii import crc_hqx
+  assert onboard_target in ('active','enabled') and os.environ.get('QA_SHIFT_WRITE')=='1'
+  onboard_backup['onboard_mode']=1
+  onboard_backup['selected_slot']=1 if onboard_target=='active' else 2
+  raw=bytearray.fromhex(onboard_backup['directory_hex']);raw[2]=1
+  raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big')
+  onboard_backup['directory_hex']=raw.hex();onboard_backup['profiles'][0]['flag']=1
  g502_legacy=os.environ.get('QA_ONBOARD_G502')
  if g502_legacy:
   from binascii import crc_hqx
@@ -578,7 +587,7 @@ def serve():
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
      elif target['usb_id'] in ('046d:0af7','046d:0b18','046d:0b19'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
-      state={'onboard_mode':1 if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' else 2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
+      state={'onboard_mode':1 if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' or os.environ.get('QA_ONBOARD_ACTIVE_TARGET') else 2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
@@ -588,7 +597,7 @@ def serve():
       result={'HidppStates':extended_probe(target) if modern_extended else [{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1':
+     if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' or os.environ.get('QA_ONBOARD_ACTIVE_TARGET'):
       assert req['request']['data']['device_id']==mouse['id']
       result={'HidppStates':[{'device':mouse,'state':{'onboard_mode':1}}]}
      elif os.environ.get('QA_MODE')=='modern_receiver':

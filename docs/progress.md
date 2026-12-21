@@ -1,3 +1,12 @@
+## Edit enabled and active onboard profiles
+
+REA confirmed that G HUB's active-profile setter uses its normal sector write
+path. Logilux now allows explicit edits of enabled and currently selected user
+slots on existing eligible wired models after a verified onboard-mode read.
+The selection and mode must match before and after writing, input ownership
+blocks enabled-slot settings changes, and a verified active write refreshes
+device controls. [Reference and verification](research/2026-12-21-onboard-active-write-reference.md).
+
 ## Extend stored onboard settings to wired G502 LIGHTSPEED
 
 The five-slot format-3 profile geometry captured from direct USB product

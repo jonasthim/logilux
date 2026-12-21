@@ -3394,7 +3394,26 @@ impl Service {
                         "Reconnect the mouse before writing another onboard draft.".into(),
                     ));
                 }
-                if enabled.is_some()
+                let write_offer = self
+                    .onboard_writes
+                    .get(&device_id)
+                    .filter(|write| {
+                        write.approval == approval && write.matches(&connections, &device)
+                    })
+                    .ok_or_else(|| {
+                        Error::Unavailable(
+                            "Read onboard profiles again before applying this draft.".into(),
+                        )
+                    })?;
+                let changes_enabled_profile = enabled.is_some()
+                    || matches!(
+                        write_offer.edit_target(slot),
+                        Some(
+                            crate::devices::onboard::ProfileEditTarget::Enabled
+                                | crate::devices::onboard::ProfileEditTarget::Active
+                        )
+                    );
+                if changes_enabled_profile
                     && (self.button_macros.contains_key(&device_id)
                         || self
                             .store
@@ -3407,14 +3426,6 @@ impl Service {
                             .has_pending_device(|device| device == device_id))
                 {
                     return Err(Error::Unavailable("Restore active button mappings and stop device input subscriptions before changing enabled onboard profiles.".into()));
-                }
-                let current = self.onboard_writes.get(&device_id).is_some_and(|write| {
-                    write.approval == approval && write.matches(&connections, &device)
-                });
-                if !current {
-                    return Err(Error::Unavailable(
-                        "Read onboard profiles again before applying this draft.".into(),
-                    ));
                 }
                 let now = Instant::now();
                 let budget = crate::devices::onboard::WRITE_BUDGET;
@@ -4732,6 +4743,7 @@ mod tests {
             macro_format: 1,
             sector_size: 255,
             selected_slot: Some(1),
+            onboard_mode: None,
             scalar_limits: None,
             directory_hex: String::new(),
             profiles: (1..=2)

@@ -43,9 +43,42 @@ single sector transaction, followed by full-sector readback.
 [Independent active-profile implementation](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/src/drivers/logitech/hidpp.ts#L1714-L1940).
 
 These observations establish that G HUB supports writing the active profile
-through the ordinary sector-writing path. Logilux currently restricts its
-mutations to verified disabled and unselected slots. The active-profile
-workflow still needs implementation, connection and selection validation,
-explicit confirmation, full-sector and directory readback, failure recovery,
-and physical acceptance. The native evidence does not establish when each
-mouse adopts the changed sector into its running settings.
+through the ordinary sector-writing path. The native evidence does not establish
+when each mouse adopts the changed sector into its running settings.
+
+## Implementation
+
+The existing guarded wired eligibility policy now permits enabled and current
+user slots after a connection-bound read reports onboard mode. The service
+validates the full original directory and sector, the selected enabled slot
+and the reported mode before the write. It rereads the complete sector and
+directory afterward and confirms that the onboard mode and selected address
+remain unchanged. A missing or mismatching post-write response retains the
+existing reconnect gate. Active device input subscriptions and recovering
+button mappings block enabled-slot changes. Disabled inactive edits retain
+their existing guarded behavior.
+
+The confirmation names the selected, enabled or disabled slot. A verified
+current-profile write refreshes the live device controls. The reported success
+refers to the stored sector and verified profile selection. Physical device
+acceptance and immediate optical/input behavior remain open. IPC 70 carries
+the verified onboard control mode in the backup response.
+
+## Verification
+
+- The workspace passed 1,378 tests (74 hardware or environment-dependent tests
+  remained ignored). Strict all-target, all-feature Clippy passed.
+- Disposable Linux guests running CachyOS 7.3.10 and 6.18.69 LTS, Debian 6.12.117,
+  Ubuntu 6.8.0 and Ubuntu 5.15.0 each exercised the real unprivileged service
+  and virtual hidraw transport. All five completed with `LOGILUX_GUEST_EXIT=0`.
+  The format-7 fixture asserted 181 write reports, and each format-2 G502
+  Core, Spectrum and HERO and format-3 G502 LIGHTSPEED fixture asserted 144.
+  Each fixture verified and restored both enabled and selected user slots.
+- Isolated native X11 and Wayland workflows completed 48 commands and 24
+  service requests in total. Both cancelled the first confirmation without
+  writing, then confirmed a single write. X11 also verified the subsequent
+  automatic device read. Both fixture state directories were removed. The
+  screenshots in the desktop design use generated data only.
+
+No physical mouse was written during these checks. Device-specific flash and
+runtime acceptance remain open.
