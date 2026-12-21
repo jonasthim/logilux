@@ -6381,3 +6381,36 @@ volume request assertions and the unavailable-output checks. Both local
 X11 and Wayland runs completed all 21 commands without errors or retained
 fixture state. This changes the test timing only; the user-facing refresh
 and application behavior are unchanged.
+
+### 2026-12-21 — Release requests reviewed through pull requests
+
+The package workflow supports an explicit version and prerelease flag
+in a reviewed release request. A main-branch change to that request
+triggers the existing package build, installed-package checks, draft
+publication, public download comparison and configured stable AUR
+publication. The request version must match the source Cargo manifest
+and its authored release notes; previews remain unprivileged builds.
+Published versions are skipped. Existing manual and tag routes remain
+available.
+
+Local validation passed Actionlint with ShellCheck, all 16 applicable
+packaging tests (one optional check skipped), and isolated simulated
+preflight cases for stable requests, duplicate versions, invalid
+versions, tag and manual events, and pull-request previews. The
+workflow change contains no release request. Actual publication will
+follow a reviewed request after its source and package gates pass.
+
+Review identified a missing-file case when a request is withdrawn.
+Removing the file now leaves main-push publication idle and allows
+the pull-request build preview to proceed. No release intent is
+inferred from a removed file.
+
+A hosted wheel-accessory check held a simulated write for 15 seconds
+while OCR spent over 12 seconds rediscovering the value field. The
+fixture now retains that field's previously located position and uses
+it during the pending write. The assertions still attempt the second
+edit, check that the original 55% write alone takes effect, and verify
+all four exact accessory edits. The integrated 0.71 development build
+completed all 59 commands on X11 (26 requests) and Wayland (27 requests)
+without fixture errors or retained state. The change is limited to the
+native test sequence.

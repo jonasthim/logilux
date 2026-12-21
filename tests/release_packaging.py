@@ -34,6 +34,52 @@ release_baseline = importlib.util.module_from_spec(BASELINE_SPEC)
 BASELINE_SPEC.loader.exec_module(release_baseline)
 
 
+class ReleaseRequest(unittest.TestCase):
+    def test_requires_exact_source_version_and_release_notes(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            releases = root / 'docs/releases'
+            releases.mkdir(parents=True)
+            (root / 'Cargo.toml').write_text('[package]\nname = "logilux"\nversion = "0.70.0"\n[workspace]\n')
+            notes = releases / 'v0.70.0.md'
+            notes.write_text('Release notes')
+            manifest = releases / 'publish.json'
+            cases = [
+                ({'version': '0.70.0', 'prerelease': False}, True, '0.70.0 false'),
+                ({'version': '0.70.0', 'prerelease': True}, True, '0.70.0 true'),
+                ({'version': '0.71.0', 'prerelease': False}, False, 'does not match'),
+                ({'version': '0.070.0', 'prerelease': False}, False, 'X.Y.Z'),
+                ({'version': '0.70.0', 'prerelease': 'false'}, False, 'JSON boolean'),
+                ({'version': '0.70.0'}, False, 'version and prerelease'),
+                ({'version': '0.70.0', 'prerelease': False, 'extra': 1}, False, 'version and prerelease'),
+                ([], False, 'version and prerelease'),
+            ]
+            for request, valid, expected in cases:
+                with self.subTest(request=request):
+                    manifest.write_text(json.dumps(request))
+                    result = subprocess.run(
+                        ['python3', ROOT / 'scripts/release-request.py', '--root', root],
+                        text=True, capture_output=True,
+                    )
+                    self.assertEqual(result.returncode == 0, valid, result.stderr)
+                    self.assertIn(expected, result.stdout if valid else result.stderr)
+            manifest.write_text('{"version":"0.70.0","prerelease":true,"prerelease":false}')
+            duplicate = subprocess.run(
+                ['python3', ROOT / 'scripts/release-request.py', '--root', root],
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(duplicate.returncode, 0)
+            self.assertIn('duplicate JSON keys', duplicate.stderr)
+            manifest.write_text(json.dumps({'version': '0.70.0', 'prerelease': False}))
+            notes.unlink()
+            result = subprocess.run(
+                ['python3', ROOT / 'scripts/release-request.py', '--root', root],
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('authored release notes', result.stderr)
+
+
 class ReleaseBaseline(unittest.TestCase):
     def test_selects_greatest_earlier_stable_version(self):
         def stable(tag):

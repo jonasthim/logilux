@@ -404,7 +404,7 @@ desktop design and screenshots as applicable. Include verification and remaining
 limits. Document new releases in a new versioned note; published notes remain a
 record of that release. A docs-only follow-up is not the normal completion path.
 
-Release packaging and publishing are described in [the release guide](docs/releases/README.md).
+Release packaging, reviewed release requests and manual workflow publication are described in the [release guide](docs/releases/README.md).
 The release workflow reports each distro and the AppImage administrator test
 as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
