@@ -145,13 +145,15 @@ RGB controls.
 [Compact Litra Lighting](images/litra-light/litra-white-light-compact.png).
 
 Catalogue keeps search and the result count visible while the model list fills
-the available height. Tab and Shift+Tab bring the focused model into view.
+the available height. The count uses high-contrast proportional text at the
+normal body size. Tab and Shift+Tab bring the focused model into view.
 Enter opens its details. Search and device-type changes start at the first
 matching result. The detail pane scrolls independently, including at the
 minimum window size. The type filter, result rows and details use names such
 as **Racing wheel** and **Charging pad**. Search accepts these names alongside
 the catalogue codes, USB IDs and recorded product names such as **BRIO 4K
 Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The model detail displays a required receiver USB ID when declared, and POWERPLAY compatibility when explicitly present. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported. For peripheral models with a recorded pairing descriptor, Catalogue and Device show the physical activation action and pairing family. The Catalogue family search includes those peripherals. These details help identify the target before selecting a receiver; actual receiver compatibility is determined separately.
+[Ten receiver results](images/receiver-catalogue-count.png) ·
 [Synthetic receiver catalogue](images/receiver-catalogue.png) ·
 [Synthetic receiver identity](images/receiver-identity.png) ·
 [Restricted G305 receiver](images/pairing-target-restricted.png) ·

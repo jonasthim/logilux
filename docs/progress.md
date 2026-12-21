@@ -10,11 +10,16 @@ output identities and mode flags, including the X11-only missing battery-saver
 case and the wired G522 variants. The matrix keeps both backend results when
 a case fails, retains separate failure diagnostics, and is required by the
 existing `linux` aggregate check. The remaining job steps preserve their
-previous commands. Twelve representative invocations across every matrix combination passed
-311 UI commands and 196 requests on the built executable with clean receipts.
+previous commands. Twelve representative invocations across every matrix
+combination passed 311 UI commands and 196 requests on the built executable
+with clean receipts.
 The aggregate check also rejected simulated hardware failure, cancellation and
-skipped results. Hosted duration still requires measurement after the workflow
-runs.
+skipped results. The integration branch includes the current 0.72 candidate's
+Catalogue readability, focused G-SHIFT text and G915 selector verification fixes.
+The combined tree passed 1,339 workspace tests (73 ignored), strict Clippy and
+the native build. Ten focused X11 and Wayland flows completed 226 commands and
+119 requests, including the corrected Catalogue, G-SHIFT and Lua selectors.
+Hosted duration still requires measurement after the workflow runs.
 
 ## Keep sleeping receiver pairings and retire explicit removals
 
@@ -126,6 +131,28 @@ event now requires an observed open notification, while missing notifications
 retain the bounded wait and cancellation. The full vendor
 compatibility query, complete stored inventory and physical pairing remain
 open. [Modern pairing evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#guarded-standard-and-dual-pairing-windows).
+
+## Improve Catalogue result-count readability
+
+The hosted native settings workflow captured all ten receiver entries and the
+correct result count, but its OCR read the small uppercase number incorrectly.
+The Catalogue now renders result counts as high-contrast proportional body
+text, including singular counts. The hosted G-SHIFT recovery fixture on the
+pairing-target stack also captured the correct two-line notice while full-frame
+OCR interleaved adjacent table text. The assertion now reads both message
+lines in focused regions and retains its exact recovery and RPC checks.
+The OCR harness joins the focused text with normalized whitespace, including
+when a phrase crosses two lines.
+The hosted gaming-key fixture also captured the visible G915 option in its
+open selector while full-frame text recognition missed the model. The two
+Lua profile fixtures now locate the menu option within its rendered bounds
+and retain the exact keyboard identity and save-count assertions. The
+checksum-verified hosted executable from the 0.72 candidate tree passed both
+fixtures on X11 and Wayland (88 commands, 58 requests).
+The 1,334-test workspace (73 ignored), strict Clippy and native build passed.
+The Catalogue, window sizing, keyboard navigation and G-SHIFT recovery
+fixtures passed on the supported desktop backends. Screenshots use the
+synthetic fixture state.
 
 ## Preserve the live de-popper and de-esser history
 

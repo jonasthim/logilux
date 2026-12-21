@@ -9,8 +9,12 @@ impl App {
         models: &[presentation::CatalogueModel],
         filters_changed: bool,
     ) {
-        let noun = if models.len() == 1 { "MODEL" } else { "MODELS" };
-        ui.label(label(format!("{} {noun}", models.len())));
+        let noun = if models.len() == 1 { "model" } else { "models" };
+        ui.label(
+            RichText::new(format!("{} {noun}", models.len()))
+                .color(TEXT)
+                .strong(),
+        );
         let content_height = models.len() as f32 * (MODEL_ROW_HEIGHT + ui.spacing().item_spacing.y);
         let mut results = egui::ScrollArea::vertical()
             .id_salt("catalogue_models")

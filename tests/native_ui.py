@@ -1709,9 +1709,9 @@ try:
      sparse=subprocess.check_output(['tesseract',str(qa/path),'stdout','--psm','11'],stderr=subprocess.DEVNULL,text=True)
      actual+=' '+' '.join(sparse.casefold().split())
     if command.get('region') is None and missing_text(actual):
-     actual+=' '+' '.join(read_text(qa/path,region) for region in accent_regions(qa/path))
+     actual+=' '+' '.join(' '.join(read_text(qa/path,region) for region in accent_regions(qa/path)).split())
     if missing_text(actual):
-     actual+=' '+' '.join(read_text(qa/path,region) for region in command.get('fallback_regions',[]))
+     actual+=' '+' '.join(' '.join(read_text(qa/path,region) for region in command.get('fallback_regions',[])).split())
     missing=missing_text(actual)
     unexpected=[absent for absent in command.get('absent',[]) if contains_text(actual, absent)]
     if not missing and not unexpected:break

@@ -10,7 +10,7 @@
 {"action":"click_text","text":"Apply G-SHIFT draft"}
 {"action":"assert_text","contains":["Write draft to disabled onboard profile 1","Keep the mouse connected","Write G-SHIFT to mouse","Cancel write"]}
 {"action":"click_text","text":"Write G-SHIFT to mouse"}
-{"action":"assert_text","contains":["Onboard profile write outcome is unconfirmed","Reconnect the mouse"],"timeout_seconds":8}
+{"action":"assert_text","contains":["Onboard profile write outcome is unconfirmed","Reconnect the mouse"],"timeout_seconds":8,"fallback_regions":[[867,662,340,18],[867,680,340,18]]}
 {"action":"move","x":1000,"y":680}
 {"action":"scroll","count":15,"down":false}
 {"action":"click_text","text":"Read onboard profiles","expect_read":"OnboardProfiles"}
