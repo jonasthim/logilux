@@ -67,6 +67,7 @@ impl App {
             pairing_cancel_pending: None,
             onboard: Default::default(),
             onboard_shift_draft: None,
+            onboard_confirmation: None,
             assignment_inventory: Default::default(),
             assignment_reporting: Default::default(),
             button_macro_picker: Default::default(),
@@ -226,6 +227,7 @@ impl App {
         self.wheel_combined_pedals_read_at = None;
         self.wheel_pedal_curves = Default::default();
         self.wheel_accessory = Default::default();
+        self.onboard_confirmation = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {

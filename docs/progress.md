@@ -948,7 +948,6 @@ recording, regular microphone and saved profile on stock PipeWire 1.6.2.
 The public AppImage passed FUSE cleanup and seven resize checks each on X11
 and Wayland. All four product page download buttons resolve to 0.61.0.
 [Release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
-
 ## Publish and verify 0.60.0
 
 All six package jobs and the public download check passed. The stable Debian
@@ -3906,6 +3905,17 @@ readback. The same Rust test verifies edit and restore over guest hidraw
 on CachyOS, Debian and Ubuntu. Physical acceptance and an in-app write
 action remain open.
 [Transaction evidence](research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
+## Connect the G-SHIFT draft to the device service
+
+The draft build offers a confirmed write for disabled, unselected profiles on
+a wired format-7 PRO X Superlight 2. The normal service checks the whole
+sector before and after the write. Synthetic X11 and Wayland fixtures verify
+Cancel and the exact confirmed request. An isolated guest checked the write,
+readback, approval replay and exact restoration through hidraw on three
+Linux kernels. A lost Begin reply still allows verified backups after a
+daemon restart. The write gate survives HID rebinds, and expired preparation
+sends no flash requests. Physical write acceptance is pending. [Onboard write evidence](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service).
 
 ## Onboard profile backup
 
@@ -7287,3 +7297,35 @@ cover a HID interface rebind versus physical replacement and reject an older
 IPC even when the daemon's build version matches. Six native X11 and Wayland
 workflows processed 130 commands and 92 requests without errors, physical
 writes or retained state.
+
+### 2026-12-21 — Integrate the guarded G-SHIFT write path
+
+Brought the inactive-slot write transaction and its durable reconnect gate
+forward from the earlier draft. The Device page presents a separate
+experimental confirmation for a disabled, unselected format-7 profile on
+the wired PRO X Superlight 2. The service consumes an approval and verifies
+the connection, user directory, active slot, full target bytes and checksum
+before issuing the guarded flash sequence. It keeps a pending write record
+through an unconfirmed outcome and allows another verified backup while
+refusing another write on the same enumeration. The new write request and
+approval response advance the combined development IPC to 59.
+
+All 1,330 workspace tests (73 ignored integration contracts), strict Clippy,
+native build and headless test build passed. Four guest kernels each verified
+the complete write, restoration and interrupted-write recovery with 73
+emulated write reports. Ten native X11 and Wayland workflows completed 240
+commands and 122 requests, including the recovery and existing draft flows.
+Neither the desktop nor guest tests used physical hardware. Physical flash
+acceptance remains open.
+[Evidence](research/2026-12-11-onboard-profile-backup.md#bring-the-guarded-write-path-into-the-current-development-tree).
+
+After integrating the receiver review fixes, the IPC 59 candidate passed
+all 1,330 workspace tests (73 ignored integration contracts), strict Clippy,
+native and headless builds, and workflow validation. Four guest kernels
+repeated the guarded write and restore, cold modern feature rejection and
+legacy fallback scenarios. Ten native X11 and Wayland flows completed 244
+commands and 145 requests, covering confirmation, unconfirmed-write recovery,
+read-only drafting, overlapping receiver IDs and changed pairing approvals.
+Every fixture reported no errors or physical writes and removed its temporary
+state. The G522 battery and sleep fixtures also carry forward the exact
+focused battery-row OCR fallback verified in the 0.71 candidate.

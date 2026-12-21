@@ -719,9 +719,11 @@ An emulated wired mouse exposes a hidraw node in the guest. The fixture
 checks its unique test identity before sending commands. The Rust test runs
 as an ordinary guest user and verifies the edit and restore byte for byte.
 
-From the checkout, set `app` to an extracted 0.31.0 AppImage binary beside
-its audio helper. Build the test and strip debug symbols from a separate
-copy to limit the size of the initramfs.
+From the checkout, set `app` to the candidate executable beside its audio
+helper. Set `logilux_version` and `logilux_protocol` to that candidate's
+version and IPC values. Build the test and strip debug symbols from a separate
+copy to limit the size of the initramfs. The guest exercises both the
+low-level write transaction and the ordinary service with the emulated mouse.
 
 ```sh
 qa_dir=$(mktemp -d)
@@ -729,7 +731,8 @@ cargo test --locked --no-default-features --lib --no-run --message-format json \
   > "$qa_dir/build.jsonl"
 test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "logilux" and .executable != null) | .executable' "$qa_dir/build.jsonl")
 objcopy --strip-debug "$test_binary" "$qa_dir/onboard-shift-write-test"
-python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.31.0 --ipc 24 \
+python3 tests/macro_uinput_acceptance.py --binary "$app" --version "$logilux_version" \
+  --ipc "$logilux_protocol" \
   --onboard-shift-write-binary "$qa_dir/onboard-shift-write-test"
 ```
 

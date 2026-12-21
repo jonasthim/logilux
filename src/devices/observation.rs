@@ -79,6 +79,12 @@ impl Hid {
         self.usb.as_ref().map(|u| u.path.as_path())
     }
 
+    pub(crate) fn usb_instance(&self) -> Option<super::video::UsbInstance> {
+        let parent = self.usb.as_ref()?;
+        let instance = super::video::UsbInstance::read(parent.path()).ok()?;
+        (Directory::read(parent.path.clone()).as_ref() == Some(parent)).then_some(instance)
+    }
+
     pub(crate) fn same_physical_connection(&self, other: &Self) -> bool {
         match (&self.usb, &other.usb) {
             (Some(left), Some(right)) => left == right,

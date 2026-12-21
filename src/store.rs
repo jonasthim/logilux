@@ -5,6 +5,7 @@ use crate::{
     },
     model::{MAX_PROFILE_JSON, MacroDefinition, PROFILE_SCHEMA, Profile},
 };
+use rusqlite::OptionalExtension;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -76,6 +77,12 @@ fn script_input_journal_key(kind: ScriptInputKind) -> &'static str {
     }
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct OnboardWriteRecord {
+    pub(crate) boot_id: String,
+    pub(crate) usb: crate::devices::video::UsbInstance,
+}
+
 pub struct Store {
     connection: rusqlite::Connection,
 }
@@ -100,6 +107,46 @@ impl Store {
         transaction.commit()?;
         Ok(Self { connection })
     }
+    pub(crate) fn pending_onboard_write(
+        &self,
+        device_id: &str,
+    ) -> Result<Option<OnboardWriteRecord>> {
+        let body = self
+            .connection
+            .query_row(
+                "SELECT value FROM metadata WHERE key=?1",
+                [format!("onboard_write:{device_id}")],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        body.map(|body| serde_json::from_str(&body).map_err(Into::into))
+            .transpose()
+    }
+
+    pub(crate) fn record_onboard_write(
+        &self,
+        device_id: &str,
+        record: &OnboardWriteRecord,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            rusqlite::params![
+                format!("onboard_write:{device_id}"),
+                serde_json::to_string(record)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_onboard_write(&self, device_id: &str) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM metadata WHERE key=?1",
+            [format!("onboard_write:{device_id}")],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn button_diversions(&self) -> Result<Vec<StoredButtonDiversion>> {
         let mut query = self.connection.prepare(
             "SELECT key,value FROM metadata

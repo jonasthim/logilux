@@ -1,6 +1,6 @@
 {"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
 {"action":"route","query":"g522 headphones"}
-{"action":"assert_text","contains":["AUTO-SLEEP","Sleep 35 min","Battery","73%"]}
+{"action":"assert_text","contains":["AUTO-SLEEP","Sleep 35 min","Battery","73%"],"fallback_regions":[[1018,537,145,24]]}
 {"action":"click_text","text":"15 min"}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"75"}
@@ -9,7 +9,7 @@
 {"action":"click_text","text":"Save profile","hold_before_release":0.12}
 {"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
 {"action":"click_text","text":"Apply hardware","hold_before_release":0.12}
-{"action":"assert_text","contains":["Sleep 75 min","Battery","73%"],"timeout_seconds":8}
+{"action":"assert_text","contains":["Sleep 75 min","Battery","73%"],"timeout_seconds":8,"fallback_regions":[[1018,537,145,24]]}
 {"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
 {"action":"assert_text","contains":["Saved revision"],"absent":["Apply hardware","Not yet applied"]}
 {"action":"move","x":302,"y":700}
