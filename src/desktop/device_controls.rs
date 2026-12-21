@@ -354,7 +354,8 @@ impl GShiftDraft {
                             egui::Slider::new(timeout, 100..=1000)
                                 .step_by(10.)
                                 .suffix(" ms"),
-                        );
+                        )
+                        .accessible_name("Bunny hopping timeout");
                     }
                 }
             });
@@ -4760,7 +4761,7 @@ mod tests {
                 None,
                 None,
             ],
-            bunny_hopping: None,
+            bunny_hopping: Some(BunnyHopping::TimeoutMs(200)),
         };
         let mut draft = GShiftDraft {
             device_id: "fixture".into(),
@@ -4807,6 +4808,13 @@ mod tests {
                 |(_, node)| node.role() == egui::Role::ComboBox && node.label() == Some(label)
             ));
         }
+        let timeout = &nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("Bunny hopping timeout"))
+            .unwrap()
+            .1;
+        assert_eq!(timeout.role(), egui::Role::Slider);
+        assert_eq!(timeout.numeric_value(), Some(200.));
         for label in ["Wireless", "Wired", "Default stage", "Shift stage"] {
             let (id, _) = nodes
                 .iter()
