@@ -509,13 +509,22 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output -- --ignored
 ```
 
-Verify recovery with active EQ while replacing WirePlumber in the same private
-PipeWire session:
+Verify recovery with playing, idle and suspended outputs while replacing WirePlumber in
+private PipeWire sessions. Restrict each private session to one available CPU
+to exercise the graph renegotiation timing observed during Arch validation.
+The receipt records the affinity and the fixture checks resumed playback,
+old graph retirement, retention of an independent effect and a new EQ lease.
 
 ```sh
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
-  --out target/in-place-recovery --wireplumber-eq-leases --expect-wireplumber-restart -- \
+  --out target/in-place-recovery --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
   python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-recovery-idle --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" --idle
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-recovery-suspended --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" --suspended
 ```
 
 The direct surround release checks replace WirePlumber separately for each
