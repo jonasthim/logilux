@@ -555,3 +555,11 @@ changes and stored settings workflows. Its kernel fixtures exercise the exact
 wired format-7 PRO X Superlight 2 and format-2 G502/G502 HERO sectors, and its
 private desktop tests check settings export and confirmed writes on X11 and
 Wayland. [Onboard review acceptance](../research/2026-12-21-onboard-review.md).
+
+The 0.76.0 candidate expands the guarded onboard editor to selected and enabled
+slots and to G502 Spectrum, G502 LIGHTSPEED on direct USB, G203/G102 LIGHTSYNC
+and the original PRO X SUPERLIGHT on direct USB. The guest receipt covers all
+four input-ownership guards and actual disabled-slot write restoration in
+addition to the earlier profiles. Native desktop cases verify an automatic
+read after an unconfirmed active-slot write while retaining the reconnect
+requirement. [Review evidence](../research/2026-12-21-onboard-active-write-review.md).
