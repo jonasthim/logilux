@@ -6307,3 +6307,32 @@ passed with the corrected fixture, using the helper and DSP extracted from
 the Debian package in the failing run's validation artifact. Defaults were
 unchanged and no physical hardware was used.
 [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#keep-the-recovery-test-stimulus-alive-for-its-deadline).
+
+### 2026-12-21 — Verify the WirePlumber restart boundary
+
+The next hosted Arch check timed out in its registry observation during
+a playing restart. The exact validation artifact was acquired and its
+corrected policy, helper and DSP were verified. A targeted native
+inspector exposed a failed relink, while a broad client registry query
+could stall even with responsive native control clients. The harness
+now confirms removal of the old manager's metadata before launching its
+replacement, using the observed 100 ms service restart interval. The
+native QA client reads only the selected sink and verifies the new marker,
+original endpoint identity, resumed playback, old EQ retirement,
+independent effect, new lease and endpoint inventories. All 15 isolated
+Arch sessions passed with the extracted package components and no
+physical hardware. The existing PCM graph workflow also passed using the
+updated QA client. Hosted package verification remains pending.
+[Evidence](research/2026-12-21-wireplumber-recovery-readback.md#observe-a-completed-policy-restart-without-binding-unrelated-globals).
+
+A further playing restart failed before the new detachment assertion.
+The pipe-sink diagnostic exposed hidden controls after dormancy. In
+four no-lease control cases the independent effect still halved the
+measured PCM, including after a policy restart. The gate now uses
+fresh output samples to verify the independent filter, EQ gain,
+retirement and renewed gain. It keeps the marker serial, sink state,
+native detachment, and endpoint identity assertions. Two sets of 15
+isolated Arch cases passed with the exact packaged components and
+the final gate passed all three playback states five times. Rust
+workspace tests (1,271), strict Clippy and the existing PCM graph
+workflow also passed. Hosted package validation remains pending.
