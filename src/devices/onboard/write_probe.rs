@@ -1,4 +1,4 @@
-//! Exercise the flash transaction through an emulated format-7 endpoint.
+//! Exercise guarded flash transactions through emulated HID++ endpoints.
 use super::{
     Backup, BunnyHopping, Hidpp, READ_SIZE, check_crc, crc,
     editing::{
@@ -8,8 +8,8 @@ use super::{
     read_hidpp,
     sensitivity::DpiStage,
     writing::{
-        FORMAT_2_G502, FORMAT_2_HERO, FORMAT_7, MODEL, ProfileChanges, SECTOR_SIZE, USB,
-        WriteOutcome, reserve_flash_window, write_profile, write_profile_enabled,
+        FORMAT_2_G502, FORMAT_2_HERO, FORMAT_3_LIGHTSPEED, FORMAT_7, MODEL, ProfileChanges,
+        SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_profile, write_profile_enabled,
         write_spare_profile,
     },
 };
@@ -86,15 +86,15 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
             [0, 0x0c] => match &data[4..7] {
                 [0x81, 0, 0] => vec![0x1e, 0, 1],
                 [0, 3, 0] => vec![0, 0, 0],
-                [0x22, 2, 0] | [0x80, 0x61, 0] if self.header[1] == 2 => vec![0, 0, 0],
-                [0x22, 1, 0] if self.header[1] == 2 => vec![0x22, 0, 1],
-                [0x80, 0x60, 0] if self.header[1] == 2 => vec![0x23, 0, 1],
+                [0x22, 2, 0] | [0x80, 0x61, 0] if matches!(self.header[1], 2 | 3) => vec![0, 0, 0],
+                [0x22, 1, 0] if matches!(self.header[1], 2 | 3) => vec![0x22, 0, 1],
+                [0x80, 0x60, 0] if matches!(self.header[1], 2 | 3) => vec![0x23, 0, 1],
                 feature => panic!("unexpected HID++ feature search: {feature:?}"),
             },
             [0x22, 0x0c] => vec![1],
             [0x22, 0x1c] => {
                 let mut reply = vec![0, 0, 100, 0xe0, 50];
-                let max: u16 = if self.header == FORMAT_2_HERO {
+                let max: u16 = if matches!(self.header, FORMAT_2_HERO | FORMAT_3_LIGHTSPEED) {
                     25600
                 } else {
                     12000
@@ -130,6 +130,11 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
                         let mut active = [0x42; SIZE];
                         checksum(&mut active);
                         active
+                    }
+                    [0, address @ (2 | 3 | 5)] if self.header == FORMAT_3_LIGHTSPEED => {
+                        let mut other = [*address; SIZE];
+                        checksum(&mut other);
+                        other
                     }
                     address => panic!("read of unexpected address {address:?}"),
                 };
@@ -199,14 +204,27 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
     }
 }
 
-fn format2_wire(header: [u8; 11]) -> Wire<256> {
-    let mut directory = [0xff; 256];
-    directory[..12].copy_from_slice(&[0, 1, 1, 0, 0, 4, 0, 0, 0xff, 0xff, 0, 0]);
+fn legacy_wire<const SIZE: usize>(header: [u8; 11]) -> Wire<SIZE> {
+    let mut directory = [0xff; SIZE];
+    if header == FORMAT_3_LIGHTSPEED {
+        directory[..20].copy_from_slice(&[
+            0, 1, 1, 0xff, 0, 2, 0, 0xff, 0, 3, 0, 0xff, 0, 4, 0, 0xff, 0, 5, 0, 0xff,
+        ]);
+    } else {
+        directory[..12].copy_from_slice(&[0, 1, 1, 0, 0, 4, 0, 0, 0xff, 0xff, 0, 0]);
+    }
     checksum(&mut directory);
-    let mut spare = [0x42; 256];
+    let mut spare = [0x42; SIZE];
     spare[..13].fill(0);
     spare[0] = 1;
     spare[3..5].copy_from_slice(&1700_u16.to_le_bytes());
+    if header == FORMAT_3_LIGHTSPEED {
+        spare[1] = 1;
+        for (index, dpi) in [400_u16, 800, 1600, 3200, 6400].into_iter().enumerate() {
+            let offset = 3 + index * 2;
+            spare[offset..offset + 2].copy_from_slice(&dpi.to_le_bytes());
+        }
+    }
     spare[0xa0..0xd0].fill(0);
     spare[0xa0..0xb0].copy_from_slice(b"P\0r\0a\0c\0t\0i\0c\0e\0");
     spare[0x20..0x4c].fill(0xff);
@@ -235,7 +253,7 @@ fn format2_wired_g502_layouts_verify_name_buttons_and_directory_writes() {
         ("g502_hero", "046d:c08b", FORMAT_2_HERO),
     ] {
         let mut client = Hidpp::connect(
-            format2_wire(header),
+            legacy_wire::<256>(header),
             0xff,
             ReportSupport {
                 short: true,
@@ -344,7 +362,7 @@ fn format2_scalar_write_uses_live_limits_and_restores_the_full_sector() {
         ("g502_hero", "046d:c08b", FORMAT_2_HERO, 25600),
     ] {
         let mut client = Hidpp::connect(
-            format2_wire(header),
+            legacy_wire::<256>(header),
             0xff,
             ReportSupport {
                 short: true,
@@ -444,7 +462,7 @@ fn format2_scalar_write_uses_live_limits_and_restores_the_full_sector() {
 
 #[test]
 fn format2_scalar_export_preserves_erased_unused_records_and_requires_limits() {
-    let mut wire = format2_wire(FORMAT_2_G502);
+    let mut wire = legacy_wire::<256>(FORMAT_2_G502);
     wire.spare[5..13].fill(0xff);
     checksum(&mut wire.spare);
     let mut client = Hidpp::connect(
@@ -471,6 +489,121 @@ fn format2_scalar_export_preserves_erased_unused_records_and_requires_limits() {
     assert!(backup.scalar_sensitivity(2).is_none());
     assert!(backup.edit_scalar_sensitivity(2, &desired).is_err());
     assert!(client.transport.frames.is_empty());
+}
+
+#[test]
+fn format3_lightspeed_wired_settings_verify_five_slot_directory_and_full_restore() {
+    let mut client = Hidpp::connect(
+        legacy_wire::<255>(FORMAT_3_LIGHTSPEED),
+        0xff,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+    )
+    .unwrap();
+    let read = |client: &mut Hidpp<Wire<255>>| {
+        super::read_verified(client, "g502_wireless", "046d:c08d", |_| Ok(()))
+            .unwrap()
+            .0
+    };
+    let backup = read(&mut client);
+    assert_eq!(backup.profiles.len(), 5);
+    assert_eq!(backup.selected_slot, Some(1));
+    let original_sector = client.transport.spare;
+    let original_directory = client.transport.directory;
+    let original_sensitivity = backup.scalar_sensitivity(4).unwrap();
+    assert_eq!(
+        original_sensitivity.stages,
+        [Some(400), Some(800), Some(1600), Some(3200), Some(6400)]
+    );
+    let mut desired = original_sensitivity.clone();
+    desired.rate_hz = 500;
+    desired.stages[3] = Some(12000);
+    desired.shift_stage = 3;
+    let buttons = GShiftEdits::from([((Alternate, 11), action("Right click"))]);
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &backup,
+            4,
+            ProfileChanges {
+                buttons: &buttons,
+                sensitivity: Some(&super::StoredSensitivity::Scalar(desired.clone())),
+                name: Some("Ranked")
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    let mut expected = original_sector;
+    expected[0] = 2;
+    expected[2] = 3;
+    expected[9..11].copy_from_slice(&12000_u16.to_le_bytes());
+    expected[0x88..0x8c].copy_from_slice(&[0x80, 1, 0, 2]);
+    expected[0xa0..0xd0].fill(0);
+    expected[0xa0..0xac].copy_from_slice(b"R\0a\0n\0k\0e\0d\0");
+    checksum(&mut expected);
+    assert_eq!(client.transport.spare, expected);
+    assert_eq!(&client.transport.frames[0][4..10], &[0, 4, 0, 0, 0, 255]);
+    assert_eq!(client.transport.frames[16][19], 0xff);
+    let updated = read(&mut client);
+    assert_eq!(updated.scalar_sensitivity(4), Some(desired));
+    assert_eq!(updated.profile_name(4).as_deref(), Some("Ranked"));
+    let buttons = GShiftEdits::from([((Alternate, 11), action("Left click"))]);
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &updated,
+            4,
+            ProfileChanges {
+                buttons: &buttons,
+                sensitivity: Some(&super::StoredSensitivity::Scalar(original_sensitivity)),
+                name: Some("Practice")
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    assert_eq!(client.transport.spare, original_sector);
+    assert_eq!(
+        write_profile_enabled(&mut client, &backup, 4, true, |_| Ok(()), |_| Ok(())).unwrap(),
+        WriteOutcome::Verified
+    );
+    let mut expected_directory = original_directory;
+    expected_directory[14] = 1;
+    checksum(&mut expected_directory);
+    assert_eq!(client.transport.directory, expected_directory);
+    let enabled = read(&mut client);
+    assert_eq!(
+        write_profile_enabled(&mut client, &enabled, 4, false, |_| Ok(()), |_| Ok(())).unwrap(),
+        WriteOutcome::Verified
+    );
+    assert_eq!(client.transport.directory, original_directory);
+    assert_eq!(client.transport.spare, original_sector);
+    assert_eq!(client.transport.frames.len(), 72);
+    client.transport.header[5] = 10;
+    assert!(write_profile_enabled(&mut client, &backup, 4, true, |_| Ok(()), |_| Ok(())).is_err());
+    assert_eq!(client.transport.frames.len(), 72);
+    let mut receiver = Hidpp::connect(
+        legacy_wire::<255>(FORMAT_3_LIGHTSPEED),
+        1,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+    )
+    .unwrap();
+    assert!(
+        write_profile_enabled(&mut receiver, &backup, 4, true, |_| Ok(()), |_| Ok(())).is_err()
+    );
+    assert!(receiver.transport.frames.is_empty());
 }
 
 fn session() -> (Hidpp<Wire>, Backup) {
@@ -1546,7 +1679,23 @@ fn verify_service_on_guest_hidraw(
 
 #[test]
 #[ignore = "requires the format-2 flash replay UHID bridge in a disposable guest"]
-fn replay_format2_through_guest_hidraw() {
+fn replay_legacy_through_guest_hidraw() {
+    let product = std::env::var("LOGILUX_FLASH_PRODUCT").unwrap();
+    match product.as_str() {
+        "c07d" => replay_legacy_fixture::<256>(&product, "g502_core", FORMAT_2_G502, 2),
+        "c332" => replay_legacy_fixture::<256>(&product, "g502_spectrum", FORMAT_2_G502, 2),
+        "c08b" => replay_legacy_fixture::<256>(&product, "g502_hero", FORMAT_2_HERO, 2),
+        "c08d" => replay_legacy_fixture::<255>(&product, "g502_wireless", FORMAT_3_LIGHTSPEED, 4),
+        _ => panic!("Unexpected legacy profile fixture product"),
+    }
+}
+
+fn replay_legacy_fixture<const SIZE: usize>(
+    product: &str,
+    model: &str,
+    header: [u8; 11],
+    target_slot: u8,
+) {
     use crate::{
         client::Client,
         devices::onboard::ShiftEdit,
@@ -1569,13 +1718,6 @@ fn replay_format2_through_guest_hidraw() {
         time::Instant,
     };
 
-    let product = std::env::var("LOGILUX_FLASH_PRODUCT").unwrap();
-    let (model, header) = match product.as_str() {
-        "c07d" => ("g502_core", FORMAT_2_G502),
-        "c332" => ("g502_spectrum", FORMAT_2_G502),
-        "c08b" => ("g502_hero", FORMAT_2_HERO),
-        _ => panic!("Unexpected format-2 fixture product"),
-    };
     let path = PathBuf::from(std::env::var_os("LOGILUX_FLASH_HIDRAW").unwrap());
     assert_eq!(path.parent(), Some(std::path::Path::new("/dev")));
     let name = path.file_name().unwrap().to_string_lossy();
@@ -1599,7 +1741,7 @@ fn replay_format2_through_guest_hidraw() {
     let firmware = thread::spawn(move || {
         relay_wire(
             relay,
-            format2_wire(header),
+            legacy_wire::<SIZE>(header),
             Arc::new(Mutex::new(Some(Fault::OnboardMode))),
         )
     });
@@ -1660,7 +1802,7 @@ fn replay_format2_through_guest_hidraw() {
             ..
         } = reply
         else {
-            panic!("Expected verified format-2 slot: {reply:?}")
+            panic!("Expected verified legacy slot: {reply:?}")
         };
         (backup, approval, selection)
     };
@@ -1670,7 +1812,7 @@ fn replay_format2_through_guest_hidraw() {
                 device_id: device.id.clone(),
                 connection_epoch: 1,
                 approval,
-                slot: 2,
+                slot: target_slot,
                 edits: vec![ShiftEdit {
                     layer: Alternate,
                     button: 11,
@@ -1687,7 +1829,7 @@ fn replay_format2_through_guest_hidraw() {
                 device_id: device.id.clone(),
                 connection_epoch: 1,
                 approval,
-                slot: 2,
+                slot: target_slot,
                 enabled,
             })
             .unwrap()
@@ -1704,7 +1846,7 @@ fn replay_format2_through_guest_hidraw() {
     };
     let (original, approval, _) = read();
     assert_eq!(original.selected_slot, Some(1));
-    let original_sensitivity = original.scalar_sensitivity(2).unwrap();
+    let original_sensitivity = original.scalar_sensitivity(target_slot).unwrap();
     let mut desired = original_sensitivity.clone();
     desired.rate_hz = 250;
     desired.stages[0] = Some(1200);
@@ -1713,16 +1855,16 @@ fn replay_format2_through_guest_hidraw() {
     assert!(matches!(
         apply(approval, action("Right click"), "Ranked", desired.clone()),
         Response::OnboardProfileApplied {
-            slot: 2,
+            slot,
             outcome: WriteOutcome::Verified,
             ..
-        }
+        } if slot == target_slot
     ));
     let (updated, approval, _) = read();
-    assert_eq!(updated.profile_name(2).as_deref(), Some("Ranked"));
-    assert_eq!(updated.scalar_sensitivity(2), Some(desired));
+    assert_eq!(updated.profile_name(target_slot).as_deref(), Some("Ranked"));
+    assert_eq!(updated.scalar_sensitivity(target_slot), Some(desired));
     assert_eq!(
-        updated.profiles[1]
+        updated.profiles[usize::from(target_slot - 1)]
             .g_shift
             .as_ref()
             .unwrap()
@@ -1737,27 +1879,27 @@ fn replay_format2_through_guest_hidraw() {
             original_sensitivity
         ),
         Response::OnboardProfileApplied {
-            slot: 2,
+            slot,
             outcome: WriteOutcome::Verified,
             ..
-        }
+        } if slot == target_slot
     ));
     let (restored, approval, _) = read();
     assert_eq!(restored, original);
     assert!(matches!(
         set_enabled(approval, true),
         Response::OnboardProfileEnabled {
-            slot: 2,
+            slot,
             enabled: true,
             ..
-        }
+        } if slot == target_slot
     ));
     let (_, _, offer) = read();
     let offer = offer.unwrap();
-    assert_eq!(offer.slots, [2]);
+    assert_eq!(offer.slots, [target_slot]);
     assert!(matches!(
-        select(offer.approval, 2),
-        Response::OnboardProfileSelected { slot: 2, .. }
+        select(offer.approval, target_slot),
+        Response::OnboardProfileSelected { slot, .. } if slot == target_slot
     ));
     let (_, _, offer) = read();
     let offer = offer.unwrap();
@@ -1770,23 +1912,24 @@ fn replay_format2_through_guest_hidraw() {
     assert!(matches!(
         set_enabled(approval, false),
         Response::OnboardProfileEnabled {
-            slot: 2,
+            slot,
             enabled: false,
             ..
-        }
+        } if slot == target_slot
     ));
     assert_eq!(read().0, original);
     stop.store(true, Ordering::Release);
     worker.join().unwrap();
     bridge.shutdown(Shutdown::Both).unwrap();
     let wire = firmware.join().unwrap();
-    let initial = format2_wire(header);
+    let initial = legacy_wire::<SIZE>(header);
     assert_eq!(wire.frames.len(), 72);
     assert_eq!(wire.directory, initial.directory);
     assert_eq!(wire.spare, initial.spare);
     assert_eq!(wire.active, 1);
     assert_eq!(wire.selected_addresses, [4, 1]);
     println!(
-        "Verified format-2 {product} guest directory, name, scalar settings and eleven-button writes and restoration"
+        "Verified format-{} {product} guest directory, name, scalar settings and eleven-button writes and restoration",
+        header[1]
     );
 }

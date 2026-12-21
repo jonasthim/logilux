@@ -60,6 +60,8 @@ int main(int argc, char **argv) {
         product = 0xc332;
     } else if (argc == 2 && strcmp(argv[1], "c08b") == 0) {
         product = 0xc08b;
+    } else if (argc == 2 && strcmp(argv[1], "c08d") == 0) {
+        product = 0xc08d;
     } else if (argc != 1) {
         return 1;
     }

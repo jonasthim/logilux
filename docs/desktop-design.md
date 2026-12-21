@@ -373,7 +373,7 @@ device** action enables onboard control.
 
 ![Synthetic verified onboard profile selection](images/onboard-profile-selection.png)
 
-On the verified wired format-7 PRO X Superlight 2 and format-2 G502 Core, Spectrum and HERO,
+On the verified wired format-7 PRO X Superlight 2 and format-2 G502 Core, Spectrum and HERO and format-3 G502 LIGHTSPEED on USB,
 **Enabled onboard profiles** lists
 selected, enabled and disabled slots from the verified directory. Enable or
 disable an inactive slot, then confirm the change. The service verifies the
@@ -414,8 +414,9 @@ verified wired format-7 connection and a disabled, unselected user slot.
 ![Generated stored name draft](images/onboard-profile-name.png)
 
 The stored name and G-SHIFT layers are also editable for the verified
-wired format-2 G502 Core, Spectrum and HERO. Their layout provides eleven
-button slots and a 256-byte sector. With verified live scalar DPI and report-rate options,
+wired format-2 G502 Core, Spectrum and HERO and format-3 G502 LIGHTSPEED.
+These layouts provide eleven button slots and 256-byte or 255-byte sectors,
+respectively. With verified live scalar DPI and report-rate options,
 **Stored sensitivity** offers the single wired rate and five scalar DPI
 stages, including default and shift stage selectors. The advertised DPI grid
 varies by mouse. Enabled stages must be consecutive, and the draft preserves
@@ -426,6 +427,8 @@ previous stage values through temporary disablement.
 ![Synthetic G502 Spectrum onboard profile draft](images/onboard-g502-spectrum.png)
 
 ![Synthetic scalar G502 sensitivity draft](images/onboard-scalar-sensitivity.png)
+
+![Synthetic direct USB G502 LIGHTSPEED settings draft](images/onboard-g502-lightspeed.png)
 
 A supported G-SHIFT layout adds **G-SHIFT bindings** or **Onboard profile
 settings** to the same verified result. It lists the onboard trigger slots and the alternate action

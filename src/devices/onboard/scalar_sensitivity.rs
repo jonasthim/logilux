@@ -1,4 +1,4 @@
-//! Stored format-2 scalar DPI and USB report interval on supported wired G502s.
+//! Stored legacy scalar DPI and USB report interval on supported wired G502s.
 use super::{Backup, Hidpp, crc, encode_hex, writing};
 use crate::{
     devices::transport::Transport,
@@ -123,8 +123,12 @@ impl ScalarSensitivity {
 }
 
 impl Backup {
+    pub(super) fn has_scalar_layout(&self) -> bool {
+        writing::layout_for(self).is_some_and(|header| matches!(header[1], 2 | 3))
+    }
+
     pub(crate) fn scalar_sensitivity(&self, slot: u8) -> Option<ScalarSensitivity> {
-        if self.profile_format != 2 || writing::layout_for(self).is_none() {
+        if !self.has_scalar_layout() {
             return None;
         }
         let (_, bytes) = self.verified_profile_sector(slot).ok()?;
