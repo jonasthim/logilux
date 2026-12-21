@@ -6336,3 +6336,21 @@ isolated Arch cases passed with the exact packaged components and
 the final gate passed all three playback states five times. Rust
 workspace tests (1,271), strict Clippy and the existing PCM graph
 workflow also passed. Hosted package validation remains pending.
+
+### 2026-12-21 — Release requests reviewed through pull requests
+
+The package workflow supports an explicit version and prerelease flag
+in a reviewed release request. A main-branch change to that request
+triggers the existing package build, installed-package checks, draft
+publication, public download comparison and configured stable AUR
+publication. The request version must match the source Cargo manifest
+and its authored release notes; previews remain unprivileged builds.
+Published versions are skipped. Existing manual and tag routes remain
+available.
+
+Local validation passed Actionlint with ShellCheck, all 16 applicable
+packaging tests (one optional check skipped), and isolated simulated
+preflight cases for stable requests, duplicate versions, invalid
+versions, tag and manual events, and pull-request previews. The
+workflow change contains no release request. Actual publication will
+follow a reviewed request after its source and package gates pass.
