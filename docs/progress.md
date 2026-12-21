@@ -7114,3 +7114,22 @@ three isolated single-CPU Arch runs with both clock observations, original
 PCM thresholds, server liveness and unchanged defaults. The separate raw
 Ubuntu 26.04 probe passed; its older conditional filter-rule session stopped
 before reaching the clock assertion. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#observe-the-active-graph-clock-from-raw-profiler-samples).
+
+### 2026-12-21 — G522 microphone LED
+
+The optional microphone indicator setting now uses feature 0601 in the G522
+adapter. The reference getter and setter identify native functions 3 and 2.
+The adapter accepts a binary state, writes only changes, and checks the
+returned feature identity and state. The desktop exposes Follow device,
+Enabled and Disabled, and refreshes the indicator after Apply. Invalid and
+missing features cannot authorize writes. Synthetic wired and receiver
+protocol tests verify both transitions, unchanged values, rejected states
+and mismatched readback. The optional pattern-name timeout also preserves
+the verified LED state. All 1,319 workspace tests (73 ignored integration
+contracts), strict Clippy and the native build passed. Both native desktop
+LED fixtures completed 13 commands, with 11 X11 and 12 Wayland requests,
+and no errors or hardware writes. The sidetone regressions completed 17 commands and 12 requests each on
+X11 and Wayland. The hosted numeric OCR assertion received a
+narrow fallback crop of the battery row; the expected 73% remains exact.
+Physical G522 indicator acceptance remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#microphone-led-control-0601).

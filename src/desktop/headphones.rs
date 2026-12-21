@@ -640,6 +640,45 @@ impl App {
             }
         }
         if d.is_g522() {
+            let live = self
+                .readings
+                .headsets
+                .get(&d.id)
+                .and_then(|state| state.mic_led);
+            if live.is_some() || s.headset.mic_led.is_some() {
+                ui.separator();
+                ui.label(label("MICROPHONE LED"));
+                if let Some(live) = live {
+                    widgets::badge(ui, presentation::Support::VerifiedRead);
+                    let before = s.headset.mic_led;
+                    egui::ComboBox::from_id_salt("headset-mic-led")
+                        .selected_text(match before {
+                            Some(true) => "Enabled",
+                            Some(false) => "Disabled",
+                            None => "Follow device",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut s.headset.mic_led, None, "Follow device");
+                            ui.selectable_value(&mut s.headset.mic_led, Some(true), "Enabled");
+                            ui.selectable_value(&mut s.headset.mic_led, Some(false), "Disabled");
+                        });
+                    *changed |= before != s.headset.mic_led;
+                    ui.label(mono(
+                        format!("Device: {}", if live { "On" } else { "Off" }),
+                        11.5,
+                    ));
+                } else {
+                    ui.label(
+                        RichText::new("Microphone LED unavailable")
+                            .small()
+                            .color(MUTED),
+                    );
+                    if ui.button("Remove saved microphone LED").clicked() {
+                        s.headset.mic_led = None;
+                        *changed = true;
+                    }
+                }
+            }
             self.headset_prompt_controls(ui, d, &mut s.headset, changed);
         }
         ui.separator();

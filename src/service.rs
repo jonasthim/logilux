@@ -2717,6 +2717,16 @@ impl Service {
                                     }
                                 }
                             }
+                            if let Some(enabled) = settings.headset.mic_led {
+                                match headset.set_mic_led(enabled) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Microphone LED (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Microphone LED: {error}"))
+                                    }
+                                }
+                            }
                             if let Some(frequency) = settings.headset.prompt_frequency {
                                 match headset.set_prompt_frequency(frequency) {
                                     Ok(()) => report
@@ -6664,6 +6674,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             sidetone: Some(40),
             sleep_minutes: None,
             battery_saver: None,
+            mic_led: None,
             prompt_frequency: None,
             prompt_sound: None,
             diagnostics: Vec::new(),

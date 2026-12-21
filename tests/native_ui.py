@@ -42,12 +42,14 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_audio_prompts','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_mic_led','g522_audio_prompts','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
  headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
  if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
 if os.environ.get('QA_MODE')=='g522_battery_saver' and os.environ.get('QA_G522_BATTERY_SAVER_MISSING')!='1':
  headset_state['battery_saver']=False
+if os.environ.get('QA_MODE')=='g522_mic_led':
+ headset_state['mic_led']=False
 if os.environ.get('QA_MODE')=='g522_audio_prompts':
  headset_state.update(prompt_frequency='Enabled',prompt_sound={'current':'Tones','available':['Tones','EnglishVoice1','EnglishVoice2']})
 if os.environ.get('QA_MODE') in ('g522_parametric','g522_presets'):
@@ -861,6 +863,11 @@ def serve():
       assert effects=={'Startup':{'enabled':False,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':60},'Passive':{'enabled':False,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':50}},effects
       for kind,settings in effects.items():headset_state['signature_lighting'][kind]['settings']=settings
       applied='Signature lighting (readback verified)'
+     if os.environ.get('QA_MODE')=='g522_mic_led':
+      assert data['device_id']==headset['id']
+      assert saved['devices'][headset['id']]['headset']['mic_led'] is True
+      headset_state['mic_led']=True
+      applied='Microphone LED (readback verified)'
      if os.environ.get('QA_MODE')=='g522_audio_prompts':
       assert data['device_id']==headset['id']
       saved_headset=saved['devices'][headset['id']]['headset']
@@ -1575,6 +1582,8 @@ try:
      actual+=' '+' '.join(sparse.casefold().split())
     if command.get('region') is None and missing_text(actual):
      actual+=' '+' '.join(read_text(qa/path,region) for region in accent_regions(qa/path))
+    if missing_text(actual):
+     actual+=' '+' '.join(read_text(qa/path,region) for region in command.get('fallback_regions',[]))
     missing=missing_text(actual)
     unexpected=[absent for absent in command.get('absent',[]) if contains_text(actual, absent)]
     if not missing and not unexpected:break

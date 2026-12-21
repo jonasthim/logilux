@@ -317,6 +317,8 @@ pub struct HeadsetState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery_saver: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mic_led: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_frequency: Option<crate::model::HeadsetPromptFrequency>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_sound: Option<PromptSoundReading>,
@@ -1042,6 +1044,37 @@ impl<T: Transport> Centurion<T> {
         Ok(())
     }
 
+    fn mic_led_raw(&mut self) -> Result<(Feature, bool)> {
+        if !self.framing.is_g522() {
+            return Err(Error::Unavailable(
+                "Microphone LED is not supported on this headset".into(),
+            ));
+        }
+        let feature = self.feature(0x0601)?;
+        let reply = self.request(feature.index, 3, &[])?;
+        match reply.as_slice() {
+            [0] => Ok((feature, false)),
+            [1] => Ok((feature, true)),
+            _ => Err(protocol("Invalid headset microphone LED state")),
+        }
+    }
+
+    pub fn set_mic_led(&mut self, enabled: bool) -> Result<()> {
+        let (feature, current) = self.mic_led_raw()?;
+        if current == enabled {
+            return Ok(());
+        }
+        self.request(feature.index, 2, &[u8::from(enabled)])?;
+        let (returned, state) = self.mic_led_raw()?;
+        if returned.index != feature.index
+            || returned.version != feature.version
+            || state != enabled
+        {
+            return Err(protocol("Microphone LED readback did not match"));
+        }
+        Ok(())
+    }
+
     fn battery(&mut self) -> Result<(u8, bool)> {
         let feature = self.feature(0x0104)?;
         let reply = self.request(feature.index, 0, &[])?;
@@ -1160,6 +1193,18 @@ impl<T: Transport> Centurion<T> {
         } else {
             (None, None)
         };
+        let mic_led = if self.framing.is_g522() {
+            match self.mic_led_raw() {
+                Ok((_, enabled)) => Some(enabled),
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(error) => {
+                    diagnostics.push(format!("Microphone LED: {error}"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
         // The optional name request can poison this session. Keep it after all
         // functional reads so an unavailable name cannot hide verified controls.
         let lighting = if let Some((feature, mut lighting)) = lighting {
@@ -1174,6 +1219,7 @@ impl<T: Transport> Centurion<T> {
                 if sidetone.is_none()
                     && sleep_minutes.is_none()
                     && battery_saver.is_none()
+                    && mic_led.is_none()
                     && prompt_frequency.is_none()
                     && prompt_sound.is_none()
                     && onboard_eq.is_none()
@@ -1194,6 +1240,7 @@ impl<T: Transport> Centurion<T> {
             sidetone,
             sleep_minutes,
             battery_saver,
+            mic_led,
             prompt_frequency,
             prompt_sound,
             diagnostics,
@@ -2258,6 +2305,101 @@ mod tests {
         }
     }
 
+    #[test]
+    fn g522_mic_led_reads_and_verifies_native_state() {
+        let swid = SOFTWARE_ID;
+        let feature = |index, version| {
+            (
+                vec![0x50, 2, 5, 0, 0, swid, 6, 1],
+                vec![vec![0x50, 2, 6, 0, 0, swid, index, 0, version]],
+            )
+        };
+        let read = |index, state| {
+            (
+                vec![0x50, 2, 3, 0, index, 0x30 | swid],
+                vec![vec![0x50, 2, 4, 0, index, 0x30 | swid, state]],
+            )
+        };
+        for (before, requested, after, readback_version, accepted) in [
+            (0, true, 1, 1, true),
+            (1, false, 0, 1, true),
+            (0, true, 0, 1, false),
+            (0, true, 1, 2, false),
+        ] {
+            let value = u8::from(requested);
+            let write = (
+                vec![0x50, 2, 4, 0, 8, 0x20 | swid, value],
+                vec![vec![0x50, 2, 3, 0, 8, 0x20 | swid]],
+            );
+            let mut client = wired_lighting_fixture(vec![
+                feature(8, 1),
+                read(8, before),
+                write,
+                feature(8, readback_version),
+                read(8, after),
+            ]);
+            assert_eq!(client.set_mic_led(requested).is_ok(), accepted);
+            assert!(client.transport.exchanges.is_empty());
+        }
+        let mut unchanged = wired_lighting_fixture(vec![feature(8, 1), read(8, 1)]);
+        unchanged.set_mic_led(true).unwrap();
+        assert!(unchanged.transport.exchanges.is_empty());
+        for state in [2, 255] {
+            let mut invalid = wired_lighting_fixture(vec![feature(8, 1), read(8, state)]);
+            assert!(invalid.set_mic_led(true).is_err());
+            assert!(invalid.transport.exchanges.is_empty());
+        }
+        let mut absent = wired_lighting_fixture(vec![feature(0, 0)]);
+        assert!(absent.set_mic_led(true).is_err());
+        assert!(absent.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn g522_mic_led_uses_addressed_receiver_frames() {
+        let swid = SOFTWARE_ID;
+        let feature = vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 6, 1];
+        let feature_reply = vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 8, 0, 1];
+        let read = vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 8, 0x30 | swid];
+        let read_reply = |state| vec![0x50, 0x23, 9, 0, 3, 0x10, 0, 4, 0, 8, 0x30 | swid, state];
+        for (before, after) in [(0, 1), (1, 0)] {
+            let transport = AddressedReceiver {
+                requests: VecDeque::from([
+                    vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
+                    feature.clone(),
+                    read.clone(),
+                    vec![
+                        0x50,
+                        0x23,
+                        9,
+                        0,
+                        3,
+                        0x10 | swid,
+                        0,
+                        4,
+                        0,
+                        8,
+                        0x20 | swid,
+                        after,
+                    ],
+                    feature.clone(),
+                    read.clone(),
+                ]),
+                replies: VecDeque::from([
+                    vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
+                    feature_reply.clone(),
+                    read_reply(before),
+                    vec![0x50, 0x23, 8, 0, 3, 0x10, 0, 3, 0, 8, 0x20 | swid],
+                    feature_reply.clone(),
+                    read_reply(after),
+                ]),
+            };
+            let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+            client.set_mic_led(after == 1).unwrap();
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+    }
+
     fn prompt_feature_exchange(index: u8, version: u8) -> (Vec<u8>, Vec<Vec<u8>>) {
         let swid = SOFTWARE_ID;
         (
@@ -2391,10 +2533,19 @@ mod tests {
             vec![0x50, 2, 5, 0, 0, swid, 6, 0x0b],
             vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
         ));
+        exchanges.push((
+            vec![0x50, 2, 5, 0, 0, swid, 6, 1],
+            vec![vec![0x50, 2, 6, 0, 0, swid, 8, 0, 1]],
+        ));
+        exchanges.push((
+            vec![0x50, 2, 3, 0, 8, 0x30 | swid],
+            vec![vec![0x50, 2, 4, 0, 8, 0x30 | swid, 0]],
+        ));
         exchanges.push((vec![0x50, 2, 3, 0, 7, 0x40 | swid], vec![]));
         let mut client = wired_lighting_fixture(exchanges);
         let state = client.state().unwrap();
         assert_eq!(state.lighting.unwrap().custom_name, None);
+        assert_eq!(state.mic_led, Some(false));
         assert_eq!(state.signature_lighting.len(), 3);
         assert!(
             state
@@ -2465,6 +2616,10 @@ mod tests {
         ));
         exchanges.push((
             vec![0x50, 2, 5, 0, 0, swid, 6, 0x0b],
+            vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+        ));
+        exchanges.push((
+            vec![0x50, 2, 5, 0, 0, swid, 6, 1],
             vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
         ));
         let mut client = wired_lighting_fixture(exchanges);
@@ -2757,6 +2912,24 @@ mod tests {
                 swid,
                 6,
                 0x0b,
+            ]);
+            transport
+                .replies
+                .push_back(vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0]);
+            transport.requests.push_back(vec![
+                0x50,
+                0x23,
+                10,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                5,
+                0,
+                0,
+                swid,
+                6,
+                1,
             ]);
             transport
                 .replies

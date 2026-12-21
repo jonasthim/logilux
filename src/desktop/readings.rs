@@ -251,6 +251,9 @@ impl Readings {
                 if state.sleep_minutes.is_some() {
                     f.insert(Feature::Sleep);
                 }
+                if state.mic_led.is_some() {
+                    f.insert(Feature::MicLed);
+                }
                 if state.battery_saver.is_some() {
                     f.insert(Feature::BatterySaver);
                 }
