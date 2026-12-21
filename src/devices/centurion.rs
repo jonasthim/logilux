@@ -812,38 +812,44 @@ impl<T: Transport> Centurion<T> {
             }
         }
     }
-    pub(super) fn reported_versions(&mut self) -> [Versions; 2] {
+    pub(super) fn reported_versions(&mut self) -> Vec<Versions> {
         let deadline = self.operation_deadline;
         let framing = self.framing;
         let receiver_request = |transport: &mut T, feature, function, params: &[u8]| {
             Self::direct(transport, framing, feature, function, params, deadline)
         };
-        let receiver_feature =
-            receiver_request(&mut self.transport, 0, 0, &[1, 0]).and_then(|info| {
+        let receiver = (!framing.is_wired()).then(|| {
+            let feature = receiver_request(&mut self.transport, 0, 0, &[1, 0]).and_then(|info| {
                 parse_feature(&info)?.ok_or_else(|| {
                     Error::Unavailable("USB receiver firmware information is unavailable".into())
                 })
             });
-        let receiver_index = receiver_feature.as_ref().ok().map(|feature| feature.index);
-        let mut receiver =
-            read_firmware(Component::Receiver, receiver_feature, |index, selector| {
+            let index = feature.as_ref().ok().map(|feature| feature.index);
+            let versions = read_firmware(Component::Receiver, feature, |index, selector| {
                 receiver_request(&mut self.transport, index, 1, selector)
             });
+            (index, versions)
+        });
         let headset_feature = self.feature(0x0100);
         let headset_index = headset_feature.as_ref().ok().map(|feature| feature.index);
         let mut headset = read_firmware(Component::Headset, headset_feature, |index, selector| {
             self.request(index, 1, selector)
         });
 
-        // Finish the firmware reads for both components before spending the
+        // Finish the firmware reads for all components before spending the
         // remaining time on optional hardware revisions.
-        read_hardware_revision(&mut receiver, receiver_index, |index| {
-            receiver_request(&mut self.transport, index, 0, &[])
-        });
+        let mut versions = Vec::new();
+        if let Some((index, mut receiver)) = receiver {
+            read_hardware_revision(&mut receiver, index, |index| {
+                receiver_request(&mut self.transport, index, 0, &[])
+            });
+            versions.push(receiver);
+        }
         read_hardware_revision(&mut headset, headset_index, |index| {
             self.request(index, 0, &[])
         });
-        [receiver, headset]
+        versions.push(headset);
+        versions
     }
 
     pub fn request(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
@@ -4065,7 +4071,7 @@ mod tests {
             reply: None,
         };
         let mut client = Centurion::connect(transport).unwrap();
-        let [receiver, headset] = client.reported_versions();
+        let [receiver, headset]: [Versions; 2] = client.reported_versions().try_into().unwrap();
         assert_eq!(receiver.component, Component::Receiver);
         assert_eq!(receiver.entities[0].version, "0.02");
         assert_eq!(receiver.entities[1].version, "0xFF");
@@ -4074,6 +4080,147 @@ mod tests {
         assert_eq!(headset.entities[1].version, "0x12");
         assert!(receiver.issue.is_none() && headset.issue.is_none());
         assert!(client.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn g522_receiver_and_headset_firmware_use_separate_addressed_reads() {
+        let swid = SOFTWARE_ID;
+        for headset_available in [true, false] {
+            let mut requests = VecDeque::from([
+                vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
+                vec![0x50, 0x23, 5, 0, 0, swid, 1, 0],
+                vec![0x50, 0x23, 3, 0, 2, 0x10 | swid],
+                vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 0],
+            ]);
+            let mut replies = VecDeque::from([
+                vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
+                vec![0x50, 0x23, 6, 0, 0, swid, 2, 0, 5],
+                vec![0x50, 0x23, 8, 0, 2, 0x10 | swid, 1, 2, 1, 42, 0],
+                vec![
+                    0x50,
+                    0x23,
+                    11,
+                    0,
+                    3,
+                    0x10,
+                    0,
+                    6,
+                    0,
+                    0,
+                    swid,
+                    if headset_available { 8 } else { 0 },
+                    0,
+                    5,
+                ],
+            ]);
+            if headset_available {
+                requests.push_back(vec![
+                    0x50,
+                    0x23,
+                    8,
+                    0,
+                    3,
+                    0x10 | swid,
+                    0,
+                    3,
+                    0,
+                    8,
+                    0x10 | swid,
+                ]);
+                replies.push_back(vec![
+                    0x50,
+                    0x23,
+                    13,
+                    0,
+                    3,
+                    0x10,
+                    0,
+                    8,
+                    0,
+                    8,
+                    0x10 | swid,
+                    0,
+                    0,
+                    3,
+                    21,
+                    0,
+                ]);
+            }
+            requests.push_back(vec![0x50, 0x23, 3, 0, 2, swid]);
+            replies.push_back(vec![0x50, 0x23, 7, 0, 2, swid, 4, 17, 0x0b, 0x18]);
+            if headset_available {
+                requests.push_back(vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 8, swid]);
+                replies.push_back(vec![
+                    0x50, 0x23, 12, 0, 3, 0x10, 0, 7, 0, 8, swid, 4, 18, 0x0b, 0x19,
+                ]);
+            }
+            let mut client = Centurion::connect_until(
+                AddressedReceiver { requests, replies },
+                Framing::G522,
+                None,
+            )
+            .unwrap();
+            let [receiver, headset]: [Versions; 2] = client.reported_versions().try_into().unwrap();
+            assert_eq!(receiver.component, Component::Receiver);
+            assert_eq!(receiver.entities[0].version, "1.42");
+            assert_eq!(receiver.entities[1].version, "0x11");
+            assert!(receiver.issue.is_none());
+            assert_eq!(headset.component, Component::Headset);
+            if headset_available {
+                assert_eq!(headset.entities[0].version, "3.21");
+                assert_eq!(headset.entities[1].version, "0x12");
+                assert!(headset.issue.is_none());
+            } else {
+                assert!(headset.entities.is_empty() && headset.issue.is_some());
+            }
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+    }
+
+    #[test]
+    fn g522_wired_firmware_reads_only_the_headset_and_uses_indexed_version() {
+        let swid = SOFTWARE_ID;
+        for revision_valid in [true, false] {
+            let mut client = wired_lighting_fixture(vec![
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, 1, 0],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 8, 0, 6]],
+                ),
+                (
+                    vec![0x50, 2, 4, 0, 8, 0x10 | swid, 0],
+                    vec![vec![0x50, 2, 8, 0, 8, 0x10 | swid, 0, 0, 3, 21, 0]],
+                ),
+                (
+                    vec![0x50, 2, 4, 0, 8, 0x10 | swid, 1],
+                    vec![vec![0x50, 2, 8, 0, 8, 0x10 | swid, 1, 2, 1, 7, 0]],
+                ),
+                (
+                    vec![0x50, 2, 4, 0, 8, 0x10 | swid, 2],
+                    vec![vec![0x50, 2, 8, 0, 8, 0x10 | swid, 1, 2, 1, 7, 0]],
+                ),
+                (
+                    vec![0x50, 2, 3, 0, 8, swid],
+                    vec![if revision_valid {
+                        vec![0x50, 2, 7, 0, 8, swid, 4, 18, 0x0b, 0x19]
+                    } else {
+                        vec![0x50, 2, 5, 0, 8, swid, 4, 18]
+                    }],
+                ),
+            ]);
+            let [headset]: [Versions; 1] = client.reported_versions().try_into().unwrap();
+            assert_eq!(headset.component, Component::Headset);
+            assert_eq!(headset.entities[0].version, "3.21");
+            assert_eq!(headset.entities[1].version, "1.07");
+            if revision_valid {
+                assert_eq!(headset.entities[2].version, "0x12");
+                assert!(headset.issue.is_none());
+            } else {
+                assert_eq!(headset.entities.len(), 2);
+                assert!(headset.issue.is_some());
+            }
+            assert!(client.transport.exchanges.is_empty());
+        }
     }
 
     struct HeadsetReadTransport {

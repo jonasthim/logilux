@@ -84,7 +84,7 @@ impl Versions {
 pub fn supported(device: &Device) -> bool {
     crate::camera::firmware_supported(device)
         || (device.hid_path.is_some()
-            && (device.usb_id == "046d:0af7"
+            && (device.supports_centurion_read()
                 || device.hidpp.as_ref().is_some_and(|address| {
                     address.reports.available()
                         && (address.parent_id.is_none() || address.identity.is_some())
@@ -117,9 +117,9 @@ pub(crate) fn read(
         ));
     }
     let deadline = Instant::now() + Duration::from_secs(3);
-    if device.usb_id == "046d:0af7" {
+    if device.supports_centurion_read() {
         Centurion::with_current(sysfs, connections, device, deadline, |client| {
-            Ok(client.reported_versions().into())
+            Ok(client.reported_versions())
         })
     } else {
         let address = device

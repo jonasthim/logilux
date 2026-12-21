@@ -7133,3 +7133,20 @@ X11 and Wayland. The hosted numeric OCR assertion received a
 narrow fallback crop of the battery row; the expected 73% remains exact.
 Physical G522 indicator acceptance remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#microphone-led-control-0601).
+
+### 2026-12-21 — G522 installed firmware inventory
+
+The G522 Device page and existing firmware command now use the same
+version-aware Centurion Device Information requests as PRO X 2 through
+the verified addressed transport. Wireless mode reads the receiver and
+headset separately, retaining the available receiver if the headset
+feature is absent. Wired mode reads the headset once without creating a
+receiver component. Generated transport frames verify both modes,
+multiple indexed entries and a failed optional revision read. The workspace
+passed 1,321 tests (73 ignored integration contracts), strict Clippy and
+the native build. Native X11 wireless and Wayland wired workflows each
+completed 12 commands and nine requests, including exactly three
+firmware reads and failure recovery. The existing PRO X 2 and StreamCam
+X11 firmware workflow completed 29 commands and 16 requests. None accessed
+physical devices or sent settings writes. Physical G522 version acceptance remains open.
+[Evidence](research/2026-12-11-firmware-inventory.md#addressed-centurion-g522).

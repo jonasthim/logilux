@@ -42,7 +42,7 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_mic_led','g522_audio_prompts','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_firmware','g522_mic_led','g522_audio_prompts','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
  headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
  if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
@@ -470,6 +470,12 @@ def serve():
      elif os.environ.get('QA_MODE')=='onboard_profiles':
       assert target['device_id']==mouse['id']
       result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}
+     elif target['device_id']==headset['id'] and headset['usb_id'] in ('046d:0b18','046d:0b19'):
+      headset_versions={'component':'Headset','entities':[{'kind':0,'name':'Fixture HS','version':'3.21'},{'kind':2,'name':'Device code','version':'0x12'}],'issue':None}
+      components=[headset_versions]
+      if headset['usb_id']=='046d:0b18':
+       components.insert(0,{'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None})
+      result={'FirmwareVersions':{'device_id':headset['id'],'versions':components}}
      else:
       assert target['device_id']==headset['id']
       result={'FirmwareVersions':{'device_id':headset['id'],'versions':[

@@ -319,6 +319,8 @@ jobs:
         run: |
           QA_MODE=firmware_versions LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
           QA_MODE=firmware_versions LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+          QA_MODE=g522_firmware LOGILUX_UI_OUT="$PWD/target/g522-firmware-x11" python3 tests/native_ui.py < tests/g522_firmware_ui.jsonl
+          QA_MODE=g522_firmware QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-firmware-wayland" python3 tests/native_ui.py < tests/g522_wired_firmware_ui.jsonl
           QA_MODE=wheel_firmware LOGILUX_UI_OUT="$PWD/target/wheel-firmware-x11" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
           QA_MODE=wheel_firmware LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-firmware-wayland" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
           QA_MODE=firmware_updates LOGILUX_UI_OUT="$PWD/target/firmware-updates-x11" python3 tests/native_ui.py < tests/firmware_updates_ui.jsonl
