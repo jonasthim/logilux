@@ -462,8 +462,12 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
  g502_format2=os.environ.get('QA_ONBOARD_G502')
  if g502_format2:
   from binascii import crc_hqx
-  assert g502_format2 in ('core','hero') and os.environ.get('QA_SHIFT_WRITE')=='1'
-  model,product,name=('g502_core','046d:c07d','G502') if g502_format2=='core' else ('g502_hero','046d:c08b','G502 HERO')
+  assert g502_format2 in ('core','spectrum','hero') and os.environ.get('QA_SHIFT_WRITE')=='1'
+  model,product,name={
+   'core':('g502_core','046d:c07d','G502'),
+   'spectrum':('g502_spectrum','046d:c332','G502'),
+   'hero':('g502_hero','046d:c08b','G502 HERO'),
+  }[g502_format2]
   mouse.update(name=name,model_id=model,usb_id=product)
   onboard_backup.update(model_id=model,usb_id=product,sector_size=256,profile_format=2)
   raw=bytearray(b'\xff'*256);raw[:12]=bytes([0,4,0,0,0,1,1,0,0xff,0xff,0,0])

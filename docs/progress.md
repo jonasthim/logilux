@@ -1,3 +1,9 @@
+## Extend stored onboard settings to G502 Spectrum
+
+The exact product `046d:c332` from the independent three-slot format-2
+sector capture is now included in the guarded name, G-SHIFT and directory
+workflows. [Model evidence](research/2026-12-21-onboard-g502-spectrum.md).
+
 ## Resolve onboard profile review findings
 
 Connection-bound approvals survive unrelated device reads, stage values

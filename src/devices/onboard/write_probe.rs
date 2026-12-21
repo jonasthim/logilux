@@ -8,7 +8,7 @@ use super::{
     read_hidpp,
     sensitivity::DpiStage,
     writing::{
-        FORMAT_2_CORE, FORMAT_2_HERO, FORMAT_7, MODEL, ProfileChanges, SECTOR_SIZE, USB,
+        FORMAT_2_G502, FORMAT_2_HERO, FORMAT_7, MODEL, ProfileChanges, SECTOR_SIZE, USB,
         WriteOutcome, reserve_flash_window, write_profile, write_profile_enabled,
         write_spare_profile,
     },
@@ -204,7 +204,8 @@ fn format2_wire(header: [u8; 11]) -> Wire<256> {
 #[test]
 fn format2_wired_g502_layouts_verify_name_buttons_and_directory_writes() {
     for (model, usb, header) in [
-        ("g502_core", "046d:c07d", FORMAT_2_CORE),
+        ("g502_core", "046d:c07d", FORMAT_2_G502),
+        ("g502_spectrum", "046d:c332", FORMAT_2_G502),
         ("g502_hero", "046d:c08b", FORMAT_2_HERO),
     ] {
         let mut client = Hidpp::connect(
@@ -296,10 +297,10 @@ fn format2_wired_g502_layouts_verify_name_buttons_and_directory_writes() {
         assert_eq!(client.transport.directory, directory);
         assert_eq!(client.transport.spare, original);
         assert_eq!(client.transport.frames.len(), 72);
-        let mismatched = if header == FORMAT_2_CORE {
+        let mismatched = if header == FORMAT_2_G502 {
             FORMAT_2_HERO
         } else {
-            FORMAT_2_CORE
+            FORMAT_2_G502
         };
         client.transport.header = mismatched;
         assert!(
@@ -1402,7 +1403,8 @@ fn replay_format2_through_guest_hidraw() {
 
     let product = std::env::var("LOGILUX_FLASH_PRODUCT").unwrap();
     let (model, header) = match product.as_str() {
-        "c07d" => ("g502_core", FORMAT_2_CORE),
+        "c07d" => ("g502_core", FORMAT_2_G502),
+        "c332" => ("g502_spectrum", FORMAT_2_G502),
         "c08b" => ("g502_hero", FORMAT_2_HERO),
         _ => panic!("Unexpected format-2 fixture product"),
     };

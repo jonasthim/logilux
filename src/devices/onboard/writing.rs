@@ -13,7 +13,7 @@ use crate::{
 };
 
 pub(super) const FORMAT_7: [u8; 11] = [1, 7, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
-pub(super) const FORMAT_2_CORE: [u8; 11] = [1, 2, 1, 3, 3, 11, 16, 1, 0, 0x0a, 1];
+pub(super) const FORMAT_2_G502: [u8; 11] = [1, 2, 1, 3, 3, 11, 16, 1, 0, 0x0a, 1];
 pub(super) const FORMAT_2_HERO: [u8; 11] = [1, 2, 1, 5, 5, 11, 16, 1, 0, 0x0a, 1];
 pub(super) const SECTOR_SIZE: usize = 255;
 const BEGIN_SECTOR_WRITE: u8 = 6;
@@ -32,7 +32,7 @@ pub enum WriteOutcome {
 fn write_header(model_id: &str, usb_id: &str) -> Option<&'static [u8; 11]> {
     match (model_id, usb_id) {
         (MODEL, USB) => Some(&FORMAT_7),
-        ("g502_core", "046d:c07d") => Some(&FORMAT_2_CORE),
+        ("g502_core", "046d:c07d") | ("g502_spectrum", "046d:c332") => Some(&FORMAT_2_G502),
         ("g502_hero", "046d:c08b") => Some(&FORMAT_2_HERO),
         _ => None,
     }

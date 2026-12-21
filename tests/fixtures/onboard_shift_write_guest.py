@@ -48,7 +48,7 @@ replay('c09b', 'replay_through_guest_hidraw', [
     'Verified and restored the enabled profile directory through guest hidraw',
     'Verified combined stored sensitivity and button edits through guest hidraw',
 ])
-for product in ('c07d', 'c08b'):
+for product in ('c07d', 'c332', 'c08b'):
     replay(product, 'replay_format2_through_guest_hidraw', [
         f'Verified format-2 {product} guest directory, name and eleven-button writes and restoration',
     ])
