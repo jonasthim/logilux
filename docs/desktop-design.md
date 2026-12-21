@@ -402,16 +402,23 @@ Verified sidetone and auto-sleep values enable their saved-profile sliders.
 The wired device has the same controls when its direct Centurion features
 report the expected values. Receiver-only connection recovery applies to
 wireless mode. The **Lighting** page reads the all-device cluster and
-shows its current fixed color or effect ID. Enable **Include when applying**,
-choose Off or Static, and select the draft color and brightness. **Use
-current color** copies a fixed color from the device. Logilux saves the
-cluster identity with the included setting and checks it again during
-Apply. Removing the inclusion clears that saved lighting setting. Animation
-and other lighting effect adjustments remain unavailable.
+shows its current fixed color, animated effect settings or an unsupported
+effect ID. Enable **Include when applying** and choose an advertised Off,
+Static, Breathing, Cycle or Wave effect. The available parameters include
+color, brightness, period, saturation and supported wave directions. **Use
+current color** or **Use current settings** copies the last verified
+readback into the draft. The preview reflects the draft settings. Logilux
+saves the cluster identity with the included effect and verifies its
+parameters during Apply. Removing the inclusion clears that saved lighting
+setting. Signature, custom and synchronized effect adjustments remain open.
 
 ![Synthetic G522 static lighting draft](images/g522-lighting-static.png)
 
 ![Synthetic G522 lighting off readback](images/g522-lighting-off.png)
+
+![Synthetic G522 wave draft with direction and saturation](images/g522-lighting-wave.png)
+
+![Synthetic G522 breathing effect readback](images/g522-lighting-breathing.png)
 Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
 applies the saved controls, preserves the lighting inactivity timers and
 refreshes the live readings without waiting for the normal 30-second interval.

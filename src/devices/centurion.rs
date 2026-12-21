@@ -6,7 +6,10 @@ use super::{
 };
 use crate::{
     error::{Error, Result},
-    model::{LightingEffect, OnboardParametricBand, OnboardParametricEq, ZoneLighting},
+    model::{
+        Lighting, LightingEffect, LightingWaveDirection, OnboardParametricBand,
+        OnboardParametricEq, ZoneLighting,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -326,6 +329,13 @@ pub struct HeadsetLighting {
     pub current: [u8; 10],
 }
 
+const G522_WAVE_DIRECTIONS: [LightingWaveDirection; 4] = [
+    LightingWaveDirection::Horizontal,
+    LightingWaveDirection::Vertical,
+    LightingWaveDirection::ReverseHorizontal,
+    LightingWaveDirection::ReverseVertical,
+];
+
 impl HeadsetLighting {
     pub fn supports_off(&self) -> bool {
         self.effects.contains_key(&0)
@@ -337,6 +347,131 @@ impl HeadsetLighting {
 
     pub fn fixed_color(&self) -> Option<[u8; 3]> {
         (self.current[1..3] == [0, 0]).then(|| [self.current[3], self.current[4], self.current[5]])
+    }
+
+    pub fn wave_directions(&self) -> Vec<LightingWaveDirection> {
+        let flags = self.effects.get(&2).copied().unwrap_or_default();
+        G522_WAVE_DIRECTIONS
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, direction)| (flags & (1 << (index + 3)) != 0).then_some(direction))
+            .collect()
+    }
+
+    pub fn supports_effect(&self, effect: LightingEffect) -> bool {
+        let flags = |id| self.effects.get(&id).copied().unwrap_or_default();
+        match effect {
+            LightingEffect::Off => self.supports_off(),
+            LightingEffect::Static => self.supports_static(),
+            LightingEffect::Cycle => flags(1) & 0x0e == 0x0e,
+            LightingEffect::Wave => flags(2) & 0x07 == 0x07 && !self.wave_directions().is_empty(),
+            LightingEffect::Breathing => flags(3) & 0x07 == 0x07,
+            _ => false,
+        }
+    }
+
+    pub fn available_effects(&self) -> Vec<LightingEffect> {
+        [
+            LightingEffect::Off,
+            LightingEffect::Static,
+            LightingEffect::Breathing,
+            LightingEffect::Cycle,
+            LightingEffect::Wave,
+        ]
+        .into_iter()
+        .filter(|&effect| self.supports_effect(effect))
+        .collect()
+    }
+
+    pub fn current_lighting(&self) -> Option<Lighting> {
+        let mut lighting = Lighting::default();
+        let current = &self.current;
+        match u16::from_be_bytes([current[1], current[2]]) {
+            0 => {
+                lighting.color = self.fixed_color()?;
+                if lighting.color == [0; 3] {
+                    lighting.effect = LightingEffect::Off;
+                }
+            }
+            1 | 2 => {
+                lighting.effect = if current[2] == 1 {
+                    LightingEffect::Cycle
+                } else {
+                    LightingEffect::Wave
+                };
+                lighting.brightness = current[3];
+                lighting.period_ms = u32::from(u16::from_be_bytes([current[4], current[5]]));
+                lighting.saturation = Some(current[6]);
+                if lighting.effect == LightingEffect::Wave {
+                    lighting.wave_direction =
+                        Some(*G522_WAVE_DIRECTIONS.get(usize::from(current[7]))?);
+                }
+            }
+            3 => {
+                lighting.effect = LightingEffect::Breathing;
+                lighting.color = [current[3], current[4], current[5]];
+                lighting.brightness = current[6];
+                lighting.period_ms = u32::from(u16::from_be_bytes([current[7], current[8]]));
+            }
+            _ => return None,
+        }
+        lighting.parameters_valid().then_some(lighting)
+    }
+
+    fn encode_effect(&self, lighting: &Lighting) -> Result<([u8; 10], usize)> {
+        if !self.supports_effect(lighting.effect) || !lighting.parameters_valid() {
+            return Err(Error::Unavailable(
+                "The saved G522 lighting effect or parameters are unavailable".into(),
+            ));
+        }
+        let mut parameters = [0; 10];
+        let period = (lighting.period_ms as u16).to_be_bytes();
+        let length = match lighting.effect {
+            LightingEffect::Off => 6,
+            LightingEffect::Static => {
+                parameters[3..6].copy_from_slice(&lighting.dimmed_color());
+                6
+            }
+            LightingEffect::Cycle | LightingEffect::Wave => {
+                parameters[2] = if lighting.effect == LightingEffect::Cycle {
+                    1
+                } else {
+                    2
+                };
+                parameters[3] = lighting.brightness;
+                parameters[4..6].copy_from_slice(&period);
+                parameters[6] = lighting.saturation.unwrap_or(100);
+                if lighting.effect == LightingEffect::Wave {
+                    let directions = self.wave_directions();
+                    let direction = lighting.wave_direction.unwrap_or(directions[0]);
+                    if !directions.contains(&direction) {
+                        return Err(Error::Unavailable(
+                            "The saved G522 wave direction is unavailable".into(),
+                        ));
+                    }
+                    parameters[7] = G522_WAVE_DIRECTIONS
+                        .iter()
+                        .position(|&candidate| candidate == direction)
+                        .unwrap() as u8;
+                    8
+                } else {
+                    7
+                }
+            }
+            LightingEffect::Breathing => {
+                parameters[2] = 3;
+                parameters[3..6].copy_from_slice(&lighting.color);
+                parameters[6] = lighting.brightness;
+                parameters[7..9].copy_from_slice(&period);
+                9
+            }
+            _ => {
+                return Err(Error::Unavailable(
+                    "The saved G522 lighting effect is unavailable".into(),
+                ));
+            }
+        };
+        Ok((parameters, length))
     }
 }
 
@@ -967,32 +1102,22 @@ impl<T: Transport> Centurion<T> {
 
     pub(crate) fn set_lighting(&mut self, saved: &ZoneLighting) -> Result<()> {
         let (feature, before) = self.lighting_inventory()?;
-        if before.location != saved.location || !saved.lighting.parameters_valid() {
+        if before.location != saved.location {
             return Err(protocol(
                 "Saved G522 lighting does not match the detected cluster",
             ));
         }
-        let color = match saved.lighting.effect {
-            LightingEffect::Off if before.supports_off() => [0; 3],
-            LightingEffect::Static if before.supports_static() => saved.lighting.dimmed_color(),
-            _ => {
-                return Err(Error::Unavailable(
-                    "The saved G522 lighting effect is unavailable".into(),
-                ));
-            }
-        };
-        let mut parameters = [0; 10];
-        parameters[3..6].copy_from_slice(&color);
+        let (parameters, used) = before.encode_effect(&saved.lighting)?;
         self.request(feature.index, 3, &parameters)?;
         let (returned, after) = self.lighting_inventory()?;
         if returned.index != feature.index
             || returned.version != feature.version
             || before.location != after.location
             || before.effects != after.effects
-            || after.fixed_color() != Some(color)
+            || after.current[..used] != parameters[..used]
         {
             return Err(protocol(
-                "G522 lighting readback did not match the requested color",
+                "G522 lighting readback did not match the requested effect",
             ));
         }
         Ok(())
@@ -1453,6 +1578,145 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    fn animated_lighting_exchanges(current: [u8; 10]) -> Vec<(Vec<u8>, Vec<Vec<u8>>)> {
+        let swid = SOFTWARE_ID;
+        let mut exchanges = lighting_exchanges(current, 1);
+        exchanges[2].1 = vec![vec![
+            0x50,
+            2,
+            28,
+            0,
+            7,
+            0x10 | swid,
+            6,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0x0e,
+            0,
+            2,
+            0,
+            0x7f,
+            0,
+            3,
+            0,
+            7,
+            0,
+            4,
+            0,
+            7,
+            0,
+            5,
+            0,
+            0,
+        ]];
+        exchanges
+    }
+
+    #[test]
+    fn g522_animated_effects_round_trip_every_native_parameter() {
+        let swid = SOFTWARE_ID;
+        let cases = [
+            (
+                Lighting {
+                    effect: LightingEffect::Cycle,
+                    brightness: 37,
+                    period_ms: 0x1234,
+                    saturation: Some(72),
+                    ..Lighting::default()
+                },
+                [0, 0, 1, 37, 0x12, 0x34, 72, 0, 0, 0],
+                6,
+            ),
+            (
+                Lighting {
+                    effect: LightingEffect::Wave,
+                    brightness: 55,
+                    period_ms: 0x2345,
+                    saturation: Some(45),
+                    wave_direction: Some(LightingWaveDirection::ReverseVertical),
+                    ..Lighting::default()
+                },
+                [0, 0, 2, 55, 0x23, 0x45, 45, 3, 0, 0],
+                7,
+            ),
+            (
+                Lighting {
+                    effect: LightingEffect::Breathing,
+                    color: [35, 100, 150],
+                    brightness: 59,
+                    period_ms: 0x3456,
+                    ..Lighting::default()
+                },
+                [0, 0, 3, 35, 100, 150, 59, 0x34, 0x56, 0],
+                8,
+            ),
+        ];
+        for (lighting, parameters, mismatch_index) in cases {
+            for mismatch in [false, true] {
+                let mut exchanges = animated_lighting_exchanges([0; 10]);
+                let mut write = vec![0x50, 2, 13, 0, 7, 0x30 | swid];
+                write.extend(parameters);
+                exchanges.push((write, vec![vec![0x50, 2, 3, 0, 7, 0x30 | swid]]));
+                let mut readback = parameters;
+                if mismatch {
+                    readback[mismatch_index] ^= 1;
+                }
+                exchanges.extend(animated_lighting_exchanges(readback));
+                let mut client = wired_lighting_fixture(exchanges);
+                let result = client.set_lighting(&ZoneLighting {
+                    location: 0x1234,
+                    lighting: lighting.clone(),
+                });
+                assert_eq!(result.is_err(), mismatch);
+                assert!(client.transport.exchanges.is_empty());
+            }
+            let mut reader = wired_lighting_fixture(animated_lighting_exchanges(parameters));
+            assert_eq!(
+                reader.read_lighting().unwrap().current_lighting(),
+                Some(lighting)
+            );
+        }
+    }
+
+    #[test]
+    fn g522_animated_effects_require_advertised_parameters_and_direction() {
+        let live = HeadsetLighting {
+            location: 0,
+            effects: BTreeMap::from([(0, 1), (1, 0x06), (2, 0x17), (3, 0x03)]),
+            current: [0; 10],
+        };
+        assert_eq!(
+            live.available_effects(),
+            [
+                LightingEffect::Off,
+                LightingEffect::Static,
+                LightingEffect::Wave
+            ]
+        );
+        assert_eq!(live.wave_directions(), [LightingWaveDirection::Vertical]);
+        let mut lighting = Lighting {
+            effect: LightingEffect::Wave,
+            period_ms: 500,
+            brightness: 65,
+            saturation: Some(40),
+            ..Lighting::default()
+        };
+        assert_eq!(
+            live.encode_effect(&lighting).unwrap().0,
+            [0, 0, 2, 65, 1, 244, 40, 1, 0, 0]
+        );
+        lighting.wave_direction = Some(LightingWaveDirection::Horizontal);
+        assert!(live.encode_effect(&lighting).is_err());
+        lighting.wave_direction = Some(LightingWaveDirection::Vertical);
+        lighting.saturation = Some(101);
+        assert!(live.encode_effect(&lighting).is_err());
     }
 
     #[test]

@@ -6596,3 +6596,28 @@ covered existing G522 battery, sidetone, sleep, parametric EQ, preset and wired
 label flows and the PRO X 2 partial read. All passed without fixture errors
 or physical hardware writes. The G522 screenshots were regenerated with the
 new Lighting tab, and the static and Off workflow is included in hosted CI.
+
+### 2026-12-21 — G522 animated onboard lighting
+
+REA confirmed native firmware effect conversion and its reverse request
+builder, with embedded protocol field names corroborating the period,
+intensity, saturation and wave-direction mappings. The existing G522
+lighting adapter now also supports advertised Breathing, Cycle and Wave
+parameters, including a direction-aware draft preview and explicit
+saturation and direction profile settings. It validates the parameter flags
+and verifies all meaningful effect bytes on readback. Signature, custom,
+synchronized operation and physical visual acceptance remain open.
+[Evidence](research/2026-12-21-g522-centurion.md#animated-lighting-parameters).
+
+The final workspace passed all 1,306 Rust tests, strict Clippy and the desktop
+build. Generated reports verify exact native parameter roundtrips for Cycle,
+Wave and Breathing, changed readback rejection and unsupported flag/direction
+rejection. The profile export/import test preserves saturation and direction
+and rejects an out-of-range saturation. The artwork test covers saturation
+and preview direction. Four native wired/wireless desktop flows each completed
+39 commands and 27–31 requests, including three distinct saved settings,
+three synthetic Apply operations and exact effect readbacks. Both the fixed
+G522 and generic mouse wave workflows passed on X11 and Wayland. All eight
+native receipts completed with no fixture errors, private state cleaned up,
+and no physical hardware writes. Two synthetic screenshots and the CI
+workflow document and exercise the animated settings.

@@ -394,7 +394,7 @@ impl DeviceSettings {
                     .lighting_zones
                     .iter()
                     .all(|(index, zone)| *index < 16 && zone.lighting.parameters_valid()),
-            "Lighting zone, brightness or period is out of range",
+            "Lighting zone, brightness, period or saturation is out of range",
         )?;
         require(
             self.onboard_eq
@@ -436,10 +436,16 @@ pub struct Lighting {
     pub color: [u8; 3],
     pub brightness: u8,
     pub period_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saturation: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave_direction: Option<LightingWaveDirection>,
 }
 impl Lighting {
     pub(crate) fn parameters_valid(&self) -> bool {
-        self.brightness <= 100 && (100..=60000).contains(&self.period_ms)
+        self.brightness <= 100
+            && (100..=60000).contains(&self.period_ms)
+            && self.saturation.is_none_or(|value| value <= 100)
     }
 
     pub(crate) fn dimmed_color(&self) -> [u8; 3] {
@@ -455,9 +461,30 @@ impl Default for Lighting {
             color: [0, 190, 224],
             brightness: 100,
             period_ms: 3000,
+            saturation: None,
+            wave_direction: None,
         }
     }
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum LightingWaveDirection {
+    Horizontal,
+    Vertical,
+    ReverseHorizontal,
+    ReverseVertical,
+}
+
+impl LightingWaveDirection {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Horizontal => "Horizontal",
+            Self::Vertical => "Vertical",
+            Self::ReverseHorizontal => "Reverse horizontal",
+            Self::ReverseVertical => "Reverse vertical",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LightingEffect {
     Off,

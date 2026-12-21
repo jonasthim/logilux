@@ -1,0 +1,39 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 lighting"}
+{"action":"assert_text","contains":["Device Cycle","3000 ms","80 %","100 %"]}
+{"action":"click_text","text":"Include when applying","hold_before_release":0.12}
+{"action":"assert_text","contains":["SATURATION","PERIOD","Save profile"]}
+{"action":"click_text","text":"3000 ms","region":[1136,395,88,35]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"5000"}
+{"action":"key","keys":["Return"]}
+{"action":"click_text","text":"100 %"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"60"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["5000 ms","60 %","Save profile"]}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device Cycle","5000 ms","80% brightness"],"timeout_seconds":8}
+{"action":"assert_headset_effect","effect":"Cycle","parameters":[0,0,1,80,19,136,60,0,0,0]}
+{"action":"click_text","text":"Cycle","region":[1014,263,105,34]}
+{"action":"click_text","text":"Wave","ignore_case":true}
+{"action":"assert_text","contains":["DIRECTION","Horizontal","SATURATION"]}
+{"action":"click_text","text":"Horizontal"}
+{"action":"click_text","text":"Reverse horizontal","ignore_case":true}
+{"action":"assert_text","contains":["Reverse horizontal","Save profile"]}
+{"action":"capture","path":"g522-lighting-wave.png"}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device Wave","5000 ms"],"timeout_seconds":8}
+{"action":"assert_headset_effect","effect":"Wave","parameters":[0,0,2,80,19,136,60,2,0,0]}
+{"action":"click_text","text":"Wave","region":[1014,263,105,34]}
+{"action":"click_text","text":"Breathing","ignore_case":true}
+{"action":"assert_text","contains":["COLOUR","PERIOD","Save profile"],"absent":["DIRECTION","SATURATION"]}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device Breathing","5000 ms"],"timeout_seconds":8}
+{"action":"assert_headset_effect","effect":"Breathing","parameters":[0,0,3,0,190,224,80,19,136,0]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","SaveProfile","ApplyDevice","SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":3,"ApplyDevice":3}}
+{"action":"capture","path":"g522-lighting-breathing.png"}
+{"action":"quit"}

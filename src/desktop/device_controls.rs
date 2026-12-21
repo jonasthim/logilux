@@ -3312,8 +3312,8 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             format!("All lighting · {}", self.readings.time_label(&d.id)),
             11.5,
         ));
-        let current = live.fixed_color();
-        if let Some(color) = current {
+        let current = live.current_lighting();
+        if let Some(color) = live.fixed_color() {
             ui.horizontal(|ui| {
                 ui.label(if color == [0; 3] {
                     "Device lighting is off"
@@ -3325,6 +3325,11 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     11.5,
                 ));
             });
+        } else if let Some(current) = &current {
+            ui.label(format!(
+                "Device {:?} · {} ms · {}% brightness",
+                current.effect, current.period_ms, current.brightness
+            ));
         } else {
             ui.label(format!(
                 "Device effect {}",
@@ -3348,30 +3353,27 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             }
             return;
         }
-        if !live.supports_off() {
-            ui.label("No supported fixed-color setting was reported.");
+        let options = live.available_effects();
+        if options.is_empty() {
+            ui.label("No adjustable lighting effects were reported.");
             return;
         }
-        let from_live = |color: [u8; 3]| Lighting {
-            effect: if color == [0; 3] {
-                LightingEffect::Off
-            } else {
-                LightingEffect::Static
-            },
-            color,
-            ..Lighting::default()
-        };
+        let directions = live.wave_directions();
+        let current_supported = current.as_ref().filter(|lighting| {
+            live.supports_effect(lighting.effect)
+                && lighting
+                    .wave_direction
+                    .is_none_or(|direction| directions.contains(&direction))
+        });
         let mut draft = settings
             .lighting_zones
             .get(&0)
             .map(|zone| zone.lighting.clone())
-            .unwrap_or_else(|| current.map(from_live).unwrap_or_default());
-        if !live.supports_static()
-            && draft.effect != LightingEffect::Off
-            && !settings.lighting_zones.contains_key(&0)
-        {
-            draft.effect = LightingEffect::Off;
-        }
+            .or_else(|| current_supported.cloned())
+            .unwrap_or_else(|| Lighting {
+                effect: options[0],
+                ..Lighting::default()
+            });
         let mut included = settings.lighting_zones.contains_key(&0);
         let mut edited = widgets::toggle(ui, &mut included, "Include when applying").changed();
         if !included && edited {
@@ -3388,8 +3390,7 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                     &d.kind,
                     egui::vec2((width - 264.).max(230.), 250.),
                     &draft,
-                    draft.effect == LightingEffect::Off
-                        || (draft.effect == LightingEffect::Static && live.supports_static()),
+                    live.supports_effect(draft.effect),
                 );
             });
             card().show(ui, |ui| {
@@ -3402,19 +3403,25 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                         egui::ComboBox::from_id_salt("headset_lighting_effect")
                             .selected_text(format!("{:?}", draft.effect))
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut draft.effect, LightingEffect::Off, "Off");
-                                if live.supports_static() {
+                                for &effect in &options {
                                     ui.selectable_value(
                                         &mut draft.effect,
-                                        LightingEffect::Static,
-                                        "Static",
+                                        effect,
+                                        format!("{effect:?}"),
                                     );
                                 }
                             });
                         edited |= before != draft.effect;
-                        if draft.effect == LightingEffect::Static && live.supports_static() {
-                            ui.label(label("COLOUR"));
-                            edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                        if !live.supports_effect(draft.effect) {
+                            ui.colored_label(CAUTION, "Saved effect unavailable on this device");
+                        } else if draft.effect != LightingEffect::Off {
+                            if matches!(
+                                draft.effect,
+                                LightingEffect::Static | LightingEffect::Breathing
+                            ) {
+                                ui.label(label("COLOUR"));
+                                edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                            }
                             ui.label(label("BRIGHTNESS"));
                             edited |= widgets::value_slider(
                                 ui,
@@ -3423,14 +3430,66 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                                 " %",
                                 false,
                             );
-                        } else if draft.effect != LightingEffect::Off {
-                            ui.colored_label(CAUTION, "Saved effect unavailable on this device");
+                            if matches!(
+                                draft.effect,
+                                LightingEffect::Breathing
+                                    | LightingEffect::Cycle
+                                    | LightingEffect::Wave
+                            ) {
+                                ui.label(label("PERIOD"));
+                                edited |= widgets::value_slider(
+                                    ui,
+                                    &mut draft.period_ms,
+                                    100..=60000,
+                                    " ms",
+                                    false,
+                                );
+                            }
+                            if matches!(draft.effect, LightingEffect::Cycle | LightingEffect::Wave)
+                            {
+                                ui.label(label("SATURATION"));
+                                edited |= widgets::value_slider(
+                                    ui,
+                                    draft.saturation.get_or_insert(100),
+                                    0..=100,
+                                    " %",
+                                    false,
+                                );
+                            }
+                            if draft.effect == LightingEffect::Wave {
+                                ui.label(label("DIRECTION"));
+                                let selected = draft.wave_direction.get_or_insert(directions[0]);
+                                let before = *selected;
+                                egui::ComboBox::from_id_salt("headset_wave_direction")
+                                    .selected_text(selected.label())
+                                    .show_ui(ui, |ui| {
+                                        for &direction in &directions {
+                                            ui.selectable_value(
+                                                selected,
+                                                direction,
+                                                direction.label(),
+                                            );
+                                        }
+                                    });
+                                edited |= before != *selected;
+                                if !directions.contains(selected) {
+                                    ui.colored_label(
+                                        CAUTION,
+                                        "Saved direction unavailable on this device",
+                                    );
+                                }
+                            }
                         }
-                        if let Some(color) = current
-                            && (color == [0; 3] || live.supports_static())
-                            && ui.button("Use current color").clicked()
+                        if let Some(current) = current_supported
+                            && ui
+                                .button(if live.fixed_color().is_some() {
+                                    "Use current color"
+                                } else {
+                                    "Use current settings"
+                                })
+                                .clicked()
                         {
-                            draft = from_live(color);
+                            draft = current.clone();
                             edited = true;
                         }
                     });

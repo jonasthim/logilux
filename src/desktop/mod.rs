@@ -266,7 +266,9 @@ impl App {
                                     .headsets
                                     .get(device_id)
                                     .and_then(|state| state.lighting.as_ref())
-                                    .is_some_and(|lighting| lighting.supports_off()))
+                                    .is_some_and(|lighting| {
+                                        !lighting.available_effects().is_empty()
+                                    }))
                     } else {
                         self.foreground_idle()
                     }

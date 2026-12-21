@@ -70,10 +70,25 @@ fn saved_lighting_zones_roundtrip_and_reject_invalid_settings() {
             color: [10, 20, 30],
             brightness: 45,
             period_ms: 4100,
+            ..Lighting::default()
         },
     };
     settings.lighting_zones.insert(1, logo.clone());
     profile.devices.insert("mouse".into(), settings);
+    let mut headset = DeviceSettings::default();
+    let wave = ZoneLighting {
+        location: 0x1234,
+        lighting: Lighting {
+            effect: LightingEffect::Wave,
+            brightness: 70,
+            period_ms: 5000,
+            saturation: Some(60),
+            wave_direction: Some(LightingWaveDirection::ReverseHorizontal),
+            ..Lighting::default()
+        },
+    };
+    headset.lighting_zones.insert(0, wave.clone());
+    profile.devices.insert("headset".into(), headset);
     let saved = store.save_profile(&profile, 0).unwrap();
     let exported = store.export_profile(saved.id).unwrap();
     let mut imported = Store::open(std::path::Path::new(":memory:")).unwrap();
@@ -82,6 +97,21 @@ fn saved_lighting_zones_roundtrip_and_reject_invalid_settings() {
         roundtrip.devices["mouse"].lighting_zones.get(&1),
         Some(&logo)
     );
+    assert_eq!(
+        roundtrip.devices["headset"].lighting_zones.get(&0),
+        Some(&wave)
+    );
+    let mut invalid = saved.clone();
+    invalid
+        .devices
+        .get_mut("headset")
+        .unwrap()
+        .lighting_zones
+        .get_mut(&0)
+        .unwrap()
+        .lighting
+        .saturation = Some(101);
+    assert!(store.save_profile(&invalid, saved.revision).is_err());
     let mut invalid = saved.clone();
     invalid
         .devices

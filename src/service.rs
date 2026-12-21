@@ -2751,7 +2751,7 @@ impl Service {
                                     match headset.set_lighting(saved) {
                                         Ok(()) => report
                                             .applied
-                                            .push("Lighting (color readback verified)".into()),
+                                            .push("Lighting (effect readback verified)".into()),
                                         Err(error) => {
                                             report.errors.push(format!("Lighting: {error}"))
                                         }
