@@ -42,9 +42,9 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE')=='g522_battery':
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone'):
  headset.update(device('046d:0b18','HEADSET','G522 LIGHTSPEED'))
- headset_state.update(battery=73,charging=True,sidetone=None,sleep_minutes=None,onboard_eq=None)
+ headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE')=='g522_sidetone' else None,sleep_minutes=None,onboard_eq=None)
 
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
@@ -770,6 +770,12 @@ def serve():
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
      assert data['device_id'] in saved['devices']
      applied='Synthetic hardware revision confirmed'
+     if os.environ.get('QA_MODE')=='g522_sidetone':
+      assert data['device_id']==headset['id']
+      saved_sidetone=saved['devices'][headset['id']]['headset']['sidetone']
+      assert saved_sidetone==67, saved_sidetone
+      headset_state['sidetone']=67
+      applied='Sidetone (readback verified)'
      if os.environ.get('QA_MODE')=='camera_apply_connection':
       assert data['device_id']==camera['id']
       if data.get('camera_connection')!=camera_connection():

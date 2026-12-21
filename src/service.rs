@@ -2670,7 +2670,7 @@ impl Service {
                             .unavailable
                             .push("Save a steering range for this wheel first.".into());
                     }
-                } else if device.has_pro_x2_hid() {
+                } else if device.supports_centurion_read() {
                     let state = crate::devices::centurion::Centurion::with_current(
                         &self.sysfs,
                         &connections,
@@ -2683,18 +2683,20 @@ impl Service {
                                 }
                                 Err(e) => report.errors.push(format!("Sidetone: {e}")),
                             }
-                            match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
-                                Ok(()) => report
-                                    .applied
-                                    .push("Sleep timer (readback verified)".into()),
-                                Err(e) => report.errors.push(format!("Sleep timer: {e}")),
-                            }
-                            if let Some(gains) = settings.onboard_eq {
-                                match headset.set_equalizer(gains) {
+                            if device.has_pro_x2_hid() {
+                                match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
                                     Ok(()) => report
                                         .applied
-                                        .push("Onboard EQ (parameter readback verified)".into()),
-                                    Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
+                                        .push("Sleep timer (readback verified)".into()),
+                                    Err(e) => report.errors.push(format!("Sleep timer: {e}")),
+                                }
+                                if let Some(gains) = settings.onboard_eq {
+                                    match headset.set_equalizer(gains) {
+                                        Ok(()) => report.applied.push(
+                                            "Onboard EQ (parameter readback verified)".into(),
+                                        ),
+                                        Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
+                                    }
                                 }
                             }
                             Ok(headset.state().ok())

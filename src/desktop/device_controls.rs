@@ -2986,7 +2986,7 @@ impl App {
                             .is_some_and(|settings| settings.wheel_range.is_some())
                 })
             });
-        if saved_wheel || d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
+        if saved_wheel || d.supports_centurion_read() || d.kind == "CAMERA" || d.hidpp.is_some() {
             let saved = self
                 .editor
                 .draft

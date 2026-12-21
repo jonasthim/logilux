@@ -970,9 +970,9 @@ impl App {
                                             self.request_playback_eq();
                                         }
                                         if pending
-                                            && let Some(device) = device.as_ref().filter(|d| d.has_pro_x2_hid())
+                                            && let Some(device) = device.as_ref().filter(|d| d.supports_centurion_read())
                                             && ui.add_enabled(self.hardware_apply_ready(&device.id), egui::Button::new("Apply hardware"))
-                                                .on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.")
+                                                .on_hover_text(if device.has_pro_x2_hid() { "Apply saved sidetone, sleep and included onboard EQ settings to the headset." } else { "Apply saved sidetone to the headset." })
                                                 .clicked()
                                         {
                                             self.apply_hardware(&device.id, profile.id, profile.revision);

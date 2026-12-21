@@ -177,6 +177,9 @@ impl Readings {
         self.stale_hidpp.remove(id);
         self.issues.insert(id.into(), reason);
     }
+    pub fn headset_settings_changed(&mut self, id: &str) {
+        self.retire(id, "Headset settings changed · reading again");
+    }
     pub fn invalidate_read(&mut self, id: &str) {
         for target in self.scope(id) {
             self.retire(&target, "Read failed · read again");

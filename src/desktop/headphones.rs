@@ -235,9 +235,15 @@ impl App {
                 .small()
                 .color(MUTED),
         );
-        ui.add_enabled_ui(d.has_pro_x2_hid(), |ui| {
-            *changed |= widgets::value_slider(ui, &mut s.headset.sidetone, 0..=100, " %", false);
-        });
+        ui.add_enabled_ui(
+            d.has_pro_x2_hid()
+                || (d.supports_centurion_read()
+                    && self.readings.verified(&d.id, Feature::Sidetone)),
+            |ui| {
+                *changed |=
+                    widgets::value_slider(ui, &mut s.headset.sidetone, 0..=100, " %", false);
+            },
+        );
         ui.separator();
         ui.label(label("AUTO-SLEEP"));
         widgets::badge(

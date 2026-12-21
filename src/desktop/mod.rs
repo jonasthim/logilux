@@ -250,6 +250,11 @@ impl App {
                                         .as_ref()
                                         .is_some_and(|rgb| !rgb.zones.is_empty())
                             })
+                    } else if device.supports_centurion_read() && !device.has_pro_x2_hid() {
+                        self.foreground_idle()
+                            && self
+                                .readings
+                                .verified(device_id, presentation::Feature::Sidetone)
                     } else {
                         self.foreground_idle()
                     }
@@ -1836,6 +1841,22 @@ impl App {
                                 self.send(Request::CameraControls {
                                     device_id: device_id.clone(),
                                 });
+                            }
+                            if let Some(Request::ApplyDevice { device_id, .. }) = &request
+                                && self
+                                    .editor
+                                    .snapshot
+                                    .devices
+                                    .iter()
+                                    .any(|d| d.id == *device_id && d.supports_centurion_read())
+                                && let Some(epoch) = self.readings.connection_epoch(device_id)
+                            {
+                                self.readings.headset_settings_changed(device_id);
+                                self.automatic.refresh_now(
+                                    device_id,
+                                    epoch,
+                                    std::time::Instant::now(),
+                                );
                             }
                             let mut lines = report.applied;
                             let failed =

@@ -6425,3 +6425,16 @@ query boundaries. The revised workspace passed 1,287 tests, strict Clippy
 and the desktop build, including addressed timeout and recovered-connection
 fixtures. Physical G522 power-cycle verification remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#receiver-power-state-recovery).
+
+### 2026-12-21 — G522 wireless sidetone
+
+REA confirmed the version-aware Centurion sidetone request builders. The
+G522 shares the existing getter and readback-verified setter with validation
+of its single microphone selector and advertised gain steps. Applying a
+headset profile also schedules an immediate refresh of the live settings.
+The combined candidate passed 1,288 workspace tests, strict Clippy and the
+desktop build. The generated addressed transport tests and both native
+G522 desktop flows pass. Each native flow completed 16 commands with one profile save and one
+hardware-request fixture Apply followed by an automatic reread. The battery and PRO X 2 partial-read native flows also passed on both
+backends. Physical G522 verification remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#single-microphone-sidetone).

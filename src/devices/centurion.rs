@@ -604,6 +604,9 @@ impl<T: Transport> Centurion<T> {
         if data.len() < required || data[0] == 0 {
             return Err(protocol("Incomplete sidetone reply"));
         }
+        if self.framing == Framing::G522 && (feature.version < 2 || data[0] != 1 || data[1] != 1) {
+            return Err(protocol("Unsupported G522 sidetone configuration"));
+        }
         let steps = if feature.version <= 1 {
             101
         } else {
@@ -613,14 +616,15 @@ impl<T: Transport> Centurion<T> {
             }
             u16::from(settings[2])
         };
+        let index = if feature.version <= 1 { 2 } else { 3 };
+        if u16::from(data[index]) >= steps {
+            return Err(protocol("Sidetone value is outside its advertised range"));
+        }
         Ok((feature, data, steps))
     }
     pub fn sidetone(&mut self) -> Result<u8> {
         let (f, data, steps) = self.sidetone_raw()?;
         let index = if f.version <= 1 { 2 } else { 3 };
-        if u16::from(data[index]) >= steps {
-            return Err(protocol("Sidetone value is outside its advertised range"));
-        }
         Ok(((u16::from(data[index]) * 100 + (steps - 1) / 2) / (steps - 1)) as u8)
     }
     pub fn sleep_minutes(&mut self) -> Result<u16> {
@@ -646,17 +650,6 @@ impl<T: Transport> Centurion<T> {
     }
 
     pub fn state(&mut self) -> Result<HeadsetState> {
-        if self.framing == Framing::G522 {
-            let (battery, charging) = self.battery()?;
-            return Ok(HeadsetState {
-                battery: Some(battery),
-                charging,
-                sidetone: None,
-                sleep_minutes: None,
-                diagnostics: Vec::new(),
-                onboard_eq: None,
-            });
-        }
         let battery = match self.battery() {
             Err(error) if !self.healthy || matches!(error, Error::HeadsetOffline) => {
                 return Err(error);
@@ -672,21 +665,26 @@ impl<T: Transport> Centurion<T> {
                 None
             }
         };
-        let sleep_minutes = match self.sleep_minutes() {
-            Ok(value) => Some(value),
-            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
-            Err(e) => {
-                diagnostics.push(e.to_string());
-                None
-            }
-        };
-        let onboard_eq = match self.equalizer() {
-            Ok(value) => Some(value),
-            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
-            Err(e) => {
-                diagnostics.push(e.to_string());
-                None
-            }
+        let (sleep_minutes, onboard_eq) = if self.framing == Framing::G522 {
+            (None, None)
+        } else {
+            let sleep_minutes = match self.sleep_minutes() {
+                Ok(value) => Some(value),
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(e) => {
+                    diagnostics.push(e.to_string());
+                    None
+                }
+            };
+            let onboard_eq = match self.equalizer() {
+                Ok(value) => Some(value),
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(e) => {
+                    diagnostics.push(e.to_string());
+                    None
+                }
+            };
+            (sleep_minutes, onboard_eq)
         };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
@@ -749,9 +747,14 @@ impl<T: Transport> Centurion<T> {
             vec![data[1], 0xff, level]
         };
         self.request(f.index, 1, &params)?;
-        let (_, readback, _) = self.sidetone_raw()?;
+        let (returned, readback, returned_steps) = self.sidetone_raw()?;
         let index = if f.version <= 1 { 2 } else { 3 };
-        if readback[index] != level {
+        if returned.version != f.version
+            || returned.index != f.index
+            || returned_steps != steps
+            || readback[1] != data[1]
+            || readback[index] != level
+        {
             return Err(protocol(
                 "Sidetone readback did not match the requested setting",
             ));
@@ -860,30 +863,32 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
 mod tests {
     use super::*;
 
+    use std::collections::VecDeque;
+    struct AddressedReceiver {
+        requests: VecDeque<Vec<u8>>,
+        replies: VecDeque<Vec<u8>>,
+    }
+    impl Transport for AddressedReceiver {
+        fn send(&mut self, frame: &[u8]) -> Result<()> {
+            let mut expected = self.requests.pop_front().expect("unexpected request");
+            expected.resize(64, 0);
+            assert_eq!(frame, expected);
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.replies.pop_front().ok_or(Error::Timeout)
+        }
+    }
+
     #[test]
     fn g522_battery_uses_addressed_frames_and_discovers_feature_indexes() {
-        use std::collections::VecDeque;
-        struct AddressedReceiver {
-            requests: VecDeque<Vec<u8>>,
-            replies: VecDeque<Vec<u8>>,
-        }
-        impl Transport for AddressedReceiver {
-            fn send(&mut self, frame: &[u8]) -> Result<()> {
-                let mut expected = self.requests.pop_front().expect("unexpected request");
-                expected.resize(64, 0);
-                assert_eq!(frame, expected);
-                Ok(())
-            }
-            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
-                self.replies.pop_front().ok_or(Error::Timeout)
-            }
-        }
         let swid = SOFTWARE_ID;
         let transport = AddressedReceiver {
             requests: VecDeque::from([
                 vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
                 vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 4],
                 vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 5, swid],
+                vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 6, 4],
             ]),
             replies: VecDeque::from([
                 vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
@@ -891,6 +896,7 @@ mod tests {
                 vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 5, 0, 1],
                 vec![0x50, 0x22, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 99, 0, 0],
                 vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 73, 0, 1],
+                vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0],
             ]),
         };
         let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
@@ -902,6 +908,108 @@ mod tests {
         );
         assert!(client.transport.requests.is_empty());
         assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn g522_sidetone_uses_advertised_steps_and_exact_readback() {
+        let swid = SOFTWARE_ID;
+        let open = vec![0x50, 0x23, 5, 0, 0, swid, 0, 3];
+        let open_reply = vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1];
+        let feature = vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 6, 4];
+        let feature_reply = vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 9, 0, 2];
+        let get = vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 9, swid];
+        let get_reply = |count, mic, level| {
+            vec![
+                0x50, 0x23, 12, 0, 3, 0x10, 0, 7, 0, 9, swid, count, mic, 0xff, level,
+            ]
+        };
+        let settings = vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 9, 0x20 | swid];
+        let settings_reply = vec![
+            0x50,
+            0x23,
+            11,
+            0,
+            3,
+            0x10,
+            0,
+            6,
+            0,
+            9,
+            0x20 | swid,
+            0,
+            0,
+            10,
+        ];
+        let set = vec![
+            0x50,
+            0x23,
+            11,
+            0,
+            3,
+            0x10 | swid,
+            0,
+            6,
+            0,
+            9,
+            0x10 | swid,
+            1,
+            0xff,
+            6,
+        ];
+        let set_reply = vec![0x50, 0x23, 8, 0, 3, 0x10, 0, 3, 0, 9, 0x10 | swid];
+        for (verified, level) in [(true, 6), (false, 4)] {
+            let transport = AddressedReceiver {
+                requests: VecDeque::from([
+                    open.clone(),
+                    feature.clone(),
+                    get.clone(),
+                    settings.clone(),
+                    set.clone(),
+                    feature.clone(),
+                    get.clone(),
+                    settings.clone(),
+                ]),
+                replies: VecDeque::from([
+                    open_reply.clone(),
+                    feature_reply.clone(),
+                    get_reply(1, 1, 2),
+                    settings_reply.clone(),
+                    set_reply.clone(),
+                    feature_reply.clone(),
+                    get_reply(1, 1, level),
+                    settings_reply.clone(),
+                ]),
+            };
+            let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+            assert_eq!(client.set_sidetone(67).is_ok(), verified);
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+        // A multi-microphone configuration must never be treated as mic 1.
+        for (count, mic) in [(2, 1), (1, 2)] {
+            let transport = AddressedReceiver {
+                requests: VecDeque::from([open.clone(), feature.clone(), get.clone()]),
+                replies: VecDeque::from([
+                    open_reply.clone(),
+                    feature_reply.clone(),
+                    get_reply(count, mic, 2),
+                ]),
+            };
+            let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+            assert!(client.set_sidetone(67).is_err());
+            assert!(client.transport.requests.is_empty());
+        }
+        let transport = AddressedReceiver {
+            requests: VecDeque::from([open, feature, get, settings]),
+            replies: VecDeque::from([
+                open_reply,
+                feature_reply,
+                get_reply(1, 1, 6),
+                settings_reply,
+            ]),
+        };
+        let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+        assert_eq!(client.sidetone().unwrap(), 67);
     }
 
     #[test]
