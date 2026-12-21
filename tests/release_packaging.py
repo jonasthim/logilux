@@ -63,6 +63,13 @@ class ReleaseRequest(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode == 0, valid, result.stderr)
                     self.assertIn(expected, result.stdout if valid else result.stderr)
+            manifest.write_text('{"version":"0.70.0","prerelease":true,"prerelease":false}')
+            duplicate = subprocess.run(
+                ['python3', ROOT / 'scripts/release-request.py', '--root', root],
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(duplicate.returncode, 0)
+            self.assertIn('duplicate JSON keys', duplicate.stderr)
             manifest.write_text(json.dumps({'version': '0.70.0', 'prerelease': False}))
             notes.unlink()
             result = subprocess.run(

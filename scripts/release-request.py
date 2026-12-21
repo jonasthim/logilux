@@ -10,8 +10,16 @@ import re
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Release request contains duplicate JSON keys")
+    return result
+
+
 def release_request(root):
-    request = json.loads((root / "docs/releases/publish.json").read_text())
+    request = json.loads((root / "docs/releases/publish.json").read_text(),
+                         object_pairs_hook=unique_object)
     if not isinstance(request, dict) or set(request) != {"version", "prerelease"}:
         raise ValueError("Release request must contain version and prerelease")
     version = request["version"]
