@@ -489,7 +489,9 @@ write. **Cancel write** returns to the
 same draft. After verified readback, the app clears the draft and prompts you
 to read onboard profiles again. A verified change to the selected profile
 also triggers a fresh read of the device’s controls. An unconfirmed current-slot
-write clears previous live values and triggers the same read-only refresh. If
+write clears previous live values and triggers the same read-only refresh. The
+cached backup and **Read onboard profiles** remain available if that refresh
+fails or returns no onboard mode. If
 confirmation of the write is lost, the
 app asks you to reconnect the mouse before another write. You can still copy
 a verified backup when the firmware returns valid sectors.

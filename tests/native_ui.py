@@ -609,8 +609,14 @@ def serve():
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
      elif target['usb_id'] in ('046d:0af7','046d:0b18','046d:0b19'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
+      refresh_result=os.environ.get('QA_ONBOARD_ACTIVE_REFRESH') if os.environ.get('QA_ONBOARD_ACTIVE_REFRESH') and fixture_onboard_write_pending else None
+      if refresh_result=='error':
+       error={'kind':'Unavailable','message':'Fixture automatic device read failed'}
+       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
+       c.sendall(json.dumps(reply).encode()+b'\n');continue
       state={'onboard_mode':1 if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' or os.environ.get('QA_ONBOARD_ACTIVE_TARGET') else 2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
+      if refresh_result=='missing-mode':state={}
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
       if os.environ.get('QA_MODE')=='modern_receiver':

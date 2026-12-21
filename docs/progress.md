@@ -7989,6 +7989,13 @@ approval and that disabled-slot writes still complete and restore.
 [Evidence](research/2026-12-21-onboard-active-write-review.md).
 
 
+### Integrated onboard identity and recovery review (2026-12-21)
+
+The direct wired flash approval now checks the actual USB parent vendor and
+product in addition to the HID identity and exact advertised layout. The
+current-slot recovery page retains the connection-bound read/copy controls if
+automatic device refresh fails or returns no onboard mode.
+
 ### Measured surround LFE response (2026-12-21)
 
 Repeated isolated native tone measurements established a strong low-bass

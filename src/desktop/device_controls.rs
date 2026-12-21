@@ -3257,6 +3257,7 @@ impl App {
             .get(&device.id)
             .and_then(|state| state.onboard_mode)
             .is_none()
+            && self.onboard.result(&device.id, epoch).is_none()
         {
             return;
         }

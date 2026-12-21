@@ -11,8 +11,8 @@ the stored layout and does not establish a direct-wired hardware write.
 [Independent pinned capture and decoding tests](https://github.com/OpenMouse-Project/mouse-protocol/blob/95f7226c16b68b509493c32992392b0ca5f9730a/src/drivers/logitech/onboard-profiles.test.ts#L1221-L1260).
 
 Logilux accepts the model only when the direct USB endpoint has index `ff`,
-the verified physical product is `c094`, and the device returns the captured
-geometry. The existing guarded slot selection, enable/disable, name, G-SHIFT,
+the HID interface and its observed USB parent both report `046d:c094`, and
+the device returns the captured geometry. The existing guarded slot selection, enable/disable, name, G-SHIFT,
 and scalar DPI/report-rate paths then apply. Scalar editing requires the
 actual advertised legacy limits. A receiver-routed endpoint cannot gain
 flash-write eligibility through the stored format. The original device has
@@ -37,3 +37,9 @@ The native X11 scalar editor and Wayland name/G-SHIFT editor completed 53
 commands and 25 service requests in total. Both compared the complete exported
 backup and confirmed one write request. Both private state directories were
 removed. No physical device was written.
+
+Integrated review regressions reject approval when either the physical USB
+parent product or vendor differs, and retire an existing approval when its
+parent product changes. Changing only the advertised button count in an
+otherwise matching direct format-4 endpoint rejects a directory write without
+sending flash frames. All five guest checks passed after this correction.

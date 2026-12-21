@@ -362,12 +362,86 @@ fn format4_original_superlight_captured_scalar_layout_and_direct_guard() {
         "046d:c094",
         &FORMAT_7
     ));
+    // A direct endpoint reporting a different format-4 button count must
+    // never begin a directory transaction against the original backup.
+    client.transport.header[5] = 6;
+    assert!(write_profile_enabled(&mut client, &backup, 4, true, |_| Ok(()), |_| Ok(())).is_err());
+    assert!(client.transport.frames.is_empty());
+
     let mut receiver = Hidpp::connect(legacy_wire::<255>(FORMAT_4_SUPERLIGHT), 1, reports).unwrap();
     assert!(
         write_profile_enabled(&mut receiver, &backup, 4, true, |_| Ok(()), |_| Ok(())).is_err()
     );
     assert!(receiver.transport.frames.is_empty());
     assert!(client.transport.frames.is_empty());
+}
+
+#[test]
+fn onboard_write_approval_requires_the_matching_usb_parent() {
+    use crate::devices::{Connections, Device, HidConnection, registry::HidppAddress};
+    use std::{fs, path::PathBuf};
+
+    let mut client = Hidpp::connect(
+        legacy_wire::<255>(FORMAT_4_SUPERLIGHT),
+        0xff,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+    )
+    .unwrap();
+    let (backup, known) =
+        super::read_verified(&mut client, "pro_x_wireless_mouse", "046d:c094", |_| Ok(())).unwrap();
+    assert!(known);
+    let root = tempfile::tempdir().unwrap();
+    let sysfs = root.path().join("sys");
+    let usb = sysfs.join("devices/usb-test/1-1");
+    let endpoint = usb.join("1-1:1.0/0003:046D:C094.0001");
+    fs::create_dir_all(&endpoint).unwrap();
+    fs::write(usb.join("idVendor"), "046d\n").unwrap();
+    fs::write(usb.join("idProduct"), "c09b\n").unwrap();
+    fs::write(usb.join("busnum"), "1\n").unwrap();
+    fs::write(usb.join("devnum"), "2\n").unwrap();
+    fs::write(endpoint.join("uevent"), "HID_ID=0003:0000046D:0000C094\n").unwrap();
+    let path = PathBuf::from("/dev/fixture-onboard-c094");
+    let device = Device {
+        id: "fixture-c094".into(),
+        model_id: backup.model_id.clone(),
+        name: "Fixture".into(),
+        kind: "MOUSE".into(),
+        usb_id: backup.usb_id.clone(),
+        hid_path: Some(path.clone()),
+        capabilities: vec![],
+        status: String::new(),
+        battery: None,
+        hidpp: Some(HidppAddress {
+            index: 0xff,
+            bluetooth: false,
+            reports: ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+            parent_id: None,
+            identity: None,
+        }),
+    };
+    let mut connections = Connections::default();
+    connections.insert(
+        path,
+        device.id.clone(),
+        HidConnection::read(&sysfs, &endpoint).unwrap(),
+    );
+    assert!(super::WriteObservation::new(&connections, &device, &backup).is_none());
+    fs::write(usb.join("idProduct"), "c094\n").unwrap();
+    fs::write(usb.join("idVendor"), "1234\n").unwrap();
+    assert!(super::WriteObservation::new(&connections, &device, &backup).is_none());
+    fs::write(usb.join("idVendor"), "046d\n").unwrap();
+    let approval = super::WriteObservation::new(&connections, &device, &backup).unwrap();
+    assert!(approval.matches(&connections, &device));
+    fs::write(usb.join("idProduct"), "c09b\n").unwrap();
+    assert!(!approval.matches(&connections, &device));
 }
 
 fn lightsync_wire<const SIZE: usize>() -> Wire<SIZE> {
