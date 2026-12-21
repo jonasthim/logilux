@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 57;
+pub const VERSION: u32 = 59;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -124,6 +124,11 @@ pub enum PairingPhase {
     Removed {
         slot: u8,
         remaining: Vec<crate::devices::pairing::PairingSlot>,
+    },
+    RemovalAcknowledged {
+        slot: u8,
+        observed: Option<Vec<crate::devices::pairing::PairingSlot>>,
+        status: String,
     },
     Paired(crate::devices::pairing::PairingSlot),
     Cancelled,
@@ -256,6 +261,13 @@ pub enum Request {
     OnboardProfiles {
         device_id: String,
         connection_epoch: u64,
+    },
+    ApplyOnboardGShift {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+        slot: u8,
+        edits: Vec<crate::devices::onboard::ShiftEdit>,
     },
     AssignmentControls {
         device_id: String,
@@ -462,6 +474,7 @@ pub enum Response {
     FirmwareInstall(FirmwareInstallProgress),
     PairingInventory {
         device_id: String,
+        protocol: crate::devices::pairing::PairingProtocol,
         slots: Vec<crate::devices::pairing::PairingSlot>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         approval: Option<Uuid>,
@@ -472,6 +485,15 @@ pub enum Response {
     OnboardProfiles {
         device_id: String,
         backup: crate::devices::onboard::Backup,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        write_pending: bool,
+    },
+    OnboardGShiftApplied {
+        device_id: String,
+        slot: u8,
+        outcome: crate::devices::onboard::WriteOutcome,
     },
     AssignmentControls {
         device_id: String,
@@ -583,6 +605,7 @@ impl WireRequest {
         let needed = match self.request {
             Request::SetHostControl { .. } => HOST_CONTROL_WINDOW,
             Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
+            Request::ApplyOnboardGShift { .. } => crate::devices::onboard::WRITE_BUDGET,
             _ => Duration::ZERO,
         };
         let Some(deadline) = self.deadline_monotonic_ns else {

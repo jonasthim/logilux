@@ -1,4 +1,4 @@
-/* Read-only modern pairing receiver for Logilux's disposable HID++ guest. */
+/* Modern pairing receiver for Logilux's disposable HID++ guest. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -32,13 +32,20 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
     send_uhid(fd, &event);
 }
 
+static int overlap_receiver;
+
 static void answer(int fd, const uint8_t *request, size_t length) {
     if (length != 7 && length != 20) exit(1);
-    static unsigned second_slot_reads = 0;
+    static unsigned arrival_count = 0;
+    static int removed = 0;
+    static int initial_identity_complete = 0;
+    static int feature_rejected = 0;
+    static unsigned extended_identity_reads = 0;
     uint8_t endpoint = request[1];
     uint8_t function = request[3] >> 4;
     uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
-    if (endpoint != 0xff && endpoint != 2 && endpoint != 5) {
+    if (endpoint != 0xff && (endpoint != 2 || removed) && endpoint != 5 &&
+        (endpoint != 7 || overlap_receiver)) {
         reply[2] = 0xff;
         reply[3] = request[2];
         reply[4] = request[3];
@@ -48,16 +55,37 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply[6] = request[6];
     } else if (request[2] == 0 && function == 0) {
         if (request[4] == 0 && request[5] == 5) reply[4] = 1;
+        if (endpoint == 7 && request[4] == 0 && request[5] == 3) reply[4] = 2;
         if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x94) {
-            reply[4] = 9;
-            reply[6] = 2;
+            if (overlap_receiver && initial_identity_complete && !feature_rejected) {
+                feature_rejected = 1;
+                reply[2] = 0xff;
+                reply[3] = request[2];
+                reply[4] = request[3];
+                reply[5] = 2;
+                puts("FEATURE_REJECT");
+                fflush(stdout);
+            } else {
+                reply[4] = 9;
+                reply[6] = 2;
+            }
         }
         if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x95) {
             reply[4] = 10;
             reply[6] = 1;
         }
+    } else if (endpoint == 7 && request[2] == 2 && function == 0) {
+        const uint8_t identity[] = {0, 1, 2, 3, 7, 0, 0, 4, 5, 6, 7, 8, 9};
+        memcpy(reply + 4, identity, sizeof(identity));
+        if (++extended_identity_reads >= 7) {
+            reply[8] = 8;
+            puts("IDENTITY_CHANGED 7");
+            fflush(stdout);
+        }
     } else if (request[2] == 1 && function == 0) {
-        reply[4] = 0;
+        reply[4] = endpoint == 7 ? sizeof("Extended Keys") - 1 : 0;
+    } else if (endpoint == 7 && request[2] == 1 && function == 1 && request[4] == 0) {
+        memcpy(reply + 4, "Extended Keys", sizeof("Extended Keys") - 1);
     } else if (request[2] == 1 && function == 2) {
         reply[4] = endpoint == 0xff ? 7 : endpoint == 2 ? 3 : 0;
         printf("TYPE_READ %u\n", endpoint);
@@ -73,25 +101,41 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             if (request[byte] != 0) exit(4);
         }
         const uint8_t awake[20] = {0x11, 0xff, 10, 0x10, 2, 1, 2, 0xab, 0x40};
-        const uint8_t sleeping[20] = {0x11, 0xff, 10, 0x10, 7, 1, 0x41, 0x29, 0x40};
+        const uint8_t extended[20] = {0x11, 0xff, 10, 0x10, 7, 1,
+            overlap_receiver ? 0x41 : 0x01, 0x29, 0x40};
+        arrival_count++;
         puts("ARRIVAL_REQUEST");
         fflush(stdout);
-        send_report(fd, awake, sizeof(awake));
+        if (!removed) send_report(fd, awake, sizeof(awake));
         send_report(fd, reply, sizeof(reply));
-        send_report(fd, sleeping, sizeof(sleeping));
+        send_report(fd, extended, sizeof(extended));
         return;
+    } else if (endpoint == 0xff && request[2] == 9 && function == 4 && request[4] == 2 && !removed) {
+        for (size_t byte = 5; byte < length; byte++) {
+            if (request[byte] != 0) exit(4);
+        }
+        removed = 1;
+        reply[4] = 2;
+        puts("REMOVE 2");
+        fflush(stdout);
     } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 && (request[4] == 2 || request[4] == 5 || request[4] == 7)) {
         uint8_t slot = request[4];
         reply[4] = slot;
-        if (function == 5) {
-            const char *name = slot == 2 ? "Fixture Mouse" : slot == 5 ? "Fixture Keys" : "Sleeping Keys";
+        if (slot == 2 && removed) {
+            reply[2] = 0xff;
+            reply[3] = request[2];
+            reply[4] = request[3];
+            reply[5] = 2;
+        } else if (function == 5) {
+            const char *name = slot == 2 ? "Fixture Mouse" : slot == 5 ? "Fixture Keys" : overlap_receiver ? "Sleeping Keys" : "Extended Keys";
             memcpy(reply + 5, name, strlen(name));
         } else if (function == 6) {
-            if (slot == 5 && ++second_slot_reads == 3) reply[4] = 4;
+            if (slot == 5 && arrival_count == 3) reply[4] = 4;
             reply[6] = 0x40;
             reply[7] = slot == 2 ? 0xab : slot == 5 ? 0x28 : 0x29;
             reply[10] = slot == 2 ? 2 : 1;
         }
+        if (function == 7 && slot == 7 && arrival_count == 1) initial_identity_complete = 1;
         printf("SLOT_READ %u %u\n", function, slot);
         fflush(stdout);
     } else {
@@ -101,7 +145,9 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     send_report(fd, reply, sizeof(reply));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc != 2 || (strcmp(argv[1], "eeee") != 0 && strcmp(argv[1], "c541") != 0)) return 1;
+    overlap_receiver = strcmp(argv[1], "c541") == 0;
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");
@@ -109,10 +155,10 @@ int main(void) {
     }
     struct uhid_event create = { .type = UHID_CREATE2 };
     memcpy(create.u.create2.name, "Logilux Pairing QA", sizeof("Logilux Pairing QA"));
-    memcpy(create.u.create2.uniq, "logilux-pairing-qa", sizeof("logilux-pairing-qa"));
+    snprintf((char *)create.u.create2.uniq, sizeof(create.u.create2.uniq), "logilux-pairing-qa-%s", argv[1]);
     create.u.create2.bus = BUS_USB;
     create.u.create2.vendor = 0x046d;
-    create.u.create2.product = 0xeeee;
+    create.u.create2.product = (uint32_t)strtoul(argv[1], NULL, 16);
     create.u.create2.rd_size = sizeof(descriptor);
     memcpy(create.u.create2.rd_data, descriptor, sizeof(descriptor));
     send_uhid(fd, &create);

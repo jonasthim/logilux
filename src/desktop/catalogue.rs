@@ -74,7 +74,13 @@ ui.label(mono(id,11.5));
 }
 ui.label(label("MODEL ID"));
 ui.add(egui::Label::new(mono(&m.model_id,10.5)).wrap());
+if let Some(family)=&m.receiver_family {
+ui.label(label("RECEIVER FAMILY"));
+ui.label(family);
+}
+if !m.capabilities.is_empty() {
 ui.label(label("CATALOGUE CAPABILITIES"));
+}
 for cap in &m.capabilities{
 ui.label(RichText::new(cap).small());
 }

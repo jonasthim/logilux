@@ -154,6 +154,10 @@ fn discover_observed(
             } else {
                 first
             };
+            let model = model.filter(|model| {
+                model.kind != "RECEIVER"
+                    || (matches!(fields[0], "0003" | "00000003") && observed.matches_usb(vid, pid))
+            });
             (model, shared)
         };
         if vid != 0x046d && model.is_none() && !shared {

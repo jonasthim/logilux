@@ -65,6 +65,7 @@ pub(super) struct FirmwareConfirmation {
 }
 
 pub(super) struct PairingInventory {
+    pub protocol: crate::devices::pairing::PairingProtocol,
     pub slots: Vec<crate::devices::pairing::PairingSlot>,
     pub approval: Option<uuid::Uuid>,
     pub removable_slots: Vec<u8>,
@@ -72,7 +73,7 @@ pub(super) struct PairingInventory {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct PairingConfirmation {
-    device_id: String,
+    pub(super) device_id: String,
     epoch: u64,
     approval: uuid::Uuid,
     slot: Option<u8>,
@@ -101,6 +102,20 @@ impl PairingConfirmation {
             slot,
         })
     }
+}
+
+#[derive(Clone)]
+pub(super) struct OnboardRead {
+    pub backup: crate::devices::onboard::Backup,
+    pub approval: Option<uuid::Uuid>,
+    pub needs_read: bool,
+    pub write_pending: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct OnboardConfirmation {
+    slot: u8,
+    approval: uuid::Uuid,
 }
 
 pub(super) struct GShiftDraft {
@@ -665,19 +680,38 @@ impl App {
         ui.separator();
     }
 
-    fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        use crate::protocol::PairingPhase;
+    fn pairing_protocol(
+        &self,
+        device: &crate::devices::Device,
+    ) -> Option<crate::devices::pairing::PairingProtocol> {
+        use crate::devices::pairing::PairingProtocol;
+        self.readings
+            .connection_epoch(&device.id)
+            .and_then(|epoch| self.pairing_inventory.result(&device.id, epoch))
+            .and_then(|result| result.as_ref().ok())
+            .map(|inventory| inventory.protocol)
+            .or_else(|| {
+                if self
+                    .readings
+                    .hidpp
+                    .get(&device.id)
+                    .is_some_and(|state| state.pairing.is_some())
+                {
+                    Some(PairingProtocol::Modern)
+                } else {
+                    crate::devices::pairing::legacy_supported(device)
+                        .then_some(PairingProtocol::Legacy)
+                }
+            })
+    }
 
-        let legacy = crate::devices::pairing::legacy_supported(device);
-        if !legacy
-            && !self
-                .readings
-                .hidpp
-                .get(&device.id)
-                .is_some_and(|state| state.pairing.is_some())
-        {
+    fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::{devices::pairing::PairingProtocol, protocol::PairingPhase};
+
+        let Some(protocol) = self.pairing_protocol(device) else {
             return;
-        }
+        };
+        let legacy = protocol == PairingProtocol::Legacy;
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
@@ -693,9 +727,11 @@ impl App {
             return;
         }
         let progress = self.editor.snapshot.pairing.as_ref();
+        let matching_job = progress.filter(|job| job.device_id == device.id);
         let active = self.pairing_active();
         let ready = self.connected && !self.topology_pending && self.foreground_idle() && !active;
         if !legacy
+            && matching_job.is_none()
             && self.pairing_inventory.result(&device.id, epoch).is_none()
             && let Some(slots) = self
                 .readings
@@ -707,6 +743,7 @@ impl App {
                 &device.id,
                 epoch,
                 Ok(PairingInventory {
+                    protocol: PairingProtocol::Modern,
                     slots: slots.clone(),
                     approval: None,
                     removable_slots: Vec::new(),
@@ -714,13 +751,16 @@ impl App {
             );
         }
         let current = self.pairing_inventory.result(&device.id, epoch);
-        let needs_initial_read = (legacy || current.is_none())
+        let needs_initial_read = matching_job.is_none_or(|job| !job.phase.active())
             && self
                 .pairing_read_visit
                 .as_ref()
                 .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
-        let result = if needs_initial_read { None } else { current };
-        let matching_job = progress.filter(|job| job.device_id == device.id);
+        let result = if legacy && needs_initial_read {
+            None
+        } else {
+            current
+        };
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(if legacy {
@@ -755,6 +795,25 @@ impl App {
                     ui.colored_label(OK, format!("Pairing removed from slot {slot}"));
                     for entry in remaining {
                         pairing_slot(ui, entry);
+                    }
+                }
+                PairingPhase::RemovalAcknowledged {
+                    slot,
+                    observed,
+                    status,
+                } => {
+                    ui.label(format!("Receiver acknowledged removal from slot {slot}"));
+                    ui.label(status);
+                    if let Some(slots) = observed {
+                        ui.label("Observed paired devices after removal");
+                        if slots.is_empty() {
+                            ui.label("No paired devices observed");
+                        }
+                        for slot in slots {
+                            pairing_slot(ui, slot);
+                        }
+                    } else {
+                        ui.label("Refresh pairings to read the current inventory.");
                     }
                 }
                 PairingPhase::Paired(slot) => {
@@ -830,7 +889,7 @@ impl App {
                 for slot in &inventory.slots {
                     let confirmation = inventory
                         .approval
-                        .filter(|_| legacy && inventory.removable_slots.contains(&slot.slot))
+                        .filter(|_| inventory.removable_slots.contains(&slot.slot))
                         .map(|approval| PairingConfirmation {
                             device_id: device.id.clone(),
                             epoch,
@@ -2744,6 +2803,7 @@ impl App {
         }
         let ready = self.connected && !self.topology_pending && self.foreground_idle();
         let mut read = false;
+        let mut apply = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Onboard memory", 14.));
             read = ui
@@ -2757,19 +2817,25 @@ impl App {
                 .is_some_and(|draft| draft.device_id != device.id)
         {
             self.onboard_shift_draft = None;
+            self.onboard_confirmation = None;
         }
         match self
             .onboard
             .result(&device.id, epoch)
             .filter(|_| self.connected && !self.topology_pending)
         {
-            Some(Ok(backup)) => {
+            Some(Ok(readback)) => {
+                let backup = &readback.backup;
                 let count = backup.profiles.len();
                 let noun = if count == 1 { "profile" } else { "profiles" };
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(format!(
-                        "{count} onboard {noun} read and checksums verified"
-                    ));
+                    if readback.needs_read {
+                        ui.label("Last verified backup. A fresh read is required before writing.");
+                    } else {
+                        ui.label(format!(
+                            "{count} onboard {noun} read and checksums verified"
+                        ));
+                    }
                     if ui
                         .add_enabled(ready && !read, egui::Button::new("Copy backup JSON"))
                         .clicked()
@@ -2786,6 +2852,12 @@ impl App {
                         ui.label(format!("Selected onboard profile at read: {slot}"));
                     }
                 });
+                if readback.write_pending {
+                    ui.colored_label(
+                        CAUTION,
+                        "Reconnect the mouse before writing another onboard draft.",
+                    );
+                }
                 if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
                     ui.collapsing("G-SHIFT bindings", |ui| {
                         for profile in &backup.profiles {
@@ -2892,6 +2964,73 @@ impl App {
                                     }
                                     discard = ui.button("Discard G-SHIFT draft").clicked();
                                 });
+                                let approval = readback.approval.filter(|_| {
+                                    profile.flag == 0
+                                        && backup
+                                            .selected_slot
+                                            .is_some_and(|active| active != profile.slot)
+                                        && !draft.edits.is_empty()
+                                });
+                                if let Some(approval) = approval {
+                                    let confirmation = OnboardConfirmation {
+                                        slot: profile.slot,
+                                        approval,
+                                    };
+                                    if self.onboard_confirmation == Some(confirmation) {
+                                        ui.label(format!(
+                                            "Write draft to disabled onboard profile {} on {}?",
+                                            profile.slot, device.name
+                                        ));
+                                        ui.colored_label(CAUTION, "Experimental write. Keep the mouse connected until verification finishes.");
+                                        ui.horizontal_wrapped(|ui| {
+                                            if ui
+                                                .add_enabled(
+                                                    ready && !read,
+                                                    widgets::primary("Write G-SHIFT to mouse"),
+                                                )
+                                                .clicked()
+                                            {
+                                                let edits = draft
+                                                    .edits
+                                                    .iter()
+                                                    .map(|(&(layer, button), &action)| {
+                                                        crate::devices::onboard::ShiftEdit {
+                                                            layer,
+                                                            button,
+                                                            action,
+                                                        }
+                                                    })
+                                                    .collect();
+                                                let mut previous = readback.clone();
+                                                previous.approval = None;
+                                                previous.needs_read = true;
+                                                apply = Some((
+                                                    previous,
+                                                    Request::ApplyOnboardGShift {
+                                                        device_id: device.id.clone(),
+                                                        connection_epoch: epoch,
+                                                        approval,
+                                                        slot: profile.slot,
+                                                        edits,
+                                                    },
+                                                ));
+                                            }
+                                            if ui.button("Cancel write").clicked() {
+                                                self.onboard_confirmation = None;
+                                            }
+                                        });
+                                    } else if ui
+                                        .add_enabled(
+                                            ready && !read,
+                                            egui::Button::new("Apply G-SHIFT draft"),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.onboard_confirmation = Some(confirmation);
+                                    }
+                                } else {
+                                    self.onboard_confirmation = None;
+                                }
                             }
                             egui::Grid::new(("onboard_shift_actions", profile.slot))
                                 .min_col_width(0.)
@@ -2922,13 +3061,19 @@ impl App {
                                             ui.monospace(&raw);
                                         }
                                         if let Some(draft) = draft.as_deref_mut() {
-                                            draft.edit_row(ui, index as u8 + 1, action);
+                                            ui.add_enabled_ui(
+                                                ready && self.onboard_confirmation.is_none(),
+                                                |ui| {
+                                                    draft.edit_row(ui, index as u8 + 1, action);
+                                                },
+                                            );
                                         }
                                         ui.end_row();
                                     }
                                 });
                             if discard {
                                 self.onboard_shift_draft = None;
+                                self.onboard_confirmation = None;
                             }
                         }
                     });
@@ -2942,6 +3087,11 @@ impl App {
             }
         }
         ui.separator();
+        if let Some((previous, request)) = apply.filter(|_| self.onboard_shift_draft.is_some()) {
+            self.onboard_confirmation = None;
+            self.onboard.complete(&device.id, epoch, Ok(previous));
+            self.send(request);
+        }
         if read {
             self.send(Request::OnboardProfiles {
                 device_id: device.id.clone(),
@@ -2965,6 +3115,15 @@ impl App {
                 ui.label(mono(format!("USB {}", d.usb_id), 12.));
                 if !d.model_id.is_empty() {
                     ui.add(egui::Label::new(mono(&d.model_id, 11.5)).wrap());
+                }
+                if d.kind == "RECEIVER"
+                    && let Some(family) = self
+                        .catalogue_models
+                        .iter()
+                        .find(|model| model.model_id == d.model_id)
+                        .and_then(|model| model.receiver_family.as_deref())
+                {
+                    ui.label(format!("Receiver family: {family}"));
                 }
                 if let Some(path) = &d.hid_path {
                     ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());
@@ -3021,12 +3180,21 @@ impl App {
             self.firmware_updates(ui, d);
             self.modern_receiver_information(ui, d);
             self.pairing_inventory(ui, d);
+            let pairing_protocol = self.pairing_protocol(d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),
-                ("Pairing changes", Feature::Pairing),
+                (
+                    if pairing_protocol == Some(crate::devices::pairing::PairingProtocol::Modern) {
+                        "Pairing new devices"
+                    } else {
+                        "Pairing changes"
+                    },
+                    Feature::Pairing,
+                ),
             ] {
-                if (f == Feature::Pairing && crate::devices::pairing::legacy_supported(d))
+                if (f == Feature::Pairing
+                    && pairing_protocol == Some(crate::devices::pairing::PairingProtocol::Legacy))
                     || (f == Feature::Firmware && crate::devices::firmware::updates::supported(d))
                 {
                     continue;

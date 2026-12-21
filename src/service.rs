@@ -241,6 +241,7 @@ pub struct Service {
     wheel_read: Option<PendingWheelRead>,
     wheel_inputs: crate::devices::wheel::axes::Inputs,
     device_registry: crate::devices::registry::DeviceRegistry,
+    onboard_writes: BTreeMap<String, crate::devices::onboard::WriteObservation>,
     firmware_check: Option<PendingFirmwareCheck>,
     firmware_install: firmware::InstallController,
     replies: VecDeque<ReplyFrame>,
@@ -383,6 +384,7 @@ impl Service {
             wheel_read: None,
             wheel_inputs: Default::default(),
             device_registry: Default::default(),
+            onboard_writes: BTreeMap::new(),
             firmware_check: None,
             firmware_install: Default::default(),
             replies: VecDeque::new(),
@@ -1235,6 +1237,9 @@ impl Service {
                     }
                 }
                 crate::profile_script::ScriptOutput::AbortMacro => self.stop_script_macro(),
+                crate::profile_script::ScriptOutput::SetKeyboardBank(bank) => {
+                    self.queue_script_keyboard_bank(bank)
+                }
                 _ => {}
             }
         }
@@ -2350,6 +2355,21 @@ impl Service {
                     .is_some_and(|(_, job)| !job.is_finished()),
         }
     }
+    fn onboard_write_pending(
+        &self,
+        device: &crate::devices::Device,
+        connections: &crate::devices::Connections,
+    ) -> Result<bool> {
+        let Some(record) = self.store.pending_onboard_write(&device.id)? else {
+            return Ok(false);
+        };
+        Ok(record.boot_id == boot_id()?
+            && connections
+                .observed_hid(device)
+                .and_then(|hid| hid.usb_instance())
+                .is_none_or(|usb| usb.same_enumeration(record.usb)))
+    }
+
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         self.dispatch_until(request, None)
     }
@@ -2380,6 +2400,7 @@ impl Service {
             | Request::FirmwareVersions { device_id, .. }
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
+            | Request::ApplyOnboardGShift { device_id, .. }
             | Request::AssignmentControls { device_id, .. }
             | Request::AssignmentReporting { device_id, .. }
             | Request::ApplyDevice { device_id, .. }
@@ -2871,6 +2892,7 @@ impl Service {
                         )
                         && connections.owns_hid(&self.sysfs, &device)
                     {
+                        self.record_receiver_protocol(&entries, &connections);
                         self.device_registry.replace(&device, entries);
                     }
                 } else {
@@ -2940,6 +2962,7 @@ impl Service {
                         }
                         result => result?,
                     };
+                    self.record_receiver_protocol(&entries, &connections);
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
@@ -3041,18 +3064,71 @@ impl Service {
                     .device_registry
                     .resolve(&physical, &device_id)
                     .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
-                if !receiver_pairing::legacy_supported(&device) {
-                    self.pairing.invalidate_approval(&device_id);
-                    let slots = receiver_pairing::read_receiver_inventory(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                    )?;
+                let legacy = receiver_pairing::legacy_supported(&device);
+                let modern = receiver_pairing::ModernReceiverConnection::observe(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                );
+                // Some receiver IDs also support the register-based protocol. Prefer the
+                // live HID++ feature, including before the first full receiver probe.
+                let modern_observed = self.pairing.modern_observed(&device_id, &connections);
+                let modern = if legacy {
+                    match modern.and_then(|receiver| {
+                        receiver
+                            .advertises_pairing()
+                            .map(|advertises| advertises.then_some(receiver))
+                    }) {
+                        Ok(Some(receiver)) => {
+                            self.pairing.record_modern(
+                                device_id.clone(),
+                                receiver.clone(),
+                                &connections,
+                            );
+                            Some(receiver)
+                        }
+                        Ok(None) => {
+                            self.pairing.forget_modern(&device_id);
+                            None
+                        }
+                        Err(error) if modern_observed => {
+                            self.pairing.invalidate_approval(&device_id);
+                            return Err(error);
+                        }
+                        // Older receivers may reject the HID++2 ping. A fallback still
+                        // requires the independent, verified legacy inventory below.
+                        Err(_) => None,
+                    }
+                } else {
+                    Some(modern.inspect_err(|_| self.pairing.invalidate_approval(&device_id))?)
+                };
+                if let Some(receiver) = modern {
+                    let (slots, targets) = receiver
+                        .inspect_slots()
+                        .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
+                    if !legacy {
+                        self.pairing.record_modern(
+                            device_id.clone(),
+                            receiver.clone(),
+                            &connections,
+                        );
+                    }
+                    let removable_slots = targets.iter().map(|target| target.slot).collect();
+                    let approval = if targets.is_empty() {
+                        self.pairing.invalidate_approval(&device_id);
+                        None
+                    } else {
+                        Some(
+                            self.pairing
+                                .approve_modern(device_id.clone(), receiver, targets),
+                        )
+                    };
                     return Ok(Response::PairingInventory {
                         device_id,
+                        protocol: receiver_pairing::PairingProtocol::Modern,
                         slots,
-                        approval: None,
-                        removable_slots: Vec::new(),
+                        approval,
+                        removable_slots,
                     });
                 }
                 let (receiver, slots, targets) = receiver_pairing::ReceiverConnection::observe(
@@ -3081,6 +3157,7 @@ impl Service {
                 };
                 return Ok(Response::PairingInventory {
                     device_id,
+                    protocol: receiver_pairing::PairingProtocol::Legacy,
                     slots,
                     approval,
                     removable_slots,
@@ -3135,8 +3212,82 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                let backup = crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
-                return Ok(Response::OnboardProfiles { device_id, backup });
+                self.onboard_writes.retain(|id, observation| {
+                    id != &device_id
+                        && physical.iter().any(|device| {
+                            &device.id == id && observation.matches(&connections, device)
+                        })
+                });
+                let (backup, write) =
+                    crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
+                let write_pending = self.onboard_write_pending(&device, &connections)?;
+                let mut approval = None;
+                if !write_pending && let Some(write) = write {
+                    approval = Some(write.approval);
+                    self.onboard_writes.insert(device_id.clone(), write);
+                }
+                return Ok(Response::OnboardProfiles {
+                    device_id,
+                    backup,
+                    approval,
+                    write_pending,
+                });
+            }
+            Request::ApplyOnboardGShift {
+                device_id,
+                approval,
+                slot,
+                edits,
+                ..
+            } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                if self.onboard_write_pending(&device, &connections)? {
+                    return Err(Error::Unavailable(
+                        "Reconnect the mouse before writing another onboard draft.".into(),
+                    ));
+                }
+                let current = self.onboard_writes.get(&device_id).is_some_and(|write| {
+                    write.approval == approval && write.matches(&connections, &device)
+                });
+                if !current {
+                    return Err(Error::Unavailable(
+                        "Read onboard profiles again before applying this draft.".into(),
+                    ));
+                }
+                let now = Instant::now();
+                let budget = crate::devices::onboard::WRITE_BUDGET;
+                check_device_command_window(client_deadline, now, budget)?;
+                let write = self.onboard_writes.remove(&device_id).unwrap();
+                let outcome = write.write(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                    slot,
+                    edits,
+                    crate::devices::onboard::WriteStart {
+                        started_at: now,
+                        reserve: || {
+                            self.store.record_onboard_write(
+                                &device_id,
+                                &crate::store::OnboardWriteRecord {
+                                    boot_id: boot_id()?,
+                                    usb: write.usb_instance(),
+                                },
+                            )?;
+                            Ok(())
+                        },
+                    },
+                )?;
+                if outcome == crate::devices::onboard::WriteOutcome::Verified {
+                    self.store.clear_onboard_write(&device_id)?;
+                }
+                return Ok(Response::OnboardGShiftApplied {
+                    device_id,
+                    slot,
+                    outcome,
+                });
             }
             Request::AssignmentControls { device_id, .. } => {
                 let (physical, connections) =
@@ -3815,6 +3966,25 @@ impl Service {
         Ok(device)
     }
 
+    fn record_receiver_protocol(
+        &mut self,
+        entries: &[crate::devices::registry::ProbedDevice],
+        connections: &crate::devices::Connections,
+    ) {
+        for entry in entries.iter().filter(|entry| entry.state.pairing.is_some()) {
+            if let Ok(receiver) = crate::devices::pairing::ModernReceiverConnection::observe(
+                &self.sysfs,
+                connections,
+                &entry.device,
+            ) {
+                self.pairing
+                    .record_modern(entry.device.id.clone(), receiver, connections);
+            } else {
+                self.pairing.invalidate_legacy_approval(&entry.device.id);
+            }
+        }
+    }
+
     fn read_hidpp_current(
         &self,
         connections: &crate::devices::Connections,
@@ -3836,10 +4006,10 @@ impl Service {
                     "USB receiver changed during the read".into(),
                 ));
             }
-            if let Some(index) = entries.iter().position(|entry| {
-                entry.state.pairing.is_some()
-                    && !crate::devices::pairing::legacy_supported(&entry.device)
-            }) {
+            if let Some(index) = entries
+                .iter()
+                .position(|entry| entry.state.pairing.is_some())
+            {
                 let responding = entries
                     .iter()
                     .filter_map(|entry| {
@@ -3847,16 +4017,34 @@ impl Service {
                         (address.parent_id.as_ref() == Some(&device.id)).then_some(address.index)
                     })
                     .collect::<Vec<_>>();
-                let receiver = &mut entries[index];
+                let receiver = entries[index].device.clone();
                 match crate::devices::pairing::read_observed_slots(
                     &self.sysfs,
                     connections,
-                    &receiver.device,
+                    &receiver,
                     &responding,
                     deadline,
                 ) {
-                    Ok(slots) => receiver.state.pairing_inventory = Some(slots),
-                    Err(error) => receiver
+                    Ok(slots) => {
+                        // A stored pairing can be asleep. Only report an extra
+                        // Gear endpoint after its own identity-bound read succeeds.
+                        for slot in slots.iter().filter(|slot| (7..=0xfe).contains(&slot.slot)) {
+                            if Instant::now() >= deadline {
+                                break;
+                            }
+                            if let Ok(entry) = registry::probe_announced_slot(
+                                &self.sysfs,
+                                connections,
+                                &receiver,
+                                slot.slot,
+                                deadline,
+                            ) {
+                                entries.push(entry);
+                            }
+                        }
+                        entries[index].state.pairing_inventory = Some(slots);
+                    }
+                    Err(error) => entries[index]
                         .state
                         .diagnostics
                         .push(format!("Pairing inventory: {error}")),

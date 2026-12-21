@@ -3,7 +3,10 @@ use super::control_helper::{ApplyGuard, ApplyOutcome};
 use super::{
     CameraControl, Control, IMAGE_STABILIZATION, SET_CONTROL, control_registered, controls_on_file,
     ioctl,
-    logitech::{FIELD_OF_VIEW, LogitechControl, VideoPipeControl},
+    logitech::{
+        FIELD_OF_VIEW, LogitechControl, VideoPipeControl, describe_backlight_hdr,
+        uses_backlight_hdr,
+    },
 };
 use crate::devices::{ApplyReport, Device};
 use crate::error::{Error, Result};
@@ -538,6 +541,7 @@ pub(super) struct NativeControlIo {
     file: File,
     path: std::path::PathBuf,
     extension: Option<LogitechControl>,
+    backlight_hdr: bool,
 }
 
 impl NativeControlIo {
@@ -547,6 +551,7 @@ impl NativeControlIo {
             file,
             path,
             extension: None,
+            backlight_hdr: uses_backlight_hdr(&device.usb_id),
         };
         if let Some(kind) = VideoPipeControl::for_device(device)
             && (kind != VideoPipeControl::Stabilization
@@ -585,6 +590,9 @@ impl ControlIo for NativeControlIo {
                 .and_then(|control| control.control(&self.file).ok())
         {
             controls.push(control);
+        }
+        if self.backlight_hdr {
+            describe_backlight_hdr(&mut controls);
         }
         Ok(controls)
     }

@@ -32,6 +32,56 @@ fn shared_usb_ids_do_not_assign_the_first_catalogue_model() {
 }
 
 #[test]
+fn receiver_catalogue_identity_requires_the_matching_usb_device() {
+    for (pid, parent_pid, expected) in [
+        ("c543", "c543", Some("receiver_c543")),
+        ("c54f", "c54f", Some("receiver_c54f")),
+        ("c547", "c547", Some("receiver_c547")),
+        ("c54f", "c547", None),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let class = root.path().join("class/hidraw");
+        let usb = root.path().join("devices/usb5/5-2");
+        let hid = usb.join("5-2:1.2/HID");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(usb.join("idVendor"), "046d\n").unwrap();
+        fs::write(usb.join("idProduct"), format!("{parent_pid}\n")).unwrap();
+        fs::write(
+            hid.join("uevent"),
+            format!("HID_ID=0003:0000046D:0000{pid}\nHID_NAME=USB Receiver\n"),
+        )
+        .unwrap();
+        fs::create_dir_all(class.join("hidraw4")).unwrap();
+        std::os::unix::fs::symlink(&hid, class.join("hidraw4/device")).unwrap();
+        let devices = discover(root.path());
+        let [device] = devices.as_slice() else {
+            panic!("expected one device");
+        };
+        assert_eq!(device.model_id, expected.unwrap_or_default());
+        assert_eq!(
+            device.kind,
+            if expected.is_some() {
+                "RECEIVER"
+            } else {
+                "UNKNOWN"
+            }
+        );
+        assert!(device.capabilities.is_empty());
+    }
+    let root = tempfile::tempdir().unwrap();
+    node(
+        root.path(),
+        "hidraw4",
+        "0000046D:0000C54F",
+        "USB Receiver",
+        "usb-port1/input0",
+    );
+    let devices = discover(root.path());
+    assert_eq!(devices[0].kind, "UNKNOWN");
+    assert!(devices[0].model_id.is_empty());
+}
+
+#[test]
 fn racing_models_with_shared_ids_need_a_matching_usb_parent_and_product() {
     for (pid, parent_pid, product, expected) in [
         (

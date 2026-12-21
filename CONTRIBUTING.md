@@ -663,8 +663,9 @@ Add `--profile-lua-input` to exercise a saved profile's Lua keyboard and mouse
 output in the guest, including signed relative movement, wheel events and
 retirement of the script's two virtual devices when switching profiles.
 Add `--profile-gaming-keys` to boot the emulated HID++ gaming keyboard and
-exercise numbered callbacks, profile routing release, lost acknowledgements
-and recovery after an abrupt daemon exit. Add `--profile-mouse-buttons` to
+exercise numbered callbacks, script M-bank selection and M-key indicator
+commands, profile routing release, lost acknowledgements and recovery after an
+abrupt daemon exit. Add `--profile-mouse-buttons` to
 exercise simultaneous keyboard and mouse callbacks, primary-button opt-in,
 independent route recovery and receiver-slot replacement. These modes use the
 guest's own kernel devices.
@@ -719,9 +720,11 @@ An emulated wired mouse exposes a hidraw node in the guest. The fixture
 checks its unique test identity before sending commands. The Rust test runs
 as an ordinary guest user and verifies the edit and restore byte for byte.
 
-From the checkout, set `app` to an extracted 0.31.0 AppImage binary beside
-its audio helper. Build the test and strip debug symbols from a separate
-copy to limit the size of the initramfs.
+From the checkout, set `app` to the candidate executable beside its audio
+helper. Set `logilux_version` and `logilux_protocol` to that candidate's
+version and IPC values. Build the test and strip debug symbols from a separate
+copy to limit the size of the initramfs. The guest exercises both the
+low-level write transaction and the ordinary service with the emulated mouse.
 
 ```sh
 qa_dir=$(mktemp -d)
@@ -729,7 +732,8 @@ cargo test --locked --no-default-features --lib --no-run --message-format json \
   > "$qa_dir/build.jsonl"
 test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "logilux" and .executable != null) | .executable' "$qa_dir/build.jsonl")
 objcopy --strip-debug "$test_binary" "$qa_dir/onboard-shift-write-test"
-python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.31.0 --ipc 24 \
+python3 tests/macro_uinput_acceptance.py --binary "$app" --version "$logilux_version" \
+  --ipc "$logilux_protocol" \
   --onboard-shift-write-binary "$qa_dir/onboard-shift-write-test"
 ```
 
@@ -747,9 +751,28 @@ python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
 ```
 
 The fixture checks the CLI and normal daemon request path, including a
-sparse set of responding endpoints, a sleeping slot reported by the arrival
-notification, and an incorrect slot echo. It uses emulated USB HID reports
-and does not access host devices.
+sparse set of responding endpoints, a responding and a sleeping slot beyond
+address 6 reported by arrival notifications, and an incorrect slot echo.
+The responding extra child is read directly through the ordinary HID++ claim
+listener, and a later unit-identity change rejects the read. The guest starts
+its own unprivileged listener using the same fixture as HID++ assignment QA.
+It verifies removal approval,
+rejection of the invalidated approval, exact identity reads, one slot removal
+request, the post-command observation and rejection of token reuse. It uses
+emulated USB HID reports and does not access host devices. The modern fixture
+runs both an uncatalogued receiver and a USB ID with a register-based route.
+
+The companion register-based fixture is reproducible with:
+
+```sh
+python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
+  --version "$logilux_version" --ipc "$logilux_protocol" --legacy-pairing
+```
+
+This receiver rejects the HID++2 ping. The guest verifies the fallback
+inventory, stale-identity rejection, single register removal, and readback of
+remaining pairings. It binds a private USB-interface sysfs tree inside the
+RAM-only guest to its emulated kernel HID device.
 
 ### Kernel-level HID++ assignments
 

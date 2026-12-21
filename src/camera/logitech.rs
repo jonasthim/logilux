@@ -1,5 +1,8 @@
-//! One-byte controls on the Logitech UVC Video Pipe extension unit.
-use super::{CameraControl, IMAGE_STABILIZATION, ioctl};
+//! Logitech-specific UVC control descriptions and Video Pipe extension controls.
+use super::{
+    BACKLIGHT_COMPENSATION, CameraControl, HDR_BACKLIGHT_NAME, HDR_SENSOR_MODE,
+    IMAGE_STABILIZATION, WIDE_DYNAMIC_RANGE, ioctl,
+};
 use crate::devices::Device;
 use std::{
     fs::{self, File},
@@ -25,6 +28,32 @@ const GET_INFO: u8 = 0x86;
 const GET_DEF: u8 = 0x87;
 const SET_CUR: u8 = 0x01;
 const MAX_DESCRIPTOR_BYTES: u64 = 65_536;
+
+// These exact models have independently observed HDR behavior through the
+// standard UVC backlight compensation property. Preserve its V4L2 ID so
+// saved profiles, live writes and readback use the existing control.
+pub(super) fn uses_backlight_hdr(usb_id: &str) -> bool {
+    matches!(usb_id, "046d:0893" | "046d:0944" | "046d:0943")
+}
+
+pub(super) fn describe_backlight_hdr(controls: &mut [CameraControl]) {
+    if controls
+        .iter()
+        .any(|c| matches!(c.id, WIDE_DYNAMIC_RANGE | HDR_SENSOR_MODE))
+    {
+        return;
+    }
+    if let Some(control) = controls.iter_mut().find(|c| {
+        c.id == BACKLIGHT_COMPENSATION
+            && matches!(c.kind, 1 | 2)
+            && (c.minimum, c.maximum, c.step) == (0, 1, 1)
+            && matches!(c.default, 0 | 1)
+            && c.current.is_none_or(|value| matches!(value, 0 | 1))
+    }) {
+        control.name = HDR_BACKLIGHT_NAME.into();
+        control.kind = 2;
+    }
+}
 
 #[repr(C)]
 struct Query {
@@ -329,6 +358,58 @@ fn extension_unit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backlight_hdr_uses_exact_model_and_binary_control_metadata() {
+        for usb_id in ["046d:0893", "046d:0944", "046d:0943"] {
+            assert!(uses_backlight_hdr(usb_id));
+        }
+        for usb_id in ["046d:086b", "046d:0946", "046d:0825", "1234:0893"] {
+            assert!(!uses_backlight_hdr(usb_id));
+        }
+        let original = CameraControl {
+            id: BACKLIGHT_COMPENSATION,
+            name: "Backlight Compensation".into(),
+            kind: 1,
+            minimum: 0,
+            maximum: 1,
+            step: 1,
+            default: 0,
+            current: Some(1),
+            flags: 4096,
+            menu: Default::default(),
+        };
+        let mut controls = [original.clone()];
+        describe_backlight_hdr(&mut controls);
+        let hdr = &controls[0];
+        assert_eq!(
+            (hdr.id, hdr.kind, hdr.name.as_str()),
+            (original.id, 2, "HDR")
+        );
+        assert_eq!((hdr.flags, hdr.current, hdr.default), (4096, Some(1), 0));
+        assert!(hdr.validate_value(0).is_ok());
+        assert!(hdr.validate_value(1).is_ok());
+        assert!(hdr.validate_value(2).is_err());
+
+        let mut other_range = original.clone();
+        other_range.maximum = 2;
+        let mut invalid_current = original.clone();
+        invalid_current.current = Some(2);
+        let mut menu = original.clone();
+        menu.kind = 3;
+        for control in [other_range, invalid_current, menu] {
+            let mut controls = [control];
+            describe_backlight_hdr(&mut controls);
+            assert_eq!(controls[0].name, original.name);
+        }
+        for id in [WIDE_DYNAMIC_RANGE, HDR_SENSOR_MODE] {
+            let mut separate_hdr = original.clone();
+            separate_hdr.id = id;
+            let mut controls = [original.clone(), separate_hdr];
+            describe_backlight_hdr(&mut controls);
+            assert_eq!(controls[0].name, original.name);
+        }
+    }
 
     #[test]
     fn firmware_reads_only_the_advertised_four_byte_reply() {

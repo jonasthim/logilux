@@ -71,8 +71,8 @@ stay intact. [Empty result](images/v0.8.4/camera-empty-940.png),
 [read failure](images/v0.8.4/camera-read-failed-940.png) and
 [reconnected device](images/v0.8.4/camera-reconnected-automatic-940.png) use synthetic
 fixtures. Support labels distinguish verified reads, implemented paths, saved
-preferences, recognised and unconfirmed models, and unbuilt features. The catalogue's 150 definitions
-do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
+preferences, recognised and unconfirmed models, and unbuilt features. The catalogue includes 150 peripheral and ten receiver definitions. Live device
+reads indicate which controls work. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
 After a DPI read, the Sensitivity slider follows the mouse’s supported steps.
@@ -151,7 +151,9 @@ matching result. The detail pane scrolls independently, including at the
 minimum window size. The type filter, result rows and details use names such
 as **Racing wheel** and **Charging pad**. Search accepts these names alongside
 the catalogue codes, USB IDs and recorded product names such as **BRIO 4K
-Stream Edition**.
+Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported.
+[Synthetic receiver catalogue](images/receiver-catalogue.png) ·
+[Synthetic receiver identity](images/receiver-identity.png).
 
 ![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 
@@ -382,6 +384,19 @@ The loaded onboard backup can be edited and copied while a read-only automatic
 device refresh is in flight. A new onboard read discards the draft, and a
 connection change invalidates the previous backup.
 [Opening the editor during a held generated read](images/onboard-background-read/edit-during-read.png).
+**Apply G-SHIFT draft** appears for a disabled,
+unselected onboard profile on a wired format-7 PRO X Superlight 2 after a
+verified read. The confirmation names the mouse and onboard profile and asks you to keep the mouse connected until verification finishes. The operation has emulated acceptance and is marked experimental.
+**Write G-SHIFT to mouse** starts the write. **Cancel write** returns to the
+same draft. After verified readback, the app clears the draft and prompts you
+to read onboard profiles again. If confirmation of the write is lost, the
+app asks you to reconnect the mouse before another write. You can still copy
+a verified backup when the firmware returns valid sectors.
+[Write verification scope](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service)
+
+![Write confirmation for a disabled profile on a synthetic wired mouse](images/onboard-gshift-write-confirmation.png)
+
+[Unconfirmed write and reconnect gate](images/onboard-gshift-write-recovery.png).
 
 The microphone graph calculates the draft high-pass/peaking-filter response at 48 kHz. Since 0.34.0, three-band EQ follows noise reduction and the gate/compressor. EQ boosts leave the gate’s input level unchanged. [Signal verification](research/2026-12-13-native-voice-eq.md). Headphone graphs show band gain guides, without claiming measured acoustic response. Cleanup shows six stages and one advanced strip at a time. The noise-reduction Release control adjusts gain recovery around the measured reference. Maximum attenuation sets an upper limit. The microphone transport shows up to 34 ms of signal cleanup delay at 48 kHz when noise reduction, gating, compression, band cleanup and limiting are enabled. Direct effects convert 16, 24, 32, 44.1, and 96 kHz graphs to the microphone chain’s 48 kHz rate. [Capture format verification](research/2026-12-13-microphone-capture-formats.md). Direct stereo processing keeps the left and right outputs separate and applies shared gate, compressor and limiter gain. [Stereo microphone measurements](research/2026-12-13-linked-stereo-microphone.md). [Noise-reduction measurements](research/2026-12-13-native-voice-noise.md). Ctrl K searches pages, devices, macros and voice presets, and only navigates.
 
@@ -806,10 +821,16 @@ control row. The HDR menu uses options provided by the driver. On a StreamCam
 with the supported extension, the same section shows **Image stabilization**.
 When the camera reports a change to zoom after toggling stabilization,
 Discard restores zoom after restoring the previous mode.
+StreamCam, MX Brio and Brio 500 show a binary **HDR** switch when the camera
+reports the matching backlight compensation control and no separate standard
+HDR or wide dynamic range control. The ordinary backlight setting is retained
+for other devices and ranges.
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
 
 ![Live stabilization and zoom readback with a synthetic StreamCam](images/streamcam-stabilization.png)
+
+![Live HDR control with a synthetic StreamCam](images/streamcam-hdr.png)
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 
@@ -1107,11 +1128,30 @@ zero. The receiver remains selectable alongside discovered child endpoints;
 a reconnect retires the old reading. **Observed paired devices** lists the
 stored name, slot and wireless product ID for responding endpoints and
 additional slots announced by receiver notification feature `0x1895`.
-The normal receiver read fills this inventory. Existing rows remain visible
-during a refresh. **Refresh pairings** performs a new receiver scan with child
-pings and requests arrival announcements when supported. Complete stored-slot
-enumeration and pairing changes for this protocol remain open.
-[Synthetic receiver capacity and observed inventory](images/modern-receiver-capacity.png).
+The normal receiver read fills this inventory. An announced slot beyond
+address 6 is also queried as a separate child device. If its identity and
+live settings can be read on the same connection, Gear presents the child
+with its own name, type and settings. Sleeping or unavailable children remain
+in the receiver's observed-pairing list. For receivers with a USB ID
+associated with both protocols, the Device page follows the protocol confirmed
+by the inventory response and uses the live HID++ feature when advertised.
+Existing rows remain visible during a refresh. **Refresh pairings** performs a new receiver scan with child
+pings and requests arrival announcements when supported. On entry and reconnect,
+the page also requests the full slot records for removal eligibility. The
+**Unpair** and explicit **Confirm unpair** buttons appear for eligible slots.
+If another read changes the observed slots while confirmation is open,
+Logilux closes the outdated confirmation, refreshes the eligible records, and
+resumes automatic device reads.
+The page shows removal progress, the receiver's slot-specific acknowledgement,
+the outcome of the follow-up slot read and any observed remaining devices.
+**Refresh pairings** obtains a fresh inventory and confirmation. Complete
+stored-slot enumeration and opening a modern pairing window remain open.
+[Synthetic receiver capacity and observed inventory](images/modern-receiver-capacity.png) ·
+[Modern slot confirmation](images/modern-receiver-confirm.png) ·
+[Modern removal acknowledgement](images/modern-receiver-removal.png) ·
+[Modern protocol on an overlapping receiver ID](images/modern-receiver-overlap.png) ·
+[Announced slot 7 in Gear](images/announced-endpoint-gear.png) ·
+[Announced keyboard's Device page](images/announced-endpoint-device.png).
 
 Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.
 The page reads the pairings when it opens and after the receiver reconnects.
@@ -1657,10 +1697,13 @@ The code, enabled checkbox and Remove action are part of the current draft.
 Only saving the profile changes the active script. The status and bounded log
 show the service's running state for that profile. Imported or copied scripts
 retain their source and require explicit enabling. The editor lists the supported
-profile events, named macros, keyboard and mouse input, mouse-button state, logging and timing functions.
+profile events, named macros, keyboard and mouse input, M-key banks, mouse-button state, logging and timing functions.
 The **Gaming-key events** selector assigns a connected gaming keyboard to the
 script, or leaves G/M key routing with the keyboard. The saved script status
 shows when the G/M key reader is listening and reports routing failures.
+Lua can read and select its current M-key bank. The selected keyboard's M-key
+presses update the bank, and supported indicator commands use the same verified
+connection as the reader.
 The independent **Mouse-button events** selector enables physical callbacks for
 one compatible connected mouse. Its status indicates whether the mouse reader
 is listening and reports separate errors. Users can clear either selection

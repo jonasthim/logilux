@@ -1,0 +1,17 @@
+{"action":"route","query":"fixture modern receiver device"}
+{"action":"assert_text","contains":["Observed paired devices","Fixture Mouse","Unpair"],"timeout_seconds":8}
+{"action":"click_text","text":"Unpair..."}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Fixture Mouse will disconnect","Confirm unpair"]}
+{"action":"modern_receiver_slot_change"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":12,"down":false}
+{"action":"click_text","text":"Read live settings","expect_read":"ProbeDevice"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Fixture Mouse","Changed Keys","Unpair"],"absent":["Confirm unpair","Sleeping Keys"],"timeout_seconds":8}
+{"action":"connect_fixture_camera"}
+{"action":"assert_auto_reads","minimum":{"qa-background-camera":1},"timeout":8}
+{"action":"assert_ops","sequence":["PairingInventory","ProbeDevice","PairingInventory"],"counts":{"PairingInventory":2,"PairingRemove":0,"PairingStart":0,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}

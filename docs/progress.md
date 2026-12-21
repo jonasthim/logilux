@@ -948,7 +948,6 @@ recording, regular microphone and saved profile on stock PipeWire 1.6.2.
 The public AppImage passed FUSE cleanup and seven resize checks each on X11
 and Wayland. All four product page download buttons resolve to 0.61.0.
 [Release acceptance](research/2026-12-16-0.61.0-release-acceptance.md).
-
 ## Publish and verify 0.60.0
 
 All six package jobs and the public download check passed. The stable Debian
@@ -3906,6 +3905,17 @@ readback. The same Rust test verifies edit and restore over guest hidraw
 on CachyOS, Debian and Ubuntu. Physical acceptance and an in-app write
 action remain open.
 [Transaction evidence](research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
+## Connect the G-SHIFT draft to the device service
+
+The draft build offers a confirmed write for disabled, unselected profiles on
+a wired format-7 PRO X Superlight 2. The normal service checks the whole
+sector before and after the write. Synthetic X11 and Wayland fixtures verify
+Cancel and the exact confirmed request. An isolated guest checked the write,
+readback, approval replay and exact restoration through hidraw on three
+Linux kernels. A lost Begin reply still allows verified backups after a
+daemon restart. The write gate survives HID rebinds, and expired preparation
+sends no flash requests. Physical write acceptance is pending. [Onboard write evidence](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service).
 
 ## Onboard profile backup
 
@@ -7189,3 +7199,274 @@ workflows replayed on X11 and Wayland with 64 requests in total, no
 fixture errors, no physical writes and all temporary fixture state
 removed. The fallback reads the exact `Battery 73%` row in each of the
 six captures. The application behavior and expected value are unchanged.
+
+### 2026-12-21 — Normalize the USB receiver catalogue
+
+The receiver manifest contained one plaintext definition and four
+hash-verified capsules. The ten physical USB IDs are now included in the
+catalogue (160 identities total), alongside their documented LIGHTSPEED
+families. An observed matching physical USB parent is required for receiver
+recognition. Paired children retain their separate identities; a root
+reported as a peripheral does not inherit the receiver model. The catalogue
+supports family searches and the Device page shows the recorded family
+independently of live pairing capacity.
+
+REA/Ghidra assembled two bounded reference slices and verified eight
+individual instructions in the model-specific LS2 eligibility branches.
+This supports the model facts; full modern pairing mutation acceptance
+remains open. The workspace passed 1,325 tests (73 ignored integration
+contracts), focused catalogue search tests, strict Clippy and native build.
+Two receiver catalogue workflows each completed 16 commands and eight
+requests, five catalogue layout/search/keyboard workflows completed
+112 commands and 36 requests, and modern and legacy pairing regressions
+completed 45 commands and 32 requests. All nine completed without errors
+or retained fixture state, and physical devices were untouched.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#receiver-model-identities-and-pairing-families).
+
+### 2026-12-21 — Guarded modern LIGHTSPEED slot removal
+
+The Device page requests complete slot records on entry, reconnect and
+refresh and offers Unpair for eligible observed records. Approval is bound
+to the receiver connection, feature and slot identity. Confirm unpair repeats
+these checks and issues one native `0x1894` function 4 request. It reports
+its matching slot acknowledgement and the available follow-up slot read
+and observed inventory separately. Opening modern pairing windows and
+complete stored-slot verification remain open.
+
+The ordinary-user daemon passed the generated kernel-hidraw removal
+transaction on CachyOS, Debian and Ubuntu 22.04 and 24.04 kernels. The
+fixtures verify stale approval rejection, the one-command write boundary,
+retained observed slots and consumed approval rejection. Three generated
+transport tests check changed slot records, changed feature index and
+version, changed connection, absent and incorrect acknowledgements, and
+follow-up observations. All 1,328 workspace tests (73 ignored integration
+contracts), strict Clippy and the native build passed. Ten X11/Wayland
+receiver workflows completed 266
+commands and 192 requests with no errors, no physical writes and all
+fixture state removed. Both desktop removal scenarios confirm that another
+read preserves the current approval. Physical acceptance remains open.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).
+
+
+### 2026-12-21 — Retire a stale modern removal confirmation
+
+When another receiver read changes the observed slots, the desktop now
+clears the matching confirmation and renews the explicit inventory approval.
+This prevents a hidden confirmation from continuing to suspend automatic
+reads. Native X11 and Wayland regressions each processed 17 commands and 14
+requests. They open a confirmation, change the observed inventory, manually
+read the receiver, verify the fresh eligibility and absence of the old
+confirmation, and confirm that automatic reads resume for a connected
+fixture camera. Neither run sent a pairing mutation or physical write.
+
+### 2026-12-21 — Follow the receiver's live pairing protocol
+
+Known register-based receiver IDs can expose modern HID++ pairing. The
+service checks the selected root's live feature before selecting a protocol,
+including on a cold daemon. It retains the verified register inventory
+fallback for older receivers which reject the HID++2 ping. A failed query
+after a modern feature observation reports an error, and a confirmed modern
+probe retires older legacy approvals. A protocol field in the desktop
+inventory response identifies its actual mode. The automatic read now
+collects modern inventory even for an overlapping USB ID. The legacy CLI
+pairing-window command refuses a confirmed modern feature.
+
+REA/Ghidra assembled two bounded native slices and decoded eleven selected
+instructions covering the native paired-device collection and the two-byte
+connection-state parser. The evidence still does not establish a complete
+modern stored-slot inventory. Pairing-window changes remain open.
+
+The ordinary-user daemon passed modern receiver inventory and guarded removal
+for both synthetic USB identities and the separate register-only fallback,
+with its identity-change rejection and single removal transaction, on
+CachyOS, Debian and Ubuntu 22.04/24.04 kernels. The workspace passed 1,329
+tests (73 ignored integration contracts), strict Clippy and the native build.
+Fourteen native desktop receiver workflows completed 342 commands and 242 requests with no errors,
+physical writes or retained temporary state. Both overlapping-ID workflows
+start with the automatic capability read absent and verify the protocol from
+the inventory response. Physical modern receiver acceptance remains open.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#live-pairing-protocol-selection).
+
+
+### 2026-12-21 — Retain positive modern protocol discovery
+
+The service retains successful modern feature discovery against the observed
+physical USB connection before reading the rest of the inventory. This
+includes explicit inventory requests before the first full probe. A subsequent
+feature-query error on that connection invalidates the approval and returns
+the modern error without switching to legacy registers. Replacing the physical
+connection retires the positive observation. The required protocol field in
+the inventory response advances the development service IPC to 58, so the
+existing daemon upgrade mechanism detects an incompatible earlier build.
+
+The workspace passed 1,329 tests (73 ignored integration contracts), strict
+Clippy and the native build. Modern and legacy guest receiver scenarios
+passed on all four kernels listed above with IPC 58, including a rejected
+feature query immediately after a cold positive inventory. Focused tests
+cover a HID interface rebind versus physical replacement and reject an older
+IPC even when the daemon's build version matches. Six native X11 and Wayland
+workflows processed 130 commands and 92 requests without errors, physical
+writes or retained state.
+
+### 2026-12-21 — Integrate the guarded G-SHIFT write path
+
+Brought the inactive-slot write transaction and its durable reconnect gate
+forward from the earlier draft. The Device page presents a separate
+experimental confirmation for a disabled, unselected format-7 profile on
+the wired PRO X Superlight 2. The service consumes an approval and verifies
+the connection, user directory, active slot, full target bytes and checksum
+before issuing the guarded flash sequence. It keeps a pending write record
+through an unconfirmed outcome and allows another verified backup while
+refusing another write on the same enumeration. The new write request and
+approval response advance the combined development IPC to 59.
+
+All 1,330 workspace tests (73 ignored integration contracts), strict Clippy,
+native build and headless test build passed. Four guest kernels each verified
+the complete write, restoration and interrupted-write recovery with 73
+emulated write reports. Ten native X11 and Wayland workflows completed 240
+commands and 122 requests, including the recovery and existing draft flows.
+Neither the desktop nor guest tests used physical hardware. Physical flash
+acceptance remains open.
+[Evidence](research/2026-12-11-onboard-profile-backup.md#bring-the-guarded-write-path-into-the-current-development-tree).
+
+After integrating the receiver review fixes, the IPC 59 candidate passed
+all 1,330 workspace tests (73 ignored integration contracts), strict Clippy,
+native and headless builds, and workflow validation. Four guest kernels
+repeated the guarded write and restore, cold modern feature rejection and
+legacy fallback scenarios. Ten native X11 and Wayland flows completed 244
+commands and 145 requests, covering confirmation, unconfirmed-write recovery,
+read-only drafting, overlapping receiver IDs and changed pairing approvals.
+Every fixture reported no errors or physical writes and removed its temporary
+state. The G522 battery and sleep fixtures also carry forward the exact
+focused battery-row OCR fallback verified in the 0.71 candidate.
+
+
+### 2026-12-21 — Discover devices in additional modern receiver slots
+
+A modern receiver read now follows notification-confirmed slot addresses
+beyond 6. The service verifies the stored pairing summary, the physical USB
+connection and the responding child's stable identity before presenting a
+separate endpoint. A sleeping slot stays in the pairing inventory. The desktop
+checks the extra child against the modern inventory in the receiver response,
+and saved device IDs can resolve those addresses with the same unit-identity
+checks used for existing receiver slots.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#discover-additional-announced-endpoints).
+
+The 1,331 workspace tests (73 ignored integration contracts), strict Clippy,
+native build and workflow validation passed. Four guest kernels each verified
+the responding seventh-slot identity, direct child read and rejection of the
+changed identity, while the overlapping receiver kept its sleeping seventh
+slot in the inventory. All four legacy guest regressions passed too. The
+shared ordinary-user HID++ claim listener also passed the full assignment
+fixture on CachyOS. Eight X11 and Wayland workflows completed 172 commands and
+126 requests with no fixture errors, retained state or physical writes.
+
+
+### 2026-12-21 — Lua M-key state and keyboard indicators
+
+Native traces identify independent family state, the default first bank and
+HID++ feature `0x8020` function 1 for the corresponding indicator. The
+script exposes GetMKeyState and SetMKeyState for the keyboard and mouse
+families. Physical M presses update the host keyboard bank. The daemon
+applies the latest requested keyboard indicator after the selected keyboard's
+opted-in routing becomes available, validating the observed connection,
+unit identity and live supported bank count. The existing persisted HID++
+software-ID reservation prevents reuse after an uncertain indicator reply.
+The mouse state is script-local.
+[Evidence](research/2026-12-20-gaming-key-events.md#m-key-bank-selection-in-lua).
+
+REA/Ghidra assembled seven byte-identical slices and decoded 21 selected
+instructions in the pinned Windows reference. The candidate passed 1,333
+workspace tests (73 ignored integration contracts), strict Clippy and the
+native build. The four Linux guest kernels exercised activated and physical
+bank selection, a lost indicator reply followed by explicit selection with a
+distinct software ID and stale reply, and identity-bound receiver recovery.
+The direct Lua and combined mouse-button regressions also passed on CachyOS.
+Six native editor workflows completed 124 commands and 75 requests with
+no errors, physical writes or retained fixture state. Updated screenshots
+show the M-key bank support in the Lua editor.
+
+### 2026-12-21 — Verify the filtered receiver count in native UI CI
+
+Hosted CI on the guarded onboard G-SHIFT candidate misread the Catalogue
+heading as `19 models` while the selected category and rendered entries
+showed ten receivers. The receiver fixture now uses the same bounded
+heading region as the existing Catalogue scroll fixture for exact count
+OCR, retains the original full-page assertions, and captures the category
+count separately. The captured heading read `10 MODELS` before searching
+and `1 MODEL` after searching on both X11 and Wayland. Both updated native
+flows completed 16 commands and nine requests without errors, retained
+state or physical writes.
+
+### 2026-12-21 — Camera HDR switch on measured models
+
+StreamCam and MX Brio independent measurements, and a Brio 500 report,
+identify the binary UVC backlight compensation property as HDR. The camera
+read helper exposes a switch for those three exact USB IDs and matching
+metadata under Image processing. It retains the existing numeric property ID,
+flags, range and live readback and restores the previous physical value via
+the established camera edit path. A separate driver-advertised wide dynamic
+range or HDR sensor control takes precedence.
+
+The workspace passed 1,334 tests (73 ignored), strict Clippy, and native build.
+Six native X11 and Wayland camera workflows completed 142 commands and 78
+requests without fixture errors, retained state or physical writes. The new
+HDR scenario verified immediate changes, Discard, Save and subsequent
+restoration to the saved value. Two disposable CachyOS kernels (7.3.9-2 and
+6.18.68-1 LTS) verified the actual UVC backlight control, stale write rejection,
+restoration and generated image changes on continuous preview. The Debian
+kernel lacked Raw Gadget. The same test passed with generated MX Brio and
+Brio 500 IDs; BRIO 4K Stream retained its regular Backlight Compensation
+label. REA/Ghidra verified the Windows backlight read/write wrappers in two
+bounded slices, while model-specific evidence came from independent camera
+measurements and reports. Physical HDR comparison remains open.
+[Evidence](research/2026-12-12-camera-image-processing.md#standard-backlight-compensation-as-hdr).
+
+### 2026-12-21 — Verify the disabled surround format update in native CI
+
+The 0.71.0 main-branch native UI workflow did not locate the disabled Update EQ
+label after saving a different surround format while playback remained active.
+The fixture now verifies the displayed restart guidance, captures the state,
+and OCR-locates the label in the button's existing interior. It retains the
+click and the exact assertion that no update request is sent. The application
+still stops and restarts playback using the newly saved format.
+
+The corrected X11 and Wayland workflows each completed 34 commands and 17
+requests, preserving the no-update assertion and the subsequent restart while
+an automatic device read was queued. Both removed fixture state without errors
+or physical writes.
+
+### 2026-12-21 — Public Logilux 0.71.0 acceptance
+
+All six native package checks, staging, publication and public download
+verification passed on the released source commit 1845b0db. Independent
+public downloads matched all eight payload checksums and all nine byte
+comparisons. The site resolved the four exact package links for 0.71.0.
+Four AppImage desktop workflows completed 93 commands and 160 requests
+without errors, physical writes or retained fixture state. The AUR recipe
+is present; registry publication was skipped. The independent main-branch
+surround-format OCR failure is addressed by the follow-up fixture above.
+[Acceptance](research/2026-12-21-0.71.0-release-acceptance.md).
+
+### 2026-12-21 — Integrate the 0.72.0 candidate
+
+The candidate integrates the stacked receiver catalogue, guarded modern
+slot removal and protocol routing, guarded onboard G-SHIFT writes, extended
+receiver endpoint discovery, Lua bank changes, camera HDR mapping and both
+native OCR fixes. The 0.71.0 release acceptance and G522 fixture fixes from
+main are preserved. The package and lockfile versions advance to 0.72.0,
+with IPC 59 and the existing 0.71.0 publication request.
+
+Review identified a stale M-key status after a failed, unsent selection.
+Explicitly selecting the previously acknowledged bank now reports success
+without another indicator command. The new journal contention check failed
+on the unchanged logic and passed on actual guest hidraw on CachyOS, Debian,
+Ubuntu 24.04 and Ubuntu 22.04. Each full gaming-key fixture also verified
+lost-reply recovery and receiver identity.
+
+The integrated workspace passed 1,334 tests (73 ignored integration
+contracts), strict Clippy, native build, formatter and workflow lint. Six
+exact 0.72.0 native X11/Wayland receiver-catalogue, playback restart and HDR
+workflows completed 148 commands and 82 requests without errors, retained
+state or physical writes. Published release gates for the integrated candidate
+remain pending.

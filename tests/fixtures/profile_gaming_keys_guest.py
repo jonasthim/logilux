@@ -1,5 +1,6 @@
 """Exercise saved Lua profiles and G/M keys through real guest hidraw and evdev."""
 
+from contextlib import ExitStack
 import fcntl
 import json
 import os
@@ -8,6 +9,7 @@ import select
 import subprocess
 import time
 
+from hidpp_claim_listener import start_claim_listener
 from macro_uinput_guest import APP, AS_USER, BUILD, PROTOCOL, STATE, USER, prepare_uinput, request, until, read_events, pair
 from profile_lua_input_guest import device, profile, save
 
@@ -21,6 +23,10 @@ def command(emulator, text):
 
 def routing(emulator):
     return tuple(map(int, command(emulator, 'state').split()))
+
+
+def m_led(emulator):
+    return tuple(map(int, command(emulator, 'mled').split()))
 
 
 def find_hidraw(serial="logilux-gaming-key-fixture"):
@@ -90,6 +96,7 @@ def test_receiver(source):
             keyboard_fd = os.open(keyboard, os.O_RDONLY | os.O_NONBLOCK)
             assert read_events(keyboard_fd, 2) == pair(29, True)
             before_replace = routing(emulator)
+            before_led = m_led(emulator)
             # The replacement slot reports input while already routed externally.
             # It must never be treated as the original keyboard or undiverted.
             assert command(emulator, 'replace') == 'ok'
@@ -99,6 +106,7 @@ def test_receiver(source):
             keyboard_fd = None
             until(lambda: bool(script_status().get('gaming_keys_error')), 'replacement rejection')
             assert routing(emulator) == before_replace
+            assert m_led(emulator) == before_led
             assert 'G_PRESSED 2' not in script_status().get('log', '')
             plain = save(profile(4, 'Receiver plain'))
             assert 'Ok' in request('SelectProfile', {'id': plain['id']})
@@ -131,7 +139,16 @@ def main():
 function OnEvent(event, arg, family)
     if event == 'PROFILE_ACTIVATED' or event == 'PROFILE_DEACTIVATED' then
         OutputLogMessage('%s\\n', event)
+        if event == 'PROFILE_ACTIVATED' then
+            assert(GetMKeyState() == 1 and GetMKeyState('mouse') == 1)
+            SetMKeyState(3)
+            SetMKeyState(2, 'mouse')
+            assert(GetMKeyState() == 3 and GetMKeyState('mouse') == 2)
+        end
     else
+        if event == 'M_PRESSED' or event == 'M_RELEASED' then
+            assert(GetMKeyState() == arg and GetMKeyState('mouse') == 2)
+        end
         OutputLogMessage('%s %d %s\\n', event, arg, family)
         if event == 'G_PRESSED' and arg == 1 then PressKey('lctrl') end
         if event == 'G_RELEASED' and arg == 1 then ReleaseKey('lctrl') end
@@ -163,6 +180,7 @@ end
             scripted = save(scripted)
             until(lambda: script_status().get('gaming_keys_active'), 'G-key activation', timeout=8)
             assert routing(emulator) == (1, 1, 0)
+            until(lambda: m_led(emulator) == (4, 1), 'activation selected M3 indicator')
             assert command(emulator, 'g 1') == 'ok'
             keyboard = until(lambda: device('Logilux script keyboard'), 'script output keyboard')
             keyboard_fd = os.open(keyboard, os.O_RDONLY | os.O_NONBLOCK)
@@ -175,6 +193,46 @@ end
             expected = ('PROFILE_ACTIVATED\nG_PRESSED 1 kb\nM_PRESSED 2 kb\n'
                         'G_RELEASED 1 kb\nM_RELEASED 2 kb\n')
             until(lambda: script_status().get('log') == expected, 'four numbered Lua callbacks')
+            until(lambda: m_led(emulator) == (2, 2), 'physical M2 selected indicator')
+            assert not script_status().get('gaming_keys_error'), script_status()
+            # A failed command before journal reservation leaves the previously
+            # acknowledged indicator intact. Selecting that bank again must
+            # clear its stale error without another hardware write.
+            journal_lock = (Path('/home/qa/.local/state/logilux/hidpp-lighting') /
+                            Path('/proc/sys/kernel/random/boot_id').read_text().strip() /
+                            f'{raw.name}.lock')
+            with journal_lock.open('rb') as locked:
+                fcntl.flock(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                assert command(emulator, 'm 1') == 'ok'
+                assert command(emulator, 'm 0') == 'ok'
+                expected += 'M_PRESSED 1 kb\nM_RELEASED 1 kb\n'
+                until(lambda: 'M-key indicator' in (script_status().get('gaming_keys_error') or ''), 'busy indicator journal')
+                until(lambda: script_status().get('log') == expected, 'busy M1 callbacks')
+                assert m_led(emulator) == (2, 2)
+                assert command(emulator, 'm 2') == 'ok'
+                assert command(emulator, 'm 0') == 'ok'
+                expected += 'M_PRESSED 2 kb\nM_RELEASED 2 kb\n'
+                until(lambda: script_status().get('log') == expected and not script_status().get('gaming_keys_error'),
+                      'acknowledged bank cleared stale indicator error')
+                assert m_led(emulator) == (2, 2), 'cached selection unexpectedly wrote the indicator'
+            # The LED command can reach the keyboard without a reply. Do not retry
+            # it automatically or retain the older acknowledgement after failure.
+            assert command(emulator, 'lose mled') == 'ok'
+            assert command(emulator, 'm 4') == 'ok'
+            assert command(emulator, 'm 0') == 'ok'
+            expected += 'M_PRESSED 3 kb\nM_RELEASED 3 kb\n'
+            until(lambda: 'M-key indicator' in (script_status().get('gaming_keys_error') or ''), 'unconfirmed indicator')
+            until(lambda: script_status().get('log') == expected, 'M3 callbacks after lost LED reply')
+            assert m_led(emulator) == (4, 3)
+            time.sleep(.5)
+            assert m_led(emulator) == (4, 3), 'uncertain absolute indicator was retried'
+            assert command(emulator, 'm 2') == 'ok'
+            assert command(emulator, 'm 0') == 'ok'
+            expected += 'M_PRESSED 2 kb\nM_RELEASED 2 kb\n'
+            until(lambda: m_led(emulator) == (2, 4), 'explicit selection after uncertainty')
+            previous_id, current_id = map(int, command(emulator, 'mled ids').split())
+            assert previous_id != current_id, (previous_id, current_id)
+            until(lambda: script_status().get('log') == expected and not script_status().get('gaming_keys_error'), 'indicator retry cleared error')
             assert 'Ok' in request('SelectProfile', {'id': plain['id']})
             until(lambda: routing(emulator) == (0, 1, 1), 'profile switch restored keyboard routing')
             until(lambda: script_status().get('phase') == 'stopped', 'script stopped')
@@ -274,7 +332,8 @@ end
             assert daemon.wait(timeout=5) == 0
             assert routing(emulator) == (0, 7, 7)
             print(json.dumps(dict(build=BUILD, protocol=PROTOCOL, kernel=os.uname().release,
-                                  callback_edges=4, repeated_state_suppressed=True, recovered_crash=True,
+                                  callback_edges=4, m_bank_family_state=True, m_indicator_acknowledgement_recovered=True, m_cached_bank_clears_error=True,
+                                  repeated_state_suppressed=True, recovered_crash=True,
                                   lost_reply_restored=True, callback_timeout_restored=True, routing_restored_on_shutdown=True,
                                  single_flight_callbacks=True, queued_edges_before_overflow=64, overflow_released_input=True)))
         finally:
@@ -290,4 +349,7 @@ end
 
 
 if __name__ == '__main__':
-    main()
+    with ExitStack() as cleanup:
+        listener = start_claim_listener(cleanup)()
+        main()
+        assert listener.poll() is None, 'HID++ claim listener stopped unexpectedly'

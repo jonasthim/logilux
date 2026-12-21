@@ -665,10 +665,11 @@ mod tests {
     };
     #[test]
     fn service_inspection_verifies_build_and_allows_queued_lighting_work() {
-        for (build, accepted, busy) in [
-            (BUILD_VERSION, true, false),
-            ("0.8.3", false, false),
-            (BUILD_VERSION, true, true),
+        for (build, protocol, accepted, busy) in [
+            (BUILD_VERSION, VERSION, true, false),
+            ("0.8.3", VERSION, false, false),
+            (BUILD_VERSION, VERSION - 1, false, false),
+            (BUILD_VERSION, VERSION, true, true),
         ] {
             let t = tempfile::Builder::new()
                 .permissions(fs::Permissions::from_mode(0o700))
@@ -692,7 +693,7 @@ mod tests {
                     id: wire.id,
                     result: Ok(Response::ServiceInfo(ServiceInfo {
                         build_version: build.into(),
-                        protocol_version: VERSION,
+                        protocol_version: protocol,
                         voice_active: false,
                         macro_active: false,
                         playback_active: false,
@@ -718,7 +719,7 @@ mod tests {
             assert_eq!(
                 result.is_ok(),
                 accepted,
-                "replacement build {build} was not checked: {result:?}"
+                "replacement build {build} protocol {protocol} was not checked: {result:?}"
             );
             server.join().unwrap();
         }

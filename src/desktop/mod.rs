@@ -129,8 +129,9 @@ struct App {
     pairing_action_pending: Option<device_controls::PairingConfirmation>,
     pairing_poll_at: Option<std::time::Instant>,
     pairing_cancel_pending: Option<uuid::Uuid>,
-    onboard: device_controls::ConnectionRead<crate::devices::onboard::Backup>,
+    onboard: device_controls::ConnectionRead<device_controls::OnboardRead>,
     onboard_shift_draft: Option<device_controls::GShiftDraft>,
+    onboard_confirmation: Option<device_controls::OnboardConfirmation>,
     assignment_inventory:
         device_controls::ConnectionRead<Option<crate::devices::assignment_controls::Inventory>>,
     assignment_reporting: assignments::ReportingRead,
@@ -420,6 +421,23 @@ impl App {
             .is_some_and(|progress| progress.phase.active())
     }
 
+    fn reset_pairing_visit(&mut self, device_id: &str, epoch: u64) {
+        if self
+            .pairing_confirmation
+            .as_ref()
+            .is_some_and(|confirmation| confirmation.device_id == device_id)
+        {
+            self.pairing_confirmation = None;
+        }
+        if self
+            .pairing_read_visit
+            .as_ref()
+            .is_some_and(|(id, observed_epoch)| id == device_id && *observed_epoch == epoch)
+        {
+            self.pairing_read_visit = None;
+        }
+    }
+
     fn pairing_active(&self) -> bool {
         self.editor
             .snapshot
@@ -679,10 +697,12 @@ impl App {
                     let slots = match &result {
                         Ok(Response::PairingInventory {
                             device_id: returned,
+                            protocol,
                             slots,
                             approval,
                             removable_slots,
                         }) if returned == device_id => Ok(device_controls::PairingInventory {
+                            protocol: *protocol,
                             slots: slots.clone(),
                             approval: *approval,
                             removable_slots: removable_slots.clone(),
@@ -1053,13 +1073,55 @@ impl App {
                         Ok(Response::OnboardProfiles {
                             device_id: returned,
                             backup,
-                        }) if returned == device_id => Ok(backup.clone()),
+                            approval,
+                            write_pending,
+                        }) if returned == device_id => Ok(device_controls::OnboardRead {
+                            backup: backup.clone(),
+                            approval: *approval,
+                            needs_read: false,
+                            write_pending: *write_pending,
+                        }),
                         Ok(_) => {
                             Err("The onboard profile response did not match this device".into())
                         }
                         Err(error) => Err(error.message.clone()),
                     };
                     self.onboard.complete(device_id, *connection_epoch, backup);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
+            if let Some(Request::ApplyOnboardGShift {
+                device_id,
+                connection_epoch,
+                slot,
+                ..
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let notice = match &result {
+                        Ok(Response::OnboardGShiftApplied {
+                            device_id: returned,
+                            slot: applied,
+                            outcome,
+                        }) if returned == device_id && applied == slot => {
+                            self.onboard.clear(device_id);
+                            self.onboard_shift_draft = None;
+                            let summary = match outcome {
+                                crate::devices::onboard::WriteOutcome::Verified => {
+                                    "Onboard G-SHIFT settings verified."
+                                }
+                                crate::devices::onboard::WriteOutcome::Unchanged => {
+                                    "The stored G-SHIFT settings already match."
+                                }
+                            };
+                            (format!("{summary} Read onboard profiles to make another edit."), false)
+                        }
+                        Ok(_) => ("The onboard write result could not be confirmed. Read onboard profiles again.".into(), true),
+                        Err(error) => (error.message.clone(), true),
+                    };
+                    self.notice = Some(notice);
                 }
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
@@ -1589,6 +1651,7 @@ impl App {
                         | Response::WheelPedalCurveBusy { .. }
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
+                        | Response::OnboardGShiftApplied { .. }
                         | Response::AssignmentControls { .. }
                         | Response::AssignmentReporting { .. } => {}
                         Response::Playback(_) => {
@@ -1902,18 +1965,47 @@ impl App {
                         Response::HidppStates(entries) => {
                             for entry in &entries {
                                 let id = &entry.device.id;
-                                if crate::devices::pairing::legacy_supported(&entry.device) {
-                                    continue;
+                                use crate::devices::pairing::PairingProtocol;
+                                if entry.state.pairing.is_some()
+                                    && let Some(epoch) = self.readings.connection_epoch(id)
+                                    && self.pairing_inventory.result(id, epoch).is_some_and(|result| {
+                                        matches!(result, Ok(inventory) if inventory.protocol == PairingProtocol::Legacy)
+                                    })
+                                {
+                                    self.pairing_inventory.clear(id);
+                                    self.reset_pairing_visit(id, epoch);
                                 }
                                 if let Some(slots) = &entry.state.pairing_inventory
                                     && let Some(epoch) = self.readings.connection_epoch(id)
                                     && (self.editor.selected_device.as_ref() == Some(id)
                                         || self.pairing_inventory.result(id, epoch).is_some())
                                 {
+                                    let existing = self.pairing_inventory.result(id, epoch);
+                                    let action_pending = self
+                                        .pairing_action_pending
+                                        .as_ref()
+                                        .is_some_and(|pending| pending.device_id == *id);
+                                    let job_blocks =
+                                        self.editor.snapshot.pairing.as_ref().is_some_and(|job| {
+                                            job.device_id == *id
+                                                && (job.phase.active() || existing.is_none())
+                                        });
+                                    let unchanged_approval = existing.is_some_and(|result| {
+                                        matches!(result, Ok(inventory) if inventory.protocol == PairingProtocol::Modern && inventory.approval.is_some() && &inventory.slots == slots)
+                                    });
+                                    if action_pending || job_blocks || unchanged_approval {
+                                        continue;
+                                    }
+                                    if existing.is_some_and(|result| {
+                                        matches!(result, Ok(inventory) if inventory.approval.is_some())
+                                    }) {
+                                        self.reset_pairing_visit(id, epoch);
+                                    }
                                     self.pairing_inventory.complete(
                                         id,
                                         epoch,
                                         Ok(device_controls::PairingInventory {
+                                            protocol: PairingProtocol::Modern,
                                             slots: slots.clone(),
                                             approval: None,
                                             removable_slots: Vec::new(),
@@ -1979,6 +2071,7 @@ impl App {
             .is_some_and(|draft| !draft.is_current(&self.readings))
         {
             self.onboard_shift_draft = None;
+            self.onboard_confirmation = None;
         }
     }
     fn automatic_reads(&mut self, ctx: &egui::Context) {

@@ -8,12 +8,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(any(feature = "desktop", test))]
 mod editing;
 #[cfg(test)]
 mod write_probe;
+mod writing;
+
+pub use editing::{ButtonLayer, GShiftAction, ShiftEdit};
 #[cfg(feature = "desktop")]
-pub(crate) use editing::{ButtonLayer, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
+pub(crate) use editing::{G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
+pub use writing::WriteOutcome;
+
+const WRITE_PREPARE: Duration = Duration::from_secs(8);
+// Eighteen write requests, thirty-two verification reads and the identity
+// check can each need the full HID++ reply timeout. Keep that time available
+// before Begin even if planning was slow.
+const WRITE_FINISH: Duration = Duration::from_secs(24);
+// A kernel USB send already in progress can outlast the transport deadline.
+pub(crate) const WRITE_BUDGET: Duration = WRITE_PREPARE
+    .saturating_add(WRITE_FINISH)
+    .saturating_add(Duration::from_secs(5));
 
 const READ_SIZE: usize = 16;
 const DIRECTORY: u16 = 0;
@@ -191,7 +204,11 @@ fn no_profiles() -> Error {
     Error::Unavailable("The device has no saved user profiles in onboard memory".into())
 }
 
-pub(crate) fn read(sysfs: &Path, connections: &Connections, device: &Device) -> Result<Backup> {
+pub(crate) fn read(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<(Backup, Option<WriteObservation>)> {
     let address = device
         .hidpp
         .as_ref()
@@ -201,15 +218,121 @@ pub(crate) fn read(sysfs: &Path, connections: &Connections, device: &Device) -> 
         })?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
-    let backup = read_verified(&mut client, &device.model_id, &device.usb_id, |client| {
-        registry::verify_identity(client, address)
-    })?;
+    let (backup, known_write_layout) =
+        read_verified(&mut client, &device.model_id, &device.usb_id, |client| {
+            registry::verify_identity(client, address)
+        })?;
     if !connections.owns_hid(sysfs, device) {
         return Err(Error::Unavailable(
             "Device connection changed during the onboard profile read".into(),
         ));
     }
-    Ok(backup)
+    let write = known_write_layout
+        .then(|| WriteObservation::new(connections, device, &backup))
+        .flatten();
+    Ok((backup, write))
+}
+
+pub(crate) struct WriteStart<F> {
+    pub(crate) started_at: Instant,
+    pub(crate) reserve: F,
+}
+
+pub(crate) struct WriteObservation {
+    pub(crate) approval: uuid::Uuid,
+    connection: super::observation::Hid,
+    address: registry::HidppAddress,
+    usb: super::video::UsbInstance,
+    backup: Backup,
+}
+
+impl WriteObservation {
+    pub(crate) fn new(connections: &Connections, device: &Device, backup: &Backup) -> Option<Self> {
+        let address = device.hidpp.as_ref()?;
+        let connection = connections.observed_hid(device)?;
+        let usb = connection.usb_instance()?;
+        if device.model_id != writing::MODEL
+            || device.usb_id != writing::USB
+            || address.index != 0xff
+            || address.parent_id.is_some()
+            || address.bluetooth
+            || !address.reports.long
+            || backup.profile_format != writing::FORMAT_7[1]
+            || usize::from(backup.sector_size) != writing::SECTOR_SIZE
+            || !backup.profiles.iter().any(|profile| {
+                profile.flag == 0
+                    && profile.g_shift.is_some()
+                    && backup
+                        .selected_slot
+                        .is_some_and(|active| active != profile.slot)
+            })
+        {
+            return None;
+        }
+        Some(Self {
+            approval: uuid::Uuid::new_v4(),
+            connection: connection.clone(),
+            address: address.clone(),
+            usb,
+            backup: backup.clone(),
+        })
+    }
+
+    pub(crate) fn matches(&self, connections: &Connections, device: &Device) -> bool {
+        connections.observed_hid(device) == Some(&self.connection)
+            && device.hidpp.as_ref() == Some(&self.address)
+    }
+
+    pub(crate) fn usb_instance(&self) -> super::video::UsbInstance {
+        self.usb
+    }
+
+    pub(crate) fn write(
+        &self,
+        sysfs: &Path,
+        connections: &Connections,
+        device: &Device,
+        slot: u8,
+        edits: Vec<ShiftEdit>,
+        start: WriteStart<impl FnOnce() -> Result<()>>,
+    ) -> Result<WriteOutcome> {
+        let stale =
+            || Error::Unavailable("Read onboard profiles again before applying this draft.".into());
+        let same_usb = || {
+            self.connection
+                .usb_instance()
+                .is_some_and(|usb| usb.same_enumeration(self.usb))
+        };
+        if !self.matches(connections, device) || !connections.owns_hid(sysfs, device) || !same_usb()
+        {
+            return Err(stale());
+        }
+        let edits = editing::validate_write_edits(edits)?;
+        let prepare_deadline = start.started_at + WRITE_PREPARE;
+        let mut client =
+            registry::open_current_verified(sysfs, connections, device, prepare_deadline)?;
+        writing::write_spare_profile(
+            &mut client,
+            &self.backup,
+            slot,
+            &edits,
+            |client| {
+                if !connections.owns_hid(sysfs, device) || !same_usb() {
+                    return Err(stale());
+                }
+                registry::verify_identity(client, &self.address)
+            },
+            |client| {
+                writing::reserve_flash_window(client, prepare_deadline, || {
+                    (start.reserve)()?;
+                    if !connections.owns_hid(sysfs, device) || !same_usb() {
+                        return Err(stale());
+                    }
+                    Ok(())
+                })
+            },
+        )
+    }
 }
 
 fn read_verified<T: Transport>(
@@ -217,30 +340,31 @@ fn read_verified<T: Transport>(
     model_id: &str,
     usb_id: &str,
     mut verify_identity: impl FnMut(&mut Hidpp<T>) -> Result<()>,
-) -> Result<Backup> {
-    let (mut backup, feature) = read_hidpp(client, model_id, usb_id)?;
+) -> Result<(Backup, bool)> {
+    let (mut backup, feature, known_write_layout) = read_hidpp(client, model_id, usb_id)?;
     verify_identity(client)?;
     // Keep the verified backup if the optional selection read is unavailable.
     if let Ok(selected) = current_profile(client, feature) {
         verify_identity(client)?;
         backup.selected_slot = backup.slot_at_address(selected);
     }
-    Ok(backup)
+    Ok((backup, known_write_layout))
 }
 
 fn read_hidpp<T: Transport>(
     client: &mut Hidpp<T>,
     model_id: &str,
     usb_id: &str,
-) -> Result<(Backup, u8)> {
+) -> Result<(Backup, u8, bool)> {
     let feature = client.feature(0x8100)?.ok_or_else(|| {
         Error::Unavailable("The device did not advertise onboard profiles".into())
     })?;
-    let geometry = Geometry::parse(&client.request(feature.index, 0, &[])?)?;
+    let header = client.request(feature.index, 0, &[])?;
+    let geometry = Geometry::parse(&header)?;
     let backup = read_profiles(&geometry, model_id, usb_id, |params| {
         client.request(feature.index, READ_MEMORY, &params)
     })?;
-    Ok((backup, feature.index))
+    Ok((backup, feature.index, writing::known_geometry(&header)))
 }
 
 fn current_profile<T: Transport>(client: &mut Hidpp<T>, feature: u8) -> Result<u16> {
@@ -650,7 +774,7 @@ mod tests {
             },
         )
         .unwrap();
-        let (backup, _) = read_hidpp(&mut client, "fixture", "046d:1234").unwrap();
+        let (backup, _, _) = read_hidpp(&mut client, "fixture", "046d:1234").unwrap();
         assert_eq!(
             client.transport.reads,
             [0, 4, 1, 0]
@@ -705,7 +829,7 @@ mod tests {
             )
             .unwrap();
             let mut checks = 0;
-            let backup = read_verified(&mut client, "fixture", "046d:1234", |_| {
+            let (backup, _) = read_verified(&mut client, "fixture", "046d:1234", |_| {
                 checks += 1;
                 Ok(())
             })
