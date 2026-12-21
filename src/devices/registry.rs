@@ -497,6 +497,12 @@ impl DeviceRegistry {
         self.resolve(physical, id)
             .or_else(|error| saved_receiver_endpoint(physical, id).ok_or(error))
     }
+    pub(crate) fn observed_receiver_pairing_feature(&self, id: &str) -> bool {
+        self.entries
+            .get(id)
+            .is_some_and(|entry| entry.state.pairing.is_some())
+    }
+
     pub fn states(&self) -> BTreeMap<String, HidppState> {
         self.entries
             .iter()

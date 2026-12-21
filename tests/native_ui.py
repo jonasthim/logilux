@@ -128,6 +128,8 @@ if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_s
  snapshot.update(devices=[headset,receiver])
 if os.environ.get('QA_MODE')=='modern_receiver':
  receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
+ if os.environ.get('QA_MODERN_OVERLAP')=='1':
+  receiver.update(usb_id='046d:c541',model_id='receiver_c541')
  if os.environ.get('QA_RECEIVER_CATALOGUE')=='1':
   receiver.update(usb_id='046d:c54f',model_id='receiver_c54f',name='PRO LIGHTSPEED receiver')
  snapshot.update(devices=[headset,receiver])
@@ -440,7 +442,9 @@ def serve():
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
-      if os.environ.get('QA_MODE')=='modern_receiver':state=modern_pairing
+      if os.environ.get('QA_MODE')=='modern_receiver':
+       # The overlapping ID starts without a full HID++ read. Its explicit inventory must identify the protocol.
+       if os.environ.get('QA_MODERN_OVERLAP')!='1' or 'ProbeDevice' in requests:state=modern_pairing
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
@@ -500,16 +504,16 @@ def serve():
       slots=modern_pairing['pairing_inventory']
       removable=[2] if modern_unpair and paired_fixture_mouse in slots else []
       pairing_approval=str(uuid.uuid4()) if removable else None
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':slots,'approval':pairing_approval,'removable_slots':removable}}
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'modern','slots':slots,'approval':pairing_approval,'removable_slots':removable}}
      elif unpair_session:
       removable=[2] if paired_fixture_mouse in pairing_slots else []
       pairing_approval=str(uuid.uuid4()) if removable else None
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
      elif pairing_session:
       pairing_approval=str(uuid.uuid4()) if not pairing_slots else None
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval}}
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':pairing_slots,'approval':pairing_approval}}
      else:
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':[
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':[
        {'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'},
        {'slot':7,'wireless_pid':'4028','device_type':1,'name':None}]}}
     elif op=='PairingStart':

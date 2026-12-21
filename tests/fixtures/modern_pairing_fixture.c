@@ -116,7 +116,8 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     send_report(fd, reply, sizeof(reply));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc != 2 || (strcmp(argv[1], "eeee") != 0 && strcmp(argv[1], "c541") != 0)) return 1;
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");
@@ -124,10 +125,10 @@ int main(void) {
     }
     struct uhid_event create = { .type = UHID_CREATE2 };
     memcpy(create.u.create2.name, "Logilux Pairing QA", sizeof("Logilux Pairing QA"));
-    memcpy(create.u.create2.uniq, "logilux-pairing-qa", sizeof("logilux-pairing-qa"));
+    snprintf((char *)create.u.create2.uniq, sizeof(create.u.create2.uniq), "logilux-pairing-qa-%s", argv[1]);
     create.u.create2.bus = BUS_USB;
     create.u.create2.vendor = 0x046d;
-    create.u.create2.product = 0xeeee;
+    create.u.create2.product = (uint32_t)strtoul(argv[1], NULL, 16);
     create.u.create2.rd_size = sizeof(descriptor);
     memcpy(create.u.create2.rd_data, descriptor, sizeof(descriptor));
     send_uhid(fd, &create);

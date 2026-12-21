@@ -226,7 +226,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
                     weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary,
                     hidpp_macro_service, hidpp_profile_x11, hidpp_profile_kwin,
                     onboard_shift_write_binary, portal_test_binary, profile_lua_input, profile_gaming_keys, profile_mouse_buttons,
-                    modern_pairing):
+                    modern_pairing, legacy_pairing):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -285,12 +285,19 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
                         FIXTURES / 'profile_gaming_keys_fixture.c',
                         '-o', root / 'usr/bin/profile-gaming-keys-fixture'], check=True)
-    elif modern_pairing:
+    elif modern_pairing or legacy_pairing:
         modules = ['hid_generic', 'uhid']
-        shutil.copy2(FIXTURES / 'modern_pairing_guest.py', root / 'hidpp_assignment_guest.py')
+        fixture = 'modern_pairing' if modern_pairing else 'legacy_pairing'
+        shutil.copy2(FIXTURES / f'{fixture}_guest.py', root / 'hidpp_assignment_guest.py')
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
-                        FIXTURES / 'modern_pairing_fixture.c',
+                        FIXTURES / f'{fixture}_fixture.c',
                         '-o', root / 'usr/bin/hidpp-assignment-fixture'], check=True)
+        if legacy_pairing:
+            # UHID emulates the reports. Expose a private USB-interface sysfs tree in the guest.
+            for tool in ('mount', 'umount'):
+                source = Path(shutil.which(tool)).resolve(strict=True)
+                shutil.copy2(source, root / 'usr/bin' / tool)
+                desktop.append(source)
     elif hidpp_assignment_read:
         modules = ['hid_generic', 'uhid']
         if hidpp_macro_service:
@@ -359,6 +366,8 @@ def main():
                       help='Verify assignment reads and an independent event reader through guest hidraw')
     mode.add_argument('--modern-pairing', action='store_true',
                       help='Verify modern receiver inventory and guarded removal through guest hidraw')
+    mode.add_argument('--legacy-pairing', action='store_true',
+                      help='Verify legacy receiver fallback and guarded removal through guest hidraw')
     mode.add_argument('--onboard-shift-write-binary', type=Path,
                       help='Run the format-7 G-SHIFT edit and restore through guest hidraw')
     parser.add_argument('--hidpp-macro-service', action='store_true',
@@ -415,7 +424,7 @@ def main():
                                          args.hidpp_profile_x11, args.hidpp_profile_kwin,
                                          args.onboard_shift_write_binary, args.hidpp_text_portal_test,
                                          args.profile_lua_input, args.profile_gaming_keys, args.profile_mouse_buttons,
-                                         args.modern_pairing)
+                                         args.modern_pairing, args.legacy_pairing)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'

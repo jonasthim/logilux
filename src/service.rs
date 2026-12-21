@@ -2871,6 +2871,7 @@ impl Service {
                         )
                         && connections.owns_hid(&self.sysfs, &device)
                     {
+                        self.record_receiver_protocol(&entries);
                         self.device_registry.replace(&device, entries);
                     }
                 } else {
@@ -2940,6 +2941,7 @@ impl Service {
                         }
                         result => result?,
                     };
+                    self.record_receiver_protocol(&entries);
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
@@ -3041,17 +3043,39 @@ impl Service {
                     .device_registry
                     .resolve(&physical, &device_id)
                     .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
-                if !receiver_pairing::legacy_supported(&device) {
-                    let (receiver, slots, targets) =
-                        receiver_pairing::ModernReceiverConnection::observe(
-                            &self.sysfs,
-                            &connections,
-                            &device,
-                        )
-                        .and_then(|receiver| {
-                            let (slots, targets) = receiver.inspect_slots()?;
-                            Ok((receiver, slots, targets))
-                        })
+                let legacy = receiver_pairing::legacy_supported(&device);
+                let modern = receiver_pairing::ModernReceiverConnection::observe(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                );
+                // Some receiver IDs also support the register-based protocol. Prefer the
+                // live HID++ feature, including before the first full receiver probe.
+                let modern = if legacy {
+                    match modern.and_then(|receiver| {
+                        receiver
+                            .advertises_pairing()
+                            .map(|advertises| advertises.then_some(receiver))
+                    }) {
+                        Ok(receiver) => receiver,
+                        Err(error)
+                            if self
+                                .device_registry
+                                .observed_receiver_pairing_feature(&device_id) =>
+                        {
+                            self.pairing.invalidate_approval(&device_id);
+                            return Err(error);
+                        }
+                        // Older receivers may reject the HID++2 ping. A fallback still
+                        // requires the independent, verified legacy inventory below.
+                        Err(_) => None,
+                    }
+                } else {
+                    Some(modern.inspect_err(|_| self.pairing.invalidate_approval(&device_id))?)
+                };
+                if let Some(receiver) = modern {
+                    let (slots, targets) = receiver
+                        .inspect_slots()
                         .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                     let removable_slots = targets.iter().map(|target| target.slot).collect();
                     let approval = if targets.is_empty() {
@@ -3065,6 +3089,7 @@ impl Service {
                     };
                     return Ok(Response::PairingInventory {
                         device_id,
+                        protocol: receiver_pairing::PairingProtocol::Modern,
                         slots,
                         approval,
                         removable_slots,
@@ -3096,6 +3121,7 @@ impl Service {
                 };
                 return Ok(Response::PairingInventory {
                     device_id,
+                    protocol: receiver_pairing::PairingProtocol::Legacy,
                     slots,
                     approval,
                     removable_slots,
@@ -3830,6 +3856,12 @@ impl Service {
         Ok(device)
     }
 
+    fn record_receiver_protocol(&mut self, entries: &[crate::devices::registry::ProbedDevice]) {
+        for entry in entries.iter().filter(|entry| entry.state.pairing.is_some()) {
+            self.pairing.invalidate_legacy_approval(&entry.device.id);
+        }
+    }
+
     fn read_hidpp_current(
         &self,
         connections: &crate::devices::Connections,
@@ -3851,10 +3883,10 @@ impl Service {
                     "USB receiver changed during the read".into(),
                 ));
             }
-            if let Some(index) = entries.iter().position(|entry| {
-                entry.state.pairing.is_some()
-                    && !crate::devices::pairing::legacy_supported(&entry.device)
-            }) {
+            if let Some(index) = entries
+                .iter()
+                .position(|entry| entry.state.pairing.is_some())
+            {
                 let responding = entries
                     .iter()
                     .filter_map(|entry| {

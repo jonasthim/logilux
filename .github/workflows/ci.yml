@@ -335,6 +335,8 @@ jobs:
           QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-remove-wayland" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
           QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-inventory-change-x11" python3 tests/native_ui.py < tests/modern_receiver_inventory_change_ui.jsonl
           QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-inventory-change-wayland" python3 tests/native_ui.py < tests/modern_receiver_inventory_change_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 QA_MODERN_OVERLAP=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-overlap-x11" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 QA_MODERN_OVERLAP=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-overlap-wayland" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
           QA_MODE=pairing_inventory LOGILUX_UI_OUT="$PWD/target/pairing-inventory-x11" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
           QA_MODE=pairing_inventory LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-inventory-wayland" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
           QA_MODE=pairing_session LOGILUX_UI_OUT="$PWD/target/pairing-session-x11" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl

@@ -420,6 +420,23 @@ impl App {
             .is_some_and(|progress| progress.phase.active())
     }
 
+    fn reset_pairing_visit(&mut self, device_id: &str, epoch: u64) {
+        if self
+            .pairing_confirmation
+            .as_ref()
+            .is_some_and(|confirmation| confirmation.device_id == device_id)
+        {
+            self.pairing_confirmation = None;
+        }
+        if self
+            .pairing_read_visit
+            .as_ref()
+            .is_some_and(|(id, observed_epoch)| id == device_id && *observed_epoch == epoch)
+        {
+            self.pairing_read_visit = None;
+        }
+    }
+
     fn pairing_active(&self) -> bool {
         self.editor
             .snapshot
@@ -679,10 +696,12 @@ impl App {
                     let slots = match &result {
                         Ok(Response::PairingInventory {
                             device_id: returned,
+                            protocol,
                             slots,
                             approval,
                             removable_slots,
                         }) if returned == device_id => Ok(device_controls::PairingInventory {
+                            protocol: *protocol,
                             slots: slots.clone(),
                             approval: *approval,
                             removable_slots: removable_slots.clone(),
@@ -1902,8 +1921,15 @@ impl App {
                         Response::HidppStates(entries) => {
                             for entry in &entries {
                                 let id = &entry.device.id;
-                                if crate::devices::pairing::legacy_supported(&entry.device) {
-                                    continue;
+                                use crate::devices::pairing::PairingProtocol;
+                                if entry.state.pairing.is_some()
+                                    && let Some(epoch) = self.readings.connection_epoch(id)
+                                    && self.pairing_inventory.result(id, epoch).is_some_and(|result| {
+                                        matches!(result, Ok(inventory) if inventory.protocol == PairingProtocol::Legacy)
+                                    })
+                                {
+                                    self.pairing_inventory.clear(id);
+                                    self.reset_pairing_visit(id, epoch);
                                 }
                                 if let Some(slots) = &entry.state.pairing_inventory
                                     && let Some(epoch) = self.readings.connection_epoch(id)
@@ -1921,7 +1947,7 @@ impl App {
                                                 && (job.phase.active() || existing.is_none())
                                         });
                                     let unchanged_approval = existing.is_some_and(|result| {
-                                        matches!(result, Ok(inventory) if inventory.approval.is_some() && &inventory.slots == slots)
+                                        matches!(result, Ok(inventory) if inventory.protocol == PairingProtocol::Modern && inventory.approval.is_some() && &inventory.slots == slots)
                                     });
                                     if action_pending || job_blocks || unchanged_approval {
                                         continue;
@@ -1929,17 +1955,13 @@ impl App {
                                     if existing.is_some_and(|result| {
                                         matches!(result, Ok(inventory) if inventory.approval.is_some())
                                     }) {
-                                        if self.pairing_confirmation.as_ref().is_some_and(|confirmation| confirmation.device_id == *id) {
-                                            self.pairing_confirmation = None;
-                                        }
-                                        if self.pairing_read_visit.as_ref().is_some_and(|(device_id, observed_epoch)| device_id == id && *observed_epoch == epoch) {
-                                            self.pairing_read_visit = None;
-                                        }
+                                        self.reset_pairing_visit(id, epoch);
                                     }
                                     self.pairing_inventory.complete(
                                         id,
                                         epoch,
                                         Ok(device_controls::PairingInventory {
+                                            protocol: PairingProtocol::Modern,
                                             slots: slots.clone(),
                                             approval: None,
                                             removable_slots: Vec::new(),

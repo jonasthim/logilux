@@ -751,7 +751,20 @@ sparse set of responding endpoints, a sleeping slot reported by the arrival
 notification, and an incorrect slot echo. It verifies removal approval,
 rejection of the invalidated approval, exact identity reads, one slot removal
 request, the post-command observation and rejection of token reuse. It uses
-emulated USB HID reports and does not access host devices.
+emulated USB HID reports and does not access host devices. The modern fixture
+runs both an uncatalogued receiver and a USB ID with a register-based route.
+
+The companion register-based fixture is reproducible with:
+
+```sh
+python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
+  --version "$logilux_version" --ipc "$logilux_protocol" --legacy-pairing
+```
+
+This receiver rejects the HID++2 ping. The guest verifies the fallback
+inventory, stale-identity rejection, single register removal, and readback of
+remaining pairings. It binds a private USB-interface sysfs tree inside the
+RAM-only guest to its emulated kernel HID device.
 
 ### Kernel-level HID++ assignments
 

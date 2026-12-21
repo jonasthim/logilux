@@ -65,6 +65,7 @@ pub(super) struct FirmwareConfirmation {
 }
 
 pub(super) struct PairingInventory {
+    pub protocol: crate::devices::pairing::PairingProtocol,
     pub slots: Vec<crate::devices::pairing::PairingSlot>,
     pub approval: Option<uuid::Uuid>,
     pub removable_slots: Vec<u8>,
@@ -665,19 +666,38 @@ impl App {
         ui.separator();
     }
 
-    fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
-        use crate::protocol::PairingPhase;
+    fn pairing_protocol(
+        &self,
+        device: &crate::devices::Device,
+    ) -> Option<crate::devices::pairing::PairingProtocol> {
+        use crate::devices::pairing::PairingProtocol;
+        self.readings
+            .connection_epoch(&device.id)
+            .and_then(|epoch| self.pairing_inventory.result(&device.id, epoch))
+            .and_then(|result| result.as_ref().ok())
+            .map(|inventory| inventory.protocol)
+            .or_else(|| {
+                if self
+                    .readings
+                    .hidpp
+                    .get(&device.id)
+                    .is_some_and(|state| state.pairing.is_some())
+                {
+                    Some(PairingProtocol::Modern)
+                } else {
+                    crate::devices::pairing::legacy_supported(device)
+                        .then_some(PairingProtocol::Legacy)
+                }
+            })
+    }
 
-        let legacy = crate::devices::pairing::legacy_supported(device);
-        if !legacy
-            && !self
-                .readings
-                .hidpp
-                .get(&device.id)
-                .is_some_and(|state| state.pairing.is_some())
-        {
+    fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        use crate::{devices::pairing::PairingProtocol, protocol::PairingPhase};
+
+        let Some(protocol) = self.pairing_protocol(device) else {
             return;
-        }
+        };
+        let legacy = protocol == PairingProtocol::Legacy;
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
             return;
         };
@@ -709,6 +729,7 @@ impl App {
                 &device.id,
                 epoch,
                 Ok(PairingInventory {
+                    protocol: PairingProtocol::Modern,
                     slots: slots.clone(),
                     approval: None,
                     removable_slots: Vec::new(),
@@ -3054,17 +3075,12 @@ impl App {
             self.firmware_updates(ui, d);
             self.modern_receiver_information(ui, d);
             self.pairing_inventory(ui, d);
+            let pairing_protocol = self.pairing_protocol(d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),
                 (
-                    if d.hidpp.is_some()
-                        && self
-                            .readings
-                            .hidpp
-                            .get(&d.id)
-                            .is_some_and(|state| state.pairing.is_some())
-                    {
+                    if pairing_protocol == Some(crate::devices::pairing::PairingProtocol::Modern) {
                         "Pairing new devices"
                     } else {
                         "Pairing changes"
@@ -3072,7 +3088,8 @@ impl App {
                     Feature::Pairing,
                 ),
             ] {
-                if (f == Feature::Pairing && crate::devices::pairing::legacy_supported(d))
+                if (f == Feature::Pairing
+                    && pairing_protocol == Some(crate::devices::pairing::PairingProtocol::Legacy))
                     || (f == Feature::Firmware && crate::devices::firmware::updates::supported(d))
                 {
                     continue;

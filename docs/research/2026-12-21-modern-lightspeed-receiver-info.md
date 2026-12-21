@@ -265,3 +265,53 @@ remaining observed slot are displayed. A subsequent refresh retires the
 old approval. Eight additional modern and legacy receiver scenarios completed
 222 commands and 157 requests. All ten workflows removed their temporary
 state, reported no errors and accessed no physical hardware.
+
+
+## Live pairing protocol selection
+
+A USB ID in the register-based receiver list can also expose the modern
+pairing feature. Logilux now queries `0x1894` on the observed root before
+selecting the route for these IDs, including on a cold daemon. An advertised
+feature takes the modern inventory and removal path. Older receivers can
+reject the HID++2 ping; the fallback still requires a positively verified
+register inventory on the supported physical interface. If the service has
+already observed modern pairing and the next feature query fails, it reports
+the error without silently switching protocols. A successful modern discovery
+retires a previously issued legacy approval. The inventory response carries
+the verified protocol so the desktop presents the appropriate controls.
+The legacy CLI pairing-window command refuses a live modern feature.
+
+Further REA/Ghidra analysis assembled two byte-identical slices of the pinned
+executable and decoded eleven selected instructions. The native
+`AccessoryBus::paired_devices` routine at RVA `0x2132ad0–0x2132da8`
+invokes the hub device's interface entry at `+0xb0` at `0x2132b58–0x2132b8f`.
+The returned vector's size is calculated at `0x2132bd3–0x2132bdb` and the
+log at `0x41b8048` distinguishes the returned device count from the bus's
+known device count. That query is evidence for an observed-device collection,
+not a complete stored-slot report. The `0x1895` connection-state parser at
+RVA `0x1f50980` requires two bytes at `0x1f50a4e`, reads both at
+`0x1f50a58–0x1f50a5b`, and packs the second into the high byte at
+`0x1f50a99–0x1f50a9d`. The field semantics and a guarantee of an empty
+stored slot still need corroboration. Modern pairing-window changes remain
+open.
+
+The disposable kernel fixture now tests the uncatalogued `046d:eeee` endpoint
+and an overlapping register-based ID `046d:c541` with an emulated modern
+feature. Both are detected before the daemon's first full HID++ read, and
+both use the same guarded removal transaction. The overlapping fixture
+also verifies that the ordinary receiver probe supplies the observed inventory
+and that legacy CLI pairing-window access is rejected. A separate register-based
+`046d:c539` guest fixture rejects the HID++2 root ping, reports its stored
+pairings using the existing registers, rejects a changed device identity,
+and verifies one selected-slot removal and the other retained device.
+All three receiver scenarios passed on CachyOS 7.3.9-2, Debian 6.12.117,
+Ubuntu 24.04 6.8.0-155 and Ubuntu 22.04 5.15.0-208 kernels. These are emulated
+USB HID transactions through real guest hidraw devices. No physical overlapping
+receiver was available for acceptance.
+
+Fourteen native X11 and Wayland receiver/catalogue workflows processed 342
+commands and 242 requests with no fixture errors, physical writes or retained
+state. In the two overlapping-ID workflows, the automatic read initially
+omits the feature and the explicit inventory response selects modern pairing.
+A later independent HID++ read retains the same eligible approval. The existing
+legacy inventory, pair and remove workflows still pass.

@@ -467,6 +467,7 @@ pub enum Response {
     FirmwareInstall(FirmwareInstallProgress),
     PairingInventory {
         device_id: String,
+        protocol: crate::devices::pairing::PairingProtocol,
         slots: Vec<crate::devices::pairing::PairingSlot>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         approval: Option<Uuid>,

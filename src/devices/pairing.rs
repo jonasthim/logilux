@@ -22,6 +22,13 @@ use std::{
 const LIGHTSPEED_PAIRING: u16 = 0x1894;
 const RECEIVER_NOTIFICATIONS: u16 = 0x1895;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairingProtocol {
+    Legacy,
+    Modern,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PairingSlot {
     pub slot: u8,
@@ -72,6 +79,11 @@ pub fn pair_empty(
     opened: impl FnOnce(),
 ) -> Result<PairingSlot> {
     let (device, connections) = discover_receiver(sysfs, device_id)?;
+    if let Ok(receiver) = ModernReceiverConnection::observe(sysfs, &connections, &device)
+        && receiver.advertises_pairing().unwrap_or(false)
+    {
+        return Err(Error::Unavailable("This receiver uses modern LIGHTSPEED pairing. Use the Device page for its available pairing controls.".into()));
+    }
     let mut opened = Some(opened);
     ReceiverConnection::observe(sysfs, &connections, &device)?
         .pair_empty(cancel, |stage| {

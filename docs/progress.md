@@ -7238,3 +7238,31 @@ requests. They open a confirmation, change the observed inventory, manually
 read the receiver, verify the fresh eligibility and absence of the old
 confirmation, and confirm that automatic reads resume for a connected
 fixture camera. Neither run sent a pairing mutation or physical write.
+
+### 2026-12-21 — Follow the receiver's live pairing protocol
+
+Known register-based receiver IDs can expose modern HID++ pairing. The
+service checks the selected root's live feature before selecting a protocol,
+including on a cold daemon. It retains the verified register inventory
+fallback for older receivers which reject the HID++2 ping. A failed query
+after a modern feature observation reports an error, and a confirmed modern
+probe retires older legacy approvals. A protocol field in the desktop
+inventory response identifies its actual mode. The automatic read now
+collects modern inventory even for an overlapping USB ID. The legacy CLI
+pairing-window command refuses a confirmed modern feature.
+
+REA/Ghidra assembled two bounded native slices and decoded eleven selected
+instructions covering the native paired-device collection and the two-byte
+connection-state parser. The evidence still does not establish a complete
+modern stored-slot inventory. Pairing-window changes remain open.
+
+The ordinary-user daemon passed modern receiver inventory and guarded removal
+for both synthetic USB identities and the separate register-only fallback,
+with its identity-change rejection and single removal transaction, on
+CachyOS, Debian and Ubuntu 22.04/24.04 kernels. The workspace passed 1,329
+tests (73 ignored integration contracts), strict Clippy and the native build.
+Fourteen native desktop receiver workflows completed 342 commands and 242 requests with no errors,
+physical writes or retained temporary state. Both overlapping-ID workflows
+start with the automatic capability read absent and verify the protocol from
+the inventory response. Physical modern receiver acceptance remains open.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#live-pairing-protocol-selection).

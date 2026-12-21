@@ -64,6 +64,16 @@ impl Controller {
         self.approvals.remove(device_id);
     }
 
+    pub fn invalidate_legacy_approval(&mut self, device_id: &str) {
+        if self
+            .approvals
+            .get(device_id)
+            .is_some_and(|approval| matches!(approval.connection, PairingConnection::Legacy(_)))
+        {
+            self.invalidate_approval(device_id);
+        }
+    }
+
     pub fn approve(
         &mut self,
         device_id: String,
@@ -410,6 +420,32 @@ mod tests {
         let error = controller.start(id, token).unwrap_err();
         assert!(error.to_string().contains("USB receiver changed"));
         assert!(!controller.active());
+    }
+
+    #[test]
+    fn modern_feature_observation_revokes_only_legacy_approval() {
+        let root = tempfile::tempdir().unwrap();
+        let (id, legacy, _) = observed_receiver(root.path());
+        let (devices, connections) = crate::devices::discover_with_connections(root.path());
+        let modern =
+            ModernReceiverConnection::observe(root.path(), &connections, &devices[0]).unwrap();
+        let mut controller = Controller::default();
+        let old_token = controller.approve(id.clone(), legacy.clone(), ApprovalScope::Pair);
+        let other_token = controller.approve("other".into(), legacy, ApprovalScope::Pair);
+        controller.invalidate_legacy_approval(&id);
+        assert!(controller.take_approval(&id, old_token, |_| true).is_err());
+        let modern_token = controller.approve_modern(id.clone(), modern, Vec::new());
+        controller.invalidate_legacy_approval(&id);
+        assert!(
+            controller
+                .take_approval(&id, modern_token, |_| true)
+                .is_ok()
+        );
+        assert!(
+            controller
+                .take_approval("other", other_token, |_| true)
+                .is_ok()
+        );
     }
 
     #[test]

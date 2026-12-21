@@ -90,6 +90,16 @@ impl ModernReceiverConnection {
             .ok_or_else(|| Error::Unavailable("The selected USB receiver changed".into()))
     }
 
+    pub(crate) fn advertises_pairing(&self) -> Result<bool> {
+        super::read_current(
+            &self.sysfs,
+            &self.connections(),
+            &self.device,
+            Instant::now() + Duration::from_secs(2),
+            |client| Ok(client.feature(super::LIGHTSPEED_PAIRING)?.is_some()),
+        )
+    }
+
     pub(crate) fn inspect_slots(&self) -> Result<(Vec<PairingSlot>, Vec<ModernRemovalTarget>)> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let connections = self.connections();
