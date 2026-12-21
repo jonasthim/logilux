@@ -402,8 +402,8 @@ draft when a verified button table is available. The editor offers settings
 and JSON export even when the button table is unavailable. A combined change
 writes one verified eligible sector. Copy the original using **Copy backup
 JSON** before confirming a write if you want to retain it. Successful writes
-clear the backup and require a fresh read. Sensitivity writes require the
-verified wired format-7 connection and a disabled, unselected user slot.
+clear the backup and require a fresh read. Sensitivity writes require an eligible wired model and verified user slot.
+Enabled slots also require a verified read in onboard mode.
 
 ![Generated stored sensitivity and polling-rate draft](images/onboard-sensitivity.png)
 
@@ -429,6 +429,10 @@ previous stage values through temporary disablement.
 ![Synthetic scalar G502 sensitivity draft](images/onboard-scalar-sensitivity.png)
 
 ![Synthetic direct USB G502 LIGHTSPEED settings draft](images/onboard-g502-lightspeed.png)
+
+![Synthetic active onboard profile write confirmation](images/onboard-active-write-confirmation.png)
+
+![Synthetic enabled onboard profile write confirmation](images/onboard-enabled-write-confirmation.png)
 
 A supported G-SHIFT layout adds **G-SHIFT bindings** or **Onboard profile
 settings** to the same verified result. It lists the onboard trigger slots and the alternate action
@@ -457,12 +461,19 @@ device refresh is in flight. A new onboard read discards the draft, and a
 connection change invalidates the previous backup.
 [Opening the editor during a held generated read](images/onboard-background-read/edit-during-read.png).
 **Apply G-SHIFT draft** or **Apply onboard draft** (when stored settings
-change) appears for a disabled, unselected onboard profile on an eligible
-wired model after a verified read. The confirmation names the mouse and onboard profile and asks you to keep the mouse connected until verification finishes. The operation has emulated acceptance and is marked experimental.
+change) appears for an eligible user profile on a supported wired model
+after a verified read. Editing an enabled or current profile requires onboard
+mode. The confirmation names the mouse, slot and its selected or enabled state,
+and asks you to keep the mouse connected and leave the selected profile
+unchanged until verification finishes. Copy the original backup first if you
+want to retain it. The operation has emulated acceptance and is marked
+experimental.
 **Write G-SHIFT to mouse** or **Write onboard settings to mouse** starts the
 write. **Cancel write** returns to the
 same draft. After verified readback, the app clears the draft and prompts you
-to read onboard profiles again. If confirmation of the write is lost, the
+to read onboard profiles again. A verified change to the selected profile
+also triggers a fresh read of the device’s controls. If confirmation of the
+write is lost, the
 app asks you to reconnect the mouse before another write. You can still copy
 a verified backup when the firmware returns valid sectors.
 [Write verification scope](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service)

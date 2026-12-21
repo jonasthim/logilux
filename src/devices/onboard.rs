@@ -59,6 +59,8 @@ pub struct Backup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_slot: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboard_mode: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scalar_limits: Option<ScalarLimits>,
     pub directory_hex: String,
     pub profiles: Vec<ProfileSector>,
@@ -237,7 +239,7 @@ pub(crate) fn read(
         })?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut client = registry::open_current_verified(sysfs, connections, device, deadline)?;
-    let (backup, known_write_layout) =
+    let (mut backup, known_write_layout) =
         read_verified(&mut client, &device.model_id, &device.usb_id, |client| {
             registry::verify_identity(client, address)
         })?;
@@ -246,12 +248,10 @@ pub(crate) fn read(
             "Device connection changed during the onboard profile read".into(),
         ));
     }
-    let write = known_write_layout
-        .then(|| WriteObservation::new(connections, device, &backup))
-        .flatten();
-    let selection = if !backup.selectable_slots().is_empty()
-        && client.is_healthy()
-        && client.onboard_mode().ok().flatten() == Some(1)
+    if client.is_healthy()
+        && (known_write_layout && backup.selected_slot.is_some()
+            || !backup.selectable_slots().is_empty())
+        && let Ok(Some(mode)) = client.onboard_mode()
     {
         registry::verify_identity(&mut client, address)?;
         if !connections.owns_hid(sysfs, device) {
@@ -259,6 +259,12 @@ pub(crate) fn read(
                 "Device connection changed during the onboard profile read".into(),
             ));
         }
+        backup.onboard_mode = Some(mode);
+    }
+    let write = known_write_layout
+        .then(|| WriteObservation::new(connections, device, &backup))
+        .flatten();
+    let selection = if backup.onboard_mode == Some(1) && !backup.selectable_slots().is_empty() {
         SelectionObservation::new(connections, device, &backup)
     } else {
         None
@@ -430,11 +436,7 @@ impl WriteObservation {
             || !address.reports.long
             || writing::layout_for(backup).is_none()
             || !backup.profiles.iter().any(|profile| {
-                profile.flag == 0
-                    && profile.g_shift.is_some()
-                    && backup
-                        .selected_slot
-                        .is_some_and(|active| active != profile.slot)
+                profile.g_shift.is_some() && backup.profile_edit_target(profile.slot).is_some()
                     || backup.profile_enable_change(profile.slot).is_some()
             })
         {
@@ -456,6 +458,10 @@ impl WriteObservation {
 
     pub(crate) fn usb_instance(&self) -> super::video::UsbInstance {
         self.usb
+    }
+
+    pub(crate) fn edit_target(&self, slot: u8) -> Option<ProfileEditTarget> {
+        self.backup.profile_edit_target(slot)
     }
 
     pub(crate) fn write(
@@ -580,7 +586,32 @@ fn current_profile<T: Transport>(client: &mut Hidpp<T>, feature: u8) -> Result<u
     Ok(u16::from_be_bytes(*address))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ProfileEditTarget {
+    Disabled,
+    Enabled,
+    Active,
+}
+
 impl Backup {
+    pub(crate) fn profile_edit_target(&self, slot: u8) -> Option<ProfileEditTarget> {
+        let active = self.selected_slot?;
+        if !self
+            .profiles
+            .iter()
+            .any(|profile| profile.slot == active && profile.flag == 1)
+        {
+            return None;
+        }
+        let target = self.profiles.iter().find(|profile| profile.slot == slot)?;
+        match (target.flag, slot == active, self.onboard_mode) {
+            (0, false, _) => Some(ProfileEditTarget::Disabled),
+            (1, false, Some(1)) => Some(ProfileEditTarget::Enabled),
+            (1, true, Some(1)) => Some(ProfileEditTarget::Active),
+            _ => None,
+        }
+    }
+
     pub(crate) fn profile_enable_change(&self, slot: u8) -> Option<bool> {
         let active = self.selected_slot?;
         if slot == active
@@ -651,6 +682,7 @@ fn read_profiles(
         macro_format: geometry.macro_format,
         sector_size: geometry.size,
         selected_slot: None,
+        onboard_mode: None,
         scalar_limits: None,
         directory_hex: encode_hex(&directory),
         profiles,

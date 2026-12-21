@@ -9,8 +9,8 @@ use super::{
     sensitivity::DpiStage,
     writing::{
         FORMAT_2_G502, FORMAT_2_HERO, FORMAT_3_LIGHTSPEED, FORMAT_7, MODEL, ProfileChanges,
-        SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_profile, write_profile_enabled,
-        write_spare_profile,
+        SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_profile, write_profile_buttons,
+        write_profile_enabled,
     },
 };
 use crate::{
@@ -28,6 +28,7 @@ enum Fault {
     BadChecksum,
     ChangedDirectory,
     ChangedScalarLimits,
+    ChangedSelectionAfterCommit,
     OnboardMode,
 }
 
@@ -111,7 +112,14 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
             }],
             [0x23, 0x1c] => vec![1],
             [0x1e, 0x0c] => self.header.to_vec(),
-            [0x1e, 0x2c] if self.fault == Some(Fault::OnboardMode) => vec![1],
+            [0x1e, 0x2c] => vec![if matches!(
+                self.fault,
+                Some(Fault::OnboardMode | Fault::ChangedSelectionAfterCommit)
+            ) {
+                1
+            } else {
+                2
+            }],
             [0x1e, 0x3c] if self.fault == Some(Fault::OnboardMode) => {
                 let selected = u16::from_be_bytes([data[4], data[5]]);
                 assert!(matches!(selected, 1 | 4));
@@ -180,6 +188,9 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
                 }
                 if self.fault == Some(Fault::BadChecksum) {
                     target[SIZE - 1] ^= 1;
+                }
+                if self.fault == Some(Fault::ChangedSelectionAfterCommit) {
+                    self.active = 1;
                 }
                 if self.fault == Some(Fault::ChangedDirectory) {
                     self.directory[6] = 1;
@@ -606,6 +617,124 @@ fn format3_lightspeed_wired_settings_verify_five_slot_directory_and_full_restore
     assert!(receiver.transport.frames.is_empty());
 }
 
+#[test]
+fn enabled_and_active_profile_writes_require_verified_mode_and_preserve_selection() {
+    for active in [1, 4] {
+        let mut wire = Wire {
+            active,
+            fault: Some(Fault::OnboardMode),
+            ..Wire::default()
+        };
+        wire.directory[6] = 1;
+        checksum(&mut wire.directory);
+        let mut client = Hidpp::connect(
+            wire,
+            0xff,
+            ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+        )
+        .unwrap();
+        let original = client.transport.spare;
+        let directory = client.transport.directory;
+        let mut backup = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+            .unwrap()
+            .0;
+        assert!(backup.profile_edit_target(2).is_none());
+        backup.onboard_mode = Some(1);
+        assert_eq!(
+            backup.profile_edit_target(2),
+            Some(if active == 4 {
+                super::ProfileEditTarget::Active
+            } else {
+                super::ProfileEditTarget::Enabled
+            })
+        );
+        let edit = alternate_action("Left click");
+        client.transport.fault = None;
+        assert!(
+            write_profile_buttons(&mut client, &backup, 2, &edit, |_| Ok(()), |_| Ok(())).is_err()
+        );
+        assert!(client.transport.frames.is_empty());
+        client.transport.fault = Some(Fault::OnboardMode);
+        client.transport.active = if active == 4 { 1 } else { 4 };
+        assert!(
+            write_profile_buttons(&mut client, &backup, 2, &edit, |_| Ok(()), |_| Ok(())).is_err()
+        );
+        assert!(client.transport.frames.is_empty());
+        client.transport.active = active;
+        assert_eq!(
+            write_profile_buttons(&mut client, &backup, 2, &edit, |_| Ok(()), |_| Ok(())).unwrap(),
+            WriteOutcome::Verified
+        );
+        let mut expected = original;
+        expected[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 1]);
+        checksum(&mut expected);
+        assert_eq!(client.transport.spare, expected);
+        assert_eq!(client.transport.directory, directory);
+        assert_eq!(client.transport.active, active);
+        let mut updated = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+            .unwrap()
+            .0;
+        updated.onboard_mode = Some(1);
+        assert_eq!(
+            write_profile_buttons(
+                &mut client,
+                &updated,
+                2,
+                &alternate_action("Right click"),
+                |_| Ok(()),
+                |_| Ok(())
+            )
+            .unwrap(),
+            WriteOutcome::Verified
+        );
+        assert_eq!(client.transport.spare, original);
+        assert_eq!(client.transport.directory, directory);
+        assert_eq!(client.transport.active, active);
+        assert_eq!(client.transport.frames.len(), 36);
+    }
+}
+
+#[test]
+fn active_profile_selection_change_after_flash_is_uncertain() {
+    let mut wire = Wire {
+        active: 4,
+        ..Wire::default()
+    };
+    wire.directory[6] = 1;
+    checksum(&mut wire.directory);
+    let mut client = Hidpp::connect(
+        wire,
+        0xff,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+    )
+    .unwrap();
+    let mut backup = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
+    backup.onboard_mode = Some(1);
+    client.transport.fault = Some(Fault::ChangedSelectionAfterCommit);
+    let error = write_profile_buttons(
+        &mut client,
+        &backup,
+        2,
+        &alternate_action("Left click"),
+        |_| Ok(()),
+        |_| Ok(()),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("outcome is unconfirmed"));
+    assert_eq!(client.transport.frames.len(), 18);
+    assert_eq!(client.transport.active, 1);
+}
+
 fn session() -> (Hidpp<Wire>, Backup) {
     let mut client = Hidpp::connect(
         Wire::default(),
@@ -617,7 +746,9 @@ fn session() -> (Hidpp<Wire>, Backup) {
         },
     )
     .unwrap();
-    let backup = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let backup = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     (client, backup)
 }
 
@@ -710,7 +841,9 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
     checksum(&mut expected);
     assert_eq!(client.transport.spare, expected);
     assert_eq!(client.transport.frames.len(), 18);
-    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let updated = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     assert_eq!(updated.sensitivity(2), Some(desired));
     assert_eq!(updated.profile_name(2).as_deref(), Some("Ranked"));
     assert_eq!(
@@ -763,7 +896,9 @@ fn format7_sensitivity_only_write_and_restore_preserve_both_button_tables() {
     expected[4..6].copy_from_slice(&1600_u16.to_le_bytes());
     checksum(&mut expected);
     assert_eq!(client.transport.spare, expected);
-    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let updated = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     assert_eq!(updated.sensitivity(2), Some(desired.clone()));
     assert_eq!(updated.profiles[1].g_shift, backup.profiles[1].g_shift);
     assert_eq!(
@@ -960,7 +1095,9 @@ fn unconfigured_bunny_hopping_and_profile_names_remain_distinct_from_unknown_byt
         .unwrap(),
         WriteOutcome::Verified
     );
-    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let updated = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     assert_eq!(updated.profile_name(2).as_deref(), Some("Ranked"));
     assert_eq!(
         write_profile(
@@ -1008,7 +1145,9 @@ fn directory_enable_and_disable_changes_only_verified_flag_and_crc() {
     assert_eq!(&client.transport.frames[0][4..10], &[0, 0, 0, 0, 0, 255]);
     assert!(write_profile_enabled(&mut client, &backup, 2, true, |_| Ok(()), |_| Ok(())).is_err());
     assert_eq!(client.transport.frames.len(), 18);
-    let mut updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let mut updated = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     updated.selected_slot = Some(1);
     assert_eq!(updated.profile_enable_change(2), Some(false));
     assert_eq!(updated.selectable_slots(), [2]);
@@ -1045,7 +1184,7 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
     let original_directory = client.transport.directory;
     let edit = move_trigger();
     let mut verified = 0;
-    let apply = write_spare_profile(
+    let apply = write_profile_buttons(
         &mut client,
         &backup,
         2,
@@ -1069,19 +1208,21 @@ fn format7_flash_replay_verifies_edit_and_explicit_restore() {
     assert_eq!(client.transport.spare, expected);
     assert_eq!(client.transport.directory, original_directory);
 
-    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let updated = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     assert_eq!(
         updated.profiles[1].g_shift.as_ref().unwrap().trigger_slots,
         [1]
     );
     assert_eq!(
-        write_spare_profile(&mut client, &updated, 2, &edit, |_| Ok(()), |_| Ok(())).unwrap(),
+        write_profile_buttons(&mut client, &updated, 2, &edit, |_| Ok(()), |_| Ok(())).unwrap(),
         WriteOutcome::Unchanged,
     );
     assert_eq!(client.transport.frames.len(), 18);
     let restore = restore_trigger();
     assert_eq!(
-        write_spare_profile(&mut client, &updated, 2, &restore, |_| Ok(()), |_| Ok(())).unwrap(),
+        write_profile_buttons(&mut client, &updated, 2, &restore, |_| Ok(()), |_| Ok(())).unwrap(),
         WriteOutcome::Verified,
     );
     assert_eq!(client.transport.frames.len(), 36);
@@ -1130,7 +1271,7 @@ fn flash_is_untouched_if_the_target_or_connection_does_not_match() {
             Guard::WrongFormat => backup.profile_format = 8,
             Guard::ChangedConnection | Guard::EnabledSlot => (),
         }
-        let result = write_spare_profile(
+        let result = write_profile_buttons(
             &mut client,
             &backup,
             slot,
@@ -1144,8 +1285,8 @@ fn flash_is_untouched_if_the_target_or_connection_does_not_match() {
             |_| Ok(()),
         );
         let expectation = match case {
-            Guard::EnabledSlot => "disabled onboard profile",
-            Guard::ActiveSlot | Guard::MissingActiveSlot => "current onboard profile",
+            Guard::EnabledSlot => "onboard mode before editing an enabled slot",
+            Guard::ActiveSlot | Guard::MissingActiveSlot => "Onboard memory has changed",
             Guard::ChangedSector | Guard::ChangedDirectory => "Onboard memory has changed",
             Guard::WrongFormat => "not verified for writes",
             Guard::ChangedConnection => "Connection changed",
@@ -1163,7 +1304,7 @@ fn flash_is_untouched_if_the_target_or_connection_does_not_match() {
 fn expired_preparation_sends_no_flash_requests() {
     let (mut client, backup) = session();
     let expired = std::time::Instant::now();
-    let result = write_spare_profile(
+    let result = write_profile_buttons(
         &mut client,
         &backup,
         2,
@@ -1179,7 +1320,7 @@ fn expired_preparation_sends_no_flash_requests() {
 fn the_connection_must_still_match_after_commit() {
     let (mut client, backup) = session();
     let mut verified = false;
-    let result = write_spare_profile(
+    let result = write_profile_buttons(
         &mut client,
         &backup,
         2,
@@ -1214,7 +1355,7 @@ fn an_uncertain_flash_write_never_retries_or_reports_success() {
         let (mut client, backup) = session();
         let original = client.transport.spare;
         client.transport.fault = Some(fault);
-        let result = write_spare_profile(
+        let result = write_profile_buttons(
             &mut client,
             &backup,
             2,
@@ -1314,9 +1455,11 @@ fn replay_through_guest_hidraw() {
         Some(deadline),
     )
     .unwrap();
-    let backup = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let backup = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     assert_eq!(
-        write_spare_profile(
+        write_profile_buttons(
             &mut client,
             &backup,
             2,
@@ -1327,13 +1470,15 @@ fn replay_through_guest_hidraw() {
         .unwrap(),
         WriteOutcome::Verified,
     );
-    let changed = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    let changed = super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+        .unwrap()
+        .0;
     assert_eq!(
         changed.profiles[1].g_shift.as_ref().unwrap().trigger_slots,
         [1]
     );
     assert_eq!(
-        write_spare_profile(
+        write_profile_buttons(
             &mut client,
             &changed,
             2,
@@ -1344,18 +1489,26 @@ fn replay_through_guest_hidraw() {
         .unwrap(),
         WriteOutcome::Verified,
     );
-    assert_eq!(read_hidpp(&mut client, MODEL, USB).unwrap().0, backup);
+    assert_eq!(
+        super::read_verified(&mut client, MODEL, USB, |_| Ok(()))
+            .unwrap()
+            .0,
+        backup
+    );
     drop(client);
     verify_service_on_guest_hidraw(&path, &uevent, &fault);
     bridge.shutdown(Shutdown::Both).unwrap();
     let wire = firmware.join().unwrap();
-    assert_eq!(wire.frames.len(), 109);
+    assert_eq!(wire.frames.len(), 181);
     assert_eq!(wire.directory, Wire::default().directory);
     assert_eq!(wire.spare, Wire::default().spare);
     assert_eq!(wire.selected_addresses, [4, 1]);
     assert_eq!(wire.active, 1);
-    println!("Verified and restored through guest hidraw and the service with 109 write reports");
+    println!("Verified and restored through guest hidraw and the service with 181 write reports");
     println!("Verified and restored the enabled profile directory through guest hidraw");
+    println!(
+        "Verified and restored enabled and active format-7 profile settings through guest hidraw"
+    );
     println!("Verified two onboard selections through guest hidraw without flash writes");
     println!("Verified combined stored sensitivity and button edits through guest hidraw");
 }
@@ -1644,6 +1797,37 @@ fn verify_service_on_guest_hidraw(
             slot,
         })
     };
+    let (enabled, approval) = read();
+    assert_eq!(
+        enabled.profile_edit_target(2),
+        Some(super::ProfileEditTarget::Enabled)
+    );
+    assert!(matches!(
+        apply(approval, 2, alternate_action("Left click"), None, None).unwrap(),
+        Response::OnboardProfileApplied {
+            slot: 2,
+            outcome: WriteOutcome::Verified,
+            ..
+        }
+    ));
+    let (changed, approval) = read();
+    assert_eq!(
+        changed.profiles[1]
+            .g_shift
+            .as_ref()
+            .unwrap()
+            .alternate_actions[0],
+        [0x80, 1, 0, 1]
+    );
+    assert!(matches!(
+        apply(approval, 2, alternate_action("Right click"), None, None).unwrap(),
+        Response::OnboardProfileApplied {
+            slot: 2,
+            outcome: WriteOutcome::Verified,
+            ..
+        }
+    ));
+    assert_eq!(read().0, enabled);
     let (first, offer) = read_selection();
     assert_eq!(first.selected_slot, Some(1));
     assert_eq!(offer.slots, [2]);
@@ -1652,6 +1836,38 @@ fn verify_service_on_guest_hidraw(
         Response::OnboardProfileSelected { slot: 2, .. }
     ));
     assert!(select(offer.approval, 2).is_err());
+    let (active, approval) = read();
+    assert_eq!(
+        active.profile_edit_target(2),
+        Some(super::ProfileEditTarget::Active)
+    );
+    assert!(matches!(
+        apply(approval, 2, alternate_action("Left click"), None, None).unwrap(),
+        Response::OnboardProfileApplied {
+            slot: 2,
+            outcome: WriteOutcome::Verified,
+            ..
+        }
+    ));
+    let (changed, approval) = read();
+    assert_eq!(changed.selected_slot, Some(2));
+    assert_eq!(
+        changed.profiles[1]
+            .g_shift
+            .as_ref()
+            .unwrap()
+            .alternate_actions[0],
+        [0x80, 1, 0, 1]
+    );
+    assert!(matches!(
+        apply(approval, 2, alternate_action("Right click"), None, None).unwrap(),
+        Response::OnboardProfileApplied {
+            slot: 2,
+            outcome: WriteOutcome::Verified,
+            ..
+        }
+    ));
+    assert_eq!(read().0, active);
     let (second, offer) = read_selection();
     assert_eq!(second.selected_slot, Some(2));
     assert_eq!(offer.slots, [1]);
@@ -1671,7 +1887,9 @@ fn verify_service_on_guest_hidraw(
             ..
         }
     ));
-    assert_eq!(read().0, original);
+    let mut restored_original = original.clone();
+    restored_original.onboard_mode = Some(1);
+    assert_eq!(read().0, restored_original);
 
     stop.store(true, Ordering::Release);
     worker.join().unwrap();
@@ -1894,14 +2112,53 @@ fn replay_legacy_fixture<const SIZE: usize>(
             ..
         } if slot == target_slot
     ));
-    let (_, _, offer) = read();
+    let (enabled, approval, _) = read();
+    assert_eq!(
+        enabled.profile_edit_target(target_slot),
+        Some(super::ProfileEditTarget::Enabled)
+    );
+    let original_sensitivity = enabled.scalar_sensitivity(target_slot).unwrap();
+    let mut edited_sensitivity = original_sensitivity.clone();
+    edited_sensitivity.rate_hz = 500;
+    assert!(
+        matches!(apply(approval, action("Right click"), "Enabled", edited_sensitivity.clone()), Response::OnboardProfileApplied { slot, outcome: WriteOutcome::Verified, .. } if slot == target_slot)
+    );
+    let (edited, approval, _) = read();
+    assert_eq!(
+        edited.scalar_sensitivity(target_slot),
+        Some(edited_sensitivity.clone())
+    );
+    assert!(
+        matches!(apply(approval, action("Left click"), "Practice", original_sensitivity.clone()), Response::OnboardProfileApplied { slot, outcome: WriteOutcome::Verified, .. } if slot == target_slot)
+    );
+    let (restored, _, offer) = read();
+    assert_eq!(restored, enabled);
     let offer = offer.unwrap();
     assert_eq!(offer.slots, [target_slot]);
     assert!(matches!(
         select(offer.approval, target_slot),
         Response::OnboardProfileSelected { slot, .. } if slot == target_slot
     ));
-    let (_, _, offer) = read();
+    let (active, approval, _) = read();
+    assert_eq!(
+        active.profile_edit_target(target_slot),
+        Some(super::ProfileEditTarget::Active)
+    );
+    assert!(
+        matches!(apply(approval, action("Right click"), "Active", edited_sensitivity.clone()), Response::OnboardProfileApplied { slot, outcome: WriteOutcome::Verified, .. } if slot == target_slot)
+    );
+    let (edited, approval, _) = read();
+    assert_eq!(edited.selected_slot, Some(target_slot));
+    assert_eq!(edited.profile_name(target_slot).as_deref(), Some("Active"));
+    assert_eq!(
+        edited.scalar_sensitivity(target_slot),
+        Some(edited_sensitivity)
+    );
+    assert!(
+        matches!(apply(approval, action("Left click"), "Practice", original_sensitivity), Response::OnboardProfileApplied { slot, outcome: WriteOutcome::Verified, .. } if slot == target_slot)
+    );
+    let (restored, _, offer) = read();
+    assert_eq!(restored, active);
     let offer = offer.unwrap();
     assert_eq!(offer.slots, [1]);
     assert!(matches!(
@@ -1923,13 +2180,13 @@ fn replay_legacy_fixture<const SIZE: usize>(
     bridge.shutdown(Shutdown::Both).unwrap();
     let wire = firmware.join().unwrap();
     let initial = legacy_wire::<SIZE>(header);
-    assert_eq!(wire.frames.len(), 72);
+    assert_eq!(wire.frames.len(), 144);
     assert_eq!(wire.directory, initial.directory);
     assert_eq!(wire.spare, initial.spare);
     assert_eq!(wire.active, 1);
     assert_eq!(wire.selected_addresses, [4, 1]);
     println!(
-        "Verified format-{} {product} guest directory, name, scalar settings and eleven-button writes and restoration",
+        "Verified format-{} {product} guest directory, name, scalar settings and eleven-button writes and restoration, including enabled and active slots",
         header[1]
     );
 }

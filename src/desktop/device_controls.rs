@@ -1,7 +1,7 @@
 use super::*;
 use crate::devices::onboard::{
     BunnyHopping, ButtonLayer, DPI_STEP, DpiStage, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits,
-    MAX_DPI, MIN_DPI, RATES, ScalarLimits, ScalarSensitivity, StoredSensitivity,
+    MAX_DPI, MIN_DPI, ProfileEditTarget, RATES, ScalarLimits, ScalarSensitivity, StoredSensitivity,
     is_g_shift_trigger, validate_profile_name,
 };
 use presentation::Feature;
@@ -3580,24 +3580,29 @@ impl App {
                                     }
                                     discard = ui.button(if draft.sensitivity.is_some() || draft.name.is_some() { "Discard onboard draft" } else { "Discard G-SHIFT draft" }).clicked();
                                 });
-                                let approval = readback.approval.filter(|_| {
-                                    layer.is_some() && profile.flag == 0
-                                        && backup
-                                            .selected_slot
-                                            .is_some_and(|active| active != profile.slot)
-                                        && draft.has_edits() && draft.valid()
-                                });
-                                if let Some(approval) = approval {
+                                if layer.is_some() && profile.flag == 1 && backup.onboard_mode != Some(1) && draft.has_edits() {
+                                    ui.label(RichText::new("Enabled slots require a verified read in onboard mode before writing.").small().color(MUTED));
+                                }
+                                let approval = readback.approval.filter(|_| layer.is_some() && draft.has_edits() && draft.valid());
+                                if let Some((approval, target)) = approval.zip(backup.profile_edit_target(profile.slot)) {
                                     let confirmation = OnboardConfirmation {
                                         slot: profile.slot,
                                         approval,
                                         enabled: None,
                                     };
                                     if self.onboard_confirmation == Some(confirmation) {
-                                        ui.label(format!(
-                                            "Write draft to disabled onboard profile {} on {}?",
-                                            profile.slot, device.name
-                                        ));
+                                        let target_label = match target {
+                                            ProfileEditTarget::Disabled => "disabled",
+                                            ProfileEditTarget::Enabled => "enabled",
+                                            ProfileEditTarget::Active => "active",
+                                        };
+                                        ui.label(format!("Write draft to {target_label} onboard profile {} on {}?", profile.slot, device.name));
+                                        if target == ProfileEditTarget::Active {
+                                            ui.colored_label(CAUTION, "This writes the currently selected profile. Copy the original backup first if you want to keep it.");
+                                        }
+                                        if target != ProfileEditTarget::Disabled {
+                                            ui.colored_label(CAUTION, "Leave the selected profile unchanged until verification finishes.");
+                                        }
                                         ui.colored_label(CAUTION, "Experimental write. Keep the mouse connected until verification finishes.");
                                         ui.horizontal_wrapped(|ui| {
                                             if ui
