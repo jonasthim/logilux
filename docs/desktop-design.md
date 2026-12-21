@@ -1423,8 +1423,10 @@ data and private state.
 ## Headphones surround format
 
 The playback EQ Start and Update actions remain available while a read-only
-device inventory snapshot is queued. A pending profile save, changed device
-topology or another foreground operation still waits for reconciliation.
+device inventory snapshot is queued. Once the service reconnects, a Refresh
+queued during restart also permits these actions. A pending profile save,
+changed device topology or another foreground operation still waits for
+reconciliation.
 
 The Logilux Headphones export has low automatic routing priority and remains
 selectable in the app that needs it.

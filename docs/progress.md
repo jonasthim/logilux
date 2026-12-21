@@ -6331,6 +6331,15 @@ setting and retains its continuity, response and endpoint assertions.
 The revised microphone case passed all 23 rate/channel trials in 84.41
 seconds, with unchanged defaults and all four private servers still alive.
 
+### 2026-12-21 — Prepare Logilux 0.70.0
+
+Prepare the release from merged wheel pedal and accessory controls,
+firmware inventory, surround levels and rooms, stereo presentation, and live
+noise attenuation, microphone EQ and high-pass edits. Use the independent
+private audio sessions and measured high-pass fixture in the release gate.
+The remaining microphone stage and modern receiver changes are under review.
+[Release notes](releases/v0.70.0.md).
+
 ### 2026-12-21 — Keep playback actions available during inventory refresh
 
 A hosted Wayland surround-room run saved the correct 7.1 room profile and
@@ -6344,6 +6353,74 @@ continue to gate playback starts and updates. The corrected build passed
 scenario completed all 37 commands and 20 requests on each of X11 and
 Wayland without fixture errors.
 
+### 2026-12-21 — Require stable directional audio before using gain references
+
+The hosted Ubuntu fallback fixture reported a startup reference of about
+0.022 and a later Gaming room magnitude of about 0.049, outside the measured
+room transfer ratio. Its first qualifying window could include a partial
+startup signal. Require two consecutive 12,000-frame windows to satisfy the
+existing directional, mute and ratio criteria and agree within 10 percent
+before accepting a reference. Both the exported 5.1 and 7.1 workflow and
+the original-output counterpart passed on the private host audio stack.
+The server receipts preserve the original default devices and show no
+physical audio devices.
+A newly compiled Ubuntu 22.04 private-container run of the same exported
+5.1 and 7.1 contract also passed in 9.21 seconds. Strict all-target and
+all-feature Clippy passed.
+
+### 2026-12-21 — Count restart-generated snapshot replies
+
+The service restart command returns a snapshot just like a queued Refresh.
+Count both replies so a restart cannot consume the later refresh's pending
+read count and temporarily disable playback controls after reconnection.
+The desktop regression exercises a restart followed by Refresh and checks
+that Start EQ remains available through both matching replies.
+
+### 2026-12-21 — Verify saved audio graph retirement before policy readiness
+
+Reproduced an Arch package recovery failure with the exact unpublished 0.70.0
+helper and DSP when a private PipeWire session was constrained to one CPU.
+Graph removal acknowledgement could precede actual retirement, and an idle
+converter could temporarily omit controls that reappeared at playback.
+The corrected policy explicitly retries removal, confirms two absent control
+reads and retains unresolved journal entries. Eighteen host and thirteen
+rootless Arch sessions passed with the unchanged 0.70.0 binaries, unchanged
+defaults and live private audio servers. The installed package gate now checks
+playing, idle and suspended playback separately with a single CPU. Final
+hosted and public package verification follow the corrected candidate.
+[Recovery evidence](research/2026-12-21-wireplumber-recovery-readback.md).
+
+The exact 0.70.0 packaged executable also passed the full older PipeWire
+1.6.2 microphone graph recovery fixture using DSP activation receipts.
+The three playback states passed on the same Ubuntu 26.04 stack. The live
+noise-control policy generation 5 accepts the recovery change and passed
+four additional private restart sessions using the previous release helper
+and DSP. [Compatibility checks](research/2026-12-21-wireplumber-recovery-readback.md#additional-compatibility-checks).
+
+The live limiter candidate with policy generation 6 now includes the same
+recovery correction and current release base. The combined workspace passed
+1,275 tests and strict Clippy. A separate direct microphone session with
+the rebuilt helper and DSP completed all 23 capture rate/channel trials,
+including live limiter, noise, EQ and high-pass measurements, in 69.08
+seconds. The owned private audio servers stayed alive and device defaults
+remained unchanged.
+
+Policy generation 7 (live gate and compressor) also carries the recovery
+correction, the current 0.70.0 base and the stable surround measurement.
+The combined workspace passed 1,276 tests and strict Clippy. The rebuilt
+direct microphone service completed all 23 capture combinations in 76.16
+seconds, and the exported directional surround case passed in 8.46 seconds.
+Both private sessions preserved audio default devices and had no physical
+hardware or exited servers.
+
+Policy generation 8 (live de-popper and de-esser controls) now includes the
+release recovery correction and stable surround reference fixture. The
+combined workspace passed 1,278 tests and strict Clippy. The rebuilt direct
+microphone service passed all 23 capture combinations in 80.59 seconds,
+including the live band cleanup measurement. The fallback surround case
+completed in 8.45 seconds. Both private sessions retained defaults, reported
+zero physical devices, and kept all private audio servers alive.
+
 ### 2026-12-21 — Decode modern LIGHTSPEED receiver capacity
 
 The feature `0x1894` information parser, transceiver consumer and generated
@@ -6355,3 +6432,9 @@ instructions from three bounded slices at the original addresses. The
 workspace passed 1,278 tests and strict Clippy; the synthetic X11 and
 Wayland Device pages showed, retired and reread the capacity.
 [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md).
+
+After integrating the release recovery and stable surround reference changes,
+the combined modern receiver capacity branch passed 1,280 workspace tests,
+strict Clippy and the desktop build. Each native desktop completed nine
+commands and twelve requests, including removal and rediscovery of the
+receiver's two-slot capacity, with no fixture errors or hardware writes.

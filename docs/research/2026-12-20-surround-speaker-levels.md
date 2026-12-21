@@ -53,3 +53,16 @@ Start. All runs completed without errors, physical writes or retained
 fixture state.
 
 ![Synthetic 7.1 editor](../images/surround-speaker-levels/surround-speaker-levels.png)
+
+### Stable directional capture references
+
+The directional playback-service acceptance test now requires two
+consecutive 12,000-frame windows before accepting a level reference. Both
+windows must satisfy the existing directional, mute and transfer-ratio
+thresholds, and the unmuted near/far and measured center magnitudes must
+agree within ten percent. This guards against a startup window containing
+only part of the continuous test tone. Host private-server runs verified
+both the exported surround path and the original-output path with the
+stricter criterion.
+The same exported contract passed in a newly compiled Ubuntu 22.04 private
+container, with default routes unchanged and no host audio devices.
