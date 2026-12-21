@@ -47,12 +47,6 @@ def main(helper, inspector, idle=False, suspended=False):
             f"file={fifo}", "format=s16le", "rate=48000", "channels=2",
             "sink_properties=priority.session=-200")
     inspect = lambda: snapshot(inspector, sink)
-    marker_serial = until(lambda: marker(inspect()), "Logilux policy failed to start")
-    original = inspect()
-    sink_id = original["selected"]["id"]
-    serial = int(original["selected"]["serial"])
-    devices = original["endpoints"]
-    pulse_devices = endpoints()
     audio = runtime / "restart-fixture.raw"
     tone = array.array("h", (int(8000 * math.sin(2 * math.pi * i / 48))
                               for i in range(48) for _ in range(2)))
@@ -78,6 +72,18 @@ def main(helper, inspector, idle=False, suspended=False):
         players.enter_context(running_client(player))
         baseline = sample()
         assert baseline > 2000, baseline
+        # Establish live PCM delivery before inspecting the new sink so the
+        # initial property read describes its active converter.
+        def initial_state():
+            state = inspect()
+            return state if marker(state) else None
+
+        original = until(initial_state, "Logilux policy failed to start")
+        marker_serial = marker(original)
+        sink_id = original["selected"]["id"]
+        serial = int(original["selected"]["serial"])
+        devices = original["endpoints"]
+        pulse_devices = endpoints()
         set_graph(sink_id, independent)
         until(lambda: "restart-test:Mult" in inspect()["controls"],
               "Independent effect is missing")
