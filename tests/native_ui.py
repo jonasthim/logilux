@@ -42,7 +42,7 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting'):
  headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
  if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
@@ -56,6 +56,11 @@ if os.environ.get('QA_MODE')=='g522_lighting':
  headset_state['lighting']={'location':4660,'effects':{'0':1,'4':7},'current':[0,0,0,35,100,150,0,0,0,0]}
 if os.environ.get('QA_MODE')=='g522_animated_lighting':
  headset_state['lighting']={'location':4660,'effects':{'0':1,'1':14,'2':127,'3':7,'4':7,'5':0},'current':[0,0,1,80,11,184,100,0,0,0]}
+
+if os.environ.get('QA_MODE')=='g522_signature_lighting':
+ headset_state['lighting']={'location':4660,'effects':{'0':1,'4':7},'current':[0,0,4,0,184,252,255,0,171,100]}
+ if os.environ.get('QA_G522_LIGHTING_MISSING')=='1':
+  headset_state.pop('lighting')
 
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
@@ -82,6 +87,8 @@ if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
  exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
+if os.environ.get('QA_MODE')=='g522_signature_lighting' and os.environ.get('QA_G522_LIGHTING_MISSING')=='1':
+ profile['devices'][headset['id']]=dict(settings,lighting_zones={'0':{'location':4660,'lighting':dict(settings['lighting'],effect='Signature',color=[0,184,252],secondary_color=[255,0,171])}})
 if os.environ.get('QA_MODE')=='g522_presets':
  profile['devices'][headset['id']]['onboard_eq']=None
  profile['devices'][headset['id']]['onboard_parametric_eq']=copy.deepcopy(headset_state['onboard_parametric_eq'])
@@ -818,6 +825,15 @@ def serve():
        current=[0,0,3,0,190,224,80,19,136,0]
       headset_state['lighting']['current']=current
       applied='Lighting (effect readback verified)'
+     if os.environ.get('QA_MODE')=='g522_signature_lighting':
+      assert data['device_id']==headset['id']
+      zones=saved['devices'][headset['id']]['lighting_zones']
+      assert len(zones)==1 and zones['0']['location']==4660,zones
+      lighting=zones['0']['lighting']
+      assert lighting['effect']=='Signature' and lighting['brightness']==60,lighting
+      assert lighting['color']==[0,184,252] and lighting['secondary_color']==[255,0,171],lighting
+      headset_state['lighting']['current']=[0,0,4,0,184,252,255,0,171,60]
+      applied='Lighting (effect readback verified)'
      if os.environ.get('QA_MODE')=='g522_sidetone':
       assert data['device_id']==headset['id']
       saved_sidetone=saved['devices'][headset['id']]['headset']['sidetone']
@@ -1385,6 +1401,9 @@ try:
    actual=snapshot['profiles'][0]['devices'][headset['id']]['lighting_zones']['0']['lighting']
    assert actual['effect']==command['effect'],actual
    assert headset_state['lighting']['current']==command['parameters'],headset_state['lighting']
+   continue
+  if action=='assert_headset_lighting_removed':
+   assert not snapshot['profiles'][0]['devices'][headset['id']].get('lighting_zones'),snapshot['profiles'][0]['devices'][headset['id']]
    continue
   if action=='assert_headset_lighting':
    actual=snapshot['profiles'][0]['devices'][headset['id']]['lighting_zones']['0']['lighting']

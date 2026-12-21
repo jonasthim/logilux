@@ -6621,3 +6621,19 @@ G522 and generic mouse wave workflows passed on X11 and Wayland. All eight
 native receipts completed with no fixture errors, private state cleaned up,
 and no physical hardware writes. Two synthetic screenshots and the CI
 workflow document and exercise the animated settings.
+
+### 2026-12-21 — G522 Signature lighting
+
+The addressed G522 effect reader and writer now support the native
+two-color Signature configuration when the cluster reports all three
+parameters. Both colors and brightness are retained in the saved profile.
+The decoder and setter agree with the inspected native effect payload, and
+the adapter rejects a mismatched readback. The desktop displays two color
+controls and a schematic preview, with no period or direction control.
+An unavailable lighting cluster also allows removal of saved overrides.
+The workspace passed 1,306 Rust tests, strict Clippy and the desktop build.
+The synthetic Signature read/save/apply and unavailable-override removal
+workflows passed on X11 and Wayland with 17 and nine commands respectively.
+No physical hardware was written. Actual Signature illumination and custom
+lighting remain open.
+[Protocol evidence](research/2026-12-21-g522-centurion.md#signature-lighting).

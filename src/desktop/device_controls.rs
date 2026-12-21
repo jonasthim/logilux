@@ -3306,6 +3306,10 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
             } else {
                 "Read the headset to discover lighting support."
             });
+            if !settings.lighting_zones.is_empty() && ui.button("Remove saved lighting").clicked() {
+                settings.lighting_zones.clear();
+                *changed = true;
+            }
             return;
         };
         ui.label(mono(
@@ -3326,10 +3330,17 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                 ));
             });
         } else if let Some(current) = &current {
-            ui.label(format!(
-                "Device {:?} · {} ms · {}% brightness",
-                current.effect, current.period_ms, current.brightness
-            ));
+            if current.effect == LightingEffect::Signature {
+                ui.label(format!(
+                    "Device Signature · {}% brightness",
+                    current.brightness
+                ));
+            } else {
+                ui.label(format!(
+                    "Device {:?} · {} ms · {}% brightness",
+                    current.effect, current.period_ms, current.brightness
+                ));
+            }
         } else {
             ui.label(format!(
                 "Device effect {}",
@@ -3356,6 +3367,10 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         let options = live.available_effects();
         if options.is_empty() {
             ui.label("No adjustable lighting effects were reported.");
+            if !settings.lighting_zones.is_empty() && ui.button("Remove saved lighting").clicked() {
+                settings.lighting_zones.clear();
+                *changed = true;
+            }
             return;
         }
         let directions = live.wave_directions();
@@ -3421,6 +3436,16 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                             ) {
                                 ui.label(label("COLOUR"));
                                 edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                            }
+                            if draft.effect == LightingEffect::Signature {
+                                ui.label(label("COLOUR 1"));
+                                edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                                ui.label(label("COLOUR 2"));
+                                edited |= ui
+                                    .color_edit_button_srgb(draft.secondary_color.get_or_insert(
+                                        crate::devices::centurion::G522_SIGNATURE_SECONDARY,
+                                    ))
+                                    .changed();
                             }
                             ui.label(label("BRIGHTNESS"));
                             edited |= widgets::value_slider(

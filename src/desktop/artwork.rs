@@ -92,6 +92,7 @@ fn lighting_art(ctx: &egui::Context, kind: &str) -> LightingArt {
 enum LightingPreview {
     Unlit,
     Solid(Color32),
+    Signature(Color32, Color32),
     Wave {
         phase: f32,
         brightness: f32,
@@ -139,6 +140,15 @@ fn preview(lighting: &Lighting, supported: bool, seconds: f64) -> LightingPrevie
                 .wave_direction
                 .unwrap_or(LightingWaveDirection::Vertical),
         },
+        LightingEffect::Signature => {
+            let [r, g, b] = lighting.dimmed_color();
+            let [r2, g2, b2] = lighting.dimmed_rgb(
+                lighting
+                    .secondary_color
+                    .unwrap_or(crate::devices::centurion::G522_SIGNATURE_SECONDARY),
+            );
+            LightingPreview::Signature(Color32::from_rgb(r, g, b), Color32::from_rgb(r2, g2, b2))
+        }
         _ => LightingPreview::Unlit,
     }
 }
@@ -252,6 +262,24 @@ pub(super) fn draw_lighting(
     match preview(lighting, supported, seconds) {
         LightingPreview::Unlit => {}
         LightingPreview::Solid(color) => paint_texture(painter, &art.accents, image, color),
+        LightingPreview::Signature(first, second) => {
+            let mut mesh = egui::Mesh::with_texture(art.accents.id());
+            for (u, color) in [(0., first), (1., second)] {
+                for v in [0., 1.] {
+                    mesh.vertices.push(Vertex {
+                        pos: Pos2::new(
+                            image.left() + image.width() * u,
+                            image.top() + image.height() * v,
+                        ),
+                        uv: Pos2::new(u, v),
+                        color,
+                    });
+                }
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(2, 1, 3);
+            painter.add(egui::Shape::mesh(mesh));
+        }
         LightingPreview::Wave {
             phase,
             brightness,

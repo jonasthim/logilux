@@ -1,0 +1,17 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 lighting"}
+{"action":"assert_text","contains":["Device Signature","100% brightness"]}
+{"action":"click_text","text":"Include when applying","hold_before_release":0.12}
+{"action":"assert_text","contains":["COLOUR 1","COLOUR 2","BRIGHTNESS","Save profile"],"absent":["PERIOD","SATURATION","DIRECTION"]}
+{"action":"click_text","text":"100 %","region":[1136,460,88,36]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"60"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["60 %","Save profile"]}
+{"action":"capture","path":"g522-lighting-signature.png"}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device Signature","60% brightness"],"timeout_seconds":8}
+{"action":"assert_headset_effect","effect":"Signature","parameters":[0,0,4,0,184,252,255,0,171,60]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
+{"action":"quit"}

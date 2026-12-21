@@ -440,6 +440,8 @@ pub struct Lighting {
     pub saturation: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wave_direction: Option<LightingWaveDirection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_color: Option<[u8; 3]>,
 }
 impl Lighting {
     pub(crate) fn parameters_valid(&self) -> bool {
@@ -449,9 +451,12 @@ impl Lighting {
     }
 
     pub(crate) fn dimmed_color(&self) -> [u8; 3] {
+        self.dimmed_rgb(self.color)
+    }
+
+    pub(crate) fn dimmed_rgb(&self, color: [u8; 3]) -> [u8; 3] {
         let brightness = u16::from(self.brightness.min(100));
-        self.color
-            .map(|channel| ((u16::from(channel) * brightness + 50) / 100) as u8)
+        color.map(|channel| ((u16::from(channel) * brightness + 50) / 100) as u8)
     }
 }
 impl Default for Lighting {
@@ -463,6 +468,7 @@ impl Default for Lighting {
             period_ms: 3000,
             saturation: None,
             wave_direction: None,
+            secondary_color: None,
         }
     }
 }
@@ -492,6 +498,7 @@ pub enum LightingEffect {
     Breathing,
     Cycle,
     Wave,
+    Signature,
     Reactive,
     Audio,
     Screen,

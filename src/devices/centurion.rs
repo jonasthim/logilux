@@ -329,6 +329,8 @@ pub struct HeadsetLighting {
     pub current: [u8; 10],
 }
 
+pub(crate) const G522_SIGNATURE_SECONDARY: [u8; 3] = [255, 0, 171];
+
 const G522_WAVE_DIRECTIONS: [LightingWaveDirection; 4] = [
     LightingWaveDirection::Horizontal,
     LightingWaveDirection::Vertical,
@@ -366,6 +368,7 @@ impl HeadsetLighting {
             LightingEffect::Cycle => flags(1) & 0x0e == 0x0e,
             LightingEffect::Wave => flags(2) & 0x07 == 0x07 && !self.wave_directions().is_empty(),
             LightingEffect::Breathing => flags(3) & 0x07 == 0x07,
+            LightingEffect::Signature => flags(4) & 0x07 == 0x07,
             _ => false,
         }
     }
@@ -377,6 +380,7 @@ impl HeadsetLighting {
             LightingEffect::Breathing,
             LightingEffect::Cycle,
             LightingEffect::Wave,
+            LightingEffect::Signature,
         ]
         .into_iter()
         .filter(|&effect| self.supports_effect(effect))
@@ -412,6 +416,12 @@ impl HeadsetLighting {
                 lighting.color = [current[3], current[4], current[5]];
                 lighting.brightness = current[6];
                 lighting.period_ms = u32::from(u16::from_be_bytes([current[7], current[8]]));
+            }
+            4 => {
+                lighting.effect = LightingEffect::Signature;
+                lighting.color = [current[3], current[4], current[5]];
+                lighting.secondary_color = Some([current[6], current[7], current[8]]);
+                lighting.brightness = current[9];
             }
             _ => return None,
         }
@@ -464,6 +474,14 @@ impl HeadsetLighting {
                 parameters[6] = lighting.brightness;
                 parameters[7..9].copy_from_slice(&period);
                 9
+            }
+            LightingEffect::Signature => {
+                parameters[2] = 4;
+                parameters[3..6].copy_from_slice(&lighting.color);
+                parameters[6..9]
+                    .copy_from_slice(&lighting.secondary_color.unwrap_or(G522_SIGNATURE_SECONDARY));
+                parameters[9] = lighting.brightness;
+                10
             }
             _ => {
                 return Err(Error::Unavailable(
@@ -1657,6 +1675,17 @@ mod tests {
                 [0, 0, 3, 35, 100, 150, 59, 0x34, 0x56, 0],
                 8,
             ),
+            (
+                Lighting {
+                    effect: LightingEffect::Signature,
+                    color: [0, 184, 252],
+                    secondary_color: Some([255, 0, 171]),
+                    brightness: 72,
+                    ..Lighting::default()
+                },
+                [0, 0, 4, 0, 184, 252, 255, 0, 171, 72],
+                9,
+            ),
         ];
         for (lighting, parameters, mismatch_index) in cases {
             for mismatch in [false, true] {
@@ -1689,7 +1718,7 @@ mod tests {
     fn g522_animated_effects_require_advertised_parameters_and_direction() {
         let live = HeadsetLighting {
             location: 0,
-            effects: BTreeMap::from([(0, 1), (1, 0x06), (2, 0x17), (3, 0x03)]),
+            effects: BTreeMap::from([(0, 1), (1, 0x06), (2, 0x17), (3, 0x03), (4, 0x05)]),
             current: [0; 10],
         };
         assert_eq!(
