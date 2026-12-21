@@ -7069,3 +7069,32 @@ and native build passed. Native X11 receiver and Wayland wired fixtures
 completed 15 commands and 14 requests each, with exact saved choices and
 readbacks and no retained fixture state. No physical headset was used.
 [Evidence](research/2026-12-21-g522-centurion.md#audio-prompts-and-onboard-sound-types).
+
+### 2026-12-21 — Integration review corrections for partial G522 controls
+
+The optional stored-pattern name lookup now follows functional reads. A
+controlled name timeout leaves the already verified lighting cluster and
+all three Signature lifecycle readings available. A separate transport
+fixture distinguishes a genuinely absent sidetone or sleep feature before
+Apply from a failed discovery or a feature that disappears during readback.
+The service skips only the former on G522, and the available control's
+successful Apply clears the pending revision.
+
+The 1,313 workspace tests (73 ignored integration contracts), strict Clippy
+and native build passed. The partial sidetone X11 and sleep-only Wayland
+fixtures completed 17 commands and 12 requests each, with the saved revision
+cleared after Apply. A hosted lifecycle fixture reported the lowercase OCR
+variant of a correctly rendered label. Its region-limited control lookup
+now ignores case while preserving the original operation and exact saved
+setting assertions. Both lifecycle desktop backends passed after the
+correction (20 commands, 12 and 13 requests). The stored Custom effect X11
+regression also passed (15 commands, 11 requests). All fixtures use synthetic
+state. [Evidence](research/2026-12-21-g522-centurion.md#partial-headset-apply-and-optional-lighting-metadata).
+
+The combined battery-saver, audio-prompts and integration-review source then
+passed 1,317 workspace tests (73 ignored integration contracts), strict
+Clippy and the native build. The optional-name failure test includes the
+additional functional probes before the name lookup. Both native prompt
+flows completed 15 commands and 14 requests, and the battery-saver X11
+regression completed 13 commands and 12 requests. All three fixtures had
+no errors, physical writes or retained state.
