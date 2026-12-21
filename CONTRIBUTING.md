@@ -710,6 +710,21 @@ python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.31.0 --ipc 
 
 [Flash transaction evidence](docs/research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
 
+### Kernel-level modern receiver inventory
+
+With the built Logilux executable beside its audio helper and a readable
+installed kernel with generic HID, hidraw and UHID, run the disposable
+receiver fixture as follows. Use the candidate's version and IPC values.
+
+```sh
+python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
+  --version "$logilux_version" --ipc "$logilux_protocol" --modern-pairing
+```
+
+The fixture checks the CLI and normal daemon request path, including a
+sparse set of responding endpoints and an incorrect slot echo. It uses
+emulated USB HID reports and does not access host devices.
+
 ### Kernel-level HID++ assignments
 
 Use `--hidpp-assignment-read` in a separate run to verify HID++ assignment

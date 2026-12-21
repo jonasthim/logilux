@@ -1030,7 +1030,7 @@ a reconnect retires the old reading. **Responding paired devices** lists the
 stored name, slot and wireless product ID for each responding endpoint.
 **Refresh pairings** performs a new receiver scan. Sleeping endpoint
 enumeration and pairing changes for this protocol remain open.
-[Synthetic receiver capacity](images/modern-receiver-capacity.png).
+[Synthetic receiver capacity and responding inventory](images/modern-receiver-capacity.png).
 
 Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.
 The page reads the pairings when it opens and after the receiver reconnects.

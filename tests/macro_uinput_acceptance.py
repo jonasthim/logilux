@@ -225,7 +225,8 @@ def stage_hidpp_kwin(root, shell_protocol):
 def build_initramfs(directory, binary, kernel_root, kernel_release, build, protocol, xorg_modules,
                     weston_runtime, shell_protocol, hidpp_assignment_read, hidpp_events_binary,
                     hidpp_macro_service, hidpp_profile_x11, hidpp_profile_kwin,
-                    onboard_shift_write_binary, portal_test_binary, profile_lua_input, profile_gaming_keys, profile_mouse_buttons):
+                    onboard_shift_write_binary, portal_test_binary, profile_lua_input, profile_gaming_keys, profile_mouse_buttons,
+                    modern_pairing):
     root = directory / 'root'
     for name in ('dev', 'proc', 'sys', 'tmp', 'home', 'etc', 'usr/bin'):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -284,6 +285,12 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
                         FIXTURES / 'profile_gaming_keys_fixture.c',
                         '-o', root / 'usr/bin/profile-gaming-keys-fixture'], check=True)
+    elif modern_pairing:
+        modules = ['hid_generic', 'uhid']
+        shutil.copy2(FIXTURES / 'modern_pairing_guest.py', root / 'hidpp_assignment_guest.py')
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
+                        FIXTURES / 'modern_pairing_fixture.c',
+                        '-o', root / 'usr/bin/hidpp-assignment-fixture'], check=True)
     elif hidpp_assignment_read:
         modules = ['hid_generic', 'uhid']
         if hidpp_macro_service:
@@ -350,6 +357,8 @@ def main():
                       help='Verify saved-profile G/M callbacks and routing cleanup through emulated HID++')
     mode.add_argument('--hidpp-assignment-read', action='store_true',
                       help='Verify assignment reads and an independent event reader through guest hidraw')
+    mode.add_argument('--modern-pairing', action='store_true',
+                      help='Verify read-only modern receiver inventory through guest hidraw')
     mode.add_argument('--onboard-shift-write-binary', type=Path,
                       help='Run the format-7 G-SHIFT edit and restore through guest hidraw')
     parser.add_argument('--hidpp-macro-service', action='store_true',
@@ -405,7 +414,8 @@ def main():
                                          args.hidpp_events_binary, args.hidpp_macro_service,
                                          args.hidpp_profile_x11, args.hidpp_profile_kwin,
                                          args.onboard_shift_write_binary, args.hidpp_text_portal_test,
-                                         args.profile_lua_input, args.profile_gaming_keys, args.profile_mouse_buttons)
+                                         args.profile_lua_input, args.profile_gaming_keys, args.profile_mouse_buttons,
+                                         args.modern_pairing)
         finally:
             os.umask(host_umask)
         kernel_args = 'console=ttyS0 quiet rdinit=/init logilux_uinput_qa=1'

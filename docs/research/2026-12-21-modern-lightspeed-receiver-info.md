@@ -83,10 +83,30 @@ connection-state object. The meaning of those bytes and the complete
 notification-based stored-slot enumeration remain unresolved.
 
 The Device page requests a fresh receiver scan and reads functions 5 and 6
-for each responding child address, preserving the existing legacy workflow.
+for each responding child address in the existing HID++ endpoint scan
+(indices 1–6), preserving the existing legacy workflow.
 Each slot reply must identify the requested slot. The service verifies the
 USB receiver connection before and after the root reads, and rejects an
 incomplete summary. The page labels this inventory **Responding paired
-devices** and permits refresh. Stored pairings for sleeping devices and
-modern pairing mutations still require protocol evidence and physical
-acceptance.
+devices** and permits refresh. Stored pairings for sleeping devices,
+additional slot addresses and modern pairing mutations still require
+protocol evidence and physical acceptance.
+
+### Inventory verification
+
+The full workspace passed 1,281 tests, strict Clippy and the desktop build.
+The modern synthetic X11 and Wayland runs each processed 11 commands
+with exactly three pairing inventory requests, covering page entry, refresh
+and reconnect. Both legacy regressions processed 23 commands without
+errors. The screenshot above shows the responding slot and wireless PID.
+
+A disposable QEMU guest running CachyOS 7.3.9-2 used UHID and real kernel
+hidraw with an ordinary guest user. Its emulated receiver reports capacity
+2 and responds only at HID++ addresses 2 and 5. The CLI exposes the typed
+slot fields, and the public daemon returns both stored summaries without a
+mutation approval. A second inventory with an incorrect slot echo fails
+without returning a partial inventory. The fixture accepts only the expected
+read operations, verifies their exact sequence and shuts down the private
+guest service. The reproducible command is documented in
+[CONTRIBUTING](../../CONTRIBUTING.md#kernel-level-modern-receiver-inventory).
+No physical modern receiver was available for acceptance.

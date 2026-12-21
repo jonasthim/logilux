@@ -1,0 +1,114 @@
+/* Read-only modern pairing receiver for Logilux's disposable HID++ guest. */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <linux/uhid.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static const uint8_t descriptor[] = {
+    0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01,
+    0x85, 0x10, 0x75, 0x08, 0x95, 0x06, 0x09, 0x01, 0x81, 0x02,
+    0x09, 0x01, 0x91, 0x02,
+    0x85, 0x11, 0x75, 0x08, 0x95, 0x13, 0x09, 0x01, 0x81, 0x02,
+    0x09, 0x01, 0x91, 0x02, 0xc0,
+};
+
+static void send_uhid(int fd, const struct uhid_event *event) {
+    if (write(fd, event, sizeof(*event)) != (ssize_t)sizeof(*event)) {
+        perror("write UHID event");
+        exit(1);
+    }
+}
+
+static void send_report(int fd, const uint8_t *report, uint16_t length) {
+    struct uhid_event event = { .type = UHID_INPUT2 };
+    event.u.input2.size = length;
+    memcpy(event.u.input2.data, report, length);
+    send_uhid(fd, &event);
+}
+
+static void answer(int fd, const uint8_t *request, size_t length) {
+    if (length != 7 && length != 20) exit(1);
+    static unsigned second_slot_reads = 0;
+    uint8_t endpoint = request[1];
+    uint8_t function = request[3] >> 4;
+    uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
+    if (endpoint != 0xff && endpoint != 2 && endpoint != 5) {
+        reply[2] = 0xff;
+        reply[3] = request[2];
+        reply[4] = request[3];
+        reply[5] = 2;
+    } else if (request[2] == 0 && function == 1) {
+        reply[4] = 2;
+        reply[6] = request[6];
+    } else if (request[2] == 0 && function == 0) {
+        if (request[4] == 0 && request[5] == 5) reply[4] = 1;
+        if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x94) {
+            reply[4] = 9;
+            reply[6] = 2;
+        }
+    } else if (request[2] == 1 && function == 0) {
+        reply[4] = 0;
+    } else if (request[2] == 1 && function == 2) {
+        reply[4] = endpoint == 0xff ? 7 : endpoint == 2 ? 3 : 0;
+    } else if (endpoint == 0xff && request[2] == 9 && function <= 1) {
+        if (function == 0) reply[4] = 0xa0;
+        else {
+            const uint8_t data[] = {0x12, 0x34, 2, 0x21, 0x43, 0x65, 0x87};
+            memcpy(reply + 4, data, sizeof(data));
+        }
+    } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 && (request[4] == 2 || request[4] == 5)) {
+        uint8_t slot = request[4];
+        reply[4] = slot;
+        if (function == 5) {
+            const char *name = slot == 2 ? "Fixture Mouse" : "Fixture Keys";
+            memcpy(reply + 5, name, strlen(name));
+        } else if (function == 6) {
+            if (slot == 5 && ++second_slot_reads == 2) reply[4] = 4;
+            reply[6] = 0x40;
+            reply[7] = slot == 2 ? 0xab : 0x28;
+            reply[10] = slot == 2 ? 2 : 1;
+        }
+        printf("SLOT_READ %u %u\n", function, slot);
+        fflush(stdout);
+    } else {
+        fprintf(stderr, "Unexpected operation endpoint=%u feature=%u function=%u\n", endpoint, request[2], function);
+        exit(3);
+    }
+    send_report(fd, reply, sizeof(reply));
+}
+
+int main(void) {
+    int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+        perror("open guest /dev/uhid");
+        return 1;
+    }
+    struct uhid_event create = { .type = UHID_CREATE2 };
+    memcpy(create.u.create2.name, "Logilux Pairing QA", sizeof("Logilux Pairing QA"));
+    memcpy(create.u.create2.uniq, "logilux-pairing-qa", sizeof("logilux-pairing-qa"));
+    create.u.create2.bus = BUS_USB;
+    create.u.create2.vendor = 0x046d;
+    create.u.create2.product = 0xeeee;
+    create.u.create2.rd_size = sizeof(descriptor);
+    memcpy(create.u.create2.rd_data, descriptor, sizeof(descriptor));
+    send_uhid(fd, &create);
+    for (;;) {
+        struct uhid_event event = {0};
+        ssize_t size = read(fd, &event, sizeof(event));
+        if (size < 0 && errno == EINTR) {
+            continue;
+        }
+        if (size <= 0) {
+            return 1;
+        }
+        if (event.type == UHID_OUTPUT) {
+            answer(fd, event.u.output.data, event.u.output.size);
+        }
+    }
+}

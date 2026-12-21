@@ -441,6 +441,25 @@ mod tests {
     }
 
     #[test]
+    fn observed_inventory_rejects_an_incomplete_second_slot() {
+        let mut client = client(
+            9,
+            VecDeque::from([
+                (9, 5, vec![2], b"\x02Fixture Mouse\0".to_vec()),
+                (
+                    9,
+                    6,
+                    vec![2],
+                    vec![2, 0, 0x40, 0xab, 0, 0, 2, 0, 0, 0, 0, 0, 0],
+                ),
+                (9, 5, vec![5], vec![4, 0]),
+            ]),
+        );
+        assert!(read_slot_summaries(&mut client, &[2, 5]).is_err());
+        assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
     fn stops_on_unsupported_receivers_or_wrong_slots() {
         let mut unsupported = client(0, VecDeque::new());
         assert!(matches!(

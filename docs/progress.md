@@ -6363,4 +6363,8 @@ device type fields of modern feature `0x1894`. The native accessory command
 and pairing query paths use the same device index. The Device page now
 rescans a modern receiver and lists summary records for responding child
 addresses. The CLI exposes the typed fields alongside its raw slot records.
+The workspace passed 1,281 tests and strict Clippy. X11 and Wayland
+verified the modern and legacy inventory flows. A disposable CachyOS
+7.3.9-2 guest verified capacity, typed slot records, sparse responding
+endpoints and rejection of an incorrect slot echo through real kernel hidraw.
 [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md#responding-slot-inventory).
