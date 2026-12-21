@@ -870,7 +870,6 @@ def serve():
       assert saved_sidetone==67, saved_sidetone
       headset_state['sidetone']=67
       applied='Sidetone (readback verified)'
-      apply_errors.append('Sleep timer: Headset feature 0108 is not available')
      if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only'):
       assert data['device_id']==headset['id']
       saved_headset=saved['devices'][headset['id']]['headset']
@@ -879,7 +878,6 @@ def serve():
       applied='Sleep timer (readback verified)'
       if os.environ.get('QA_MODE')=='g522_sleep_only':
        assert headset_state['sidetone'] is None
-       apply_errors.append('Sidetone: Headset feature 0604 is not available')
       else:
        headset_state['sidetone']=saved_headset['sidetone']
        additional_applied.append('Sidetone (readback verified)')
