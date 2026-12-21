@@ -50,6 +50,6 @@ replay('c09b', 'replay_through_guest_hidraw', [
 ])
 for product in ('c07d', 'c332', 'c08b'):
     replay(product, 'replay_format2_through_guest_hidraw', [
-        f'Verified format-2 {product} guest directory, name and eleven-button writes and restoration',
+        f'Verified format-2 {product} guest directory, name, scalar settings and eleven-button writes and restoration',
     ])
 print(f'Unprivileged guest flash test passed on {os.uname().release}')

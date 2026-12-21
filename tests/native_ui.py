@@ -470,6 +470,8 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
   }[g502_format2]
   mouse.update(name=name,model_id=model,usb_id=product)
   onboard_backup.update(model_id=model,usb_id=product,sector_size=256,profile_format=2)
+  if os.environ.get('QA_ONBOARD_SCALAR')=='1':
+   onboard_backup['scalar_limits']={'dpi':list(range(100,25601 if g502_format2=='hero' else 12001,50)),'rates':[1000,500,250,125]}
   raw=bytearray(b'\xff'*256);raw[:12]=bytes([0,4,0,0,0,1,1,0,0xff,0xff,0,0])
   raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big');onboard_backup['directory_hex']=raw.hex()
   for profile in onboard_backup['profiles']:
@@ -490,6 +492,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
     actions.extend([[0x80,1,0,1] for _ in range(8)])
     data[normal+12:normal+44]=b'\xff'*32
     data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
+    if os.environ.get('QA_ONBOARD_SCALAR')=='1':data[:13]=bytes([1,0,0,0xa4,0x06]+[0]*8)
    data[alternate:alternate+4*len(actions)]=bytes(byte for action in actions for byte in action)
    if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
     assert profile_format==7
@@ -747,7 +750,9 @@ def serve():
      assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']
      assert target['connection_epoch']>0 and fixture_onboard_approval and target['approval']==fixture_onboard_approval
      assert target['slot']==1
-     if os.environ.get('QA_ONBOARD_G502'):
+     if os.environ.get('QA_ONBOARD_SCALAR')=='1':
+      assert target['edits']==[] and target.get('name') is None and target['sensitivity']=={'rate_hz':250,'default_stage':0,'shift_stage':0,'stages':[1200,None,None,None,None]},target
+     elif os.environ.get('QA_ONBOARD_G502'):
       assert target['edits']==[{'layer':'alternate','button':11,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target['name']=='Ranked',target
      elif os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
       assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
@@ -1855,6 +1860,15 @@ try:
    sector[0xa0:0xd0]=command['name'].encode('utf-16le').ljust(48,b'\0')
    sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
    assert json.loads(clipboard_text())==expected,'Renaming changed unexpected sector bytes'
+   continue
+  if action=='assert_clipboard_scalar_sensitivity':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   sector=bytearray.fromhex(profile['data_hex'])
+   sector[0]=4;sector[3:5]=(1200).to_bytes(2,'little')
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
+   assert json.loads(clipboard_text())==expected,'Scalar draft changed unexpected sector bytes'
    continue
   if action=='assert_clipboard_sensitivity':
    from binascii import crc_hqx

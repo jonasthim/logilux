@@ -1,3 +1,12 @@
+## Edit stored scalar G502 sensitivity
+
+The format-2 G502 Core, Spectrum and HERO editor now uses live legacy DPI and
+report-rate advertisements to validate and edit the stored five-slot scalar
+DPI table, default/shift indexes and USB polling interval. The service
+rechecks those capabilities during a confirmed write. Recognized settings
+share the existing inactive-sector transaction and preserve unrelated bytes.
+[Layout and verification](research/2026-12-21-onboard-g502-scalar-sensitivity.md).
+
 ## Extend stored onboard settings to G502 Spectrum
 
 The exact product `046d:c332` from the independent three-slot format-2

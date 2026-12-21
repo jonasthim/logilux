@@ -27,6 +27,7 @@ enum Fault {
     DroppedCommit,
     BadChecksum,
     ChangedDirectory,
+    ChangedScalarLimits,
     OnboardMode,
 }
 
@@ -85,8 +86,30 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
             [0, 0x0c] => match &data[4..7] {
                 [0x81, 0, 0] => vec![0x1e, 0, 1],
                 [0, 3, 0] => vec![0, 0, 0],
+                [0x22, 2, 0] | [0x80, 0x61, 0] if self.header[1] == 2 => vec![0, 0, 0],
+                [0x22, 1, 0] if self.header[1] == 2 => vec![0x22, 0, 1],
+                [0x80, 0x60, 0] if self.header[1] == 2 => vec![0x23, 0, 1],
                 feature => panic!("unexpected HID++ feature search: {feature:?}"),
             },
+            [0x22, 0x0c] => vec![1],
+            [0x22, 0x1c] => {
+                let mut reply = vec![0, 0, 100, 0xe0, 50];
+                let max: u16 = if self.header == FORMAT_2_HERO {
+                    25600
+                } else {
+                    12000
+                };
+                reply.extend(max.to_be_bytes());
+                reply.extend([0, 0]);
+                reply
+            }
+            [0x22, 0x2c] => vec![0, 0x06, 0xa4, 0x06, 0xa4],
+            [0x23, 0x0c] => vec![if self.fault == Some(Fault::ChangedScalarLimits) {
+                0x89
+            } else {
+                0x8b
+            }],
+            [0x23, 0x1c] => vec![1],
             [0x1e, 0x0c] => self.header.to_vec(),
             [0x1e, 0x2c] if self.fault == Some(Fault::OnboardMode) => vec![1],
             [0x1e, 0x3c] if self.fault == Some(Fault::OnboardMode) => {
@@ -181,6 +204,9 @@ fn format2_wire(header: [u8; 11]) -> Wire<256> {
     directory[..12].copy_from_slice(&[0, 1, 1, 0, 0, 4, 0, 0, 0xff, 0xff, 0, 0]);
     checksum(&mut directory);
     let mut spare = [0x42; 256];
+    spare[..13].fill(0);
+    spare[0] = 1;
+    spare[3..5].copy_from_slice(&1700_u16.to_le_bytes());
     spare[0xa0..0xd0].fill(0);
     spare[0xa0..0xb0].copy_from_slice(b"P\0r\0a\0c\0t\0i\0c\0e\0");
     spare[0x20..0x4c].fill(0xff);
@@ -310,6 +336,143 @@ fn format2_wired_g502_layouts_verify_name_buttons_and_directory_writes() {
     }
 }
 
+#[test]
+fn format2_scalar_write_uses_live_limits_and_restores_the_full_sector() {
+    for (model, usb, header, max) in [
+        ("g502_core", "046d:c07d", FORMAT_2_G502, 12000),
+        ("g502_spectrum", "046d:c332", FORMAT_2_G502, 12000),
+        ("g502_hero", "046d:c08b", FORMAT_2_HERO, 25600),
+    ] {
+        let mut client = Hidpp::connect(
+            format2_wire(header),
+            0xff,
+            ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+        )
+        .unwrap();
+        let original = client.transport.spare;
+        let (backup, known) = super::read_verified(&mut client, model, usb, |_| Ok(())).unwrap();
+        assert!(known);
+        let limits = backup.scalar_limits.as_ref().unwrap();
+        assert_eq!(limits.dpi.last(), Some(&max));
+        assert_eq!(limits.rates, [1000, 500, 250, 125]);
+        let existing = backup.scalar_sensitivity(2).unwrap();
+        assert_eq!(existing.stages, [Some(1700), None, None, None, None]);
+        let mut desired = existing.clone();
+        desired.rate_hz = 500;
+        desired.stages[0] = Some(1200);
+        desired.stages[1] = Some(max);
+        desired.shift_stage = 1;
+        let changes = |value| super::StoredSensitivity::Scalar(value);
+        let buttons = GShiftEdits::new();
+        let mut invalid = desired.clone();
+        invalid.stages[0] = Some(1201);
+        assert!(backup.edit_scalar_sensitivity(2, &invalid).is_err());
+        invalid = desired.clone();
+        invalid.rate_hz = 333;
+        assert!(backup.edit_scalar_sensitivity(2, &invalid).is_err());
+        invalid = desired.clone();
+        invalid.stages[1] = None;
+        assert!(backup.edit_scalar_sensitivity(2, &invalid).is_err());
+        client.transport.fault = Some(Fault::ChangedScalarLimits);
+        assert!(
+            write_profile(
+                &mut client,
+                &backup,
+                2,
+                ProfileChanges {
+                    buttons: &buttons,
+                    sensitivity: Some(&changes(desired.clone())),
+                    name: None
+                },
+                |_| Ok(()),
+                |_| Ok(())
+            )
+            .is_err()
+        );
+        assert!(client.transport.frames.is_empty());
+        client.transport.fault = None;
+        assert_eq!(
+            write_profile(
+                &mut client,
+                &backup,
+                2,
+                ProfileChanges {
+                    buttons: &buttons,
+                    sensitivity: Some(&changes(desired.clone())),
+                    name: None
+                },
+                |_| Ok(()),
+                |_| Ok(())
+            )
+            .unwrap(),
+            WriteOutcome::Verified
+        );
+        let mut expected = original;
+        expected[..3].copy_from_slice(&[2, 0, 1]);
+        expected[3..5].copy_from_slice(&1200_u16.to_le_bytes());
+        expected[5..7].copy_from_slice(&max.to_le_bytes());
+        checksum(&mut expected);
+        assert_eq!(client.transport.spare, expected);
+        let updated = super::read_verified(&mut client, model, usb, |_| Ok(()))
+            .unwrap()
+            .0;
+        assert_eq!(updated.scalar_sensitivity(2), Some(desired));
+        assert_eq!(
+            write_profile(
+                &mut client,
+                &updated,
+                2,
+                ProfileChanges {
+                    buttons: &buttons,
+                    sensitivity: Some(&changes(existing)),
+                    name: None
+                },
+                |_| Ok(()),
+                |_| Ok(())
+            )
+            .unwrap(),
+            WriteOutcome::Verified
+        );
+        assert_eq!(client.transport.spare, original);
+        assert_eq!(client.transport.frames.len(), 36);
+    }
+}
+
+#[test]
+fn format2_scalar_export_preserves_erased_unused_records_and_requires_limits() {
+    let mut wire = format2_wire(FORMAT_2_G502);
+    wire.spare[5..13].fill(0xff);
+    checksum(&mut wire.spare);
+    let mut client = Hidpp::connect(
+        wire,
+        0xff,
+        ReportSupport {
+            short: true,
+            long: true,
+            very_long: false,
+        },
+    )
+    .unwrap();
+    let original = client.transport.spare;
+    let (mut backup, _) =
+        super::read_verified(&mut client, "g502_spectrum", "046d:c332", |_| Ok(())).unwrap();
+    let mut desired = backup.scalar_sensitivity(2).unwrap();
+    desired.rate_hz = 250;
+    let edited = backup.edit_scalar_sensitivity(2, &desired).unwrap();
+    let mut expected = original;
+    expected[0] = 4;
+    checksum(&mut expected);
+    assert_eq!(edited.profiles[1].data_hex, super::encode_hex(&expected));
+    backup.scalar_limits = None;
+    assert!(backup.scalar_sensitivity(2).is_none());
+    assert!(backup.edit_scalar_sensitivity(2, &desired).is_err());
+    assert!(client.transport.frames.is_empty());
+}
+
 fn session() -> (Hidpp<Wire>, Backup) {
     let mut client = Hidpp::connect(
         Wire::default(),
@@ -394,7 +557,7 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
             2,
             ProfileChanges {
                 buttons: &buttons,
-                sensitivity: Some(&desired),
+                sensitivity: Some(&desired.clone().into()),
                 name: Some("Ranked"),
             },
             |_| Ok(()),
@@ -424,7 +587,7 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
             2,
             ProfileChanges {
                 buttons: &restore_trigger(),
-                sensitivity: Some(&existing),
+                sensitivity: Some(&existing.clone().into()),
                 name: Some("Practice"),
             },
             |_| Ok(()),
@@ -453,7 +616,7 @@ fn format7_sensitivity_only_write_and_restore_preserve_both_button_tables() {
             2,
             ProfileChanges {
                 buttons: &buttons,
-                sensitivity: Some(&desired),
+                sensitivity: Some(&desired.clone().into()),
                 name: None
             },
             |_| Ok(()),
@@ -477,7 +640,7 @@ fn format7_sensitivity_only_write_and_restore_preserve_both_button_tables() {
             2,
             ProfileChanges {
                 buttons: &buttons,
-                sensitivity: Some(&existing),
+                sensitivity: Some(&existing.clone().into()),
                 name: None
             },
             |_| Ok(()),
@@ -491,7 +654,7 @@ fn format7_sensitivity_only_write_and_restore_preserve_both_button_tables() {
     let mut export_only = backup;
     export_only.profiles[1].g_shift = None;
     let edited = export_only
-        .edit_profile(2, &buttons, Some(&desired), None)
+        .edit_profile(2, &buttons, Some(&desired.clone().into()), None)
         .unwrap();
     assert_eq!(edited.profiles[1].data_hex, super::encode_hex(&expected));
     assert!(edited.profiles[1].g_shift.is_none());
@@ -503,7 +666,7 @@ fn format7_sensitivity_only_write_and_restore_preserve_both_button_tables() {
             2,
             ProfileChanges {
                 buttons: &buttons,
-                sensitivity: Some(&desired),
+                sensitivity: Some(&desired.clone().into()),
                 name: None
             },
             |_| Ok(()),
@@ -541,7 +704,7 @@ fn format7_invalid_sensitivity_cannot_begin_flash_write() {
             2,
             ProfileChanges {
                 buttons: &GShiftEdits::new(),
-                sensitivity: Some(&bad),
+                sensitivity: Some(&bad.clone().into()),
                 name: None,
             },
             |_| Ok(()),
@@ -618,7 +781,12 @@ fn unconfigured_bunny_hopping_and_profile_names_remain_distinct_from_unknown_byt
     assert_eq!(&preserved.profiles[1].data_hex[0x25 * 2..0x26 * 2], "ff");
     sensitivity.bunny_hopping = Some(BunnyHopping::TimeoutMs(100));
     let initialized = erased
-        .edit_profile(2, &GShiftEdits::new(), Some(&sensitivity), Some("Café"))
+        .edit_profile(
+            2,
+            &GShiftEdits::new(),
+            Some(&sensitivity.clone().into()),
+            Some("Café"),
+        )
         .unwrap();
     assert_eq!(initialized.profile_name(2).as_deref(), Some("Café"));
     assert_eq!(initialized.sensitivity(2), Some(sensitivity));
@@ -1157,7 +1325,7 @@ fn verify_service_on_guest_hidraw(
             connection_epoch: 1,
             approval,
             slot,
-            sensitivity,
+            sensitivity: sensitivity.map(Into::into),
             name: name.map(str::to_owned),
             edits: edits
                 .into_iter()
@@ -1496,7 +1664,7 @@ fn replay_format2_through_guest_hidraw() {
         };
         (backup, approval, selection)
     };
-    let apply = |approval, action, name: &str| {
+    let apply = |approval, action, name: &str, sensitivity| {
         client
             .request(Request::ApplyOnboardProfile {
                 device_id: device.id.clone(),
@@ -1508,7 +1676,7 @@ fn replay_format2_through_guest_hidraw() {
                     button: 11,
                     action,
                 }],
-                sensitivity: None,
+                sensitivity: Some(super::StoredSensitivity::Scalar(sensitivity)),
                 name: Some(name.into()),
             })
             .unwrap()
@@ -1536,8 +1704,14 @@ fn replay_format2_through_guest_hidraw() {
     };
     let (original, approval, _) = read();
     assert_eq!(original.selected_slot, Some(1));
+    let original_sensitivity = original.scalar_sensitivity(2).unwrap();
+    let mut desired = original_sensitivity.clone();
+    desired.rate_hz = 250;
+    desired.stages[0] = Some(1200);
+    desired.stages[1] = Some(2400);
+    desired.shift_stage = 1;
     assert!(matches!(
-        apply(approval, action("Right click"), "Ranked"),
+        apply(approval, action("Right click"), "Ranked", desired.clone()),
         Response::OnboardProfileApplied {
             slot: 2,
             outcome: WriteOutcome::Verified,
@@ -1546,6 +1720,7 @@ fn replay_format2_through_guest_hidraw() {
     ));
     let (updated, approval, _) = read();
     assert_eq!(updated.profile_name(2).as_deref(), Some("Ranked"));
+    assert_eq!(updated.scalar_sensitivity(2), Some(desired));
     assert_eq!(
         updated.profiles[1]
             .g_shift
@@ -1555,7 +1730,12 @@ fn replay_format2_through_guest_hidraw() {
         [0x80, 1, 0, 2]
     );
     assert!(matches!(
-        apply(approval, action("Left click"), "Practice"),
+        apply(
+            approval,
+            action("Left click"),
+            "Practice",
+            original_sensitivity
+        ),
         Response::OnboardProfileApplied {
             slot: 2,
             outcome: WriteOutcome::Verified,
@@ -1607,6 +1787,6 @@ fn replay_format2_through_guest_hidraw() {
     assert_eq!(wire.active, 1);
     assert_eq!(wire.selected_addresses, [4, 1]);
     println!(
-        "Verified format-2 {product} guest directory, name and eleven-button writes and restoration"
+        "Verified format-2 {product} guest directory, name, scalar settings and eleven-button writes and restoration"
     );
 }
