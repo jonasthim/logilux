@@ -38,6 +38,8 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     if (length != 7 && length != 20) exit(1);
     static unsigned arrival_count = 0;
     static int removed = 0;
+    static uint8_t prior_remove_header = 0;
+    static unsigned removal_attempts = 0;
     static int initial_identity_complete = 0;
     static int feature_rejected = 0;
     static unsigned extended_identity_reads = 0;
@@ -114,10 +116,19 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         for (size_t byte = 5; byte < length; byte++) {
             if (request[byte] != 0) exit(4);
         }
-        removed = 1;
         reply[4] = 2;
-        puts("REMOVE 2");
+        removal_attempts++;
+        printf("REMOVE 2 %u\n", request[3] & 0x0f);
         fflush(stdout);
+        if (prior_remove_header != 0) {
+            uint8_t stale[20];
+            memcpy(stale, reply, sizeof(stale));
+            stale[3] = prior_remove_header;
+            send_report(fd, stale, sizeof(stale));
+        }
+        prior_remove_header = request[3];
+        if (removal_attempts < 3) return;
+        removed = 1;
     } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 && (request[4] == 2 || request[4] == 5 || request[4] == 7)) {
         uint8_t slot = request[4];
         reply[4] = slot;

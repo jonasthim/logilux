@@ -10,7 +10,7 @@ use super::{
 };
 use crate::error::{Error, Result};
 pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
-pub(crate) use modern::{ModernReceiverConnection, ModernRemovalTarget};
+pub(crate) use modern::{ModernReceiverConnection, ModernRemovalResult, ModernRemovalTarget};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -480,11 +480,7 @@ mod tests {
         exchanges.push_back((9, 4, vec![2], vec![7]));
         let mut reader = client(9, exchanges);
         let error = modern::remove_once(&mut reader, &target, || Ok(())).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("acknowledgement did not identify")
-        );
+        assert!(error.to_string().contains("acknowledgement unavailable"));
         assert!(reader.transport.replies.is_empty());
     }
 

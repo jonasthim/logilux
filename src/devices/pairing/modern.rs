@@ -6,7 +6,8 @@ use super::{
 use crate::{
     devices::{
         Connections, Device,
-        hidpp::{Feature, Hidpp, malformed},
+        hidpp::{Feature, Hidpp},
+        hidpp_controls::LightingSoftwareIds,
         observation::Hid,
         registry,
         transport::Transport,
@@ -146,12 +147,37 @@ impl ModernReceiverConnection {
         Ok((slots, targets))
     }
 
-    pub(crate) fn remove(&self, target: &ModernRemovalTarget) -> Result<ModernRemovalResult> {
+    pub(crate) fn journal_endpoint(&self) -> Result<(&Path, &Hid)> {
+        self.check()?;
+        let endpoint =
+            self.device.hid_path.as_deref().ok_or_else(|| {
+                Error::Unavailable("The selected receiver has no HID path".into())
+            })?;
+        Ok((endpoint, &self.observed))
+    }
+
+    pub(crate) fn remove(
+        &self,
+        target: &ModernRemovalTarget,
+        software_id: u8,
+        software_ids: &mut LightingSoftwareIds,
+    ) -> Result<ModernRemovalResult> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let connections = self.connections();
-        let mut client =
-            registry::try_open_current_verified(&self.sysfs, &connections, &self.device, deadline)?;
-        let status = remove_once(&mut client, target, || self.check())?;
+        let mut client = registry::open_lighting_verified(
+            &self.sysfs,
+            &connections,
+            &self.device,
+            deadline,
+            software_id,
+            software_ids,
+            false,
+        )?;
+        let result = remove_once(&mut client, target, || self.check());
+        if !client.is_healthy() {
+            software_ids.retire(software_id);
+        }
+        let status = result?;
         drop(client);
         self.check()?;
         let observed =
@@ -184,8 +210,8 @@ pub(super) fn remove_once<T: Transport>(
     check_connection()?;
     // The pinned native caller requires the requested slot back in the
     // acknowledgement. Send the removal exactly once.
-    let reply = match client.request(feature.index, 4, &[target.slot]) {
-        Ok(reply) => reply,
+    match client.request_echo(feature.index, 4, &[target.slot]) {
+        Ok(_) => {}
         Err(error @ Error::HidppRejected { .. }) => return Err(error),
         Err(error) => {
             return Err(Error::Unavailable(format!(
@@ -193,11 +219,6 @@ pub(super) fn remove_once<T: Transport>(
             )));
         }
     };
-    if reply.first() != Some(&target.slot) {
-        return Err(malformed(
-            "Removal acknowledgement did not identify the selected slot. Refresh pairings.",
-        ));
-    }
     check_connection()?;
     let status = match client.request(feature.index, 6, &[target.slot]) {
         Ok(reply) => match slot_bytes::<12>(&reply, target.slot) {

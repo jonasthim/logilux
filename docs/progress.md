@@ -7470,3 +7470,25 @@ exact 0.72.0 native X11/Wayland receiver-catalogue, playback restart and HDR
 workflows completed 148 commands and 82 requests without errors, retained
 state or physical writes. Published release gates for the integrated candidate
 remain pending.
+
+### 2026-12-21 — Retire uncertain modern removal command IDs
+
+Review found that a delayed same-slot function 4 acknowledgement could be
+accepted by a later attempt using the default software ID. The service now
+uses the existing connection-bound HID++ journal to reserve an ID before
+opening the removal command handle and retire an uncertain reply. The receiver
+transaction also waits for the matching slot echo. Explicit retry requires a
+new verified approval and an available ID; a reconnect clears the physical
+connection's old reply state.
+
+The expanded ordinary-user fixture reproduced the false acknowledgement on
+unchanged logic, including across a service restart. The corrected build
+rejected two uncertain attempts (the second received only the earlier reply)
+and acknowledged the third exact response using distinct software IDs. The
+full fixture passed on CachyOS, Debian and Ubuntu 24.04 and 22.04 for both
+uncatalogued and overlapping modern receiver IDs. The workspace passed 1,334
+tests (73 ignored integration contracts), strict Clippy and native build.
+Four native X11 and Wayland removal and changed-inventory workflows completed
+78 commands and 63 requests without fixture errors, retained state or physical
+writes.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).

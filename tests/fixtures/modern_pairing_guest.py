@@ -65,6 +65,25 @@ def verify_receiver(product):
         assert 'Err' in rejected, rejected
         fresh = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)['Ok']['PairingInventory']
         assert fresh['protocol'] == 'modern' and fresh['slots'] == expected and fresh['removable_slots'] == [2, 5, 7], fresh
+        # A lost removal reply can outlive the daemon. A second attempt receives
+        # only the first command's delayed matching-slot reply, and must fail too.
+        for attempt in range(2):
+            change['approval'] = fresh['approval']
+            progress = request('PairingRemove', change, timeout=12)['Ok']['PairingProgress']
+            def failed_removal():
+                phase = request('PairingStatus', {'job_id': progress['job_id']}, timeout=12)['Ok']['PairingProgress']['phase']
+                if isinstance(phase, dict):
+                    assert 'removal_acknowledged' not in phase, ('stale removal acknowledged', phase)
+                    return phase.get('failed')
+            failure = until(failed_removal, 'unconfirmed removal', timeout=12)
+            assert 'acknowledgement unavailable' in failure, failure
+            if attempt == 0:
+                cli('stop')
+                assert service.wait(timeout=5) == 0
+                service = subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+                until(lambda: (STATE / 'service.sock').exists(), 'replacement pairing daemon socket')
+            fresh = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)['Ok']['PairingInventory']
+            assert fresh['slots'] == expected and fresh['removable_slots'] == [2, 5, 7], fresh
         change['approval'] = fresh['approval']
         progress = request('PairingRemove', change, timeout=12)['Ok']['PairingProgress']
         def acknowledgement():
@@ -80,6 +99,8 @@ def verify_receiver(product):
         stdout, _ = fixture.communicate(timeout=3)
         summaries = [f'SLOT_READ {function} {slot}' for slot in (2, 5, 7) for function in (5, 6)]
         identities = [f'SLOT_READ {function} {slot}' for slot in (2, 5, 7) for function in (5, 6, 7)]
+        removal_ids = [line.split()[-1] for line in stdout.splitlines() if line.startswith('REMOVE 2 ')]
+        assert len(removal_ids) == 3 and len(set(removal_ids)) == 3, removal_ids
         assert stdout.splitlines() == [
             *identities[:3],
             'ARRIVAL_REQUEST', *summaries, *identities,
@@ -89,7 +110,11 @@ def verify_receiver(product):
             *(['TYPE_READ 7', 'TYPE_READ 7', 'IDENTITY_CHANGED 7'] if product != 'c541' else []),
             'ARRIVAL_REQUEST', *summaries[:4],
             'ARRIVAL_REQUEST', *summaries, *identities,
-            *identities[:3], 'REMOVE 2', 'SLOT_READ 6 2',
+            *identities[:3], f'REMOVE 2 {removal_ids[0]}',
+            'ARRIVAL_REQUEST', *summaries, *identities,
+            *identities[:3], f'REMOVE 2 {removal_ids[1]}',
+            'ARRIVAL_REQUEST', *summaries, *identities,
+            *identities[:3], f'REMOVE 2 {removal_ids[2]}', 'SLOT_READ 6 2',
             'ARRIVAL_REQUEST', *summaries[2:],
         ], stdout
         print(f'Unprivileged modern receiver capacity, sparse slot CLI, announced slot read and one acknowledged removal with stale approval rejection through kernel hidraw verified for 046d:{product} on {os.uname().release}')

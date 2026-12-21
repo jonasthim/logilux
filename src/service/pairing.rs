@@ -229,7 +229,7 @@ impl Controller {
                         let PairingConnection::Modern(connection) = connection else {
                             return Err(missing());
                         };
-                        let result = connection.remove(&target)?;
+                        let result = guarded_modern_remove(&connection, &target)?;
                         Ok(PairingPhase::RemovalAcknowledged {
                             slot,
                             observed: result.observed,
@@ -373,6 +373,30 @@ impl Controller {
             progress.phase = result;
         }
     }
+}
+
+// A delayed acknowledgement can survive both the request and a daemon restart.
+// Reserving the ID before opening the command handle makes that uncertainty
+// durable on the same physical receiver.
+fn guarded_modern_remove(
+    connection: &ModernReceiverConnection,
+    target: &ModernRemovalTarget,
+) -> Result<crate::devices::pairing::ModernRemovalResult> {
+    let (endpoint, observed) = connection.journal_endpoint()?;
+    let boot = super::boot_id()?;
+    let journal = super::lighting_journal::Journal::acquire(endpoint, 0xff, &boot, observed)?;
+    connection.check()?;
+    let mut ids = journal.read()?;
+    let software_id = ids.available(None).ok_or_else(|| {
+        Error::Unavailable("Reconnect the receiver before trying another removal".into())
+    })?;
+    let mut in_flight = ids;
+    in_flight.retire(software_id);
+    journal.write(in_flight)?;
+    let result = connection.remove(target, software_id, &mut ids);
+    connection.check()?;
+    journal.write(ids)?;
+    result
 }
 
 impl Drop for Controller {

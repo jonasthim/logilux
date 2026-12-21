@@ -239,6 +239,11 @@ the feature index and version, and the complete parsed name and information
 records. It repeats these reads on the selected root before sending function 4
 once. Connection changes and mismatched records prevent the write. A missing
 or mismatched acknowledgement ends the operation and requires refresh.
+The service reserves the command software ID in the existing connection-bound
+HID++ journal before opening the command handle. A missing matching reply
+retires that ID, and a fresh approval uses a distinct available ID even after
+a daemon restart. A wrong slot echo is ignored while waiting for the matching
+reply. Exhausting the available IDs requires reconnecting the receiver.
 
 The follow-up function 6 read distinguishes the previous information record,
 a different record, a receiver rejection and an unavailable or malformed
@@ -256,6 +261,14 @@ kernel-level fixture exercised the ordinary user-session daemon on CachyOS
 It checks the exact request sequence including the final inventory, rejects
 an invalidated approval before the write and a used approval afterward, and
 observes the other two slots after a simulated removal.
+The 0.72.0 review follow-up holds back the first removal acknowledgement,
+restarts the daemon, and delivers only that stale same-slot reply during the
+second request. The old implementation falsely reported an acknowledgement.
+The corrected build rejects both uncertain attempts, then accepts the actual
+third reply with a distinct ID. All four guest kernels verify the three
+separate command IDs, the preserved records until the third operation, and
+the two retained slots afterward on the uncatalogued and overlapping modern
+receiver fixtures.
 
 The native X11 and Wayland removal scenarios each processed 22 commands,
 with 17 and 18 requests respectively. They confirm that an independent
