@@ -7,7 +7,7 @@ JSON-lines commands arrive on stdin; capture paths are relative to target/native
 import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,csv,io,shutil
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
-from native_text import find_text, find_sparse_text
+from native_text import contains_text, find_text, find_sparse_text
 from native_session import NativeSession, managed_x11_window
 from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
@@ -1523,10 +1523,10 @@ try:
    assert 0<=timeout<=10 and (action=='assert_text' or timeout==0)
    deadline=time.monotonic()+timeout
    def missing_text(actual):
-    missing=[expected for expected in command['contains'] if expected.casefold() not in actual]
+    missing=[expected for expected in command['contains'] if not contains_text(actual, expected)]
     for alternatives in command.get('contains_any',[]):
      assert alternatives, 'Expected at least one OCR text alternative'
-     if not any(expected.casefold() in actual for expected in alternatives):
+     if not any(contains_text(actual, expected) for expected in alternatives):
       missing.append(' or '.join(alternatives))
     return missing
    while True:
@@ -1538,7 +1538,7 @@ try:
     if command.get('region') is None and missing_text(actual):
      actual+=' '+' '.join(read_text(qa/path,region) for region in accent_regions(qa/path))
     missing=missing_text(actual)
-    unexpected=[absent for absent in command.get('absent',[]) if absent.casefold() in actual]
+    unexpected=[absent for absent in command.get('absent',[]) if contains_text(actual, absent)]
     if not missing and not unexpected:break
     assert time.monotonic()<deadline,('Text mismatch',missing,unexpected,actual)
     time.sleep(.15)

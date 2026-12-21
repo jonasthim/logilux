@@ -6622,6 +6622,20 @@ native receipts completed with no fixture errors, private state cleaned up,
 and no physical hardware writes. Two synthetic screenshots and the CI
 workflow document and exercise the animated settings.
 
+Hosted native UI runs 50726416441 and 50728455752 both recognized
+the percentage control as `80%`, with the expected number but
+without the space in the assertion. Visible-text checks now
+normalize whitespace only between a digit and the percent sign.
+The exact OCR click matcher and effect readback assertions keep
+their existing behavior. Five native-text tests passed, including
+the percentage spacing regression. The exact animated parent
+desktop completed the X11 fixture again with 39 commands and
+no errors. The Signature candidate also repeated animated and
+two-color lighting workflows on X11 and Wayland with exact
+profile and native effect assertions. The older hosted package
+runs encountered the separate WirePlumber recovery fixture
+failure, which is tracked by the release correction.
+
 ### 2026-12-21 — G522 Signature lighting
 
 The addressed G522 effect reader and writer now support the native
