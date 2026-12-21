@@ -487,9 +487,18 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
   for profile in onboard_backup['profiles']:
    data=bytearray(range(sector_size-2))+bytearray(2)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=data.hex()
+ if os.environ.get('QA_ONBOARD_LIGHTSYNC')=='1':
+  from binascii import crc_hqx
+  assert os.environ.get('QA_SHIFT_WRITE')=='1' and os.environ.get('QA_ONBOARD_SCALAR')=='1'
+  mouse.update(name='G203 LIGHTSYNC',model_id='g203_lightsync',usb_id='046d:c092')
+  onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],profile_format=4,selected_slot=1,onboard_mode=1,
+                        scalar_limits={'dpi':list(range(50,8001,50)),'rates':[1000,500,250,125]})
+  raw=bytearray(b'\xff'*255);raw[:8]=bytes([0,1,1,0,0xff,0xff,0,0]);raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big')
+  onboard_backup['directory_hex']=raw.hex();onboard_backup['profiles']=onboard_backup['profiles'][:1]
+  onboard_backup['profiles'][0].update(address=1,flag=1)
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
-  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (2,3,5,7)
+  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (2,3,4,5,7)
   onboard_backup['profile_format']=profile_format
   normal,alternate=(0x20,0x60) if profile_format<=5 else (0x30,0x70)
   for profile in onboard_backup['profiles']:
@@ -503,6 +512,11 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
     data[normal+12:normal+44]=b'\xff'*32
     data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
     if os.environ.get('QA_ONBOARD_SCALAR')=='1':data[:13]=bytes([1,0,0,0xa4,0x06]+[0]*8)
+   if profile_format==4:
+    actions.extend([[0x80,1,0,1] for _ in range(3)])
+    data[normal+12:normal+24]=b'\xff'*12
+    data[0xa0:0xd0]='Practice'.encode('utf-16le').ljust(48,b'\0')
+    data[:13]=bytes([1,0,0,0xa4,0x06]+[0]*8)
    data[alternate:alternate+4*len(actions)]=bytes(byte for action in actions for byte in action)
    if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
     assert profile_format==7
