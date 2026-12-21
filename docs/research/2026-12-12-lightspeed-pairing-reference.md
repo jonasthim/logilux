@@ -23,9 +23,9 @@ operations.
 |---|---|---|---|
 | 0 | Read capabilities | `0x1f3e2f0` | Empty request. Reply has at least one payload byte. |
 | 1 | Read receiver information | `0x1f3e520` | Empty request. Reply has at least seven payload bytes. |
-| 2 | Open the pairing window | `0x1f3e750` | Separate completion parser |
-| 3 | Close the pairing window | `0x1f3ea80` | Separate completion path |
-| 4 | Remove a pairing | `0x1f3ed50` | Separate completion parser |
+| 2 | Open the pairing window | `0x1f3e750` | Three request bytes from the third, fourth and fifth Windows x64 arguments. Separate completion parser. |
+| 3 | Close the pairing window | `0x1f3ea80` | Empty request. Separate completion path. |
+| 4 | Remove a pairing | `0x1f3ed50` | One request byte from the third Windows x64 argument. Separate completion parser. |
 | 5 | Read the paired device name | `0x1f3efb0` | One-byte slot request. Reply has at least 16 payload bytes with matching slot in byte 0. |
 | 6 | Read paired device information | `0x1f3f210` | One-byte slot request. Reply has at least 13 payload bytes with matching slot in byte 0. |
 | 7 | Read extended pairing information | `0x1f3f470` | One-byte slot request. Reply has at least 10 payload bytes with matching slot in byte 0. |
@@ -39,6 +39,42 @@ byte 2, and combines bytes 3 through 6 as a big-endian 32-bit value. The later
 [receiver capacity trace](2026-12-21-modern-lightspeed-receiver-info.md)
 identifies byte 2 as the reported pairing capacity. Other field meanings
 remain open.
+
+### Pairing change request evidence
+
+REA 6.7.0 and Ghidra 12.1.4 decoded the three request builders from bounded
+slices of the same agent. The PE `.text` section begins at RVA `0x1000`
+and file offset `0x400`. To reproduce, extract each RVA range from the
+matching executable and open it as raw x86-64 at the preferred image base
+plus the first RVA. The slice end is exclusive.
+
+| Operation | RVA slice | Dispatch RVA |
+|---|---|---|
+| Open | `0x1f3e750–0x1f3efb0` | `0x1f3e866` |
+| Close | `0x1f3ea80–0x1f3ed50` | `0x1f3eb43` |
+| Remove | `0x1f3ed50–0x1f3efb0` | `0x1f3ee06` |
+
+A further REA trace of the native accessory-bus caller confirms two distinct
+open modes and a slot-specific removal acknowledgement. The AccessoryBus
+interface table at `0x41b7b40` references the following entry points, which
+call the `0x1894` feature interface slots at offsets `0x10`, `0x18` and
+`0x20` for open, close and removal respectively.
+
+| Operation | Caller RVA slice | Dispatch RVA | Request payload | Success check RVA |
+|---|---|---|---|---|
+| Normal open | `0x21325f0–0x2132860` | `0x21326d0` | `01 00 00` | `0x2132722–0x2132738`, same three bytes |
+| LS2 open | `0x2132860–0x2132ad0` | `0x2132940` | `07 00 00` | `0x2132992–0x21329a8`, same three bytes |
+| Close | `0x2130940–0x2130ba0` | `0x2130a15` | Empty | Separate completion path |
+| Remove | `0x21366d0–0x2136910` | `0x21367a2` | Requested slot | `0x21367d4–0x21367e8`, matching slot |
+
+The caller's success checks establish acknowledgements. Choosing the open
+mode for each receiver, interpreting the remaining parameters, and establishing
+that a removed slot is now empty still require evidence. The arrival
+notification's disconnect type 2 can indicate a link departure and cannot
+serve by itself as a removal confirmation. Modern pairing writes remain
+unimplemented while these conditions are unresolved.
+
+### Paired-device record requests
 
 Functions 5, 6 and 7 store the slot in a one-byte buffer immediately
 before dispatch at `0x1f3f065`, `0x1f3f2c5` and `0x1f3f525`. The reply

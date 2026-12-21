@@ -6381,3 +6381,23 @@ The guest verified the cold-daemon path and root poll through actual hidraw.
 The workspace passed 1,281 tests, strict Clippy and the desktop build. X11
 and Wayland each completed nineteen modern inventory commands, including
 held responses, with a single explicit inventory request.
+
+### 2026-12-21 — Include announced sleeping LIGHTSPEED slots
+
+Traced the `0x1895` native arrival notification and empty enumeration request
+with REA. The modern Device page merges responding HID++ addresses with
+announced slots, checks the stored wireless product ID against each arrival
+record, and rejects inconsistent replies. It labels the result Observed
+paired devices because the notification window has no proven completion
+count. [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md#receiver-arrival-announcements).
+The workspace passed 1,283 tests, strict Clippy and the desktop build. The
+disposable CachyOS guest included an announced slot 7 while only slots 2
+and 5 responded. The native X11 and Wayland flows completed 22 commands
+each, including held refresh responses, reconnection and the sleeping slot
+record, with 17 and 18 service requests respectively and no mutations.
+
+REA also confirmed the modern pairing request lengths, two native open-mode
+payloads and the removal acknowledgement. The caller and dispatch addresses
+are recorded in the [pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#pairing-change-request-evidence).
+A modern pairing write still requires validated mode selection and a stored
+slot postcondition.

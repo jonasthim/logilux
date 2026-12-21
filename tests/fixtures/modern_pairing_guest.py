@@ -22,7 +22,7 @@ try:
         return result.stdout
     receiver = next(row for row in json.loads(cli('devices')) if row['usb_id'] == '046d:eeee')
     info = json.loads(cli('pairing-receiver', receiver['id']))
-    assert info['pairing_slots'] == 2, info
+    assert info['pairing_slots'] == 3, info
     raw = json.loads(cli('pairing-slot', receiver['id'], '2'))
     assert (raw['wireless_pid'], raw['device_type'], raw['name']) == ('40ab', 2, 'Fixture Mouse'), raw
     service = subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
@@ -30,7 +30,8 @@ try:
     # A cold daemon must accept the live feature even before its first full read.
     report = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)
     expected = [{'slot': 2, 'wireless_pid': '40ab', 'device_type': 2, 'name': 'Fixture Mouse'},
-                {'slot': 5, 'wireless_pid': '4028', 'device_type': 1, 'name': 'Fixture Keys'}]
+                {'slot': 5, 'wireless_pid': '4028', 'device_type': 1, 'name': 'Fixture Keys'},
+                {'slot': 7, 'wireless_pid': '4029', 'device_type': 1, 'name': 'Sleeping Keys'}]
     actual = report['Ok']['PairingInventory']
     assert actual['slots'] == expected and not actual.get('approval') and not actual.get('removable_slots'), report
     probe = request('ProbeDevice', {'device_id': receiver['id']}, timeout=12)
@@ -44,11 +45,13 @@ try:
     fixture.terminate()
     stdout, _ = fixture.communicate(timeout=3)
     assert stdout.splitlines() == ['SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 7 2',
-        'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5',
+        'ARRIVAL_REQUEST', 'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5',
+        'SLOT_READ 5 7', 'SLOT_READ 6 7',
         'TYPE_READ 255', 'TYPE_READ 2', 'TYPE_READ 5',
-        'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5',
-        'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5'], stdout
-    print(f'Unprivileged modern receiver capacity, sparse slot CLI and daemon inventory through kernel hidraw verified on {os.uname().release}')
+        'ARRIVAL_REQUEST', 'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5',
+        'SLOT_READ 5 7', 'SLOT_READ 6 7',
+        'ARRIVAL_REQUEST', 'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5'], stdout
+    print(f'Unprivileged modern receiver capacity, sparse slot CLI, sleeping slot notifications and daemon inventory through kernel hidraw verified on {os.uname().release}')
 finally:
     if service is not None and service.poll() is None:
         service.terminate()

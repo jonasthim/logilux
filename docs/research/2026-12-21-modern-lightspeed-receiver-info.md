@@ -131,3 +131,45 @@ children's device type. Both X11 and Wayland processed nineteen commands
 and retained the existing rows while a live read and an explicit inventory
 refresh were held. The only explicit PairingInventory request in each native
 scenario came from the Refresh pairings action.
+
+## Receiver arrival announcements
+
+In the pinned native executable, `Feature1895ReceiverNotifications::onFeatureReport`
+starts at RVA `0x1f47b00`. Event 1 checks for at least five payload bytes
+at `0x1f47b61`. It reads the slot index at `0x1f47b80`, protocol at
+`0x1f47b87`, low four bits of the info byte at `0x1f47b9f`, and little-endian
+wireless product ID at `0x1f47baf..0x1f47bbb`. The diagnostic string at
+`0x417f080` confirms these field names. The native connection handler passes
+the inverse of bit 6 of the info byte at `0x1f47d05..0x1f47d0c`. Event 0
+requires two bytes at `0x1f47f28`, copies the slot and disconnection type at
+`0x1f47f5f..0x1f47f6d`, and treats type 2 specially at `0x1f47fa4`.
+The full set of disconnection types still needs evidence.
+
+The native `fakeDeviceArrival` method begins at `0x1f48ef0`. Its empty
+payload is built at `0x1f49030` and function 2 is passed at `0x1f49034`
+before dispatch at `0x1f4903e`. REA/Ghidra assembled the three byte-identical
+bounded slices and decoded the selected instructions.
+
+Logilux requests function 2 when the selected modern root advertises feature
+`0x1895`. It collects matching asynchronous arrival announcements before
+and for up to 350 ms after the acknowledgement. The collection bound is a
+Logilux implementation choice; the native response does not establish a
+complete snapshot. It merges announced slot indexes with responding HID++
+addresses and checks each stored `0x1894` wireless PID against the announcement
+if available. A departure invalidates an earlier announcement in the same
+window. A receiver rejection of the arrival request retains the original
+responding-slot inventory. A transport failure or inconsistent stored record
+returns an error. The request neither opens a pairing window nor modifies
+a saved pairing. The UI now labels the result **Observed paired devices**.
+Complete stored-slot enumeration and physical modern receiver acceptance
+remain open.
+
+The full workspace passed 1,283 tests, strict Clippy and the desktop build.
+The generated transport regression checks notices around the acknowledgement,
+ignores a different feature and rejects a conflicting stored PID. A
+disposable CachyOS 7.3.9-2 guest verified the unprivileged daemon read of a
+slot outside the responding 1–6 scan, including the actual UHID reports
+arriving on both sides of the acknowledgement. It rejected the subsequent
+incorrect slot echo. The X11 and Wayland fixtures each processed 22 commands, preserved the
+prior rows while both manual read requests were held, displayed the
+additional sleeping slot after reconnection and issued no mutation.

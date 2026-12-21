@@ -722,8 +722,9 @@ python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
 ```
 
 The fixture checks the CLI and normal daemon request path, including a
-sparse set of responding endpoints and an incorrect slot echo. It uses
-emulated USB HID reports and does not access host devices.
+sparse set of responding endpoints, a sleeping slot reported by the arrival
+notification, and an incorrect slot echo. It uses emulated USB HID reports
+and does not access host devices.
 
 ### Kernel-level HID++ assignments
 

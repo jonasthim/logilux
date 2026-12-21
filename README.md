@@ -1086,9 +1086,11 @@ containing the feature version, capability byte, receiver information bytes
 and reported pairing capacity (`pairing_slots`, null when unspecified). The
 Device page displays the same capacity after an automatic HID++ receiver
 read and lists pairing records for responding HID++ endpoints from the same
-read. **Refresh pairings** independently checks the receiver and pings its
-child addresses without reading their settings. Stored-slot enumeration for sleeping devices
-and modern pairing changes remain open.
+read. When the receiver also advertises notifications (`0x1895`), the read
+requests arrival announcements and verifies the stored records for additional
+slots, including announced sleeping devices. **Refresh pairings** independently
+checks the receiver and pings its child addresses without reading their
+settings. Complete stored-slot enumeration and modern pairing changes remain open.
 Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
 name, wireless product ID, reported device type and raw information records
 for one paired slot. Both commands work without the

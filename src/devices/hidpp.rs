@@ -286,9 +286,13 @@ impl<T: Transport> Hidpp<T> {
         };
         let challenge = uuid::Uuid::new_v4().as_bytes()[0];
         let reply = client
-            .transaction(0, 1, &[0, 0, challenge], |data| {
-                data.get(2) == Some(&challenge)
-            })
+            .transaction(
+                0,
+                1,
+                &[0, 0, challenge],
+                |data| data.get(2) == Some(&challenge),
+                |_| {},
+            )
             .map_err(|error| (error, !client.is_healthy()))?;
         if reply[0] < 2 {
             return Err((
@@ -300,7 +304,7 @@ impl<T: Transport> Hidpp<T> {
         Ok(client)
     }
     pub fn request(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
-        self.transaction(feature, function, params, |_| true)
+        self.transaction(feature, function, params, |_| true, |_| {})
     }
 
     pub(super) fn request_echo(
@@ -309,7 +313,41 @@ impl<T: Transport> Hidpp<T> {
         function: u8,
         params: &[u8],
     ) -> Result<Vec<u8>> {
-        self.transaction(feature, function, params, |data| data.starts_with(params))
+        self.transaction(
+            feature,
+            function,
+            params,
+            |data| data.starts_with(params),
+            |_| {},
+        )
+    }
+
+    /// Observe notifications arriving before and shortly after a successful request.
+    /// A quiet receive or the observation deadline ends collection without failing the session.
+    pub(super) fn observe_request(
+        &mut self,
+        feature: u8,
+        function: u8,
+        duration: Duration,
+        mut observe: impl FnMut(&[u8]),
+    ) -> Result<()> {
+        self.transaction(feature, function, &[], |_| true, &mut observe)?;
+        let deadline = Instant::now() + duration;
+        let deadline = self
+            .operation_deadline
+            .map_or(deadline, |operation| operation.min(deadline));
+        for _ in 0..256 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match self.transport.receive(remaining) {
+                Ok(report) => observe(&report),
+                Err(Error::Timeout) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn sent_commands(&self) -> u64 {
@@ -322,6 +360,7 @@ impl<T: Transport> Hidpp<T> {
         function: u8,
         params: &[u8],
         matches_payload: impl Fn(&[u8]) -> bool,
+        mut observe: impl FnMut(&[u8]),
     ) -> Result<Vec<u8>> {
         if !self.healthy {
             return Err(malformed(
@@ -369,6 +408,7 @@ impl<T: Transport> Hidpp<T> {
                         matched_rejection = true;
                         return Err(error);
                     }
+                    Reply::Unrelated => observe(&report),
                     _ => {}
                 }
             }

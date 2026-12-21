@@ -84,7 +84,7 @@ if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_s
 if os.environ.get('QA_MODE')=='modern_receiver':
  receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
  snapshot.update(devices=[headset,receiver])
- modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse]}
+ modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}]}
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
@@ -437,7 +437,7 @@ def serve():
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
      if os.environ.get('QA_MODE')=='modern_receiver':
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':[paired_fixture_mouse],'approval':None}}
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}],'approval':None}}
      elif unpair_session:
       removable=[2] if paired_fixture_mouse in pairing_slots else []
       pairing_approval=str(uuid.uuid4()) if removable else None

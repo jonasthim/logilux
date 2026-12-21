@@ -52,6 +52,10 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             reply[4] = 9;
             reply[6] = 2;
         }
+        if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x95) {
+            reply[4] = 10;
+            reply[6] = 1;
+        }
     } else if (request[2] == 1 && function == 0) {
         reply[4] = 0;
     } else if (request[2] == 1 && function == 2) {
@@ -61,19 +65,31 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     } else if (endpoint == 0xff && request[2] == 9 && function <= 1) {
         if (function == 0) reply[4] = 0xa0;
         else {
-            const uint8_t data[] = {0x12, 0x34, 2, 0x21, 0x43, 0x65, 0x87};
+            const uint8_t data[] = {0x12, 0x34, 3, 0x21, 0x43, 0x65, 0x87};
             memcpy(reply + 4, data, sizeof(data));
         }
-    } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 && (request[4] == 2 || request[4] == 5)) {
+    } else if (endpoint == 0xff && request[2] == 10 && function == 2) {
+        for (size_t byte = 4; byte < length; byte++) {
+            if (request[byte] != 0) exit(4);
+        }
+        const uint8_t awake[20] = {0x11, 0xff, 10, 0x10, 2, 1, 2, 0xab, 0x40};
+        const uint8_t sleeping[20] = {0x11, 0xff, 10, 0x10, 7, 1, 0x41, 0x29, 0x40};
+        puts("ARRIVAL_REQUEST");
+        fflush(stdout);
+        send_report(fd, awake, sizeof(awake));
+        send_report(fd, reply, sizeof(reply));
+        send_report(fd, sleeping, sizeof(sleeping));
+        return;
+    } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 && (request[4] == 2 || request[4] == 5 || request[4] == 7)) {
         uint8_t slot = request[4];
         reply[4] = slot;
         if (function == 5) {
-            const char *name = slot == 2 ? "Fixture Mouse" : "Fixture Keys";
+            const char *name = slot == 2 ? "Fixture Mouse" : slot == 5 ? "Fixture Keys" : "Sleeping Keys";
             memcpy(reply + 5, name, strlen(name));
         } else if (function == 6) {
             if (slot == 5 && ++second_slot_reads == 3) reply[4] = 4;
             reply[6] = 0x40;
-            reply[7] = slot == 2 ? 0xab : 0x28;
+            reply[7] = slot == 2 ? 0xab : slot == 5 ? 0x28 : 0x29;
             reply[10] = slot == 2 ? 2 : 1;
         }
         printf("SLOT_READ %u %u\n", function, slot);

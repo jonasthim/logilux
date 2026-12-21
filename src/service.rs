@@ -3677,15 +3677,17 @@ impl Service {
             .filter(|address| address.parent_id.is_some() && address.identity.is_some())
         else {
             let mut entries = registry::probe_until(device, deadline)?;
-            if let Some(index) = entries
-                .iter()
-                .position(|entry| entry.state.pairing.is_some())
+            if entries.iter().any(|entry| entry.state.pairing.is_some())
+                && !connections.owns_hid(&self.sysfs, device)
             {
-                if !connections.owns_hid(&self.sysfs, device) {
-                    return Err(Error::Unavailable(
-                        "USB receiver changed during the read".into(),
-                    ));
-                }
+                return Err(Error::Unavailable(
+                    "USB receiver changed during the read".into(),
+                ));
+            }
+            if let Some(index) = entries.iter().position(|entry| {
+                entry.state.pairing.is_some()
+                    && !crate::devices::pairing::legacy_supported(&entry.device)
+            }) {
                 let responding = entries
                     .iter()
                     .filter_map(|entry| {

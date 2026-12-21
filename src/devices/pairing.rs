@@ -11,12 +11,14 @@ use crate::error::{Error, Result};
 pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
 
 const LIGHTSPEED_PAIRING: u16 = 0x1894;
+const RECEIVER_NOTIFICATIONS: u16 = 0x1895;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PairingSlot {
@@ -226,10 +228,75 @@ fn read_slot_summaries<T: Transport>(
     slots: &[u8],
 ) -> Result<Vec<PairingSlot>> {
     let feature = pairing_feature(client)?;
-    slots
+    let mut announced = BTreeMap::new();
+    let notifications = match client.feature(RECEIVER_NOTIFICATIONS) {
+        Ok(feature) => feature,
+        Err(Error::HidppRejected { .. }) => None,
+        Err(error) => return Err(error),
+    };
+    if let Some(notifications) = notifications {
+        // Request the same arrival announcements used by the native receiver enumeration.
+        // The asynchronous response does not establish a complete stored-slot count.
+        let observed = client.observe_request(
+            notifications.index,
+            2,
+            Duration::from_millis(350),
+            |report| {
+                observe_slot_notification(report, notifications.index, &mut announced);
+            },
+        );
+        match observed {
+            Ok(()) => {}
+            Err(Error::HidppRejected { .. }) => announced.clear(),
+            Err(error) => return Err(error),
+        }
+    }
+    let candidates: BTreeSet<_> = slots
         .iter()
-        .map(|&slot| read_slot_summary(client, feature, slot).map(|(summary, _, _)| summary))
+        .copied()
+        .chain(announced.keys().copied())
+        .collect();
+    candidates
+        .into_iter()
+        .map(|slot| {
+            let (summary, _, _) = read_slot_summary(client, feature, slot)?;
+            if let Some(wpid) = announced.get(&slot)
+                && summary.wireless_pid != format!("{wpid:04x}")
+            {
+                return Err(malformed(
+                    "Pairing record disagrees with receiver notification",
+                ));
+            }
+            Ok(summary)
+        })
         .collect()
+}
+
+fn observe_slot_notification(report: &[u8], feature: u8, announced: &mut BTreeMap<u8, u16>) {
+    let length = match report.first() {
+        Some(0x10) => 7,
+        Some(0x11) => 20,
+        Some(0x12) => 64,
+        _ => return,
+    };
+    if report.len() != length || report[1] != 0xff || report[2] != feature {
+        return;
+    }
+    let slot = report[4];
+    if !(1..=0xfe).contains(&slot) {
+        return;
+    }
+    match report[3] {
+        // The event payload holds slot, protocol, flags and a little-endian WPID.
+        0x10 if length >= 9 => {
+            announced.insert(slot, u16::from_le_bytes([report[7], report[8]]));
+        }
+        // A departure invalidates an earlier announcement in this observation window.
+        0x00 => {
+            announced.remove(&slot);
+        }
+        _ => {}
+    }
 }
 
 fn read_slot_summary<T: Transport>(
@@ -279,6 +346,10 @@ mod tests {
     struct Receiver {
         replies: VecDeque<Exchange>,
         next_reply: Vec<u8>,
+        before_ack: VecDeque<Vec<u8>>,
+        after_ack: VecDeque<Vec<u8>>,
+        collecting: bool,
+        reject_trigger: bool,
     }
 
     impl Transport for Receiver {
@@ -297,11 +368,28 @@ mod tests {
                 self.next_reply.extend(payload);
             }
             self.next_reply.resize(if short { 7 } else { 20 }, 0);
+            self.collecting = feature == 10 && function == 2;
+            if self.collecting && self.reject_trigger {
+                self.next_reply = vec![0x10, 0xff, 0xff, feature, frame[3], 2, 0];
+            }
             Ok(())
         }
 
         fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
-            Ok(std::mem::take(&mut self.next_reply))
+            if self.collecting
+                && let Some(report) = self.before_ack.pop_front()
+            {
+                return Ok(report);
+            }
+            if !self.next_reply.is_empty() {
+                return Ok(std::mem::take(&mut self.next_reply));
+            }
+            if self.collecting
+                && let Some(report) = self.after_ack.pop_front()
+            {
+                return Ok(report);
+            }
+            Err(Error::Timeout)
         }
     }
 
@@ -312,6 +400,10 @@ mod tests {
             Receiver {
                 replies: requests,
                 next_reply: Vec::new(),
+                before_ack: VecDeque::new(),
+                after_ack: VecDeque::new(),
+                collecting: false,
+                reject_trigger: false,
             },
             0xff,
             ReportSupport {
@@ -414,6 +506,7 @@ mod tests {
         let mut client = client(
             9,
             VecDeque::from([
+                (0, 0, vec![0x18, 0x95], vec![0, 0, 0]),
                 (9, 5, vec![2], b"\x02Fixture Mouse\0".to_vec()),
                 (
                     9,
@@ -451,11 +544,110 @@ mod tests {
         assert!(client.transport.replies.is_empty());
     }
 
+    fn arrival(slot: u8, wpid: u16) -> Vec<u8> {
+        let mut report = vec![0x11, 0xff, 10, 0x10, slot, 1, 0x42];
+        report.extend(wpid.to_le_bytes());
+        report.resize(20, 0);
+        report
+    }
+
+    #[test]
+    fn notification_inventory_adds_a_sleeping_slot_and_checks_its_stored_pid() {
+        for (stored_pid, matches) in [(0x4028u16, true), (0x4029u16, false)] {
+            let mut client = client(
+                9,
+                VecDeque::from([
+                    (0, 0, vec![0x18, 0x95], vec![10, 0, 1]),
+                    (10, 2, vec![], vec![]),
+                    (9, 5, vec![2], b"\x02Mouse\0".to_vec()),
+                    (
+                        9,
+                        6,
+                        vec![2],
+                        vec![2, 0, 0x40, 0xab, 0, 0, 2, 0, 0, 0, 0, 0, 0],
+                    ),
+                    (9, 5, vec![7], b"\x07Sleeping Keys\0".to_vec()),
+                    (
+                        9,
+                        6,
+                        vec![7],
+                        vec![
+                            7,
+                            0,
+                            stored_pid.to_be_bytes()[0],
+                            stored_pid.to_be_bytes()[1],
+                            0,
+                            0,
+                            1,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                        ],
+                    ),
+                ]),
+            );
+            client.transport.before_ack.push_back(arrival(2, 0x40ab));
+            client.transport.after_ack.push_back(arrival(7, 0x4028));
+            let mut unrelated = arrival(8, 0x1234);
+            unrelated[2] = 11;
+            client.transport.after_ack.push_back(unrelated);
+            client.transport.after_ack.push_back(arrival(9, 0x4321));
+            client
+                .transport
+                .after_ack
+                .push_back(vec![0x10, 0xff, 10, 0, 9, 2, 0]);
+            let slots = read_slot_summaries(&mut client, &[2]);
+            if matches {
+                let slots = slots.unwrap();
+                assert_eq!(
+                    slots.iter().map(|slot| slot.slot).collect::<Vec<_>>(),
+                    [2, 7]
+                );
+                assert_eq!(slots[1].name.as_deref(), Some("Sleeping Keys"));
+            } else {
+                assert!(
+                    slots
+                        .unwrap_err()
+                        .to_string()
+                        .contains("disagrees with receiver notification")
+                );
+            }
+            assert!(client.transport.replies.is_empty());
+        }
+    }
+
+    #[test]
+    fn rejected_arrival_request_preserves_responding_slots() {
+        let mut client = client(
+            9,
+            VecDeque::from([
+                (0, 0, vec![0x18, 0x95], vec![10, 0, 1]),
+                (10, 2, vec![], vec![]),
+                (9, 5, vec![2], b"\x02Mouse\0".to_vec()),
+                (
+                    9,
+                    6,
+                    vec![2],
+                    vec![2, 0, 0x40, 0xab, 0, 0, 2, 0, 0, 0, 0, 0, 0],
+                ),
+            ]),
+        );
+        client.transport.reject_trigger = true;
+        client.transport.before_ack.push_back(arrival(7, 0x4028));
+        let slots = read_slot_summaries(&mut client, &[2]).unwrap();
+        assert_eq!(slots.iter().map(|slot| slot.slot).collect::<Vec<_>>(), [2]);
+        assert!(client.transport.replies.is_empty());
+    }
+
     #[test]
     fn observed_inventory_rejects_an_incomplete_second_slot() {
         let mut client = client(
             9,
             VecDeque::from([
+                (0, 0, vec![0x18, 0x95], vec![0, 0, 0]),
                 (9, 5, vec![2], b"\x02Fixture Mouse\0".to_vec()),
                 (
                     9,

@@ -726,7 +726,7 @@ impl App {
             ui.label(if legacy {
                 "Paired devices"
             } else {
-                "Responding paired devices"
+                "Observed paired devices"
             });
             refresh = ui
                 .add_enabled(ready, egui::Button::new("Refresh pairings"))
@@ -792,7 +792,7 @@ impl App {
                 ui.label(if legacy {
                     "No paired devices reported"
                 } else {
-                    "No responding paired devices"
+                    "No paired devices observed"
                 });
                 if legacy && let Some(approval) = inventory.approval {
                     let confirmation = PairingConfirmation {
