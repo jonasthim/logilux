@@ -392,7 +392,8 @@ The two stage selectors require enabled stages. DPI fields use the supported
 50-DPI grid. Turning a draft stage off and back on restores its previous X/Y
 and lift-off values. A recognized stored bunny-hopping
 timeout is editable in the same panel using an enable checkbox and the
-100–1000 ms range. Never-configured profiles can enable the feature. Unknown
+100–1000 ms range. The timeout slider is named for assistive technology.
+Never-configured profiles can enable the feature. Unknown
 timeout values remain untouched. Edit onboard settings also exposes a recognized
 stored profile name, including an unnamed slot, with a 23-character limit.
 Wireless PRO X Superlight 2 name drafts can be exported using the same editor.

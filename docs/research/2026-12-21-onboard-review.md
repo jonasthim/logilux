@@ -10,7 +10,8 @@ The stored sensitivity editor preserves disabled stage values within the
 draft. Numeric input and drag operations select the supported 50-DPI grid,
 with the actual DPI and step exposed to assistive technology. An AccessKit
 tree test checks the four polling and stage selector label associations,
-the stage-specific lift-off names, and the X/Y DPI names, values and step.
+the stage-specific lift-off names, the X/Y DPI names, values and step, and
+the programmatically named bunny-hopping timeout slider.
 
 A sensitivity-only flash replay changes just the selected rate, X DPI and
 checksum in the full 255-byte sector, then restores the original exactly.
