@@ -249,7 +249,10 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=copy.deepcopy(settings)
  wave_available=os.environ.get('QA_LIGHTING_WAVE')=='1'
+ mixed_cycle=os.environ.get('QA_LIGHTING_MIXED_CYCLE')=='1'
  profile['devices'][mouse['id']]['lighting'].update(effect='Static' if wave_available or os.environ.get('QA_MODE')=='lighting_zones' else 'Wave',brightness=50,period_ms=20000)
+ if mixed_cycle:
+  profile['devices'][mouse['id']]['lighting'].update(effect='Cycle',saturation=60)
  second_zone_effects=[0,1,10]
  if wave_available:
   second_zone_effects.extend([0x16,0x15])
@@ -257,7 +260,7 @@ if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones'):
   second_zone_effects.append(0x04)
  lighting_state={'lighting':{'feature_id':0x8070,'readable':True,'zones':[
   {'index':index,'location':index+1 if os.environ.get('QA_MODE')=='lighting_zones' else index,'effects':[{'id':effect,'index':i} for i,effect in enumerate(effects)]}
-  for index,effects in enumerate([[0,1,3,0x16],second_zone_effects])]}}
+  for index,effects in enumerate([[0,1,3,0x16]+([0x15] if wave_available and not mixed_cycle else []),second_zone_effects])]}}
  lighting_applies=[]
  snapshot.update(devices=[mouse])
 if os.environ.get('QA_MODE') in ('wheel_readback','wheel_range','wheel_range_profile','wheel_pedals','wheel_inputs','wheel_centering','wheel_tuning','wheel_filter','wheel_profiles','wheel_profile_rename','wheel_brake_force','wheel_onboard_tuning','wheel_calibration','wheel_combined_pedals','wheel_lighting','wheel_rgb_slot','wheel_pedal_curve','wheel_accessory','wheel_firmware'):
@@ -1826,7 +1829,9 @@ try:
    continue
   if action=='assert_lighting_effect':
    lighting=snapshot['profiles'][0]['devices'][mouse['id']]['lighting']
-   assert lighting==dict(settings['lighting'],effect=command['value'],brightness=50,period_ms=20000),lighting
+   expected=dict(settings['lighting'],effect=command['value'],brightness=50,period_ms=20000)
+   expected.update(command.get('parameters',{}))
+   assert lighting==expected,(lighting,expected)
    continue
   if action=='assert_playback_eq':
    actual=snapshot['profiles'][0]['devices']['qa-headset']

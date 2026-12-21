@@ -112,8 +112,12 @@ zones without an override. Select an individual reported zone and choose
 **Customize zone** to edit it, or **Use shared settings** to remove its
 override. The effect menu uses the capabilities of the selected zone or
 shared zones. A saved unavailable effect stays visible until replaced.
-Only settings used by the selected effect appear in the editor. The schematic
-preview animates the selected effect's colour, brightness and period.
+Only settings used by the selected effect appear in the editor. Wave has a
+saturation control and a device cycle or one of four explicit directions.
+Cycle shows saturation if the selected zones advertise the saturation-capable
+variant. If a saved reduced saturation is unavailable, the editor keeps it
+visible with the option to restore 100%. The schematic preview animates the
+selected effect's colour, brightness, period, saturation and explicit direction.
 Breathing varies intensity, Cycle changes hue and Wave moves colour across
 its accents. Off leaves the accents dark. The illustration previews the
 selected effect and does not establish physical LED placement.
@@ -131,7 +135,8 @@ shortcut reports how many zone overrides the profile has saved.
 The preview gets shorter at the minimum window width to keep the controls in
 view. [Lighting at 940 × 640](images/lighting-effects/lighting-static-940.png) ·
 [Cycle across two synthetic zones](images/lighting-effects/lighting-cycle.png) ·
-[Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png).
+[Wave on a synthetic mouse](images/lighting-effects/lighting-wave.png) ·
+[Wave at 940 × 640](images/lighting-effects/lighting-wave-940.png).
 
 The Litra Lighting page shows white-light power, brightness and color
 temperature after an automatic or explicit device read. Each slider uses the

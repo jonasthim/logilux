@@ -156,8 +156,9 @@ Static and then Off preserved the saved colour, brightness and period, and sent
 no hardware operations. The minimum window kept the zone count and controls
 visible. Physical lighting and additional effects remain open.
 
-Wave uses the advertised `0x16` variant with full saturation and the device’s
-cycle direction. Brightness and period use the saved Lighting values. A zone
+Wave uses the advertised `0x16` variant with saved saturation and direction.
+A profile without these parameters uses full saturation and device cycle,
+as before. Brightness and period use the saved Lighting values. A zone
 that advertises only `0x04` cannot apply this variant. The wire fixtures check
 both RAM destination encodings, the runtime effect index, period and intensity
 bytes, and the complete readback when the device supplies one. A mixed-zone
@@ -166,13 +167,14 @@ selecting and saving Wave on two compatible zones and preserving an existing
 saved Wave on mixed zones. The desktop fixtures send no hardware operations.
 [Wave parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1254-L1258).
 
-The Cycle editor accepts either advertised ID per zone. The encoder prefers
-`0x03` when a zone advertises both. For `0x15` it sets full saturation and
-uses the saved period and brightness. An external G515 capture records an
+The Cycle editor accepts either advertised ID per zone. At full saturation
+the encoder prefers `0x03` when a zone advertises both. Reduced saturation
+requires `0x15` on every affected zone and sets the corresponding raw value.
+Both variants use the saved period and brightness. An external G515 capture records an
 RGB Effects cluster with `0x15` as its Cycle entry. Generated responses
 exercise both layouts in one RAM-only RGB write and verify the full
-response for readable colour LEDs. X11 and Weston can save one Cycle
-setting in the mixed-variant fixture. Physical Logilux validation is
+response for readable colour LEDs. The mixed-variant wire fixture remains covered, along with exact
+parameter verification. Physical Logilux validation is
 pending. [Cycle parameter layout](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1249-L1253) ·
 [G515 capability capture](https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/hardware-log.md#0x8071-rgbeffects).
 
