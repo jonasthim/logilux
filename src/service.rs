@@ -6675,6 +6675,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             sleep_minutes: None,
             battery_saver: None,
             mic_led: None,
+            hardware_mic_muted: None,
             prompt_frequency: None,
             prompt_sound: None,
             diagnostics: Vec::new(),

@@ -286,6 +286,8 @@ jobs:
           QA_MODE=g522_audio_prompts QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-audio-prompts-wayland" python3 tests/native_ui.py < tests/g522_audio_prompts_ui.jsonl
           QA_MODE=g522_mic_led LOGILUX_UI_OUT="$PWD/target/g522-mic-led-x11" python3 tests/native_ui.py < tests/g522_mic_led_ui.jsonl
           QA_MODE=g522_mic_led QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-mic-led-wayland" python3 tests/native_ui.py < tests/g522_mic_led_ui.jsonl
+          QA_MODE=g522_mic_mute LOGILUX_UI_OUT="$PWD/target/g522-mic-mute-x11" python3 tests/native_ui.py < tests/g522_mic_mute_ui.jsonl
+          QA_MODE=g522_mic_mute QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-mic-mute-wayland" python3 tests/native_ui.py < tests/g522_mic_mute_ui.jsonl
           QA_MODE=g522_battery_saver LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-x11" python3 tests/native_ui.py < tests/g522_battery_saver_ui.jsonl
           QA_MODE=g522_battery_saver QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-wayland" python3 tests/native_ui.py < tests/g522_battery_saver_ui.jsonl
           QA_MODE=g522_battery_saver QA_G522_BATTERY_SAVER_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-missing-x11" python3 tests/native_ui.py < tests/g522_battery_saver_missing_ui.jsonl

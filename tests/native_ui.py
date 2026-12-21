@@ -42,12 +42,14 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_firmware','g522_mic_led','g522_audio_prompts','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_firmware','g522_mic_mute','g522_mic_led','g522_audio_prompts','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
  headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
  if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
 if os.environ.get('QA_MODE')=='g522_battery_saver' and os.environ.get('QA_G522_BATTERY_SAVER_MISSING')!='1':
  headset_state['battery_saver']=False
+if os.environ.get('QA_MODE')=='g522_mic_mute':
+ headset_state.update(mic_led=True,hardware_mic_muted=True)
 if os.environ.get('QA_MODE')=='g522_mic_led':
  headset_state['mic_led']=False
 if os.environ.get('QA_MODE')=='g522_audio_prompts':
@@ -111,7 +113,7 @@ if os.environ.get('QA_MODE')=='g522_presets':
   headset_state['onboard_parametric_eq']=None
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
-snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':("G522 LIGHTSPEED input (fixture)" if os.environ.get('QA_MODE')=='g522_mic_mute' else "PRO X 2 LIGHTSPEED input (fixture)"),'monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 microphone_poll_peak=None
 receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
@@ -450,6 +452,13 @@ def serve():
       result={'HidppStates':[{'device':light,'state':light_state}]}
      else:
       state=headset_state
+      if os.environ.get('QA_MODE')=='g522_mic_mute':
+       assert req['request']['data']['device_id']==headset['id']
+       count=requests.count('ProbeDevice')
+       if count==2:
+        headset_state.pop('hardware_mic_muted',None)
+       else:
+        headset_state['hardware_mic_muted']=count!=1
       if os.environ.get('QA_MODE')=='headset_partial_read':
        assert req['request']['data']['device_id']==headset['id']
        state={**state,'battery':None,'diagnostics':['Battery: Invalid headset battery reply']}

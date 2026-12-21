@@ -254,6 +254,9 @@ impl Readings {
                 if state.mic_led.is_some() {
                     f.insert(Feature::MicLed);
                 }
+                if state.hardware_mic_muted.is_some() {
+                    f.insert(Feature::MicMute);
+                }
                 if state.battery_saver.is_some() {
                     f.insert(Feature::BatterySaver);
                 }

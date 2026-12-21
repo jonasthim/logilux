@@ -7150,3 +7150,21 @@ firmware reads and failure recovery. The existing PRO X 2 and StreamCam
 X11 firmware workflow completed 29 commands and 16 requests. None accessed
 physical devices or sent settings writes. Physical G522 version acceptance remains open.
 [Evidence](research/2026-12-11-firmware-inventory.md#addressed-centurion-g522).
+
+### 2026-12-21 — G522 headset mute state
+
+The native Centurion 0601 mute getter exposes a bit-zero boolean. Logilux
+reads it alongside the microphone LED and shows the observed headset mute
+state on the Microphone page, independently of the USB capture switch.
+The read time and Refresh headset action make the polling boundary visible.
+A missing mute reply clears that state while retaining a valid LED
+reading. Wired and wireless synthetic frames verify bit masking, independent
+valid and invalid replies, and the complete read sequence. The workspace
+passed 1,323 tests (73 ignored integration contracts), the final library tests,
+strict Clippy and the native build. Native X11 and Wayland fixtures each
+completed 12 commands and 13 requests, with all three headset refreshes
+verified, the USB capture switch unchanged, and no physical writes. The
+PRO X 2 USB mixer regression completed 25 commands and 16 requests; the
+G522 LED regression completed 13 commands and 11 requests.
+Physical G522 latch acceptance remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#headset-microphone-mute-state-0601).

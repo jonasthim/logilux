@@ -319,6 +319,8 @@ pub struct HeadsetState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mic_led: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware_mic_muted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_frequency: Option<crate::model::HeadsetPromptFrequency>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_sound: Option<PromptSoundReading>,
@@ -1057,12 +1059,45 @@ impl<T: Transport> Centurion<T> {
             ));
         }
         let feature = self.feature(0x0601)?;
+        Ok((feature, self.mic_led_state(feature)?))
+    }
+
+    fn mic_led_state(&mut self, feature: Feature) -> Result<bool> {
         let reply = self.request(feature.index, 3, &[])?;
         match reply.as_slice() {
-            [0] => Ok((feature, false)),
-            [1] => Ok((feature, true)),
+            [0] => Ok(false),
+            [1] => Ok(true),
             _ => Err(protocol("Invalid headset microphone LED state")),
         }
+    }
+
+    fn read_g522_mic_controls(
+        &mut self,
+        diagnostics: &mut Vec<String>,
+    ) -> Result<(Option<bool>, Option<bool>)> {
+        let feature = self.feature(0x0601)?;
+        let led = match self.mic_led_state(feature) {
+            Ok(enabled) => Some(enabled),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+            Err(error) => {
+                diagnostics.push(format!("Microphone LED: {error}"));
+                None
+            }
+        };
+        let muted = match self.request(feature.index, 0, &[]).and_then(|reply| {
+            reply
+                .first()
+                .map(|state| state & 1 != 0)
+                .ok_or_else(|| protocol("Missing headset microphone mute state"))
+        }) {
+            Ok(muted) => Some(muted),
+            Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+            Err(error) => {
+                diagnostics.push(format!("Headset microphone mute: {error}"));
+                None
+            }
+        };
+        Ok((led, muted))
     }
 
     pub fn set_mic_led(&mut self, enabled: bool) -> Result<()> {
@@ -1199,17 +1234,17 @@ impl<T: Transport> Centurion<T> {
         } else {
             (None, None)
         };
-        let mic_led = if self.framing.is_g522() {
-            match self.mic_led_raw() {
-                Ok((_, enabled)) => Some(enabled),
+        let (mic_led, hardware_mic_muted) = if self.framing.is_g522() {
+            match self.read_g522_mic_controls(&mut diagnostics) {
+                Ok(readings) => readings,
                 Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
                 Err(error) => {
-                    diagnostics.push(format!("Microphone LED: {error}"));
-                    None
+                    diagnostics.push(format!("Headset microphone controls: {error}"));
+                    (None, None)
                 }
             }
         } else {
-            None
+            (None, None)
         };
         // The optional name request can poison this session. Keep it after all
         // functional reads so an unavailable name cannot hide verified controls.
@@ -1226,6 +1261,7 @@ impl<T: Transport> Centurion<T> {
                     && sleep_minutes.is_none()
                     && battery_saver.is_none()
                     && mic_led.is_none()
+                    && hardware_mic_muted.is_none()
                     && prompt_frequency.is_none()
                     && prompt_sound.is_none()
                     && onboard_eq.is_none()
@@ -1247,6 +1283,7 @@ impl<T: Transport> Centurion<T> {
             sleep_minutes,
             battery_saver,
             mic_led,
+            hardware_mic_muted,
             prompt_frequency,
             prompt_sound,
             diagnostics,
@@ -2406,6 +2443,69 @@ mod tests {
         }
     }
 
+    #[test]
+    fn g522_mute_read_uses_bit_zero_and_keeps_led_independent() {
+        let swid = SOFTWARE_ID;
+        for (led, mute, expected_led, expected_mute) in [
+            (0, vec![0x80], Some(false), Some(false)),
+            (1, vec![0x81, 0x7f], Some(true), Some(true)),
+            (2, vec![1], None, Some(true)),
+            (1, vec![], Some(true), None),
+        ] {
+            let mut mute_reply = vec![0x50, 2, (3 + mute.len()) as u8, 0, 8, swid];
+            mute_reply.extend(mute);
+            let mut client = wired_lighting_fixture(vec![
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, 6, 1],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 8, 0, 1]],
+                ),
+                (
+                    vec![0x50, 2, 3, 0, 8, 0x30 | swid],
+                    vec![vec![0x50, 2, 4, 0, 8, 0x30 | swid, led]],
+                ),
+                (vec![0x50, 2, 3, 0, 8, swid], vec![mute_reply]),
+            ]);
+            let mut diagnostics = Vec::new();
+            assert_eq!(
+                client.read_g522_mic_controls(&mut diagnostics).unwrap(),
+                (expected_led, expected_mute)
+            );
+            assert_eq!(
+                diagnostics.len(),
+                usize::from(expected_led.is_none() || expected_mute.is_none())
+            );
+            assert!(client.transport.exchanges.is_empty());
+        }
+    }
+
+    #[test]
+    fn g522_wireless_mute_read_uses_addressed_receiver() {
+        let swid = SOFTWARE_ID;
+        let transport = AddressedReceiver {
+            requests: VecDeque::from([
+                vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
+                vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 6, 1],
+                vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 8, 0x30 | swid],
+                vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 8, swid],
+            ]),
+            replies: VecDeque::from([
+                vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
+                vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 8, 0, 1],
+                vec![0x50, 0x23, 9, 0, 3, 0x10, 0, 4, 0, 8, 0x30 | swid, 0],
+                vec![0x50, 0x23, 9, 0, 3, 0x10, 0, 4, 0, 8, swid, 1],
+            ]),
+        };
+        let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+        let mut diagnostics = Vec::new();
+        assert_eq!(
+            client.read_g522_mic_controls(&mut diagnostics).unwrap(),
+            (Some(false), Some(true))
+        );
+        assert!(diagnostics.is_empty());
+        assert!(client.transport.requests.is_empty());
+        assert!(client.transport.replies.is_empty());
+    }
+
     fn prompt_feature_exchange(index: u8, version: u8) -> (Vec<u8>, Vec<Vec<u8>>) {
         let swid = SOFTWARE_ID;
         (
@@ -2547,11 +2647,16 @@ mod tests {
             vec![0x50, 2, 3, 0, 8, 0x30 | swid],
             vec![vec![0x50, 2, 4, 0, 8, 0x30 | swid, 0]],
         ));
+        exchanges.push((
+            vec![0x50, 2, 3, 0, 8, swid],
+            vec![vec![0x50, 2, 4, 0, 8, swid, 1]],
+        ));
         exchanges.push((vec![0x50, 2, 3, 0, 7, 0x40 | swid], vec![]));
         let mut client = wired_lighting_fixture(exchanges);
         let state = client.state().unwrap();
         assert_eq!(state.lighting.unwrap().custom_name, None);
         assert_eq!(state.mic_led, Some(false));
+        assert_eq!(state.hardware_mic_muted, Some(true));
         assert_eq!(state.signature_lighting.len(), 3);
         assert!(
             state

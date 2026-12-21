@@ -470,6 +470,10 @@ hardware Apply.
 The **Microphone** page shows hardware input gain and capture mute when a
 unique USB capture mixer exposes the corresponding controls. The PRO X 2 uses
 **Receiver microphone**; other supported devices use **USB microphone levels**.
+G522 also displays the reported headset mute state and last read time, independently
+of the **USB capture** mixer state. **Refresh headset** updates that state; an
+unavailable reading clears the value.
+[Synthetic G522 headset mute state](images/g522-mic-mute.png).
 **Apply input gain** sends the selected level to all exposed mono or stereo
 channels, including when unequal stereo levels already average to that value. **Mute input** and **Unmute input** update capture switches. A mixed
 stereo mute reads **Input partly muted**. An unavailable gain or mute control

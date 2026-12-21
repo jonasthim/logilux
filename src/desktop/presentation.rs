@@ -36,6 +36,7 @@ pub(super) enum Feature {
     Sleep,
     BatterySaver,
     MicLed,
+    MicMute,
     AudioPrompts,
     OnboardEq,
     SoftwareEq,
@@ -79,7 +80,9 @@ pub(super) fn feature_support(
         {
             Support::Implemented
         }
-        Feature::BatterySaver | Feature::MicLed if d.is_g522() => Support::Implemented,
+        Feature::BatterySaver | Feature::MicLed | Feature::MicMute if d.is_g522() => {
+            Support::Implemented
+        }
         Feature::Battery if hidpp.is_some_and(|s| s.battery.is_some()) => Support::Implemented,
         Feature::Dpi if hidpp.is_some_and(|s| s.dpi.is_some()) => Support::Implemented,
         Feature::ReportRate if hidpp.is_some_and(|s| s.report_rate.is_some()) => {
