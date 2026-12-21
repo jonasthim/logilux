@@ -60,4 +60,7 @@ for product, profile_format in (('c07d', 2), ('c332', 2), ('c08b', 2), ('c08d', 
 replay('c092', 'replay_legacy_through_guest_hidraw', [
     'Verified format-4 c092 guest single active profile sensitivity, name and trigger write and restoration',
 ])
+replay('c094', 'replay_legacy_through_guest_hidraw', [
+    'Verified format-4 c094 guest directory, name, scalar settings and five-button writes and restoration, including enabled and active slots',
+])
 print(f'Unprivileged guest flash test passed on {os.uname().release}')

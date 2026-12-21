@@ -8,9 +8,9 @@ use super::{
     read_hidpp,
     sensitivity::DpiStage,
     writing::{
-        FORMAT_2_G502, FORMAT_2_HERO, FORMAT_3_LIGHTSPEED, FORMAT_4_LIGHTSYNC, FORMAT_7, MODEL,
-        ProfileChanges, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window, write_profile,
-        write_profile_buttons, write_profile_enabled,
+        FORMAT_2_G502, FORMAT_2_HERO, FORMAT_3_LIGHTSPEED, FORMAT_4_LIGHTSYNC, FORMAT_4_SUPERLIGHT,
+        FORMAT_7, MODEL, ProfileChanges, SECTOR_SIZE, USB, WriteOutcome, reserve_flash_window,
+        write_profile, write_profile_buttons, write_profile_enabled,
     },
 };
 use crate::{
@@ -147,12 +147,15 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
                     [0, 0] => self.directory,
                     [0, 4] => self.spare,
                     [0, 1] if self.header == FORMAT_4_LIGHTSYNC => self.spare,
+                    [0, 1] if self.header == FORMAT_4_SUPERLIGHT => superlight_sector(),
                     [0, 1] => {
                         let mut active = [0x42; SIZE];
                         checksum(&mut active);
                         active
                     }
-                    [0, address @ (2 | 3 | 5)] if self.header == FORMAT_3_LIGHTSPEED => {
+                    [0, address @ (2 | 3 | 5)]
+                        if matches!(self.header, FORMAT_3_LIGHTSPEED | FORMAT_4_SUPERLIGHT) =>
+                    {
                         let mut other = [*address; SIZE];
                         checksum(&mut other);
                         other
@@ -232,7 +235,7 @@ impl<const SIZE: usize> Transport for Wire<SIZE> {
 
 fn legacy_wire<const SIZE: usize>(header: [u8; 11]) -> Wire<SIZE> {
     let mut directory = [0xff; SIZE];
-    if header == FORMAT_3_LIGHTSPEED {
+    if matches!(header, FORMAT_3_LIGHTSPEED | FORMAT_4_SUPERLIGHT) {
         directory[..20].copy_from_slice(&[
             0, 1, 1, 0xff, 0, 2, 0, 0xff, 0, 3, 0, 0xff, 0, 4, 0, 0xff, 0, 5, 0, 0xff,
         ]);
@@ -244,7 +247,7 @@ fn legacy_wire<const SIZE: usize>(header: [u8; 11]) -> Wire<SIZE> {
     spare[..13].fill(0);
     spare[0] = 1;
     spare[3..5].copy_from_slice(&1700_u16.to_le_bytes());
-    if header == FORMAT_3_LIGHTSPEED {
+    if matches!(header, FORMAT_3_LIGHTSPEED | FORMAT_4_SUPERLIGHT) {
         spare[1] = 1;
         for (index, dpi) in [400_u16, 800, 1600, 3200, 6400].into_iter().enumerate() {
             let offset = 3 + index * 2;
@@ -253,10 +256,11 @@ fn legacy_wire<const SIZE: usize>(header: [u8; 11]) -> Wire<SIZE> {
     }
     spare[0xa0..0xd0].fill(0);
     spare[0xa0..0xb0].copy_from_slice(b"P\0r\0a\0c\0t\0i\0c\0e\0");
-    spare[0x20..0x4c].fill(0xff);
-    spare[0x60..0x8c].fill(0xff);
+    let table_size = usize::from(header[5]) * 4;
+    spare[0x20..0x20 + table_size].fill(0xff);
+    spare[0x60..0x60 + table_size].fill(0xff);
     spare[0x20..0x24].copy_from_slice(&[0x90, 0x0b, 0xff, 0]);
-    spare[0x88..0x8c].copy_from_slice(&[0x80, 1, 0, 1]);
+    spare[0x60 + table_size - 4..0x60 + table_size].copy_from_slice(&[0x80, 1, 0, 1]);
     checksum(&mut spare);
     Wire {
         header,
@@ -269,6 +273,101 @@ fn legacy_wire<const SIZE: usize>(header: [u8; 11]) -> Wire<SIZE> {
         reply: None,
         fault: None,
     }
+}
+
+fn superlight_sector<const SIZE: usize>() -> [u8; SIZE] {
+    assert_eq!(SIZE, 255);
+    // Independently captured original PRO X SUPERLIGHT factory sector.
+    let mut sector = [0xff; SIZE];
+    sector[0x00..0x10].copy_from_slice(&[
+        0x01, 0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff,
+        0xff,
+    ]);
+    sector[0x10..0x20].copy_from_slice(&[
+        0xff, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff,
+    ]);
+    sector[0x20..0x30].copy_from_slice(&[
+        0x80, 0x01, 0x00, 0x01, 0x80, 0x01, 0x00, 0x02, 0x80, 0x01, 0x00, 0x04, 0x80, 0x01, 0x00,
+        0x08,
+    ]);
+    sector[0x30..0x40].copy_from_slice(&[
+        0x80, 0x01, 0x00, 0x10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff,
+    ]);
+    sector[0xd0..0xe0].copy_from_slice(&[
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00,
+    ]);
+    sector[0xe0..0xf0].copy_from_slice(&[
+        0x00, 0x1f, 0x40, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff,
+    ]);
+    sector[0xf0..0xff].copy_from_slice(&[
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xdd, 0x75,
+    ]);
+    check_crc(1, &sector).unwrap();
+    sector
+}
+
+#[test]
+fn format4_original_superlight_captured_scalar_layout_and_direct_guard() {
+    let reports = ReportSupport {
+        short: true,
+        long: true,
+        very_long: false,
+    };
+    let mut client =
+        Hidpp::connect(legacy_wire::<255>(FORMAT_4_SUPERLIGHT), 0xff, reports).unwrap();
+    let (backup, known) =
+        super::read_verified(&mut client, "pro_x_wireless_mouse", "046d:c094", |_| Ok(())).unwrap();
+    assert!(known);
+    assert_eq!(backup.profiles.len(), 5);
+    assert_eq!(backup.selected_slot, Some(1));
+    assert_eq!(
+        backup.profiles[0].data_hex,
+        super::encode_hex(&superlight_sector::<255>())
+    );
+    assert_eq!(
+        backup.profiles[0]
+            .g_shift
+            .as_ref()
+            .unwrap()
+            .alternate_actions
+            .len(),
+        5
+    );
+    assert_eq!(backup.profile_name(1).as_deref(), Some(""));
+    let original = backup.scalar_sensitivity(1).unwrap();
+    assert_eq!(original.stages, [Some(800), None, None, None, None]);
+    assert_eq!(original.rate_hz, 1000);
+    let mut desired = original.clone();
+    desired.stages[0] = Some(1600);
+    desired.rate_hz = 500;
+    let edited = backup.edit_scalar_sensitivity(1, &desired).unwrap();
+    let mut expected = superlight_sector::<255>();
+    expected[0] = 2;
+    expected[3..5].copy_from_slice(&1600_u16.to_le_bytes());
+    checksum(&mut expected);
+    assert_eq!(edited.profiles[0].data_hex, super::encode_hex(&expected));
+    assert_eq!(edited.scalar_sensitivity(1), Some(desired));
+    assert_eq!(edited.profiles[1..], backup.profiles[1..]);
+    assert!(!super::writing::known_geometry(
+        "pro_x_wireless_mouse",
+        "046d:4093",
+        &FORMAT_4_SUPERLIGHT
+    ));
+    assert!(!super::writing::known_geometry(
+        "pro_x_wireless_mouse",
+        "046d:c094",
+        &FORMAT_7
+    ));
+    let mut receiver = Hidpp::connect(legacy_wire::<255>(FORMAT_4_SUPERLIGHT), 1, reports).unwrap();
+    assert!(
+        write_profile_enabled(&mut receiver, &backup, 4, true, |_| Ok(()), |_| Ok(())).is_err()
+    );
+    assert!(receiver.transport.frames.is_empty());
+    assert!(client.transport.frames.is_empty());
 }
 
 fn lightsync_wire<const SIZE: usize>() -> Wire<SIZE> {
@@ -2049,6 +2148,9 @@ fn replay_legacy_through_guest_hidraw() {
         "c08b" => replay_legacy_fixture::<256>(&product, "g502_hero", FORMAT_2_HERO, 2),
         "c08d" => replay_legacy_fixture::<255>(&product, "g502_wireless", FORMAT_3_LIGHTSPEED, 4),
         "c092" => replay_legacy_fixture::<255>(&product, "g203_lightsync", FORMAT_4_LIGHTSYNC, 1),
+        "c094" => {
+            replay_legacy_fixture::<255>(&product, "pro_x_wireless_mouse", FORMAT_4_SUPERLIGHT, 4)
+        }
         _ => panic!("Unexpected legacy profile fixture product"),
     }
 }
@@ -2186,7 +2288,7 @@ fn replay_legacy_fixture<const SIZE: usize>(
                 slot: target_slot,
                 edits: vec![ShiftEdit {
                     layer: if single_slot { Normal } else { Alternate },
-                    button: if single_slot { 4 } else { 11 },
+                    button: if single_slot { 4 } else { header[5] },
                     action,
                 }],
                 sensitivity: Some(super::StoredSensitivity::Scalar(sensitivity)),
@@ -2293,7 +2395,7 @@ fn replay_legacy_fixture<const SIZE: usize>(
             .g_shift
             .as_ref()
             .unwrap()
-            .alternate_actions[10],
+            .alternate_actions[usize::from(header[5]) - 1],
         [0x80, 1, 0, 2]
     );
     assert!(matches!(
@@ -2384,7 +2486,8 @@ fn replay_legacy_fixture<const SIZE: usize>(
     assert_eq!(read().0, original);
     finish(144, &[4, 1]);
     println!(
-        "Verified format-{} {product} guest directory, name, scalar settings and eleven-button writes and restoration, including enabled and active slots",
-        header[1]
+        "Verified format-{} {product} guest directory, name, scalar settings and {}-button writes and restoration, including enabled and active slots",
+        header[1],
+        if header[5] == 11 { "eleven" } else { "five" }
     );
 }

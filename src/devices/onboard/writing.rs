@@ -17,6 +17,7 @@ pub(super) const FORMAT_2_G502: [u8; 11] = [1, 2, 1, 3, 3, 11, 16, 1, 0, 0x0a, 1
 pub(super) const FORMAT_2_HERO: [u8; 11] = [1, 2, 1, 5, 5, 11, 16, 1, 0, 0x0a, 1];
 pub(super) const FORMAT_3_LIGHTSPEED: [u8; 11] = [1, 3, 1, 5, 1, 11, 16, 0, 255, 0x0a, 4];
 pub(super) const FORMAT_4_LIGHTSYNC: [u8; 11] = [1, 4, 1, 1, 1, 6, 16, 0, 255, 0x0a, 1];
+pub(super) const FORMAT_4_SUPERLIGHT: [u8; 11] = [1, 4, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
 pub(super) const SECTOR_SIZE: usize = 255;
 const BEGIN_SECTOR_WRITE: u8 = 6;
 const WRITE_CHUNK: u8 = 7;
@@ -38,6 +39,7 @@ fn write_header(model_id: &str, usb_id: &str) -> Option<&'static [u8; 11]> {
         ("g502_hero", "046d:c08b") => Some(&FORMAT_2_HERO),
         ("g502_wireless", "046d:c08d") => Some(&FORMAT_3_LIGHTSPEED),
         ("g203_lightsync", "046d:c092") => Some(&FORMAT_4_LIGHTSYNC),
+        ("pro_x_wireless_mouse", "046d:c094") => Some(&FORMAT_4_SUPERLIGHT),
         _ => None,
     }
 }
