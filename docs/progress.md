@@ -6271,3 +6271,11 @@ continue to gate playback starts and updates. The corrected build passed
 1,275 workspace tests, strict Clippy and the desktop build. The surround-room
 scenario completed all 37 commands and 20 requests on each of X11 and
 Wayland without fixture errors.
+
+### 2026-12-21 — Count restart-generated snapshot replies
+
+The service restart command returns a snapshot just like a queued Refresh.
+Count both replies so a restart cannot consume the later refresh's pending
+read count and temporarily disable playback controls after reconnection.
+The desktop regression exercises a restart followed by Refresh and checks
+that Start EQ remains available through both matching replies.
