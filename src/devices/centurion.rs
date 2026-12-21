@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     error::{Error, Result},
-    model::{OnboardParametricBand, OnboardParametricEq},
+    model::{LightingEffect, OnboardParametricBand, OnboardParametricEq, ZoneLighting},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -314,6 +314,30 @@ pub struct HeadsetState {
     pub onboard_parametric_slots: Option<ParametricEqSlots>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub onboard_parametric_names: BTreeMap<u8, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lighting: Option<HeadsetLighting>,
+}
+
+/// The reported G522 onboard lighting cluster and its current ten-byte effect.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HeadsetLighting {
+    pub location: u16,
+    pub effects: BTreeMap<u16, u8>,
+    pub current: [u8; 10],
+}
+
+impl HeadsetLighting {
+    pub fn supports_off(&self) -> bool {
+        self.effects.contains_key(&0)
+    }
+
+    pub fn supports_static(&self) -> bool {
+        self.effects.get(&0).is_some_and(|flags| flags & 1 != 0)
+    }
+
+    pub fn fixed_color(&self) -> Option<[u8; 3]> {
+        (self.current[1..3] == [0, 0]).then(|| [self.current[3], self.current[4], self.current[5]])
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -848,6 +872,18 @@ impl<T: Transport> Centurion<T> {
         } else {
             (None, None)
         };
+        let lighting = if self.framing.is_g522() {
+            match self.read_lighting() {
+                Ok(value) => Some(value),
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(error) => {
+                    diagnostics.push(format!("Lighting: {error}"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
             Err(error) => {
@@ -856,6 +892,7 @@ impl<T: Transport> Centurion<T> {
                     && onboard_eq.is_none()
                     && onboard_parametric_eq.is_none()
                     && onboard_parametric_slots.is_none()
+                    && lighting.is_none()
                 {
                     return Err(error);
                 }
@@ -873,8 +910,94 @@ impl<T: Transport> Centurion<T> {
             onboard_parametric_eq,
             onboard_parametric_slots,
             onboard_parametric_names: BTreeMap::new(),
+            lighting,
         })
     }
+    pub(crate) fn read_lighting(&mut self) -> Result<HeadsetLighting> {
+        self.lighting_inventory().map(|(_, lighting)| lighting)
+    }
+
+    fn lighting_inventory(&mut self) -> Result<(Feature, HeadsetLighting)> {
+        if !self.framing.is_g522() {
+            return Err(Error::Unavailable(
+                "No supported headset lighting adapter".into(),
+            ));
+        }
+        let feature = self.feature(0x0621)?;
+        let info = self.request(feature.index, 0, &[])?;
+        // The native G522 definition exposes a single all-device zone. The
+        // native initializer indexes clusters by the descriptor count byte.
+        let [_, 1, high, low, ..] = info.as_slice() else {
+            return Err(Error::Unavailable(
+                "Unsupported G522 lighting cluster layout".into(),
+            ));
+        };
+        let location = u16::from_be_bytes([*high, *low]);
+        let reply = self.request(feature.index, 1, &[0])?;
+        let Some((&count, records)) = reply.split_first() else {
+            return Err(protocol("Incomplete G522 lighting effect inventory"));
+        };
+        let records = records
+            .get(..usize::from(count) * 4)
+            .ok_or_else(|| protocol("Truncated G522 lighting effect inventory"))?;
+        let mut effects = BTreeMap::new();
+        for record in records.as_chunks::<4>().0 {
+            let id = u16::from_be_bytes([record[0], record[1]]);
+            if effects.insert(id, record[3]).is_some() {
+                return Err(protocol("Duplicate G522 lighting effect"));
+            }
+        }
+        let reply = self.request(feature.index, 2, &[0])?;
+        let current: [u8; 10] = reply
+            .get(..10)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| protocol("Incomplete G522 current lighting effect"))?;
+        if current[0] != 0 || !effects.contains_key(&u16::from_be_bytes([current[1], current[2]])) {
+            return Err(protocol("Unexpected G522 current lighting effect"));
+        }
+        Ok((
+            feature,
+            HeadsetLighting {
+                location,
+                effects,
+                current,
+            },
+        ))
+    }
+
+    pub(crate) fn set_lighting(&mut self, saved: &ZoneLighting) -> Result<()> {
+        let (feature, before) = self.lighting_inventory()?;
+        if before.location != saved.location || !saved.lighting.parameters_valid() {
+            return Err(protocol(
+                "Saved G522 lighting does not match the detected cluster",
+            ));
+        }
+        let color = match saved.lighting.effect {
+            LightingEffect::Off if before.supports_off() => [0; 3],
+            LightingEffect::Static if before.supports_static() => saved.lighting.dimmed_color(),
+            _ => {
+                return Err(Error::Unavailable(
+                    "The saved G522 lighting effect is unavailable".into(),
+                ));
+            }
+        };
+        let mut parameters = [0; 10];
+        parameters[3..6].copy_from_slice(&color);
+        self.request(feature.index, 3, &parameters)?;
+        let (returned, after) = self.lighting_inventory()?;
+        if returned.index != feature.index
+            || returned.version != feature.version
+            || before.location != after.location
+            || before.effects != after.effects
+            || after.fixed_color() != Some(color)
+        {
+            return Err(protocol(
+                "G522 lighting readback did not match the requested color",
+            ));
+        }
+        Ok(())
+    }
+
     fn parametric_inventory(&mut self) -> Result<(Feature, ParametricEqSlots)> {
         if !self.framing.is_g522() {
             return Err(Error::Unavailable(
@@ -1277,6 +1400,163 @@ mod tests {
         }
     }
 
+    fn lighting_exchanges(current: [u8; 10], flags: u8) -> Vec<(Vec<u8>, Vec<Vec<u8>>)> {
+        let swid = SOFTWARE_ID;
+        let mut current_reply = vec![0x50, 2, 13, 0, 7, 0x20 | swid];
+        current_reply.extend(current);
+        vec![
+            (
+                vec![0x50, 2, 5, 0, 0, swid, 6, 0x21],
+                vec![vec![0x50, 2, 6, 0, 0, swid, 7, 0, 1]],
+            ),
+            (
+                vec![0x50, 2, 3, 0, 7, swid],
+                vec![vec![0x50, 2, 7, 0, 7, swid, 0, 1, 0x12, 0x34]],
+            ),
+            (
+                vec![0x50, 2, 4, 0, 7, 0x10 | swid, 0],
+                vec![vec![
+                    0x50,
+                    2,
+                    12,
+                    0,
+                    7,
+                    0x10 | swid,
+                    2,
+                    0,
+                    0,
+                    0,
+                    flags,
+                    0,
+                    4,
+                    0,
+                    7,
+                ]],
+            ),
+            (vec![0x50, 2, 4, 0, 7, 0x20 | swid, 0], vec![current_reply]),
+        ]
+    }
+
+    fn wired_lighting_fixture(exchanges: Vec<(Vec<u8>, Vec<Vec<u8>>)>) -> Centurion<WiredHeadset> {
+        let swid = SOFTWARE_ID;
+        let mut queue = VecDeque::from([(
+            vec![0x50, 2, 5, 0, 0, swid, 0, 3],
+            vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+        )]);
+        queue.extend(exchanges);
+        Centurion::connect_until(
+            WiredHeadset {
+                exchanges: queue,
+                replies: VecDeque::new(),
+            },
+            Framing::G522Wired([0x50, 2]),
+            None,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn g522_lighting_off_and_static_use_color_readback() {
+        use crate::model::{Lighting, LightingEffect, ZoneLighting};
+        let swid = SOFTWARE_ID;
+        let signature = [0, 0, 4, 0, 184, 252, 255, 0, 171, 100];
+        for (effect, expected_color) in [
+            (LightingEffect::Off, [0; 3]),
+            (LightingEffect::Static, [50, 75, 100]),
+        ] {
+            for mismatch in [false, true] {
+                let mut exchanges = lighting_exchanges(signature, 1);
+                let mut write = vec![0x50, 2, 13, 0, 7, 0x30 | swid, 0, 0, 0];
+                write.extend(expected_color);
+                write.extend([0; 4]);
+                exchanges.push((write, vec![vec![0x50, 2, 3, 0, 7, 0x30 | swid]]));
+                let mut current = [0; 10];
+                current[3..6].copy_from_slice(&expected_color);
+                if mismatch {
+                    current[3] ^= 1;
+                }
+                exchanges.extend(lighting_exchanges(current, 1));
+                let mut client = wired_lighting_fixture(exchanges);
+                let result = client.set_lighting(&ZoneLighting {
+                    location: 0x1234,
+                    lighting: Lighting {
+                        effect,
+                        color: [100, 150, 200],
+                        brightness: 50,
+                        ..Lighting::default()
+                    },
+                });
+                assert_eq!(result.is_err(), mismatch);
+                assert!(client.transport.exchanges.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn g522_lighting_only_read_keeps_verified_state() {
+        let swid = SOFTWARE_ID;
+        let mut exchanges: Vec<_> = [[1, 4], [6, 4], [1, 8], [2, 0x0d]]
+            .into_iter()
+            .map(|[high, low]| {
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, high, low],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+                )
+            })
+            .collect();
+        exchanges.extend(lighting_exchanges([0; 10], 1));
+        let mut client = wired_lighting_fixture(exchanges);
+        let state = client.state().unwrap();
+        assert_eq!(state.lighting.unwrap().fixed_color(), Some([0; 3]));
+        assert!(
+            state.battery.is_none() && state.sidetone.is_none() && state.sleep_minutes.is_none()
+        );
+        assert!(client.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn g522_lighting_rejects_unadvertised_color_and_stale_zone() {
+        use crate::model::{Lighting, ZoneLighting};
+        for (location, flags) in [(0x1234, 0), (0x1235, 1)] {
+            let mut client = wired_lighting_fixture(lighting_exchanges([0; 10], flags));
+            assert!(
+                client
+                    .set_lighting(&ZoneLighting {
+                        location,
+                        lighting: Lighting::default(),
+                    })
+                    .is_err()
+            );
+            assert!(client.transport.exchanges.is_empty());
+        }
+    }
+
+    #[test]
+    fn g522_lighting_requires_complete_reported_layout() {
+        let swid = SOFTWARE_ID;
+        let valid = lighting_exchanges([0; 10], 1);
+        let mut client = wired_lighting_fixture(valid.clone());
+        let lighting = client.read_lighting().unwrap();
+        assert_eq!(lighting.location, 0x1234);
+        assert_eq!(lighting.effects.keys().copied().collect::<Vec<_>>(), [0, 4]);
+        assert!(lighting.supports_static());
+        assert_eq!(lighting.fixed_color(), Some([0; 3]));
+        for (count, reply) in [
+            (2, vec![0x50, 2, 7, 0, 7, swid, 0, 2, 0x12, 0x34]),
+            (3, vec![0x50, 2, 8, 0, 7, 0x10 | swid, 2, 0, 0, 0, 1]),
+            (
+                4,
+                vec![0x50, 2, 13, 0, 7, 0x20 | swid, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            ),
+        ] {
+            let mut exchanges = valid[..count].to_vec();
+            exchanges[count - 1].1 = vec![reply];
+            let mut client = wired_lighting_fixture(exchanges);
+            assert!(client.read_lighting().is_err());
+            assert!(client.transport.exchanges.is_empty());
+        }
+    }
+
     #[test]
     fn wired_g522_learns_address_and_uses_direct_readback() {
         let swid = SOFTWARE_ID;
@@ -1443,6 +1723,24 @@ mod tests {
                 swid,
                 2,
                 0x0d,
+            ]);
+            transport
+                .replies
+                .push_back(vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0]);
+            transport.requests.push_back(vec![
+                0x50,
+                0x23,
+                10,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                5,
+                0,
+                0,
+                swid,
+                6,
+                0x21,
             ]);
             transport
                 .replies

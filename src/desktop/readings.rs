@@ -257,6 +257,9 @@ impl Readings {
                 {
                     f.insert(Feature::OnboardEq);
                 }
+                if state.lighting.is_some() {
+                    f.insert(Feature::Lighting);
+                }
                 self.times.insert(device_id.clone(), at);
                 self.proof.insert(device_id.clone(), f);
             }

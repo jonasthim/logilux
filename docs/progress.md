@@ -6569,3 +6569,30 @@ editing (25 commands, 13 requests), factory-to-custom selection (18 commands,
 13 requests) and auto-sleep Apply (16 commands, 12 requests), each on both X11
 and Wayland without fixture errors or physical hardware writes. The label
 and factory preset check is also included in the hosted CI workflow.
+
+### 2026-12-21 — G522 onboard lighting
+
+REA confirmed the native Centurion `0x0621` request builders, three read
+response parsers and the upper initialization loop. The latter indexes the
+cluster descriptors using the second device-info count byte. The adapter
+reads the single all-device cluster and its advertised effects and current
+state in the ordinary headset probe. The public G522 reference and native
+fixed-effect serialization establish Off and Static as effect ID 0, with RGB
+at parameter bytes 3–5. The profile includes lighting through its explicit
+zone override, and Apply verifies feature and cluster identity, supported
+inventory and the requested fixed color. The Lighting page exposes the
+reported fixed color, saved effect and brightness-adjusted preview. Other
+lighting effect adjustment and physical G522 acceptance remain open.
+[Evidence](research/2026-12-21-g522-centurion.md#onboard-lighting).
+
+The revised workspace passed all 1,304 tests, strict Clippy and the desktop
+build. The generated transport cases cover advertised fixed-color support,
+stale cluster identities, missing or malformed inventories, exact Off and
+Static readback and lighting-only partial states. Four native runs for wired
+and wireless identities on X11 and Wayland each completed 28 commands and
+18 or 19 requests, including two saves, two synthetic Apply operations and
+exact 50%-brightness color and black readbacks. Seven further X11 regressions
+covered existing G522 battery, sidetone, sleep, parametric EQ, preset and wired
+label flows and the PRO X 2 partial read. All passed without fixture errors
+or physical hardware writes. The G522 screenshots were regenerated with the
+new Lighting tab, and the static and Off workflow is included in hosted CI.

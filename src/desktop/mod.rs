@@ -260,7 +260,13 @@ impl App {
                                     .verified(device_id, presentation::Feature::Sleep)
                                 || self
                                     .readings
-                                    .verified(device_id, presentation::Feature::OnboardEq))
+                                    .verified(device_id, presentation::Feature::OnboardEq)
+                                || self
+                                    .readings
+                                    .headsets
+                                    .get(device_id)
+                                    .and_then(|state| state.lighting.as_ref())
+                                    .is_some_and(|lighting| lighting.supports_off()))
                     } else {
                         self.foreground_idle()
                     }

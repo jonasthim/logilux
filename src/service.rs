@@ -2744,6 +2744,24 @@ impl Service {
                                     }
                                 }
                             }
+                            if device.is_g522() && !settings.lighting_zones.is_empty() {
+                                if let Some(saved) = settings.lighting_zones.get(&0)
+                                    && settings.lighting_zones.len() == 1
+                                {
+                                    match headset.set_lighting(saved) {
+                                        Ok(()) => report
+                                            .applied
+                                            .push("Lighting (color readback verified)".into()),
+                                        Err(error) => {
+                                            report.errors.push(format!("Lighting: {error}"))
+                                        }
+                                    }
+                                } else {
+                                    report.errors.push(
+                                        "Lighting: Saved G522 cluster layout is unavailable".into(),
+                                    );
+                                }
+                            }
                             Ok(headset.state().ok())
                         },
                     )?;
@@ -6515,6 +6533,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             onboard_parametric_eq: None,
             onboard_parametric_slots: None,
             onboard_parametric_names: BTreeMap::new(),
+            lighting: None,
         };
         service.remember_headset_battery(&connections, &devices[0], &live);
         service.decorate_headset_batteries(&connections, &mut devices);

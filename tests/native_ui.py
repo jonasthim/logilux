@@ -42,7 +42,7 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting'):
  headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
  if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
@@ -51,6 +51,9 @@ if os.environ.get('QA_MODE') in ('g522_parametric','g522_presets'):
  headset_state['onboard_parametric_eq']={'slot':0,'bands':[{'frequency_hz':f,'gain_steps':20 if i==1 else 0,'q_steps':22} for i,f in enumerate((20,50,125,250,500,1000,2500,5000,10000,20000))]}
  if os.environ.get('QA_MODE')=='g522_presets':
   headset_state['onboard_parametric_names']={'0':'Reference','1':'Custom Mix'}
+
+if os.environ.get('QA_MODE')=='g522_lighting':
+ headset_state['lighting']={'location':4660,'effects':{'0':1,'4':7},'current':[0,0,0,35,100,150,0,0,0,0]}
 
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
@@ -784,6 +787,18 @@ def serve():
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
      assert data['device_id'] in saved['devices']
      applied='Synthetic hardware revision confirmed';apply_errors=[];additional_applied=[]
+     if os.environ.get('QA_MODE')=='g522_lighting':
+      assert data['device_id']==headset['id']
+      zones=saved['devices'][headset['id']]['lighting_zones']
+      assert len(zones)==1 and zones['0']['location']==4660,zones
+      lighting=zones['0']['lighting']
+      if lighting['effect']=='Static':
+       assert lighting['color']==[35,100,150] and lighting['brightness']==50,lighting
+       headset_state['lighting']['current']=[0,0,0,18,50,75,0,0,0,0]
+      else:
+       assert lighting['effect']=='Off',zones
+       headset_state['lighting']['current']=[0]*10
+      applied='Lighting (color readback verified)'
      if os.environ.get('QA_MODE')=='g522_sidetone':
       assert data['device_id']==headset['id']
       saved_sidetone=saved['devices'][headset['id']]['headset']['sidetone']
@@ -1346,6 +1361,11 @@ try:
    actual=snapshot['profiles'][0]['devices'][light['id']].get('illumination')
    assert actual==command['saved'],(actual,command['saved'])
    assert light_state['illumination']['current']==command['live'],light_state
+   continue
+  if action=='assert_headset_lighting':
+   actual=snapshot['profiles'][0]['devices'][headset['id']]['lighting_zones']['0']['lighting']
+   assert actual['effect']==command['effect'],actual
+   assert headset_state['lighting']['current'][3:6]==command['rgb'],headset_state['lighting']
    continue
   if action=='assert_lighting_zones':
    actual=snapshot['profiles'][0]['devices'][mouse['id']]

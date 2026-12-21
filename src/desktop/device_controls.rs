@@ -3280,6 +3280,175 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         });
     }
 
+    fn headset_lighting(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &crate::devices::Device,
+        settings: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Lighting");
+            ui.add_space(8.);
+            if widgets::action(ui, self.can_refresh_device(), "Refresh headset").clicked() {
+                self.read_device(d);
+            }
+            self.feature_badge(ui, d, Feature::Lighting);
+        });
+        let Some(live) = self
+            .readings
+            .headsets
+            .get(&d.id)
+            .and_then(|state| state.lighting.as_ref())
+        else {
+            ui.label(if self.readings.headsets.contains_key(&d.id) {
+                "The headset did not report a supported lighting cluster."
+            } else {
+                "Read the headset to discover lighting support."
+            });
+            return;
+        };
+        ui.label(mono(
+            format!("All lighting · {}", self.readings.time_label(&d.id)),
+            11.5,
+        ));
+        let current = live.fixed_color();
+        if let Some(color) = current {
+            ui.horizontal(|ui| {
+                ui.label(if color == [0; 3] {
+                    "Device lighting is off"
+                } else {
+                    "Device fixed color"
+                });
+                ui.label(mono(
+                    format!("#{:02X}{:02X}{:02X}", color[0], color[1], color[2]),
+                    11.5,
+                ));
+            });
+        } else {
+            ui.label(format!(
+                "Device effect {}",
+                u16::from_be_bytes([live.current[1], live.current[2]])
+            ));
+        }
+        if settings
+            .lighting_zones
+            .iter()
+            .any(|(index, saved)| *index != 0 || saved.location != live.location)
+        {
+            ui.colored_label(
+                CAUTION,
+                "Saved lighting does not match the detected cluster.",
+            );
+            if ui.button("Remove unavailable overrides").clicked() {
+                settings
+                    .lighting_zones
+                    .retain(|index, saved| *index == 0 && saved.location == live.location);
+                *changed = true;
+            }
+            return;
+        }
+        if !live.supports_off() {
+            ui.label("No supported fixed-color setting was reported.");
+            return;
+        }
+        let from_live = |color: [u8; 3]| Lighting {
+            effect: if color == [0; 3] {
+                LightingEffect::Off
+            } else {
+                LightingEffect::Static
+            },
+            color,
+            ..Lighting::default()
+        };
+        let mut draft = settings
+            .lighting_zones
+            .get(&0)
+            .map(|zone| zone.lighting.clone())
+            .unwrap_or_else(|| current.map(from_live).unwrap_or_default());
+        if !live.supports_static()
+            && draft.effect != LightingEffect::Off
+            && !settings.lighting_zones.contains_key(&0)
+        {
+            draft.effect = LightingEffect::Off;
+        }
+        let mut included = settings.lighting_zones.contains_key(&0);
+        let mut edited = widgets::toggle(ui, &mut included, "Include when applying").changed();
+        if !included && edited {
+            settings.lighting_zones.remove(&0);
+            *changed = true;
+        }
+        let width = ui.available_width();
+        ui.add_space(16.);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.label(label("DRAFT PREVIEW"));
+                artwork::draw_lighting(
+                    ui,
+                    &d.kind,
+                    egui::vec2((width - 264.).max(230.), 250.),
+                    &draft,
+                    draft.effect == LightingEffect::Off
+                        || (draft.effect == LightingEffect::Static && live.supports_static()),
+                );
+            });
+            card().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(200.);
+                    ui.spacing_mut().slider_width = 120.;
+                    ui.add_enabled_ui(included, |ui| {
+                        ui.label(label("EFFECT"));
+                        let before = draft.effect;
+                        egui::ComboBox::from_id_salt("headset_lighting_effect")
+                            .selected_text(format!("{:?}", draft.effect))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut draft.effect, LightingEffect::Off, "Off");
+                                if live.supports_static() {
+                                    ui.selectable_value(
+                                        &mut draft.effect,
+                                        LightingEffect::Static,
+                                        "Static",
+                                    );
+                                }
+                            });
+                        edited |= before != draft.effect;
+                        if draft.effect == LightingEffect::Static && live.supports_static() {
+                            ui.label(label("COLOUR"));
+                            edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                            ui.label(label("BRIGHTNESS"));
+                            edited |= widgets::value_slider(
+                                ui,
+                                &mut draft.brightness,
+                                0..=100,
+                                " %",
+                                false,
+                            );
+                        } else if draft.effect != LightingEffect::Off {
+                            ui.colored_label(CAUTION, "Saved effect unavailable on this device");
+                        }
+                        if let Some(color) = current
+                            && (color == [0; 3] || live.supports_static())
+                            && ui.button("Use current color").clicked()
+                        {
+                            draft = from_live(color);
+                            edited = true;
+                        }
+                    });
+                });
+            });
+        });
+        if included && edited {
+            settings.lighting_zones.insert(
+                0,
+                ZoneLighting {
+                    location: live.location,
+                    lighting: draft,
+                },
+            );
+            *changed = true;
+        }
+    }
+
     pub(super) fn lighting(
         &mut self,
         ui: &mut egui::Ui,
@@ -3287,6 +3456,10 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         s: &mut DeviceSettings,
         changed: &mut bool,
     ) {
+        if d.is_g522() {
+            self.headset_lighting(ui, d, s, changed);
+            return;
+        }
         if d.kind == "ILLUMINATION_LIGHT" {
             self.white_light(ui, d, s, changed);
             if s.lighting_zones.is_empty()
