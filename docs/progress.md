@@ -7,6 +7,8 @@ text, including singular counts. The hosted G-SHIFT recovery fixture on the
 pairing-target stack also captured the correct two-line notice while full-frame
 OCR interleaved adjacent table text. The assertion now reads both message
 lines in focused regions and retains its exact recovery and RPC checks.
+The OCR harness joins the focused text with normalized whitespace, including
+when a phrase crosses two lines.
 The 1,334-test workspace (73 ignored), strict Clippy and native build passed.
 The Catalogue, window sizing, keyboard navigation and G-SHIFT recovery
 fixtures passed on the supported desktop backends. Screenshots use the
