@@ -553,7 +553,7 @@ impl NativeControlIo {
             extension: None,
             backlight_hdr: uses_backlight_hdr(&device.usb_id),
         };
-        if let Some(kind) = VideoPipeControl::for_device(device)
+        if let Some(kind) = VideoPipeControl::for_usb_id(&device.usb_id)
             && (kind != VideoPipeControl::Stabilization
                 || !control_registered(&io.file, kind.id())?)
         {

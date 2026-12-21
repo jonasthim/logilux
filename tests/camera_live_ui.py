@@ -2,12 +2,12 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr']
+CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr','brio-hdr']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
 args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-query='camera fixture image' if args.case in ('processing','mode-uncertain') else 'streamcam image'
+query='camera fixture image' if args.case in ('processing','mode-uncertain') else 'brio image' if args.case=='brio-hdr' else 'streamcam image'
 start=[{'action':'route','query':query},{'action':'click_text','text':'Start preview'},{'action':'assert_preview','minimum':{'frames':3}}]
 drag={'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[100,0]}
 hardware={'action':'assert_camera_hardware','id':9963776,'minimum':150}
@@ -211,14 +211,14 @@ elif args.case=='stabilization':
   {'action':'assert_camera_hardware','id':0x009a090d,'value':350},
   {'action':'assert_camera_writes','count':3},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
-elif args.case=='hdr':
+elif args.case in ('hdr','brio-hdr'):
  hdr_id=0x0098091c
  toggle={'action':'click_text','text':'HDR','offset':[108,0]}
  commands += [
   {'action':'assert_text','contains':['IMAGE PROCESSING','HDR','Stop preview'],'absent':['Backlight Compensation']},
   {'action':'assert_camera_hardware','id':hdr_id,'value':0},
   toggle,{'action':'assert_camera_hardware','id':hdr_id,'value':1},
-  {'action':'capture','path':'streamcam-hdr.png'},
+  {'action':'capture','path':'brio-hdr.png' if args.case=='brio-hdr' else 'streamcam-hdr.png'},
   discard,{'action':'assert_camera_hardware','id':hdr_id,'value':0},
   toggle,{'action':'assert_camera_hardware','id':hdr_id,'value':1},
   {'action':'click_text','text':'Save profile','region':[300,700,980,100]},

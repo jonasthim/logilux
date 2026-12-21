@@ -744,8 +744,8 @@ after the mode is restored, Discard completes. If a value still differs or the
 original values could not be verified, Logilux keeps the draft and reports the
 incomplete restoration.
 
-Supported BRIO webcams that report the expected Logitech extension show
-**Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
+Supported BRIO webcams, including MX Brio 705, that report the expected
+Logitech extension show **Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
 The setting follows the same live edit and Discard workflow as other camera
 controls. Physical verification of this control is pending.
 
@@ -754,11 +754,13 @@ sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
 workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
-On StreamCam, MX Brio and Brio 500, a reported binary backlight compensation
-control appears as **HDR** in the same section. Its existing setting ID is
-preserved, and live edits and Discard use the camera's readback. This mapping
-uses independent camera measurements and reports; Logilux's physical HDR
-comparison is still pending.
+On StreamCam, Reach, BRIO, BRIO 4K Stream Edition, Brio 500, 501 and 505,
+MX Brio and MX Brio 705, a reported binary backlight compensation control
+appears as **HDR** in the same section when no separate HDR or wide dynamic
+range control exists. Its existing setting ID is preserved. Live edits and
+Discard use the camera's readback. The mapping uses recovered product
+definitions and independent camera measurements or reports. Physical HDR
+comparison in Logilux remains pending.
 Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
 zoom change the camera reported during the edit. A physical StreamCam

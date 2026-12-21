@@ -808,8 +808,8 @@ output identity.
 
 ## Camera preview (0.10.0 development)
 
-For a BRIO that reports the field-of-view extension, **Image → Framing and
-power** shows a menu with 65°, 78°, and 90°. The app uses the current camera
+For a BRIO, including MX Brio 705, that reports the field-of-view extension,
+**Image → Framing and power** shows a menu with 65°, 78°, and 90°. The app uses the current camera
 angle on first read. Choosing an angle uses live adjustment and readback.
 Discard restores the previous angle. Use defaults skips the setting if the
 camera provides no default.
@@ -827,16 +827,19 @@ control row. The HDR menu uses options provided by the driver. On a StreamCam
 with the supported extension, the same section shows **Image stabilization**.
 When the camera reports a change to zoom after toggling stabilization,
 Discard restores zoom after restoring the previous mode.
-StreamCam, MX Brio and Brio 500 show a binary **HDR** switch when the camera
-reports the matching backlight compensation control and no separate standard
-HDR or wide dynamic range control. The ordinary backlight setting is retained
-for other devices and ranges.
+StreamCam, Reach, BRIO, BRIO 4K Stream Edition, Brio 500, 501 and 505,
+MX Brio and MX Brio 705 show a binary **HDR** switch when the camera reports
+the matching backlight compensation control and no separate standard HDR or
+wide dynamic range control. The ordinary backlight setting is retained for
+other devices and ranges.
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
 
 ![Live stabilization and zoom readback with a synthetic StreamCam](images/streamcam-stabilization.png)
 
 ![Live HDR control with a synthetic StreamCam](images/streamcam-hdr.png)
+
+![Live HDR control with a synthetic BRIO 4K Stream Edition](images/brio-hdr.png)
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 

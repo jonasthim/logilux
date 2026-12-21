@@ -94,3 +94,55 @@ passed the same exact V4L2 write/read/restore test on CachyOS 7.3.9-2. The
 otherwise identical simulated `046d:086b` retained the regular Backlight
 Compensation name and integer kind. No physical camera was attached to these
 guests.
+
+## Additional BRIO and Reach model coverage
+
+The recovered G HUB device definitions for `4kpro` (046d:086b), `brio`
+(046d:085e), `brio_501` (046d:0946), `brio_505` (046d:0919), `brio_705`
+(046d:091d) and `reach` (046d:0948) declare a manual HDR control with binary
+values. The MX Brio 705 definition also declares field-of-view angles 65°,
+78° and 90°. These are model-specific declarations from the installed
+reference software. The existing REA/Ghidra trace of the native agent's
+backlight compensation wrappers and the independent report of Logi Tune's
+model mappings support the existing standard UVC control route. The report's
+additional-model mappings are reported, rather than measurements on those
+individual physical cameras.
+[Independent model mapping and provenance](https://github.com/petrochen/brioctl/blob/1641d4aa6a45b577d1153049f73ded556767f703/docs/registers.md#experimental-models).
+
+The development build now describes the binary backlight property as HDR on
+these six models in addition to the three originally supported. The same
+metadata, separate-standard-HDR precedence and readback checks still apply.
+C920 models, C930n/s and the other catalogue cameras without the recovered
+HDR declaration keep their ordinary driver control. The MX Brio 705 uses the
+existing Video Pipe field-of-view control when its active USB interface
+advertises the correct GUID, selector and one-byte reply. The mode value
+must match one of the known angles; read and write permissions are checked
+and every adjustment uses the same connection-bound readback path.
+
+The generated USB camera fixture ran each additional HDR product and a
+negative C920 product (`046d:082d`) through UVC and the ordinary-user service
+on CachyOS 7.3.9-2. The six additional products exposed HDR; the C920 kept
+Backlight Compensation. Each test verified 0 → 1 → 0, rejected a stale
+write and retained the live preview. The generated RGB means were 119 →
+151.5 → 119, with two writes observed in each case. The MX Brio 705 also
+reported the three field-of-view choices, changed 78° to 65°, rejected a
+stale edit, and restored 78° with exactly two additional wire writes. The
+BRIO 4K Stream Edition and MX Brio 705 repeated these checks on Linux
+6.18.68-1-cachyos-lts. All nine guests exited successfully. These are
+emulated USB devices with generated frames. Actual optical HDR or framing
+behavior on the additional camera models remains to be verified.
+
+The BRIO 4K Stream Edition and original StreamCam HDR desktop scenarios
+passed on X11 and Weston Wayland. All four flows completed 96 commands
+and 62 requests, including live preview, verified writes, Save and Discard
+restoration. Their private state was removed, with zero physical writes.
+[BRIO HDR screenshot](../images/brio-hdr.png).
+
+The reference device-definition file digests are retained for reproducibility:
+
+| Definition file | SHA-256 |
+| --- | --- |
+| `devices_0002.json` | `d6bd3c12481481787f649bf4e070b307a525f25f05c48216f30e5f8fd0684621` |
+| `devices_0017.json` | `a65395d1dd2cea4de289197483879a924c8be167a3dc2f5e14cb8a274ffdb2f8` |
+| `devices_0031.json` | `3bf607129033b5db5ae28e2a3d27e2336ce9db3fabe3f372803d030329ad3daf` |
+| `devices_0043.json` | `ea2edd66d11748a1ca8118a8161d71293211b3239f2eb802b4d50c87320fc7c2` |

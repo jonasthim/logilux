@@ -93,6 +93,8 @@ if os.environ.get('QA_CAMERA_PROCESSING')=='1':
        menu={0:'Sensor default',3:'Multi-exposure'}),
  ]
 if os.environ.get('QA_CAMERA_HDR')=='1':
+ if os.environ.get('QA_CAMERA_BRIO_HDR')=='1':
+  camera.update(device('046d:086b','CAMERA','BRIO 4K STREAM'),hid_path=None)
  brightness=next(c for c in controls if c['id']==9963776)
  hdr=next(c for c in controls if c['id']==0x0098091c)
  hdr.update(name='HDR',kind=2)

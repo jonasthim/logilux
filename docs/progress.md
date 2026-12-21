@@ -1,3 +1,17 @@
+## Extend existing HDR and BRIO framing controls
+
+Recovered G HUB camera definitions and independently reported model mappings
+identify HDR on BRIO 4K Stream Edition, BRIO, Brio 501 and 505, MX Brio 705
+and Reach, and field-of-view options on the MX Brio 705. The camera helper
+uses the same binary standard HDR and validated extension pathways as the
+existing models. Nine disposable kernel runs verified the additional HDR
+models, C920 backlight label, stale writes and live preview. MX Brio 705
+also verified both extension writes and restoration through UVC. The four
+X11 and Wayland BRIO/StreamCam HDR scenarios completed 96 commands and 62
+requests. The full workspace passed 1,340 tests (73 ignored integration
+contracts), strict Clippy and both native and headless builds. No physical
+camera was attached. [Camera coverage](research/2026-12-12-camera-image-processing.md#additional-brio-and-reach-model-coverage).
+
 ## Verify steady-noise differences and speech after startup
 
 Replayed the earlier guarded stereo room-noise stimulus with Warm and Vintage

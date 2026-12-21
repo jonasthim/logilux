@@ -3,7 +3,6 @@ use super::{
     BACKLIGHT_COMPENSATION, CameraControl, HDR_BACKLIGHT_NAME, HDR_SENSOR_MODE,
     IMAGE_STABILIZATION, WIDE_DYNAMIC_RANGE, ioctl,
 };
-use crate::devices::Device;
 use std::{
     fs::{self, File},
     io::{self, Read},
@@ -29,11 +28,22 @@ const GET_DEF: u8 = 0x87;
 const SET_CUR: u8 = 0x01;
 const MAX_DESCRIPTOR_BYTES: u64 = 65_536;
 
-// These exact models have independently observed HDR behavior through the
-// standard UVC backlight compensation property. Preserve its V4L2 ID so
-// saved profiles, live writes and readback use the existing control.
+// These models declare HDR in the recovered device definitions and are
+// identified by the independent camera-control reference. Preserve the
+// standard V4L2 ID for saved profiles, live edits and readback.
 pub(super) fn uses_backlight_hdr(usb_id: &str) -> bool {
-    matches!(usb_id, "046d:0893" | "046d:0944" | "046d:0943")
+    matches!(
+        usb_id,
+        "046d:085e"
+            | "046d:086b"
+            | "046d:0893"
+            | "046d:0919"
+            | "046d:091d"
+            | "046d:0943"
+            | "046d:0944"
+            | "046d:0946"
+            | "046d:0948"
+    )
 }
 
 pub(super) fn describe_backlight_hdr(controls: &mut [CameraControl]) {
@@ -76,11 +86,10 @@ pub(super) enum VideoPipeControl {
 }
 
 impl VideoPipeControl {
-    pub(super) fn for_device(device: &Device) -> Option<Self> {
-        match device.usb_id.as_str() {
-            "046d:085e" | "046d:086b" | "046d:0943" | "046d:0946" | "046d:0919" | "046d:0944" => {
-                Some(Self::FieldOfView)
-            }
+    pub(super) fn for_usb_id(usb_id: &str) -> Option<Self> {
+        match usb_id {
+            "046d:085e" | "046d:086b" | "046d:0943" | "046d:0946" | "046d:0919" | "046d:0944"
+            | "046d:091d" => Some(Self::FieldOfView),
             "046d:0893" => Some(Self::Stabilization),
             _ => None,
         }
@@ -361,10 +370,27 @@ mod tests {
 
     #[test]
     fn backlight_hdr_uses_exact_model_and_binary_control_metadata() {
-        for usb_id in ["046d:0893", "046d:0944", "046d:0943"] {
+        for usb_id in [
+            "046d:085e",
+            "046d:086b",
+            "046d:0893",
+            "046d:0919",
+            "046d:091d",
+            "046d:0943",
+            "046d:0944",
+            "046d:0946",
+            "046d:0948",
+        ] {
             assert!(uses_backlight_hdr(usb_id));
         }
-        for usb_id in ["046d:086b", "046d:0946", "046d:0825", "1234:0893"] {
+        for usb_id in [
+            "046d:082d",
+            "046d:0894",
+            "046d:091c",
+            "046d:091b",
+            "046d:0825",
+            "1234:0893",
+        ] {
             assert!(!uses_backlight_hdr(usb_id));
         }
         let original = CameraControl {
@@ -519,6 +545,25 @@ mod tests {
         assert!(!fixture(7).unwrap().writable());
         assert!(fixture(2).is_err());
         assert!(decode(kind, 3).is_err());
+    }
+
+    #[test]
+    fn video_pipe_uses_field_of_view_only_for_the_documented_brio_models() {
+        for usb_id in [
+            "046d:085e",
+            "046d:086b",
+            "046d:0919",
+            "046d:091d",
+            "046d:0943",
+            "046d:0944",
+            "046d:0946",
+        ] {
+            assert!(VideoPipeControl::for_usb_id(usb_id) == Some(VideoPipeControl::FieldOfView));
+        }
+        assert!(VideoPipeControl::for_usb_id("046d:0893") == Some(VideoPipeControl::Stabilization));
+        for usb_id in ["046d:0948", "046d:082d", "1234:091d"] {
+            assert!(VideoPipeControl::for_usb_id(usb_id).is_none());
+        }
     }
 
     #[test]
