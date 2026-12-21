@@ -280,15 +280,7 @@ client_manager:connect("object-removed", function (_, client)
   end)
 end)
 
-node_manager:connect("installed", function ()
-  for serial, lease in pairs(journal) do
-    local node = nodes[serial]
-    if node and type(lease) == "table" and valid_instance(lease.instance)
-        and lease.sink == node.properties["node.name"]
-        and (lease.class or "Audio/Sink") == node.properties["media.class"] then
-      write_graph(node, lease.instance)
-    end
-  end
+local function announce_recovered()
   Core.sync(function (err)
     if err then return end
     journal = {}
@@ -316,6 +308,79 @@ node_manager:connect("installed", function ()
       log:info("Logilux EQ lease policy loaded")
     end
   end)
+end
+
+local function saved_graph_present(node, lease)
+  local prefix = (lease.class == "Audio/Source" and "logilux_microphone_"
+      or "logilux_equalizer_") .. lease.instance .. ":"
+  local observed = false
+  for pod in node:iterate_params("Props") do
+    local parsed = pod:parse()
+    local params = parsed and parsed.properties and parsed.properties.params
+    if type(params) == "table" then
+      observed = true
+      for index = 1, #params, 2 do
+        local name = params[index]
+        if type(name) == "string" and name:sub(1, #prefix) == prefix then
+          return true
+        end
+      end
+    end
+  end
+  if observed then return false end
+end
+
+node_manager:connect("installed", function ()
+  if not next(journal) then
+    announce_recovered()
+    return
+  end
+  local attempts = 0
+  local function recover_journal()
+    attempts = attempts + 1
+    for serial, lease in pairs(journal) do
+      local node = nodes[serial]
+      if not node or type(lease) ~= "table" or not valid_instance(lease.instance)
+          or lease.sink ~= node.properties["node.name"]
+          or (lease.class or "Audio/Sink") ~= node.properties["media.class"] then
+        journal[serial] = nil
+      else
+        local present = saved_graph_present(node, lease)
+        local writes = lease.recovery_writes or 0
+        if present == false and writes >= 2 then
+          -- A second read avoids retiring an entry on a transient Props view.
+          if lease.recovery_absent then journal[serial] = nil end
+          lease.recovery_absent = true
+        else
+          lease.recovery_absent = nil
+          -- A dormant converter can hide the graph controls until it runs
+          -- again. Explicitly remove the stored graph even when its controls
+          -- are absent, and allow time for initial links to negotiate first.
+          if (present ~= nil or writes < 2)
+              and (node:get_state() ~= "suspended" or attempts >= 4) then
+            write_graph(node, lease.instance)
+            lease.recovery_writes = writes + 1
+          end
+        end
+      end
+    end
+    if not next(journal) then
+      announce_recovered()
+      return false
+    end
+    if attempts == 25 then
+      -- Keep the journal and retry less frequently if readback is unavailable.
+      -- Do not publish readiness or retire an unconfirmed graph.
+      log:warning("Waiting for saved Logilux effect graphs to retire")
+      save()
+      logilux_eq_component.recovery_timer = Core.timeout_add(2000, recover_journal)
+      return false
+    end
+    return true
+  end
+  -- A Core.sync alone confirms the message was handled, not that the
+  -- converter removed the graph during link renegotiation. Verify and retry.
+  logilux_eq_component.recovery_timer = Core.timeout_add(200, recover_journal)
 end)
 node_manager:activate()
 

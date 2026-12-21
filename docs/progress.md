@@ -6279,3 +6279,17 @@ Count both replies so a restart cannot consume the later refresh's pending
 read count and temporarily disable playback controls after reconnection.
 The desktop regression exercises a restart followed by Refresh and checks
 that Start EQ remains available through both matching replies.
+
+### 2026-12-21 — Verify saved audio graph retirement before policy readiness
+
+Reproduced an Arch package recovery failure with the exact unpublished 0.70.0
+helper and DSP when a private PipeWire session was constrained to one CPU.
+Graph removal acknowledgement could precede actual retirement, and an idle
+converter could temporarily omit controls that reappeared at playback.
+The corrected policy explicitly retries removal, confirms two absent control
+reads and retains unresolved journal entries. Eighteen host and thirteen
+rootless Arch sessions passed with the unchanged 0.70.0 binaries, unchanged
+defaults and live private audio servers. The installed package gate now checks
+playing, idle and suspended playback separately with a single CPU. Final
+hosted and public package verification follow the corrected candidate.
+[Recovery evidence](research/2026-12-21-wireplumber-recovery-readback.md).
