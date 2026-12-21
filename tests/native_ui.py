@@ -448,6 +448,12 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    {'slot':2,'address':1,'flag':1,'data_hex':bytes(reversed(range(253))).hex()+'91c1'},
   ],
  }
+ if os.environ.get('QA_ONBOARD_SELECT')=='1':
+  from binascii import crc_hqx
+  raw=bytearray.fromhex(onboard_backup['directory_hex']);raw[2]=1
+  raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big')
+  onboard_backup['directory_hex']=raw.hex();onboard_backup['profiles'][0]['flag']=1
+  fixture_selection_approval=None
  if os.environ.get('QA_SHIFT_WRITE')=='1':
   mouse.update(name='PRO X SUPERLIGHT 2',model_id='pro_x_2_wireless_mouse',usb_id='046d:c09b')
   onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],selected_slot=2)
@@ -473,7 +479,7 @@ VOICE_STAGE_FLAGS=(('high_pass_filter','enabled'),('multi_band_eq','enabled'),('
                    ('de_popper','enabled'),('de_esser','enabled'),('hard_limiter','enabled'))
 
 def serve():
- global pairing_approval,firmware_approval,fixture_onboard_approval,fixture_onboard_write_pending
+ global pairing_approval,firmware_approval,fixture_onboard_approval,fixture_onboard_write_pending,fixture_selection_approval
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  global microphone_poll_peak
  while not stop.is_set():
@@ -540,7 +546,7 @@ def serve():
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
      elif target['usb_id'] in ('046d:0af7','046d:0b18','046d:0b19'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
-      state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
+      state={'onboard_mode':1 if os.environ.get('QA_ONBOARD_SELECT')=='1' else 2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
@@ -550,7 +556,10 @@ def serve():
       result={'HidppStates':extended_probe(target) if modern_extended else [{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     if os.environ.get('QA_MODE')=='modern_receiver':
+     if os.environ.get('QA_ONBOARD_SELECT')=='1':
+      assert req['request']['data']['device_id']==mouse['id']
+      result={'HidppStates':[{'device':mouse,'state':{'onboard_mode':1}}]}
+     elif os.environ.get('QA_MODE')=='modern_receiver':
       if modern_extended:
        target=next(row for row in snapshot['devices'] if row['id']==req['request']['data']['device_id'])
        result={'HidppStates':extended_probe(target)}
@@ -668,11 +677,23 @@ def serve():
      result={'FirmwareInstall':snapshot['firmware_install']}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
-     if os.environ.get('QA_SHIFT_WRITE')=='1':
+     if os.environ.get('QA_ONBOARD_SELECT')=='1':
+      fixture_selection_approval=str(uuid.uuid4())
+      slots=[p['slot'] for p in onboard_backup['profiles'] if p['slot']!=onboard_backup['selected_slot'] and p['flag']==1]
+      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup,'selection':{'approval':fixture_selection_approval,'slots':slots}}}
+     elif os.environ.get('QA_SHIFT_WRITE')=='1':
       fixture_onboard_approval=None if fixture_onboard_write_pending else str(uuid.uuid4())
       result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup,'approval':fixture_onboard_approval,'write_pending':fixture_onboard_write_pending}}
      else:
       result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+    elif op=='SelectOnboardProfile':
+     target=req['request']['data']
+     assert os.environ.get('QA_ONBOARD_SELECT')=='1' and target['device_id']==mouse['id']
+     assert fixture_selection_approval==target['approval'] and target['connection_epoch']>0
+     assert target['slot']!=onboard_backup['selected_slot'] and any(p['slot']==target['slot'] and p['flag']==1 for p in onboard_backup['profiles'])
+     fixture_selection_approval=None
+     onboard_backup['selected_slot']=target['slot']
+     result={'OnboardProfileSelected':{'device_id':mouse['id'],'slot':target['slot']}}
     elif op=='ApplyOnboardGShift':
      target=req['request']['data']
      assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']

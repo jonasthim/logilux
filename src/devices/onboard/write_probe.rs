@@ -24,6 +24,7 @@ enum Fault {
     DroppedCommit,
     BadChecksum,
     ChangedDirectory,
+    SelectableSlots,
 }
 
 struct Wire {
@@ -31,6 +32,7 @@ struct Wire {
     spare: [u8; SECTOR_SIZE],
     active: u16,
     frames: Vec<Vec<u8>>,
+    selected_addresses: Vec<u16>,
     staged: Option<Vec<u8>>,
     reply: Option<Vec<u8>>,
     fault: Option<Fault>,
@@ -51,6 +53,7 @@ impl Default for Wire {
             spare,
             active: 1,
             frames: vec![],
+            selected_addresses: vec![],
             staged: None,
             reply: None,
             fault: None,
@@ -66,6 +69,10 @@ fn checksum(sector: &mut [u8; SECTOR_SIZE]) {
 impl Transport for Wire {
     fn send(&mut self, data: &[u8]) -> Result<()> {
         self.reply = None;
+        if self.fault == Some(Fault::SelectableSlots) && self.directory[6] != 1 {
+            self.directory[6] = 1;
+            checksum(&mut self.directory);
+        }
         let payload = match &data[2..4] {
             [0, 0x1c] => vec![2, 0, data[6]],
             [0, 0x0c] => match &data[4..7] {
@@ -74,6 +81,14 @@ impl Transport for Wire {
                 feature => panic!("unexpected HID++ feature search: {feature:?}"),
             },
             [0x1e, 0x0c] => FORMAT_7.to_vec(),
+            [0x1e, 0x2c] if self.fault == Some(Fault::SelectableSlots) => vec![1],
+            [0x1e, 0x3c] if self.fault == Some(Fault::SelectableSlots) => {
+                let selected = u16::from_be_bytes([data[4], data[5]]);
+                assert!(matches!(selected, 1 | 4));
+                self.selected_addresses.push(selected);
+                self.active = selected;
+                vec![]
+            }
             [0x1e, 0x4c] => self.active.to_be_bytes().to_vec(),
             [0x1e, 0x5c] => {
                 assert_eq!(data.len(), 20);
@@ -499,7 +514,10 @@ fn replay_through_guest_hidraw() {
     let wire = firmware.join().unwrap();
     assert_eq!(wire.frames.len(), 73);
     assert_eq!(wire.spare, Wire::default().spare);
+    assert_eq!(wire.selected_addresses, [4, 1]);
+    assert_eq!(wire.active, 1);
     println!("Verified and restored through guest hidraw and the service with 73 write reports");
+    println!("Verified two onboard selections through guest hidraw without flash writes");
 }
 
 fn verify_service_on_guest_hidraw(
@@ -582,6 +600,7 @@ fn verify_service_on_guest_hidraw(
             backup,
             approval: Some(approval),
             write_pending: false,
+            ..
         } = reply
         else {
             panic!("expected a verified spare slot: {reply:?}");
@@ -705,6 +724,52 @@ fn verify_service_on_guest_hidraw(
         .unwrap();
     }
     assert_eq!(read().0, original);
+
+    // The generated device now independently reports two selectable user slots.
+    *fault.lock().unwrap() = Some(Fault::SelectableSlots);
+    let read_selection = || {
+        let reply = client
+            .request(Request::OnboardProfiles {
+                device_id: device.id.clone(),
+                connection_epoch: 1,
+            })
+            .unwrap();
+        let Response::OnboardProfiles {
+            backup,
+            selection: Some(offer),
+            write_pending: false,
+            ..
+        } = reply
+        else {
+            panic!("expected selectable onboard profiles: {reply:?}");
+        };
+        (backup, offer)
+    };
+    let select = |approval, slot| {
+        client.request(Request::SelectOnboardProfile {
+            device_id: device.id.clone(),
+            connection_epoch: 1,
+            approval,
+            slot,
+        })
+    };
+    let (first, offer) = read_selection();
+    assert_eq!(first.selected_slot, Some(1));
+    assert_eq!(offer.slots, [2]);
+    assert!(matches!(
+        select(offer.approval, 2).unwrap(),
+        Response::OnboardProfileSelected { slot: 2, .. }
+    ));
+    assert!(select(offer.approval, 2).is_err());
+    let (second, offer) = read_selection();
+    assert_eq!(second.selected_slot, Some(2));
+    assert_eq!(offer.slots, [1]);
+    assert!(matches!(
+        select(offer.approval, 1).unwrap(),
+        Response::OnboardProfileSelected { slot: 1, .. }
+    ));
+    let (restored, _) = read_selection();
+    assert_eq!(restored, first);
 
     stop.store(true, Ordering::Release);
     worker.join().unwrap();

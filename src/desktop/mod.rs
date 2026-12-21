@@ -1065,6 +1065,17 @@ impl App {
                     continue;
                 }
             }
+            if let Some(Request::SetHostControl { device_id, .. }) = &request
+                && let Some(epoch) = self.readings.connection_epoch(device_id)
+                && let Some(Ok(previous)) = self.onboard.result(device_id, epoch)
+            {
+                let mut previous = previous.clone();
+                previous.approval = None;
+                previous.selection = None;
+                previous.needs_read = true;
+                self.onboard.complete(device_id, epoch, Ok(previous));
+                self.onboard_confirmation = None;
+            }
             if let Some(Request::OnboardProfiles {
                 device_id,
                 connection_epoch,
@@ -1076,19 +1087,50 @@ impl App {
                             device_id: returned,
                             backup,
                             approval,
+                            selection,
                             write_pending,
-                        }) if returned == device_id => Ok(device_controls::OnboardRead {
-                            backup: backup.clone(),
-                            approval: *approval,
-                            needs_read: false,
-                            write_pending: *write_pending,
-                        }),
+                        }) if returned == device_id
+                            && selection
+                                .as_ref()
+                                .is_none_or(|offer| offer.valid_for(backup)) =>
+                        {
+                            Ok(device_controls::OnboardRead {
+                                backup: backup.clone(),
+                                approval: *approval,
+                                selection: selection.clone(),
+                                needs_read: false,
+                                write_pending: *write_pending,
+                            })
+                        }
                         Ok(_) => {
                             Err("The onboard profile response did not match this device".into())
                         }
                         Err(error) => Err(error.message.clone()),
                     };
                     self.onboard.complete(device_id, *connection_epoch, backup);
+                }
+                if result.as_ref().err().is_none_or(|error| error.reachable) {
+                    continue;
+                }
+            }
+            if let Some(Request::SelectOnboardProfile {
+                device_id,
+                connection_epoch,
+                slot,
+                ..
+            }) = &request
+            {
+                if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    match &result {
+                        Ok(Response::OnboardProfileSelected { device_id: returned, slot: selected }) if returned == device_id && selected == slot => {
+                            self.notice = Some((format!("Onboard profile {slot} selected and verified."), false));
+                            self.onboard.clear(device_id);
+                            self.send(Request::OnboardProfiles { device_id: device_id.clone(), connection_epoch: *connection_epoch });
+                            self.send(Request::ProbeDevice { device_id: device_id.clone() });
+                        }
+                        Ok(_) => self.notice = Some(("Onboard selection could not be confirmed. Read onboard profiles again.".into(), true)),
+                        Err(error) => self.notice = Some((format!("{}. Read onboard profiles again.", error.message), true)),
+                    }
                 }
                 if result.as_ref().err().is_none_or(|error| error.reachable) {
                     continue;
@@ -1653,6 +1695,7 @@ impl App {
                         | Response::WheelPedalCurveBusy { .. }
                         | Response::WheelCalibrated { .. }
                         | Response::OnboardProfiles { .. }
+                        | Response::OnboardProfileSelected { .. }
                         | Response::OnboardGShiftApplied { .. }
                         | Response::AssignmentControls { .. }
                         | Response::AssignmentReporting { .. } => {}

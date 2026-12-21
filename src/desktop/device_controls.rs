@@ -118,6 +118,7 @@ impl PairingConfirmation {
 pub(super) struct OnboardRead {
     pub backup: crate::devices::onboard::Backup,
     pub approval: Option<uuid::Uuid>,
+    pub selection: Option<crate::devices::onboard::SelectionOffer>,
     pub needs_read: bool,
     pub write_pending: bool,
 }
@@ -2929,6 +2930,7 @@ impl App {
         let ready = self.connected && !self.topology_pending && self.foreground_idle();
         let mut read = false;
         let mut apply = None;
+        let mut select = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Onboard memory", 14.));
             read = ui
@@ -2977,6 +2979,43 @@ impl App {
                         ui.label(format!("Selected onboard profile at read: {slot}"));
                     }
                 });
+                if let Some(offer) = &readback.selection {
+                    ui.horizontal_wrapped(|ui| {
+                        for slot in &offer.slots {
+                            if ui
+                                .add_enabled(
+                                    ready
+                                        && !read
+                                        && !readback.needs_read
+                                        && !readback.write_pending
+                                        && self.onboard_shift_draft.is_none()
+                                        && self
+                                            .readings
+                                            .hidpp
+                                            .get(&device.id)
+                                            .and_then(|state| state.onboard_mode)
+                                            == Some(1),
+                                    egui::Button::new(format!("Select onboard profile {slot}")),
+                                )
+                                .clicked()
+                            {
+                                let mut previous = readback.clone();
+                                previous.selection = None;
+                                previous.approval = None;
+                                previous.needs_read = true;
+                                select = Some((
+                                    previous,
+                                    Request::SelectOnboardProfile {
+                                        device_id: device.id.clone(),
+                                        connection_epoch: epoch,
+                                        approval: offer.approval,
+                                        slot: *slot,
+                                    },
+                                ));
+                            }
+                        }
+                    });
+                }
                 if readback.write_pending {
                     ui.colored_label(
                         CAUTION,
@@ -3214,6 +3253,10 @@ impl App {
         ui.separator();
         if let Some((previous, request)) = apply.filter(|_| self.onboard_shift_draft.is_some()) {
             self.onboard_confirmation = None;
+            self.onboard.complete(&device.id, epoch, Ok(previous));
+            self.send(request);
+        }
+        if let Some((previous, request)) = select {
             self.onboard.complete(&device.id, epoch, Ok(previous));
             self.send(request);
         }

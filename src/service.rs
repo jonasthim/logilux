@@ -242,6 +242,7 @@ pub struct Service {
     wheel_inputs: crate::devices::wheel::axes::Inputs,
     device_registry: crate::devices::registry::DeviceRegistry,
     onboard_writes: BTreeMap<String, crate::devices::onboard::WriteObservation>,
+    onboard_selections: BTreeMap<String, crate::devices::onboard::SelectionObservation>,
     firmware_check: Option<PendingFirmwareCheck>,
     firmware_install: firmware::InstallController,
     replies: VecDeque<ReplyFrame>,
@@ -385,6 +386,7 @@ impl Service {
             wheel_inputs: Default::default(),
             device_registry: Default::default(),
             onboard_writes: BTreeMap::new(),
+            onboard_selections: BTreeMap::new(),
             firmware_check: None,
             firmware_install: Default::default(),
             replies: VecDeque::new(),
@@ -2401,6 +2403,7 @@ impl Service {
             | Request::PairingInventory { device_id, .. }
             | Request::OnboardProfiles { device_id, .. }
             | Request::ApplyOnboardGShift { device_id, .. }
+            | Request::SelectOnboardProfile { device_id, .. }
             | Request::AssignmentControls { device_id, .. }
             | Request::AssignmentReporting { device_id, .. }
             | Request::ApplyDevice { device_id, .. }
@@ -3262,7 +3265,13 @@ impl Service {
                             &device.id == id && observation.matches(&connections, device)
                         })
                 });
-                let (backup, write) =
+                self.onboard_selections.retain(|id, observation| {
+                    id != &device_id
+                        && physical.iter().any(|device| {
+                            &device.id == id && observation.matches(&connections, device)
+                        })
+                });
+                let (backup, write, selection) =
                     crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
                 let write_pending = self.onboard_write_pending(&device, &connections)?;
                 let mut approval = None;
@@ -3270,12 +3279,66 @@ impl Service {
                     approval = Some(write.approval);
                     self.onboard_writes.insert(device_id.clone(), write);
                 }
+                let mut offer = None;
+                if !write_pending && let Some(selection) = selection {
+                    offer = Some(selection.offer.clone());
+                    self.onboard_selections.insert(device_id.clone(), selection);
+                }
                 return Ok(Response::OnboardProfiles {
                     device_id,
                     backup,
                     approval,
+                    selection: offer,
                     write_pending,
                 });
+            }
+            Request::SelectOnboardProfile {
+                device_id,
+                approval,
+                slot,
+                ..
+            } => {
+                let (physical, connections) =
+                    crate::devices::discover_with_connections(&self.sysfs);
+                let device = self.device_registry.resolve(&physical, &device_id)?;
+                if self.onboard_write_pending(&device, &connections)? {
+                    return Err(Error::Unavailable(
+                        "Reconnect the mouse before selecting an onboard profile.".into(),
+                    ));
+                }
+                if self.button_macros.contains_key(&device_id)
+                    || self
+                        .store
+                        .button_diversions()?
+                        .iter()
+                        .any(|stored| stored.recovery.target().0 == device_id)
+                    || self.script_input_route_matches(|device| device.id == device_id)?
+                    || self
+                        .profile_mappings
+                        .has_pending_device(|device| device == device_id)
+                {
+                    return Err(Error::Unavailable("Restore active button mappings and stop device input subscriptions before choosing an onboard profile.".into()));
+                }
+                let current = self
+                    .onboard_selections
+                    .get(&device_id)
+                    .is_some_and(|selection| {
+                        selection.offer.approval == approval
+                            && selection.matches(&connections, &device)
+                            && selection.offer.slots.contains(&slot)
+                    });
+                if !current {
+                    return Err(Error::Unavailable(
+                        "Read onboard profiles again before choosing a slot.".into(),
+                    ));
+                }
+                let now = Instant::now();
+                let budget = crate::devices::onboard::SELECT_BUDGET;
+                check_device_command_window(client_deadline, now, budget)?;
+                let selection = self.onboard_selections.remove(&device_id).unwrap();
+                self.onboard_writes.remove(&device_id);
+                selection.select(&self.sysfs, &connections, &device, slot, now + budget)?;
+                return Ok(Response::OnboardProfileSelected { device_id, slot });
             }
             Request::ApplyOnboardGShift {
                 device_id,
@@ -3304,6 +3367,7 @@ impl Service {
                 let budget = crate::devices::onboard::WRITE_BUDGET;
                 check_device_command_window(client_deadline, now, budget)?;
                 let write = self.onboard_writes.remove(&device_id).unwrap();
+                self.onboard_selections.remove(&device_id);
                 let outcome = write.write(
                     &self.sysfs,
                     &connections,
@@ -3568,6 +3632,8 @@ impl Service {
                 });
             }
             Request::SetHostControl { device_id, enabled } => {
+                self.onboard_selections.remove(&device_id);
+                self.onboard_writes.remove(&device_id);
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;

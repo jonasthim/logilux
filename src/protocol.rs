@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 63;
+pub const VERSION: u32 = 64;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -267,6 +267,12 @@ pub enum Request {
         device_id: String,
         connection_epoch: u64,
     },
+    SelectOnboardProfile {
+        device_id: String,
+        connection_epoch: u64,
+        approval: Uuid,
+        slot: u8,
+    },
     ApplyOnboardGShift {
         device_id: String,
         connection_epoch: u64,
@@ -501,8 +507,14 @@ pub enum Response {
         backup: crate::devices::onboard::Backup,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         approval: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selection: Option<crate::devices::onboard::SelectionOffer>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         write_pending: bool,
+    },
+    OnboardProfileSelected {
+        device_id: String,
+        slot: u8,
     },
     OnboardGShiftApplied {
         device_id: String,
@@ -626,6 +638,7 @@ impl WireRequest {
             Request::SetHostControl { .. } => HOST_CONTROL_WINDOW,
             Request::ApplyDevice { .. } => APPLY_DEVICE_WINDOW,
             Request::ApplyOnboardGShift { .. } => crate::devices::onboard::WRITE_BUDGET,
+            Request::SelectOnboardProfile { .. } => crate::devices::onboard::SELECT_BUDGET,
             _ => Duration::ZERO,
         };
         let Some(deadline) = self.deadline_monotonic_ns else {

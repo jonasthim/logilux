@@ -365,6 +365,14 @@ selected at the time of the read. After a read failure or device reconnect,
 read again to copy a fresh backup.
 [Onboard memory with a synthetic mouse](images/onboard-profile-backup/onboard-profiles.png)
 
+In onboard control mode, a fresh read offers a button for another selectable
+user slot. Choosing it verifies the saved profile and selected address, then
+refreshes the backup and device settings. A failed selection retains the last
+verified backup and requires a fresh read. The existing **Return control to
+device** action enables onboard control.
+
+![Synthetic verified onboard profile selection](images/onboard-profile-selection.png)
+
 A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
 verified result. It lists the onboard trigger slots and the alternate action
 for each button. Common actions have a label with the original bytes in its

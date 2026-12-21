@@ -7847,3 +7847,14 @@ read response containing that orientation before checking the rendered warning.
 This preserves the existing requirement for conflict-aware Discard and avoids
 racing the slower hosted OCR capture. Both corrected flows passed on private
 X11 and Wayland with no physical writes or retained private state.
+
+### Verified onboard user-profile selection (2026-12-21)
+
+Added the existing HID++ onboard-memory workflow for selecting a different
+positively flagged user slot while onboard control is active. The observed
+backup, original address and identity fence the runtime setter, which is
+verified before reporting success. Device controls and the backup refresh
+on success. Five kernel hidraw guests exercised selection and restoration
+through the service, and verified the existing flash transaction independently.
+Native X11 and Wayland exercised selection success, failure and retry.
+[Evidence](research/2026-12-21-onboard-profile-selection.md).

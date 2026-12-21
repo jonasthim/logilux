@@ -26,6 +26,9 @@ impl Client {
         let timeout = HOST_CONTROL_BUDGET
             + match &request {
                 Request::SetHostControl { .. } => HOST_CONTROL_BUDGET + Duration::from_secs(2),
+                Request::SelectOnboardProfile { .. } => {
+                    crate::devices::onboard::SELECT_BUDGET + Duration::from_secs(1)
+                }
                 Request::ApplyOnboardGShift { .. } => {
                     crate::devices::onboard::WRITE_BUDGET + Duration::from_secs(1)
                 }

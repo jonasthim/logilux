@@ -426,6 +426,7 @@ fn run_worker<M: DeviceMonitor>(
                         ..
                     }
                     | Request::ApplyOnboardGShift { .. }
+                    | Request::SelectOnboardProfile { .. }
                     | Request::ApplyDevice { .. }
                     | Request::SetHostControl { .. }
                     | Request::ArmButtonMacro { .. }

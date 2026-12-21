@@ -31,6 +31,8 @@ try:
     receipt = 'Verified and restored through guest hidraw and the service with 73 write reports'
     if process.stdout.splitlines().count(receipt) != 1:
         raise RuntimeError('The test did not verify both flash transactions')
+    if process.stdout.splitlines().count('Verified two onboard selections through guest hidraw without flash writes') != 1:
+        raise RuntimeError('The test did not verify onboard profile selection')
 finally:
     emulator.terminate()
     emulator.wait(timeout=3)

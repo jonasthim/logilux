@@ -30,7 +30,11 @@ pub(crate) const WRITE_BUDGET: Duration = WRITE_PREPARE
 
 const READ_SIZE: usize = 16;
 const DIRECTORY: u16 = 0;
+const GET_MODE: u8 = 2;
+const SET_CURRENT_PROFILE: u8 = 3;
 const GET_CURRENT_PROFILE: u8 = 4;
+pub(crate) const SELECT_BUDGET: Duration = Duration::from_secs(8);
+const SELECT_FINISH: Duration = Duration::from_secs(2);
 const READ_MEMORY: u8 = 5;
 const BUTTON_RECORD_SIZE: usize = 4;
 
@@ -208,7 +212,11 @@ pub(crate) fn read(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
-) -> Result<(Backup, Option<WriteObservation>)> {
+) -> Result<(
+    Backup,
+    Option<WriteObservation>,
+    Option<SelectionObservation>,
+)> {
     let address = device
         .hidpp
         .as_ref()
@@ -230,7 +238,150 @@ pub(crate) fn read(
     let write = known_write_layout
         .then(|| WriteObservation::new(connections, device, &backup))
         .flatten();
-    Ok((backup, write))
+    let selection = if !backup.selectable_slots().is_empty()
+        && client.is_healthy()
+        && client.onboard_mode().ok().flatten() == Some(1)
+    {
+        registry::verify_identity(&mut client, address)?;
+        if !connections.owns_hid(sysfs, device) {
+            return Err(Error::Unavailable(
+                "Device connection changed during the onboard profile read".into(),
+            ));
+        }
+        SelectionObservation::new(connections, device, &backup)
+    } else {
+        None
+    };
+    Ok((backup, write, selection))
+}
+
+/// A connection-bound, single-use offer to select a reported enabled user slot.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SelectionOffer {
+    pub approval: uuid::Uuid,
+    pub slots: Vec<u8>,
+}
+impl SelectionOffer {
+    pub(crate) fn valid_for(&self, backup: &Backup) -> bool {
+        !self.approval.is_nil() && !self.slots.is_empty() && self.slots == backup.selectable_slots()
+    }
+}
+
+pub(crate) struct SelectionObservation {
+    pub(crate) offer: SelectionOffer,
+    connection: super::observation::Hid,
+    address: registry::HidppAddress,
+    backup: Backup,
+}
+impl SelectionObservation {
+    fn new(connections: &Connections, device: &Device, backup: &Backup) -> Option<Self> {
+        let slots = backup.selectable_slots();
+        if slots.is_empty() {
+            return None;
+        }
+        Some(Self {
+            offer: SelectionOffer {
+                approval: uuid::Uuid::new_v4(),
+                slots,
+            },
+            connection: connections.observed_hid(device)?.clone(),
+            address: device.hidpp.clone()?,
+            backup: backup.clone(),
+        })
+    }
+    pub(crate) fn matches(&self, connections: &Connections, device: &Device) -> bool {
+        connections.observed_hid(device) == Some(&self.connection)
+            && device.hidpp.as_ref() == Some(&self.address)
+    }
+    pub(crate) fn select(
+        &self,
+        sysfs: &Path,
+        connections: &Connections,
+        device: &Device,
+        slot: u8,
+        deadline: Instant,
+    ) -> Result<()> {
+        let stale =
+            || Error::Unavailable("Read onboard profiles again before choosing a slot.".into());
+        if !self.matches(connections, device)
+            || !connections.owns_hid(sysfs, device)
+            || !self.offer.slots.contains(&slot)
+        {
+            return Err(stale());
+        }
+        let mut client =
+            registry::open_current_verified(sysfs, connections, device, deadline - SELECT_FINISH)?;
+        select_verified(&mut client, &self.backup, slot, deadline, |client| {
+            if !connections.owns_hid(sysfs, device) {
+                return Err(stale());
+            }
+            registry::verify_identity(client, &self.address)?;
+            if !connections.owns_hid(sysfs, device) {
+                return Err(stale());
+            }
+            Ok(())
+        })
+    }
+}
+
+fn select_verified<T: Transport>(
+    client: &mut Hidpp<T>,
+    expected: &Backup,
+    slot: u8,
+    deadline: Instant,
+    mut verify_identity: impl FnMut(&mut Hidpp<T>) -> Result<()>,
+) -> Result<()> {
+    let stale = || {
+        Error::Unavailable(
+            "Onboard selection or profile contents changed. Read onboard profiles again.".into(),
+        )
+    };
+    let target = expected
+        .profiles
+        .iter()
+        .find(|profile| profile.slot == slot && expected.selectable_slots().contains(&slot))
+        .ok_or_else(stale)?;
+    let (observed, feature, _) = read_hidpp(client, &expected.model_id, &expected.usb_id)?;
+    if observed.directory_hex != expected.directory_hex
+        || observed.profiles != expected.profiles
+        || observed.memory_model != expected.memory_model
+        || observed.profile_format != expected.profile_format
+        || observed.macro_format != expected.macro_format
+        || observed.sector_size != expected.sector_size
+    {
+        return Err(stale());
+    }
+    if client.request(feature, GET_MODE, &[])?.first() != Some(&1) {
+        return Err(Error::Unavailable(
+            "Enable onboard control before selecting a stored profile.".into(),
+        ));
+    }
+    let selected = current_profile(client, feature)?;
+    if observed.slot_at_address(selected) != expected.selected_slot {
+        return Err(stale());
+    }
+    verify_identity(client)?;
+    if deadline.saturating_duration_since(Instant::now()) < SELECT_FINISH {
+        return Err(Error::Timeout);
+    }
+    client.set_operation_deadline(Some(deadline));
+    // This is a runtime selection, not a sector write. A lost reply can have
+    // taken effect: do not send a second selection command on uncertainty.
+    client
+        .request(feature, SET_CURRENT_PROFILE, &target.address.to_be_bytes())
+        .map_err(|error| {
+            Error::Unavailable(format!(
+                "Onboard profile selection was not confirmed: {error}"
+            ))
+        })?;
+    let selected = current_profile(client, feature)?;
+    if selected != target.address || client.request(feature, GET_MODE, &[])?.first() != Some(&1) {
+        return Err(Error::Unavailable(
+            "Onboard profile selection was not confirmed. Read onboard profiles again.".into(),
+        ));
+    }
+    verify_identity(client)?;
+    Ok(())
 }
 
 pub(crate) struct WriteStart<F> {
@@ -376,6 +527,16 @@ fn current_profile<T: Transport>(client: &mut Hidpp<T>, feature: u8) -> Result<u
 }
 
 impl Backup {
+    fn selectable_slots(&self) -> Vec<u8> {
+        let Some(active) = self.selected_slot else {
+            return Vec::new();
+        };
+        self.profiles
+            .iter()
+            .filter(|profile| profile.flag == 1 && profile.slot != active)
+            .map(|profile| profile.slot)
+            .collect()
+    }
     fn slot_at_address(&self, address: u16) -> Option<u8> {
         self.profiles
             .iter()
@@ -649,6 +810,11 @@ mod tests {
         reads: Vec<(u16, u16)>,
         reply: Option<Vec<u8>>,
         selected: Option<u16>,
+        mode: u8,
+        both_enabled: bool,
+        selected_writes: Vec<u16>,
+        ignore_selection: bool,
+        lose_selection_reply: bool,
     }
 
     impl Transport for Wire {
@@ -663,6 +829,19 @@ mod tests {
                     vec![0x1e, 0, 0]
                 }
                 [0x1e, 0x0c] => GEOMETRY.to_vec(),
+                [0x1e, 0x2c] => vec![self.mode],
+                [0x1e, 0x3c] => {
+                    let address = u16::from_be_bytes([data[4], data[5]]);
+                    self.selected_writes.push(address);
+                    if !self.ignore_selection {
+                        self.selected = Some(address);
+                    }
+                    if self.lose_selection_reply {
+                        self.reply = None;
+                        return Ok(());
+                    }
+                    vec![]
+                }
                 [0x1e, 0x4c] => {
                     assert!(data[4..].iter().all(|&byte| byte == 0));
                     let Some(address) = self.selected else {
@@ -676,7 +855,13 @@ mod tests {
                     let address = u16::from_be_bytes([data[4], data[5]]);
                     let offset = u16::from_be_bytes([data[6], data[7]]);
                     self.reads.push((address, offset));
-                    sector(address)[usize::from(offset)..][..16].to_vec()
+                    let mut raw = sector(address);
+                    if address == 0 && self.both_enabled {
+                        raw[2] = 1;
+                        let checksum = crc(&raw[..253]).to_be_bytes();
+                        raw[253..].copy_from_slice(&checksum);
+                    }
+                    raw[usize::from(offset)..][..16].to_vec()
                 }
                 _ => panic!("Unexpected HID++ function {:02x?}", &data[2..4]),
             };
@@ -847,6 +1032,50 @@ mod tests {
                 expected_slot.map(serde_json::Value::from).as_ref()
             );
         }
+    }
+
+    #[test]
+    fn selects_only_a_verified_enabled_onboard_slot_and_never_retries_uncertain_write() {
+        let mut client = Hidpp::connect(
+            Wire {
+                selected: Some(4),
+                mode: 1,
+                both_enabled: true,
+                ..Wire::default()
+            },
+            255,
+            ReportSupport {
+                short: true,
+                long: true,
+                very_long: false,
+            },
+        )
+        .unwrap();
+        let (backup, _) = read_verified(&mut client, "fixture", "046d:1234", |_| Ok(())).unwrap();
+        assert_eq!(backup.selectable_slots(), [2]);
+        let deadline = || Instant::now() + SELECT_BUDGET;
+        client.transport.mode = 2;
+        assert!(select_verified(&mut client, &backup, 2, deadline(), |_| Ok(())).is_err());
+        client.transport.mode = 1;
+        client.transport.selected = Some(1);
+        assert!(select_verified(&mut client, &backup, 2, deadline(), |_| Ok(())).is_err());
+        client.transport.selected = Some(4);
+        client.transport.both_enabled = false;
+        assert!(select_verified(&mut client, &backup, 2, deadline(), |_| Ok(())).is_err());
+        client.transport.both_enabled = true;
+        assert!(client.transport.selected_writes.is_empty());
+        client.transport.ignore_selection = true;
+        assert!(select_verified(&mut client, &backup, 2, deadline(), |_| Ok(())).is_err());
+        assert_eq!(client.transport.selected_writes, [1]);
+        client.transport.ignore_selection = false;
+        select_verified(&mut client, &backup, 2, deadline(), |_| Ok(())).unwrap();
+        assert_eq!(client.transport.selected, Some(1));
+        assert_eq!(client.transport.selected_writes, [1, 1]);
+        client.transport.selected = Some(4);
+        client.transport.lose_selection_reply = true;
+        assert!(select_verified(&mut client, &backup, 2, deadline(), |_| Ok(())).is_err());
+        assert_eq!(client.transport.selected_writes, [1, 1, 1]);
+        assert_eq!(client.transport.selected, Some(1));
     }
 
     #[test]
