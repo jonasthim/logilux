@@ -7411,3 +7411,17 @@ label. REA/Ghidra verified the Windows backlight read/write wrappers in two
 bounded slices, while model-specific evidence came from independent camera
 measurements and reports. Physical HDR comparison remains open.
 [Evidence](research/2026-12-12-camera-image-processing.md#standard-backlight-compensation-as-hdr).
+
+### 2026-12-21 — Verify the disabled surround format update in native CI
+
+The 0.71.0 main-branch native UI workflow did not locate the disabled Update EQ
+label after saving a different surround format while playback remained active.
+The fixture now verifies the displayed restart guidance, captures the state,
+and OCR-locates the label in the button's existing interior. It retains the
+click and the exact assertion that no update request is sent. The application
+still stops and restarts playback using the newly saved format.
+
+The corrected X11 and Wayland workflows each completed 34 commands and 17
+requests, preserving the no-update assertion and the subsequent restart while
+an automatic device read was queued. Both removed fixture state without errors
+or physical writes.
