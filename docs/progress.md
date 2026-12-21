@@ -6336,3 +6336,23 @@ isolated Arch cases passed with the exact packaged components and
 the final gate passed all three playback states five times. Rust
 workspace tests (1,271), strict Clippy and the existing PCM graph
 workflow also passed. Hosted package validation remains pending.
+
+### 2026-12-21 — Calibrate the fallback surround gain reference
+
+The integrated wired package build failed its Arch fallback directional
+PCM check despite the consecutive-window stability check. The initial
+live reference now also has to agree with the offline renderer for the
+same multichannel stimulus and saved settings. The existing relative
+gain checks still verify room changes and mute restoration. The exported
+player requests a short latency and retains enough input for the entire
+measurement sequence.
+
+Three optimized host runs and five isolated Arch runs passed, followed
+by all eleven fallback playback-service tests together in Arch. These
+private sessions retained their defaults and servers and exposed no
+physical hardware. Hosted package validation remains pending.
+[Evidence](research/2026-12-20-surround-speaker-levels.md#calibrating-steady-fallback-playback-references).
+
+The final host fallback and direct 5.1/7.1 live-update regressions
+also passed after restricting the short playback latency to the
+exported fixture.
