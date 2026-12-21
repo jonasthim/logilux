@@ -337,3 +337,26 @@ final simulated receiver results. Both private X11 and Weston Wayland
 passed the revised cases with the same delay injection armed. Pair ran 40
 commands and Unpair ran 26 on each backend. These scenarios use simulated
 receivers and send no physical pairing commands.
+
+## Selected-model legacy pairing
+
+The development service reuses the candidate compatibility fields recovered
+from the vendor model definitions and native pairing filter. The legacy
+receiver still follows the independently verified register protocol above.
+A positive empty inventory and the receiver USB ID determine the standard
+candidate list. When candidates exist, the one-use approval requires an
+exact offered choice, and the pairing window displays that model's physical
+activation action. The verified newly stored slot must match both a declared
+wireless PID and device type. If the receiver saved another device, the
+service reports failure and refresh reveals the actual saved slot. It does
+not send a removal command. The direct generic legacy CLI remains available.
+IPC 61 extends selected-model approval to this legacy route.
+
+A disposable UHID G305 receiver (`046d:c53f`) verified that an omitted model,
+a forged G703 choice and a used approval are rejected. Cancellation closes
+the first window; a fresh approval opens a second. The matching-device
+fixture reports G305 slot 2 (`4074`), and the wrong-device fixture retains a
+G703 slot (`4070`) and reports the mismatch. Both fixtures record exactly two
+open and two close commands. The existing guarded removal fixture also passed
+on CachyOS 7.3, Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15. Physical receiver
+acceptance remains open.

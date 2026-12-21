@@ -123,8 +123,16 @@ snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'
 microphone_poll_peak=None
 receiver=dict(device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver'),model_id='fixture')
 pairing_session=os.environ.get('QA_MODE')=='pairing_session'
-if pairing_session and os.environ.get('QA_LEGACY_POWERPLAY')=='1':
+legacy_powerplay=pairing_session and os.environ.get('QA_LEGACY_POWERPLAY')=='1'
+legacy_target=pairing_session and (os.environ.get('QA_LEGACY_TARGET')=='1' or legacy_powerplay)
+legacy_choice={'model_id':'g305','name':'G305','activation':'power_cycle','method':'standard'}
+legacy_paired_mouse={'slot':2,'wireless_pid':'4074','device_type':2,'name':'G305'}
+if legacy_target:
+ receiver.update(usb_id='046d:c53f',model_id='receiver_c53f')
+if legacy_powerplay:
  receiver.update(usb_id='046d:c53a',model_id='receiver_c53a')
+ legacy_choice={'model_id':'g703','name':'G703','activation':'power_cycle','method':'standard'}
+ legacy_paired_mouse={'slot':2,'wireless_pid':'4070','device_type':2,'name':'G703'}
 unpair_session=os.environ.get('QA_MODE')=='unpair_session'
 modern_unpair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_REMOVE')=='1'
 modern_pair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_PAIR')=='1'
@@ -150,7 +158,7 @@ if modern_high_rate:
   ('pro_x_2_superstrike_wireless_mouse','PRO X2 SUPERSTRIKE'),
   ('pro_x_2_wireless_mouse','PRO X SUPERLIGHT 2'),
   ('pro_x_r_wireless_mouse','PRO X SUPERLIGHT 2 DEX')])
-if modern_powerplay:
+if modern_powerplay or legacy_powerplay:
  modern_choices=[{'model_id':model,'name':name,'activation':'hold_connectivity' if model=='g309' else 'power_cycle','method':'standard'} for model,name in [
   ('g309','G309 LIGHTSPEED'),('g502_wireless','G502 LIGHTSPEED'),('g502x_lightspeed','G502 X LIGHTSPEED'),
   ('g502x_plus','G502 X PLUS'),('g502x_wl','G502 X PLUS MILLENNIUM FALCON™'),('g703','G703'),
@@ -158,6 +166,7 @@ if modern_powerplay:
   ('pro_wireless_mouse','PRO WIRELESS'),('pro_x_1_superstrike_wireless_mouse','PRO X1 SUPERSTRIKE'),
   ('pro_x_2_compact_wireless_mouse','PRO X SUPERLIGHT 2c'),('pro_x_2_superstrike_wireless_mouse','PRO X2 SUPERSTRIKE'),
   ('pro_x_2_wireless_mouse','PRO X SUPERLIGHT 2'),('pro_x_r_wireless_mouse','PRO X SUPERLIGHT 2 DEX'),('pro_x_wireless_mouse','PRO X SUPERLIGHT')]]
+legacy_choices=modern_choices if legacy_powerplay else [legacy_choice]
 pairing_approval=None
 paired_fixture_mouse={'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}
 paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fixture Keyboard'}
@@ -581,7 +590,7 @@ def serve():
       result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
      elif pairing_session:
       pairing_approval=str(uuid.uuid4()) if not pairing_slots else None
-      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':pairing_slots,'approval':pairing_approval}}
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':pairing_slots,'approval':pairing_approval,'pairing_choices':legacy_choices if legacy_target and not pairing_slots else []}}
      else:
       result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':[
        {'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'},
@@ -591,10 +600,12 @@ def serve():
      assert (pairing_session or modern_pair) and target['device_id']==receiver['id'] and target['connection_epoch']>0
      assert pairing_approval and target['approval']==pairing_approval
      if modern_pair:assert target['target']==modern_choice
+     elif legacy_target:assert not pairing_slots and target['target']==legacy_choice
      else:assert not pairing_slots and target.get('target') is None
      pairing_approval=None
      snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'preparing'}
      if modern_pair:snapshot['pairing']['target']=modern_choice
+     elif legacy_target:snapshot['pairing']['target']=legacy_choice
      result={'PairingProgress':snapshot['pairing']}
     elif op=='PairingRemove':
      target=req['request']['data']
@@ -1844,7 +1855,7 @@ try:
    assert (pairing_session or unpair_session or modern_unpair or modern_pair) and snapshot.get('pairing')
    phase=command['phase']
    if phase=='paired':
-    pairing_slots[:]=[paired_fixture_mouse]
+    pairing_slots[:]=[legacy_paired_mouse if legacy_target else paired_fixture_mouse]
     snapshot['pairing']['phase']={'paired':pairing_slots[0]}
    elif phase=='modern_pairing_observed':
     assert modern_pair

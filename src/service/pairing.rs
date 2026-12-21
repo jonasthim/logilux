@@ -1,8 +1,8 @@
 //! Connection-bound pairing approval and the receiver worker lifecycle.
 use crate::{
     devices::pairing::{
-        ModernPairingChoice, ModernPairingTarget, ModernReceiverConnection, ModernRemovalTarget,
-        PairingWindow, ReceiverConnection, RemovalTarget,
+        ModernPairingTarget, ModernReceiverConnection, ModernRemovalTarget, PairingChoice,
+        PairingTarget, PairingWindow, ReceiverConnection, RemovalTarget,
     },
     error::{Error, Result},
     protocol::{PairingPhase, PairingProgress},
@@ -40,7 +40,7 @@ impl PairingConnection {
 
 #[derive(PartialEq, Eq)]
 pub(super) enum ApprovalScope {
-    Pair,
+    Pair(Vec<PairingTarget>),
     Remove(Vec<RemovalTarget>),
     Modern {
         removal: Vec<ModernRemovalTarget>,
@@ -176,38 +176,62 @@ impl Controller {
         &mut self,
         device_id: String,
         token: Uuid,
-        target: Option<ModernPairingChoice>,
+        target: Option<PairingChoice>,
     ) -> Result<PairingProgress> {
         let Approval {
             connection, scope, ..
         } = self.take_approval(&device_id, token, |scope| match (scope, &target) {
-            (ApprovalScope::Pair, None) => true,
-            (ApprovalScope::Modern { pairing, .. }, Some(choice)) => {
+            (ApprovalScope::Pair(pairing), None) => pairing.is_empty(),
+            (ApprovalScope::Pair(pairing), Some(choice)) => {
                 pairing.iter().any(|target| &target.choice == choice)
             }
+            (ApprovalScope::Modern { pairing, .. }, Some(choice)) => pairing
+                .iter()
+                .any(|target| &target.candidate.choice == choice),
             _ => false,
         })?;
         match (scope, target) {
-            (ApprovalScope::Pair, None) => self.start_job(
-                device_id,
-                connection,
-                PairingPhase::Preparing,
-                None,
-                |connection, cancel, window| {
-                    let PairingConnection::Legacy(connection) = connection else {
-                        return Err(Error::Unavailable(
-                            "This receiver cannot open a pairing window".into(),
-                        ));
-                    };
-                    Ok(connection
-                        .pair_empty(cancel, |stage| window.store(stage as u8, Ordering::Release))?
-                        .map_or(PairingPhase::Cancelled, PairingPhase::Paired))
-                },
-            ),
+            (ApprovalScope::Pair(pairing), choice) => {
+                let selected = choice
+                    .as_ref()
+                    .map(|choice| {
+                        pairing
+                            .into_iter()
+                            .find(|target| &target.choice == choice)
+                            .ok_or_else(|| Error::Unavailable("Refresh pairing choices".into()))
+                    })
+                    .transpose()?;
+                self.start_job(
+                    device_id,
+                    connection,
+                    PairingPhase::Preparing,
+                    choice,
+                    move |connection, cancel, window| {
+                        let PairingConnection::Legacy(connection) = connection else {
+                            return Err(Error::Unavailable(
+                                "This receiver cannot open a pairing window".into(),
+                            ));
+                        };
+                        let paired = connection.pair_empty(cancel, |stage| {
+                            window.store(stage as u8, Ordering::Release)
+                        })?;
+                        match paired {
+                            Some(slot) if selected.as_ref().is_some_and(|target| !target.matches(&slot)) => {
+                                Err(Error::Unavailable(format!(
+                                    "The receiver saved a different device (wireless PID {}). Refresh pairings before trying again.",
+                                    slot.wireless_pid
+                                )))
+                            }
+                            Some(slot) => Ok(PairingPhase::Paired(slot)),
+                            None => Ok(PairingPhase::Cancelled),
+                        }
+                    },
+                )
+            }
             (ApprovalScope::Modern { pairing, .. }, Some(choice)) => {
                 let selected = pairing
                     .into_iter()
-                    .find(|target| target.choice == choice)
+                    .find(|target| target.candidate.choice == choice)
                     .ok_or_else(|| Error::Unavailable("Refresh pairing choices".into()))?;
                 self.start_job(
                     device_id,
@@ -239,7 +263,7 @@ impl Controller {
             ApprovalScope::Modern { removal, .. } => {
                 removal.iter().any(|target| target.slot == slot)
             }
-            ApprovalScope::Pair => false,
+            ApprovalScope::Pair(_) => false,
         })?;
         let missing = || Error::Unavailable("The selected slot is unavailable for removal".into());
         match scope {
@@ -285,7 +309,7 @@ impl Controller {
                     },
                 )
             }
-            ApprovalScope::Pair => Err(missing()),
+            ApprovalScope::Pair(_) => Err(missing()),
         }
     }
 
@@ -316,7 +340,7 @@ impl Controller {
         device_id: String,
         connection: PairingConnection,
         phase: PairingPhase,
-        target: Option<ModernPairingChoice>,
+        target: Option<PairingChoice>,
         operate: impl FnOnce(PairingConnection, &AtomicBool, &AtomicU8) -> Result<PairingPhase>
         + Send
         + 'static,
@@ -521,7 +545,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (id, connection, _) = observed_receiver(root.path());
         let mut controller = Controller::default();
-        let token = controller.approve(id.clone(), connection, ApprovalScope::Pair);
+        let token = controller.approve(id.clone(), connection, ApprovalScope::Pair(Vec::new()));
         assert!(
             controller
                 .start("different-receiver".into(), token, None)
@@ -535,11 +559,39 @@ mod tests {
     }
 
     #[test]
+    fn known_legacy_pairing_approval_requires_the_exact_selected_model() {
+        let root = tempfile::tempdir().unwrap();
+        let (id, connection, _) = observed_receiver(root.path());
+        let candidates = crate::devices::pairing::candidate_targets(
+            "046d:c539",
+            crate::devices::pairing::PairingMethod::Standard,
+        );
+        let choice = candidates
+            .iter()
+            .find(|target| target.choice.model_id == "g703")
+            .unwrap()
+            .choice
+            .clone();
+        let mut controller = Controller::default();
+        let token = controller.approve(id.clone(), connection, ApprovalScope::Pair(candidates));
+        assert!(controller.start(id.clone(), token, None).is_err());
+        let mut other = choice.clone();
+        other.model_id = "g305".into();
+        assert!(controller.start(id.clone(), token, Some(other)).is_err());
+        let progress = controller
+            .start(id.clone(), token, Some(choice.clone()))
+            .unwrap();
+        assert_eq!(progress.target, Some(choice.clone()));
+        controller.stop();
+        assert!(controller.start(id, token, Some(choice)).is_err());
+    }
+
+    #[test]
     fn approval_cannot_start_after_connection_replacement() {
         let root = tempfile::tempdir().unwrap();
         let (id, connection, event) = observed_receiver(root.path());
         let mut controller = Controller::default();
-        let token = controller.approve(id.clone(), connection, ApprovalScope::Pair);
+        let token = controller.approve(id.clone(), connection, ApprovalScope::Pair(Vec::new()));
         fs::write(
             event,
             "HID_ID=0003:0000046D:0000C539\nHID_UNIQ=replacement\n",
@@ -558,8 +610,10 @@ mod tests {
         let modern =
             ModernReceiverConnection::observe(root.path(), &connections, &devices[0]).unwrap();
         let mut controller = Controller::default();
-        let old_token = controller.approve(id.clone(), legacy.clone(), ApprovalScope::Pair);
-        let other_token = controller.approve("other".into(), legacy, ApprovalScope::Pair);
+        let old_token =
+            controller.approve(id.clone(), legacy.clone(), ApprovalScope::Pair(Vec::new()));
+        let other_token =
+            controller.approve("other".into(), legacy, ApprovalScope::Pair(Vec::new()));
         controller.record_modern(id.clone(), modern.clone(), &connections);
         assert!(controller.take_approval(&id, old_token, |_| true).is_err());
         assert!(controller.modern_observed(&id, &connections));
@@ -607,10 +661,15 @@ mod tests {
         let other_root = tempfile::tempdir().unwrap();
         let (_, other, _) = observed_receiver(other_root.path());
         let mut controller = Controller::default();
-        let token = controller.approve(id.clone(), connection.clone(), ApprovalScope::Pair);
-        let other_token = controller.approve("other".into(), other, ApprovalScope::Pair);
+        let token = controller.approve(
+            id.clone(),
+            connection.clone(),
+            ApprovalScope::Pair(Vec::new()),
+        );
+        let other_token =
+            controller.approve("other".into(), other, ApprovalScope::Pair(Vec::new()));
         assert_eq!(
-            controller.approve(id.clone(), connection, ApprovalScope::Pair),
+            controller.approve(id.clone(), connection, ApprovalScope::Pair(Vec::new())),
             token
         );
         controller.invalidate_approval("other");

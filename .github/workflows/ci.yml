@@ -351,6 +351,8 @@ jobs:
           QA_MODE=pairing_inventory LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-inventory-wayland" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
           QA_MODE=pairing_session LOGILUX_UI_OUT="$PWD/target/pairing-session-x11" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
           QA_MODE=pairing_session LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-session-wayland" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
+          QA_MODE=pairing_session QA_LEGACY_TARGET=1 LOGILUX_UI_OUT="$PWD/target/legacy-target-x11" python3 tests/native_ui.py < tests/legacy_pairing_target_ui.jsonl
+          QA_MODE=pairing_session QA_LEGACY_TARGET=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/legacy-target-wayland" python3 tests/native_ui.py < tests/legacy_pairing_target_ui.jsonl
           QA_MODE=pairing_session QA_LEGACY_POWERPLAY=1 LOGILUX_UI_OUT="$PWD/target/legacy-powerplay-x11" python3 tests/native_ui.py < tests/legacy_powerplay_ui.jsonl
           QA_MODE=pairing_session QA_LEGACY_POWERPLAY=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/legacy-powerplay-wayland" python3 tests/native_ui.py < tests/legacy_powerplay_ui.jsonl
           QA_MODE=unpair_session LOGILUX_UI_OUT="$PWD/target/unpair-session-x11" python3 tests/native_ui.py < tests/unpair_session_ui.jsonl

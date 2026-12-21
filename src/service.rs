@@ -3117,8 +3117,10 @@ impl Service {
                     let pairing = receiver
                         .pairing_targets(&slots, &targets)
                         .unwrap_or_default();
-                    let pairing_choices =
-                        pairing.iter().map(|target| target.choice.clone()).collect();
+                    let pairing_choices = pairing
+                        .iter()
+                        .map(|target| target.candidate.choice.clone())
+                        .collect();
                     let approval = if targets.is_empty() && pairing.is_empty() {
                         self.pairing.invalidate_approval(&device_id);
                         None
@@ -3150,8 +3152,14 @@ impl Service {
                 })
                 .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                 let removable_slots = targets.iter().map(|target| target.slot).collect();
+                let mut pairing_choices = Vec::new();
                 let scope = if slots.is_empty() {
-                    Some(pairing::ApprovalScope::Pair)
+                    let pairing = receiver_pairing::candidate_targets(
+                        &device.usb_id,
+                        receiver_pairing::PairingMethod::Standard,
+                    );
+                    pairing_choices = pairing.iter().map(|target| target.choice.clone()).collect();
+                    Some(pairing::ApprovalScope::Pair(pairing))
                 } else if targets.is_empty() {
                     None
                 } else {
@@ -3169,7 +3177,7 @@ impl Service {
                     slots,
                     approval,
                     removable_slots,
-                    pairing_choices: Vec::new(),
+                    pairing_choices,
                 });
             }
             Request::PairingStart {

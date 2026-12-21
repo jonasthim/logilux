@@ -1414,8 +1414,14 @@ Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 ```bash
 QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
 QA_MODE=pairing_session python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
+QA_MODE=pairing_session QA_LEGACY_TARGET=1 python3 tests/native_ui.py < tests/legacy_pairing_target_ui.jsonl
 QA_MODE=pairing_session QA_LEGACY_POWERPLAY=1 python3 tests/native_ui.py < tests/legacy_powerplay_ui.jsonl
 ```
+
+The legacy selected-model desktop fixture exercises exact choice, cancellation,
+verified slot identity and refreshed inventory. The `--legacy-pairing` kernel
+fixture checks a restricted G305 receiver, rejection of an unapproved target,
+one-use approval, cancellation, matching and mismatched stored-device results.
 
 The modern desktop fixtures exercise standard and dual model selection,
 confirmation, cancellation, observed identity and refresh. Run both on X11
@@ -1428,7 +1434,7 @@ QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/mode
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_HIGH_RATE=1 python3 tests/native_ui.py < tests/modern_pairing_compatibility_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_POWERPLAY=1 python3 tests/native_ui.py < tests/modern_pairing_powerplay_ui.jsonl
-python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.72.0 --ipc 60 --modern-pairing
+python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.72.0 --ipc 61 --modern-pairing
 ```
 
 Set `LOGILUX_UI_BACKEND=wayland` for the four desktop commands. Use the same

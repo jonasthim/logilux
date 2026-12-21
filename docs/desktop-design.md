@@ -1193,9 +1193,12 @@ available while an automatic read finishes. The Device page shows the
 queued action until the service responds. New automatic reads wait while
 the confirmation is visible or a pairing operation is active.
 
-An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
-opening the 15-second window. Put the device into LIGHTSPEED pairing mode when
-the page reports that the window is open. **Cancel pairing** on the Device page
+An empty legacy receiver offers **Pair a device**. Where compatible model
+descriptors are available, select the model from the menu. The confirmation
+shows its activation action. **Start pairing** confirms opening the 15-second
+window. Follow the displayed activation instruction when the page reports
+that the window is open. If the receiver saves a different wireless PID or
+device type, the page reports the mismatch and offers a fresh inventory. **Cancel pairing** on the Device page
 or **Stop pairing** in the title bar closes the window. The Device page shows
 when the service is closing the window and verifying the saved slot. It shows the
 stored device after the service verifies the slot. If the receiver reports a
@@ -1216,6 +1219,8 @@ or turn off automatic button mappings as prompted, then retry.
 
 [Synthetic pairing inventory](images/pairing-inventory.png) ·
 [Pairing at 940×640](images/pairing-window.png) ·
+[Legacy model confirmation](images/legacy-target-confirmation.png) ·
+[Legacy selected model verified](images/legacy-target-verified.png) ·
 [Legacy POWERPLAY confirmation](images/legacy-powerplay-confirmation.png) ·
 [Confirming slot removal at 940×640](images/unpair-slot.png) ·
 [Supported receivers](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).

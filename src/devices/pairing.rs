@@ -1,6 +1,7 @@
 //! Read pairing information from supported USB receivers.
 mod legacy;
 mod modern;
+mod targets;
 use super::{
     Device,
     hidpp::{Feature, Hidpp, malformed},
@@ -20,6 +21,7 @@ use std::{
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
+pub(crate) use targets::{PairingTarget, candidate_targets};
 
 const LIGHTSPEED_PAIRING: u16 = 0x1894;
 const RECEIVER_NOTIFICATIONS: u16 = 0x1895;
@@ -62,17 +64,17 @@ pub(crate) struct PairingTargetMetadata {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ModernPairingMethod {
+pub enum PairingMethod {
     Standard,
     Dual,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ModernPairingChoice {
+pub struct PairingChoice {
     pub model_id: String,
     pub name: String,
     pub activation: PairingActivation,
-    pub method: ModernPairingMethod,
+    pub method: PairingMethod,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -1,7 +1,7 @@
 //! Slot-specific removal on a live modern LIGHTSPEED receiver.
 use super::{
-    ModernPairingChoice, ModernPairingMethod, PairedSlot, PairingSlot, PairingWindow,
-    ReceiverPairingInfo, pairing_feature, read_receiver_feature, read_receiver_inventory_until,
+    PairedSlot, PairingMethod, PairingSlot, PairingTarget, PairingWindow, ReceiverPairingInfo,
+    candidate_targets, pairing_feature, read_receiver_feature, read_receiver_inventory_until,
     read_slot_with_feature, slot_bytes,
 };
 use crate::{
@@ -25,99 +25,24 @@ const PAIRING_WINDOW: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Eq, PartialEq)]
 pub(crate) struct ModernPairingTarget {
-    pub choice: ModernPairingChoice,
-    wireless_pids: Vec<String>,
-    device_type: u8,
+    pub candidate: PairingTarget,
     before: Vec<ModernRemovalTarget>,
     feature: Feature,
     receiver: ReceiverPairingInfo,
 }
 
-fn target_choices(
-    usb_id: &str,
-    slots: &[PairingSlot],
-    capacity: Option<u8>,
-) -> Vec<(ModernPairingChoice, Vec<String>, u8)> {
-    let catalogue = crate::devices::Catalog::load();
-    let Some(receiver) = catalogue
-        .by_usb_id(usb_id)
-        .find(|model| model.kind == "RECEIVER")
-    else {
+fn target_choices(usb_id: &str, slots: &[PairingSlot], capacity: Option<u8>) -> Vec<PairingTarget> {
+    let Some(capacity) = capacity else {
         return Vec::new();
     };
-    let (Some(family @ ("LS1" | "LS2" | "LS_HYBRID" | "LSX")), Some(role)) = (
-        receiver.receiver_family.as_deref(),
-        receiver.receiver_kind.as_deref(),
-    ) else {
-        return Vec::new();
-    };
-    if capacity.is_none() {
-        return Vec::new();
-    }
-    let (method, kind) = if slots.is_empty() {
-        (ModernPairingMethod::Standard, role)
-    } else if family == "LS2"
-        && role == "KEYBOARD"
-        && capacity.is_some_and(|n| n >= 2)
-        && matches!(slots, [slot] if slot.device_type == 1)
-    {
-        (ModernPairingMethod::Dual, "MOUSE")
+    let method = if slots.is_empty() {
+        PairingMethod::Standard
+    } else if capacity >= 2 && matches!(slots, [slot] if slot.device_type == 1) {
+        PairingMethod::Dual
     } else {
         return Vec::new();
     };
-    catalogue
-        .models
-        .iter()
-        .filter_map(|model| {
-            let metadata = model.receiver_pairing.as_ref()?;
-            let same_family = metadata.family == family;
-            let hybrid_family =
-                family == "LS_HYBRID" && matches!(metadata.family.as_str(), "LS1" | "LS2");
-            if !(same_family || hybrid_family) || model.kind != kind {
-                return None;
-            }
-            if receiver.receiver_is_chargepad && !metadata.chargepad_compatible {
-                return None;
-            }
-            // A restricted receiver, or a target declaring a specific receiver
-            // PID, requires the same USB product identity in the native query.
-            if (receiver.receiver_restricted_pairing || metadata.receiver_usb_id.is_some())
-                && metadata.receiver_usb_id.as_deref() != Some(usb_id)
-            {
-                return None;
-            }
-            // The native standard compatibility query compares the receiver's
-            // 2 kHz requirement with the device's wireless capability. Dual
-            // compatibility on an LS2 keyboard receiver selects LS2 mice.
-            if method == ModernPairingMethod::Standard
-                && receiver.pairing_supports_2khz
-                && !model.pairing_supports_2khz
-            {
-                return None;
-            }
-            let wireless_pids: Vec<_> = model
-                .usb_ids
-                .iter()
-                .filter_map(|id| {
-                    let pid = id.strip_prefix("046d:")?;
-                    pid.starts_with("40").then(|| pid.to_owned())
-                })
-                .collect();
-            if wireless_pids.is_empty() {
-                return None;
-            }
-            Some((
-                ModernPairingChoice {
-                    model_id: model.model_id.clone(),
-                    name: model.name.clone(),
-                    activation: metadata.activation,
-                    method,
-                },
-                wireless_pids,
-                if kind == "KEYBOARD" { 1 } else { 2 },
-            ))
-        })
-        .collect()
+    candidate_targets(usb_id, method)
 }
 
 /// The complete observed slot record is a connection-bound fingerprint.
@@ -275,10 +200,8 @@ impl ModernReceiverConnection {
         Ok(
             target_choices(&self.device.usb_id, slots, receiver.pairing_slots)
                 .into_iter()
-                .map(|(choice, wireless_pids, device_type)| ModernPairingTarget {
-                    choice,
-                    wireless_pids,
-                    device_type,
+                .map(|candidate| ModernPairingTarget {
+                    candidate,
                     before: before.to_vec(),
                     feature,
                     receiver: receiver.clone(),
@@ -341,9 +264,9 @@ impl ModernReceiverConnection {
             return Ok(None);
         }
         let mut lock = LockEvents::default();
-        let params = match target.choice.method {
-            ModernPairingMethod::Standard => [1, 0, 0],
-            ModernPairingMethod::Dual => [7, 0, 0],
+        let params = match target.candidate.choice.method {
+            PairingMethod::Standard => [1, 0, 0],
+            PairingMethod::Dual => [7, 0, 0],
         };
         client.set_operation_deadline(Some(Instant::now() + Duration::from_secs(2)));
         let opened = client.request_echo_observing(target.feature.index, 2, &params, |report| {
@@ -416,8 +339,7 @@ impl ModernReceiverConnection {
             })
             .collect();
         if let [slot] = new.as_slice()
-            && target.wireless_pids.contains(&slot.wireless_pid)
-            && slot.device_type == target.device_type
+            && target.candidate.matches(slot)
             && records
                 .iter()
                 .any(|record| same_summary(&record.record, slot))
@@ -611,9 +533,17 @@ mod tests {
     fn pairing_targets_use_receiver_role_family_and_observed_inventory() {
         let standard = target_choices("046d:c54f", &[], Some(1));
         assert_eq!(standard.len(), 1);
-        assert_eq!(standard[0].0.model_id, "pro_x_3_superstrike_wireless_mouse");
-        assert_eq!(standard[0].0.method, ModernPairingMethod::Standard);
-        assert_eq!(standard[0].1, ["40be"]);
+        assert_eq!(
+            standard[0].choice.model_id,
+            "pro_x_3_superstrike_wireless_mouse"
+        );
+        assert_eq!(standard[0].choice.method, PairingMethod::Standard);
+        assert!(standard[0].matches(&PairingSlot {
+            slot: 2,
+            wireless_pid: "40be".into(),
+            device_type: 2,
+            name: None
+        }));
         let keyboard = PairingSlot {
             slot: 5,
             wireless_pid: "4028".into(),
@@ -623,20 +553,29 @@ mod tests {
         let dual = target_choices("046d:c541", std::slice::from_ref(&keyboard), Some(2));
         assert!(
             dual.iter()
-                .any(|(choice, _, kind)| choice.model_id == "g502x_lightspeed"
-                    && *kind == 2
-                    && choice.method == ModernPairingMethod::Dual)
+                .any(|target| target.choice.model_id == "g502x_lightspeed"
+                    && target.matches(&PairingSlot {
+                        slot: 2,
+                        wireless_pid: "409f".into(),
+                        device_type: 2,
+                        name: None
+                    })
+                    && target.choice.method == PairingMethod::Dual)
         );
-        assert!(dual.iter().any(|(choice, pids, kind)| {
-            choice.model_id == "g305_x"
-                && pids == &["40bb"]
-                && *kind == 2
-                && choice.method == ModernPairingMethod::Dual
+        assert!(dual.iter().any(|target| {
+            target.choice.model_id == "g305_x"
+                && target.matches(&PairingSlot {
+                    slot: 2,
+                    wireless_pid: "40bb".into(),
+                    device_type: 2,
+                    name: None,
+                })
+                && target.choice.method == PairingMethod::Dual
         }));
         assert_eq!(dual.len(), 15);
         assert!(
             dual.iter()
-                .all(|(choice, _, _)| { choice.model_id != "pro_x_3_superstrike_wireless_mouse" })
+                .all(|target| { target.choice.model_id != "pro_x_3_superstrike_wireless_mouse" })
         );
         let high_rate = target_choices("046d:c54d", &[], Some(1));
         let expected = [
@@ -650,7 +589,7 @@ mod tests {
         assert_eq!(
             high_rate
                 .iter()
-                .map(|(choice, _, _)| choice.model_id.as_str())
+                .map(|target| target.choice.model_id.as_str())
                 .collect::<Vec<_>>(),
             expected
         );
@@ -659,7 +598,7 @@ mod tests {
         assert!(
             ordinary
                 .iter()
-                .any(|(choice, _, _)| choice.model_id == "g502x_lightspeed")
+                .any(|target| target.choice.model_id == "g502x_lightspeed")
         );
         assert!(target_choices("046d:c541", std::slice::from_ref(&keyboard), Some(1)).is_empty());
         assert!(target_choices("046d:c541", &[keyboard.clone(), keyboard], Some(2)).is_empty());
@@ -672,7 +611,7 @@ mod tests {
         let model_ids = |id| {
             target_choices(id, &[], Some(1))
                 .into_iter()
-                .map(|(choice, _, _)| choice.model_id)
+                .map(|target| target.choice.model_id)
                 .collect::<Vec<_>>()
         };
         assert_eq!(model_ids("046d:c53f"), ["g305"]);

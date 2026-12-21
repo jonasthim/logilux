@@ -69,7 +69,7 @@ pub(super) struct PairingInventory {
     pub slots: Vec<crate::devices::pairing::PairingSlot>,
     pub approval: Option<uuid::Uuid>,
     pub removable_slots: Vec<u8>,
-    pub pairing_choices: Vec<crate::devices::pairing::ModernPairingChoice>,
+    pub pairing_choices: Vec<crate::devices::pairing::PairingChoice>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub(super) struct PairingConfirmation {
     epoch: u64,
     approval: uuid::Uuid,
     slot: Option<u8>,
-    target: Option<crate::devices::pairing::ModernPairingChoice>,
+    target: Option<crate::devices::pairing::PairingChoice>,
 }
 
 impl PairingConfirmation {
@@ -881,7 +881,10 @@ impl App {
                 } else {
                     "No paired devices observed"
                 });
-                if legacy && let Some(approval) = inventory.approval {
+                if legacy
+                    && inventory.pairing_choices.is_empty()
+                    && let Some(approval) = inventory.approval
+                {
                     let confirmation = PairingConfirmation {
                         device_id: device.id.clone(),
                         epoch,
@@ -982,7 +985,7 @@ impl App {
             && !inventory.pairing_choices.is_empty()
             && let Some(approval) = inventory.approval
         {
-            use crate::devices::pairing::ModernPairingMethod;
+            use crate::devices::pairing::PairingMethod;
             let selected = self
                 .pairing_confirmation
                 .as_ref()
@@ -1002,7 +1005,11 @@ impl App {
                 if device.usb_id == "046d:c53a" {
                     ui.label("Disconnect the mouse's original receiver before starting pairing.");
                 }
-                ui.label("Only use a compatible receiver. An unobserved, sleeping device may already be paired and could be replaced.");
+                if legacy {
+                    ui.label("Open a 15-second pairing window on this receiver.");
+                } else {
+                    ui.label("Only use a compatible receiver. An unobserved, sleeping device may already be paired and could be replaced.");
+                }
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .add_enabled(ready, widgets::primary("Start pairing"))
@@ -1020,7 +1027,7 @@ impl App {
                     }
                 });
             } else {
-                let dual = inventory.pairing_choices[0].method == ModernPairingMethod::Dual;
+                let dual = inventory.pairing_choices[0].method == PairingMethod::Dual;
                 egui::ComboBox::from_id_salt(("pairing_target", &device.id))
                     .width(ui.available_width().min(250.))
                     .height(320.)

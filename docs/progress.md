@@ -1,3 +1,19 @@
+## Selected-model pairing on legacy receivers
+
+The receiver device page uses the recovered model compatibility filter on
+verified empty legacy LIGHTSPEED receivers as well as modern receivers.
+The confirmation shows the selected model and activation steps, and the
+service requires the exact one-use choice before opening the window. It
+checks the stored wireless PID and device type after pairing. A mismatch
+leaves the actual stored device available through Refresh pairings.
+The restricted G305 receiver and wrong-device fixtures passed alongside
+existing guarded removal and modern pairing on CachyOS 7.3, Debian 6.12,
+Ubuntu 6.8 and Ubuntu 5.15. The workspace passed 1,339 tests (73 ignored),
+strict Clippy and the native build. The new selected-model X11 and Wayland
+flows completed 50 commands and 48 requests with clean receipts. IPC 61
+carries the extended approval semantics. Physical acceptance remains open.
+[Legacy pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md#selected-model-legacy-pairing).
+
 ## Complete available pairing descriptors and POWERPLAY compatibility
 
 Reading the plaintext model definitions alongside the decoded capsules adds
