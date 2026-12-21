@@ -785,7 +785,10 @@ with the 0.62.0 package preview.
 [Physical camera verification](docs/research/2026-12-16-streamcam-live-physical.md).
 
 Camera reads do not capture video. On **Image**, press **Start preview** to check
-your framing and **Stop preview** to release capture. Preview works independently
+your framing and **Stop preview** to release capture. Switch on **Mirror** to
+flip your preview horizontally or **Grid** for a rule-of-thirds framing guide. Both preferences are remembered separately for
+each camera, apply immediately to the displayed image, and leave the capture
+stream and hardware settings unchanged. Preview works independently
 of profiles and control reads, including when a camera returns no controls.
 Preview chooses an advertised rate near 30 fps for the negotiated format.
 When the driver provides no rate list, preview uses its default for that format.

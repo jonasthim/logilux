@@ -1332,7 +1332,7 @@ try:
    expected_imports.append(imported);session.set_clipboard(json.dumps(imported,ensure_ascii=False));continue
   if action=='capture':capture(command['path']);continue
   if action=='preview_fixture':
-   assert command['mode'] in ('normal','error','busy','replaced','disconnected','delay','stall')
+   assert command['mode'] in ('normal','error','busy','replaced','disconnected','delay','stall','appearance')
    preview.mode=command['mode'];continue
   if action == 'assert_preview_stops_without_redraw':
    # Pause only this fixture's compositor, which sends no visibility event.
@@ -1448,6 +1448,41 @@ try:
    result=subprocess.run([*compare,'-metric','AE',*map(str,cropped),'null:'],capture_output=True,text=True)
    expected_code=0 if action=='assert_same_crop' else 1
    assert result.returncode==expected_code,(action,region,paths,result.stderr)
+   continue
+  if action=='assert_preview_preference':
+   path=state/'ui-preferences.json';assert path.is_file() and path.stat().st_mode&0o777==0o600
+   prefs=json.loads(path.read_text()).get('camera_preview',{})
+   expected=dict(mirror=command['mirror'],grid=command['grid']);device_id=command.get('device_id',camera['id'])
+   assert prefs.get(device_id,dict(mirror=False,grid=False))==expected,prefs
+   if not any(expected.values()):assert device_id not in prefs,prefs
+   continue
+  if action=='assert_preview_appearance':
+   path=qa/command['path'];capture(command['path'])
+   convert=shutil.which('magick') or shutil.which('convert')
+   width,height=map(int,subprocess.check_output([convert,str(path),'-format','%w %h','info:'],text=True).split())
+   raw=subprocess.check_output([convert,str(path),'-alpha','off','-depth','8','rgb:-'])
+   assert len(raw)==width*height*3
+   blue,orange=(40,72,160),(160,55,40)
+   left,right=(orange,blue) if command['mirror'] else (blue,orange)
+   def pixel(x,y):
+    start=(y*width+x)*3;return tuple(raw[start:start+3])
+   points=[(i%width,i//width) for i in range(width*height) if tuple(raw[3*i:3*i+3]) in (blue,orange)]
+   assert len(points)>1000,'Generated asymmetric preview not rendered'
+   x0=min(x for x,y in points);x1=max(x for x,y in points)
+   y0=min(y for x,y in points);y1=max(y for x,y in points)
+   assert x1-x0>100 and y1-y0>60,(x0,y0,x1,y1)
+   def x(f):return round(x0+(x1-x0)*f)
+   def y(f):return round(y0+(y1-y0)*f)
+   assert pixel(x(.25),y(.5))==left and pixel(x(.75),y(.5))==right,(pixel(x(.25),y(.5)),pixel(x(.75),y(.5)),command)
+   for fraction in (1/3,2/3):
+    for other in (1/6,5/6):
+     vertical=[sum(pixel(x(fraction)+delta,y(other))) for delta in range(-2,3)]
+     horizontal=[sum(pixel(x(other),y(fraction)+delta)) for delta in range(-2,3)]
+     v_base=sum(left if fraction<.5 else right);h_base=sum(left if other<.5 else right)
+     if command['grid']:
+      assert max(vertical)>v_base+65 and max(horizontal)>h_base+65,(vertical,horizontal,command)
+     else:
+      assert max(vertical)==v_base and max(horizontal)==h_base,(vertical,horizontal,command)
    continue
   if action=='assert_preview_pixels':
    for name in command['paths']:

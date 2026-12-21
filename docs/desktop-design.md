@@ -867,6 +867,17 @@ Exposure compensation under **Exposure**, and White balance warmth under
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 
+The preview card offers **Mirror** and **Grid** beneath the image. They work
+before or during capture and store per-camera interface preferences. Mirror
+flips the displayed texture horizontally. Grid draws two vertical and two
+horizontal guides within the fitted image, including a letterboxed compact
+preview. Neither control requires starting a new camera session or saving a
+hardware profile.
+
+![Mirrored generated preview with framing guides](images/camera-preview-mirror-grid.png)
+
+![Framing guides within a compact preview](images/camera-preview-mirror-grid-compact.png)
+
 Image places a preview card beside independently scrollable camera controls on
 wide windows. At 940×640, a compact card pairs preview identity/actions with a
 128px letterboxed stage above an independent control scroll pane. Start/Stop,

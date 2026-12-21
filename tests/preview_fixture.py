@@ -71,6 +71,9 @@ class PreviewFixture:
                     shade=bytes([self.control_value(),70,140]) if self.control_value else b'\x31\x78\xa5'
                     row=shade*x+b'\xd2\xf6\x5a'*24+shade*(width-x-24)
                     dark=b'\x20\x42\x64'*width;rgb=dark*30+row*(height-60)+dark*30
+                    if mode=='appearance':
+                        row=b'\x28\x48\xa0'*(width//2)+b'\xa0\x37\x28'*(width//2)
+                        rgb=row*height
                     stream.settimeout(.2);stream.sendall(packet(2,session,sequence,width,height,rgb));self.increment('frames');
                     if mode=='delay':self.increment('delayed_frames')
                     next_frame=time.monotonic()+.1

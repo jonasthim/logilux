@@ -198,11 +198,19 @@ impl App {
             }
         });
         let eligible = self.camera_preview_device(ui.ctx()).as_deref() == Some(&d.id);
+        let previous_appearance = self
+            .preferences
+            .camera_preview
+            .get(&d.id)
+            .copied()
+            .unwrap_or_default();
+        let mut appearance = previous_appearance;
         ui.add_space(12.);
         if !compact {
             let controls_height = ui.available_height();
             ui.columns(2, |columns| {
-                self.preview.show(&mut columns[0], d, eligible, false);
+                self.preview
+                    .show(&mut columns[0], d, eligible, false, &mut appearance);
                 egui::ScrollArea::vertical()
                     .id_salt(("camera-controls", &d.id))
                     .max_height(controls_height)
@@ -210,13 +218,28 @@ impl App {
                     .show(&mut columns[1], |ui| self.camera_hardware_controls(ui, d));
             });
         } else {
-            self.preview.show(ui, d, eligible, true);
+            self.preview.show(ui, d, eligible, true, &mut appearance);
             ui.add_space(12.);
             egui::ScrollArea::vertical()
                 .id_salt(("camera-controls", &d.id))
                 .max_height(ui.available_height().max(1.))
                 .auto_shrink([false, false])
                 .show(ui, |ui| self.camera_hardware_controls(ui, d));
+        }
+        if appearance != previous_appearance {
+            if appearance == Default::default() {
+                self.preferences.camera_preview.remove(&d.id);
+            } else {
+                self.preferences
+                    .camera_preview
+                    .insert(d.id.clone(), appearance);
+            }
+            if let Err(error) = self.preferences.save(&self.state_dir) {
+                self.notice = Some((
+                    format!("Could not save interface preference: {error}"),
+                    true,
+                ));
+            }
         }
     }
     fn camera_hardware_controls(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device) {

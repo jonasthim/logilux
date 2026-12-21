@@ -1,3 +1,15 @@
+## Add the camera preview mirror and grid controls
+
+The recovered video preview definitions expose mirror and grid preferences.
+Logilux now offers both controls in the preview card, persists the choices
+for each camera in the existing private interface preferences and uses the
+same camera session. The mirror is a texture-coordinate change. The grid
+follows the fitted image, including letterboxing at minimum window size.
+Generated native X11 and Wayland fixtures verify the actual rendered pixels,
+independent preferences for two cameras and the previous preview and
+compact-control workflows.
+[Reference and verification](research/2026-12-21-camera-preview-appearance.md).
+
 ## Keep active Show Mode framing synchronized
 
 The visible Image page uses a one-second automatic read cadence while Show

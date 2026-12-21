@@ -1,3 +1,4 @@
+use super::presentation::PreviewAppearance;
 use super::*;
 use crate::camera::preview_client::{Phase, PreviewClient};
 use std::time::{Duration, Instant};
@@ -120,7 +121,13 @@ impl State {
             ui.colored_label(color, text);
         });
     }
-    fn image(&self, ui: &mut egui::Ui, height: f32) {
+    fn appearance_controls(ui: &mut egui::Ui, appearance: &mut PreviewAppearance) {
+        ui.horizontal_wrapped(|ui| {
+            widgets::toggle(ui, &mut appearance.mirror, "Mirror");
+            widgets::toggle(ui, &mut appearance.grid, "Grid");
+        });
+    }
+    fn image(&self, ui: &mut egui::Ui, height: f32, appearance: PreviewAppearance) {
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
         ui.painter().rect_filled(rect, 9, BASE);
@@ -131,9 +138,28 @@ impl State {
             ui.painter().image(
                 texture.id(),
                 image,
-                egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
+                egui::Rect::from_min_max(
+                    egui::pos2(if appearance.mirror { 1. } else { 0. }, 0.),
+                    egui::pos2(if appearance.mirror { 0. } else { 1. }, 1.),
+                ),
                 egui::Color32::WHITE,
             );
+            if appearance.grid {
+                let painter = ui.painter().with_clip_rect(image);
+                let stroke = egui::Stroke::new(1.0, egui::Color32::from_white_alpha(160));
+                for fraction in [1. / 3., 2. / 3.] {
+                    let x = image.left() + image.width() * fraction;
+                    let y = image.top() + image.height() * fraction;
+                    painter.line_segment(
+                        [egui::pos2(x, image.top()), egui::pos2(x, image.bottom())],
+                        stroke,
+                    );
+                    painter.line_segment(
+                        [egui::pos2(image.left(), y), egui::pos2(image.right(), y)],
+                        stroke,
+                    );
+                }
+            }
         } else {
             let text = match self.client.phase() {
                 Phase::Starting => "Starting camera…",
@@ -168,6 +194,7 @@ impl State {
         d: &crate::devices::Device,
         eligible: bool,
         compact: bool,
+        appearance: &mut PreviewAppearance,
     ) {
         self.last_draw = Some(Instant::now());
         card().show(ui, |ui| {
@@ -176,12 +203,14 @@ impl State {
                 ui.columns(2, |columns| {
                     self.heading(&mut columns[0], d, eligible);
                     self.notes(&mut columns[0]);
-                    self.image(&mut columns[1], 128.);
+                    self.image(&mut columns[1], 128., *appearance);
+                    Self::appearance_controls(&mut columns[1], appearance);
                 });
             } else {
                 self.heading(ui, d, eligible);
                 ui.add_space(8.);
-                self.image(ui, (ui.available_width() * 9. / 16.).min(300.));
+                self.image(ui, (ui.available_width() * 9. / 16.).min(300.), *appearance);
+                Self::appearance_controls(ui, appearance);
                 self.notes(ui);
             }
         });
