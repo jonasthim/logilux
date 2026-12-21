@@ -2,7 +2,7 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain']
+CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
@@ -211,5 +211,23 @@ elif args.case=='stabilization':
   {'action':'assert_camera_hardware','id':0x009a090d,'value':350},
   {'action':'assert_camera_writes','count':3},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
+elif args.case=='hdr':
+ hdr_id=0x0098091c
+ toggle={'action':'click_text','text':'HDR','offset':[108,0]}
+ commands += [
+  {'action':'assert_text','contains':['IMAGE PROCESSING','HDR','Stop preview'],'absent':['Backlight Compensation']},
+  {'action':'assert_camera_hardware','id':hdr_id,'value':0},
+  toggle,{'action':'assert_camera_hardware','id':hdr_id,'value':1},
+  {'action':'capture','path':'streamcam-hdr.png'},
+  discard,{'action':'assert_camera_hardware','id':hdr_id,'value':0},
+  toggle,{'action':'assert_camera_hardware','id':hdr_id,'value':1},
+  {'action':'click_text','text':'Save profile','region':[300,700,980,100]},
+  {'action':'assert_camera_value','id':str(hdr_id),'minimum':1,'maximum':1},
+  toggle,{'action':'assert_camera_hardware','id':hdr_id,'value':0},
+  discard,{'action':'assert_camera_hardware','id':hdr_id,'value':1},
+  {'action':'assert_camera_writes','count':5},
+  {'action':'assert_preview','counts':{'active':1}},
+  {'action':'assert_ops','sequence':['SetCameraControl','SetCameraControl','SetCameraControl','SaveProfile','SetCameraControl','SetCameraControl'],
+   'counts':{'SetCameraControl':5,'SaveProfile':1,'ApplyDevice':0}},*stop]
 commands += [{'action':'quit'}]
 (args.out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))

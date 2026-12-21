@@ -1,16 +1,17 @@
 use super::*;
 use crate::camera::control::unreadable_mode_dependency;
-use crate::camera::{CameraControl, IMAGE_STABILIZATION};
-
-const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
-const HDR_SENSOR_MODE: u32 = 0x009a0924;
+use crate::camera::{
+    BACKLIGHT_COMPENSATION, CameraControl, HDR_BACKLIGHT_NAME, HDR_SENSOR_MODE,
+    IMAGE_STABILIZATION, WIDE_DYNAMIC_RANGE,
+};
 const PROCESSING_GROUP: usize = 4;
 
 fn group(c: &CameraControl) -> usize {
     if matches!(
         c.id,
         WIDE_DYNAMIC_RANGE | IMAGE_STABILIZATION | HDR_SENSOR_MODE
-    ) {
+    ) || (c.id == BACKLIGHT_COMPENSATION && c.kind == 2 && c.name == HDR_BACKLIGHT_NAME)
+    {
         return PROCESSING_GROUP;
     }
     let n = c.name.to_lowercase();

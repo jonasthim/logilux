@@ -7387,3 +7387,27 @@ count separately. The captured heading read `10 MODELS` before searching
 and `1 MODEL` after searching on both X11 and Wayland. Both updated native
 flows completed 16 commands and nine requests without errors, retained
 state or physical writes.
+
+### 2026-12-21 — Camera HDR switch on measured models
+
+StreamCam and MX Brio independent measurements, and a Brio 500 report,
+identify the binary UVC backlight compensation property as HDR. The camera
+read helper exposes a switch for those three exact USB IDs and matching
+metadata under Image processing. It retains the existing numeric property ID,
+flags, range and live readback and restores the previous physical value via
+the established camera edit path. A separate driver-advertised wide dynamic
+range or HDR sensor control takes precedence.
+
+The workspace passed 1,334 tests (73 ignored), strict Clippy, and native build.
+Six native X11 and Wayland camera workflows completed 142 commands and 78
+requests without fixture errors, retained state or physical writes. The new
+HDR scenario verified immediate changes, Discard, Save and subsequent
+restoration to the saved value. Two disposable CachyOS kernels (7.3.9-2 and
+6.18.68-1 LTS) verified the actual UVC backlight control, stale write rejection,
+restoration and generated image changes on continuous preview. The Debian
+kernel lacked Raw Gadget. The same test passed with generated MX Brio and
+Brio 500 IDs; BRIO 4K Stream retained its regular Backlight Compensation
+label. REA/Ghidra verified the Windows backlight read/write wrappers in two
+bounded slices, while model-specific evidence came from independent camera
+measurements and reports. Physical HDR comparison remains open.
+[Evidence](research/2026-12-12-camera-image-processing.md#standard-backlight-compensation-as-hdr).

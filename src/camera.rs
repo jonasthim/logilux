@@ -133,7 +133,11 @@ const QUERY_MENU: libc::c_ulong = 0xc02c5625;
 const GET_CONTROL: libc::c_ulong = 0xc008561b;
 const SET_CONTROL: libc::c_ulong = 0xc008561c;
 const QUERY_CAP: libc::c_ulong = 0x80685600;
+pub(crate) const BACKLIGHT_COMPENSATION: u32 = 0x0098091c;
+pub(crate) const WIDE_DYNAMIC_RANGE: u32 = 0x009a0915;
 pub(crate) const IMAGE_STABILIZATION: u32 = 0x009a0916;
+pub(crate) const HDR_SENSOR_MODE: u32 = 0x009a0924;
+pub(crate) const HDR_BACKLIGHT_NAME: &str = "HDR";
 fn open(path: &Path, write: bool) -> Result<File> {
     Ok(OpenOptions::new()
         .read(true)

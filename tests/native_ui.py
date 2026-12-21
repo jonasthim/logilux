@@ -92,6 +92,11 @@ if os.environ.get('QA_CAMERA_PROCESSING')=='1':
   dict(id=0x009a0924,name='HDR sensor mode',kind=3,minimum=0,maximum=3,step=1,default=0,current=0,flags=0,
        menu={0:'Sensor default',3:'Multi-exposure'}),
  ]
+if os.environ.get('QA_CAMERA_HDR')=='1':
+ brightness=next(c for c in controls if c['id']==9963776)
+ hdr=next(c for c in controls if c['id']==0x0098091c)
+ hdr.update(name='HDR',kind=2)
+ controls=[brightness,hdr]
 if os.environ.get('QA_CAMERA_STABILIZATION')=='1':
  zoom=next(c for c in controls if c['id']==0x009a090d)
  brightness=next(c for c in controls if c['id']==9963776)

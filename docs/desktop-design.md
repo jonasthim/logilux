@@ -821,10 +821,16 @@ control row. The HDR menu uses options provided by the driver. On a StreamCam
 with the supported extension, the same section shows **Image stabilization**.
 When the camera reports a change to zoom after toggling stabilization,
 Discard restores zoom after restoring the previous mode.
+StreamCam, MX Brio and Brio 500 show a binary **HDR** switch when the camera
+reports the matching backlight compensation control and no separate standard
+HDR or wide dynamic range control. The ordinary backlight setting is retained
+for other devices and ranges.
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
 
 ![Live stabilization and zoom readback with a synthetic StreamCam](images/streamcam-stabilization.png)
+
+![Live HDR control with a synthetic StreamCam](images/streamcam-hdr.png)
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 

@@ -754,6 +754,11 @@ sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
 workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
+On StreamCam, MX Brio and Brio 500, a reported binary backlight compensation
+control appears as **HDR** in the same section. Its existing setting ID is
+preserved, and live edits and Discard use the camera's readback. This mapping
+uses independent camera measurements and reports; Logilux's physical HDR
+comparison is still pending.
 Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
 zoom change the camera reported during the edit. A physical StreamCam
