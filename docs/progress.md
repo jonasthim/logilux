@@ -6457,3 +6457,10 @@ verified a 75-minute save, Apply and automatic readback. The existing battery,
 sidetone and PRO X 2 partial-read workflows passed on both backends. Physical
 G522 verification remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#auto-sleep-timer).
+
+The G522 sleep review found that a valid sleep-only read could enable the
+slider but leave hardware Apply disabled. Apply readiness now accepts either
+verified control and still requires a clean draft and current connection.
+The revised workspace passed 1,291 tests and strict Clippy. Both sleep-only
+X11 and Wayland workflows completed 16 commands with one saved edit, one
+Apply and automatic readback.

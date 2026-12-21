@@ -1201,6 +1201,52 @@ mod tests {
     }
 
     #[test]
+    fn g522_hardware_apply_accepts_either_verified_control() {
+        let (mut app, _, events, _root) = app();
+        let mut headset = camera_device("g522");
+        headset.kind = "HEADSET".into();
+        headset.usb_id = "046d:0b18".into();
+        headset.hid_path = Some("/dev/hidraw77".into());
+        let id = headset.id.clone();
+        let mut snapshot = app.editor.snapshot.clone();
+        snapshot.devices = vec![headset];
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        app.connected = true;
+        for (sidetone, sleep_minutes, ready) in [
+            (None, None, false),
+            (Some(44), None, true),
+            (None, Some(35), true),
+            (Some(44), Some(35), true),
+            (None, None, false),
+        ] {
+            app.readings.observe(
+                &Response::HeadsetState {
+                    device_id: id.clone(),
+                    state: crate::devices::centurion::HeadsetState {
+                        battery: Some(73),
+                        charging: true,
+                        sidetone,
+                        sleep_minutes,
+                        diagnostics: Vec::new(),
+                        onboard_eq: None,
+                    },
+                },
+                std::time::SystemTime::now(),
+            );
+            assert_eq!(app.hardware_apply_ready(&id), ready);
+            app.editor.dirty = true;
+            assert!(!app.hardware_apply_ready(&id));
+            app.editor.dirty = false;
+        }
+    }
+
+    #[test]
     fn hardware_apply_queues_once_behind_an_automatic_read() {
         let (mut app, requests, _, _root) = app();
         app.connected = true;

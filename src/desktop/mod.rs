@@ -252,9 +252,12 @@ impl App {
                             })
                     } else if device.supports_centurion_read() && !device.has_pro_x2_hid() {
                         self.foreground_idle()
-                            && self
+                            && (self
                                 .readings
                                 .verified(device_id, presentation::Feature::Sidetone)
+                                || self
+                                    .readings
+                                    .verified(device_id, presentation::Feature::Sleep))
                     } else {
                         self.foreground_idle()
                     }

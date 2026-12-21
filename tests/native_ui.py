@@ -42,9 +42,9 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only'):
  headset.update(device('046d:0b18','HEADSET','G522 LIGHTSPEED'))
- headset_state.update(battery=73,charging=True,sidetone=None if os.environ.get('QA_MODE')=='g522_battery' else 44,sleep_minutes=35 if os.environ.get('QA_MODE')=='g522_sleep' else None,onboard_eq=None)
+ headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only') else None,onboard_eq=None)
 
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
@@ -777,13 +777,18 @@ def serve():
       headset_state['sidetone']=67
       applied='Sidetone (readback verified)'
       apply_errors.append('Sleep timer: Headset feature 0108 is not available')
-     if os.environ.get('QA_MODE')=='g522_sleep':
+     if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only'):
       assert data['device_id']==headset['id']
       saved_headset=saved['devices'][headset['id']]['headset']
       assert saved_headset['sleep_minutes']==75, saved_headset
-      headset_state.update(sleep_minutes=75,sidetone=saved_headset['sidetone'])
-      applied='Sidetone (readback verified)'
-      additional_applied.append('Sleep timer (readback verified)')
+      headset_state['sleep_minutes']=75
+      applied='Sleep timer (readback verified)'
+      if os.environ.get('QA_MODE')=='g522_sleep_only':
+       assert headset_state['sidetone'] is None
+       apply_errors.append('Sidetone: Headset feature 0604 is not available')
+      else:
+       headset_state['sidetone']=saved_headset['sidetone']
+       additional_applied.append('Sidetone (readback verified)')
      if os.environ.get('QA_MODE')=='camera_apply_connection':
       assert data['device_id']==camera['id']
       if data.get('camera_connection')!=camera_connection():

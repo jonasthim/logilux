@@ -406,8 +406,9 @@ Onboard EQ remains unavailable.
 
 ![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
 
-When a headset omits the sleep feature, its auto-sleep slider remains disabled
-and the verified sidetone and battery readings remain available.
+When a headset omits one of these features, its slider remains disabled and
+the other verified control remains applicable. A verified battery alone does
+not enable hardware Apply.
 
 ![Synthetic partial G522 headset read on Headphones](images/g522-sidetone.png)
 
