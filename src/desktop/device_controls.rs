@@ -4667,6 +4667,10 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                             && targets.iter().all(|zone| zone.supports_effect(effect))
                     }))
         };
+        let cycle_saturation = reading.is_none()
+            || targets.as_ref().is_some_and(|targets| {
+                !targets.is_empty() && targets.iter().all(|zone| zone.supports_cycle_saturation())
+            });
         let options: Vec<_> = [
             LightingEffect::Off,
             LightingEffect::Static,
@@ -4765,6 +4769,55 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                                     " ms",
                                     false,
                                 );
+                            }
+                            let mut saturation = lighting.saturation.unwrap_or(100);
+                            if effect == LightingEffect::Wave
+                                || (effect == LightingEffect::Cycle
+                                    && (cycle_saturation || saturation < 100))
+                            {
+                                ui.label(label("SATURATION"));
+                                if widgets::value_slider(ui, &mut saturation, 0..=100, " %", false)
+                                {
+                                    lighting.saturation = (saturation != 100).then_some(saturation);
+                                    *changed = true;
+                                }
+                                if effect == LightingEffect::Cycle
+                                    && !cycle_saturation
+                                    && saturation < 100
+                                {
+                                    ui.colored_label(
+                                        CAUTION,
+                                        "Selected zones require 100% saturation",
+                                    );
+                                }
+                            }
+                            if effect == LightingEffect::Wave {
+                                ui.label(label("DIRECTION"));
+                                let before = lighting.wave_direction;
+                                egui::ComboBox::from_id_salt("lighting_wave_direction")
+                                    .selected_text(
+                                        before.map_or("Device cycle", LightingWaveDirection::label),
+                                    )
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            &mut lighting.wave_direction,
+                                            None,
+                                            "Device cycle",
+                                        );
+                                        for direction in [
+                                            LightingWaveDirection::Horizontal,
+                                            LightingWaveDirection::Vertical,
+                                            LightingWaveDirection::ReverseHorizontal,
+                                            LightingWaveDirection::ReverseVertical,
+                                        ] {
+                                            ui.selectable_value(
+                                                &mut lighting.wave_direction,
+                                                Some(direction),
+                                                direction.label(),
+                                            );
+                                        }
+                                    });
+                                *changed |= before != lighting.wave_direction;
                             }
                         });
                     }

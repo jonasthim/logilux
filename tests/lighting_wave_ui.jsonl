@@ -3,18 +3,30 @@
 {"action":"click_text","text":"Static"}
 {"action":"assert_text","contains":["Cycle","Wave"]}
 {"action":"click_text","text":"Cycle"}
-{"action":"assert_text","contains":["Cycle","BRIGHTNESS","PERIOD"],"absent":["COLOUR","Saved effect unavailable"]}
+{"action":"assert_text","contains":["Cycle","BRIGHTNESS","PERIOD","SATURATION"],"absent":["COLOUR","Saved effect unavailable"]}
+{"action":"click_text","text":"100 %"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"60"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["60 %","SATURATION","Save profile"]}
 {"action":"capture","path":"lighting-cycle.png"}
 {"action":"key","keys":["Control_L","s"]}
-{"action":"assert_lighting_effect","value":"Cycle"}
+{"action":"assert_lighting_effect","value":"Cycle","parameters":{"saturation":60}}
 {"action":"click_text","text":"Cycle"}
 {"action":"click_text","text":"Wave"}
-{"action":"assert_text","contains":["Draft preview","Wave","BRIGHTNESS","PERIOD"],"absent":["COLOUR","Saved effect unavailable"]}
+{"action":"assert_text","contains":["Draft preview","Wave","BRIGHTNESS","PERIOD","SATURATION","DIRECTION","Device cycle","60 %"],"absent":["COLOUR","Saved effect unavailable"]}
+{"action":"click_text","text":"Device cycle"}
+{"action":"click_text","text":"Reverse horizontal","ignore_case":true}
+{"action":"assert_text","contains":["Reverse horizontal","Save profile"]}
 {"action":"capture","path":"lighting-wave.png"}
 {"action":"wait","seconds":0.6}
 {"action":"capture","path":"lighting-wave-later.png"}
 {"action":"assert_changed_crop","region":[500,247,295,267],"paths":["lighting-wave.png","lighting-wave-later.png"]}
 {"action":"key","keys":["Control_L","s"]}
-{"action":"assert_lighting_effect","value":"Wave"}
+{"action":"assert_lighting_effect","value":"Wave","parameters":{"saturation":60,"wave_direction":"ReverseHorizontal"}}
+{"action":"resize","width":940,"height":640}
+{"action":"scroll_into_view","text":"Reverse horizontal","y_range":[200,555],"x":600,"y":450}
+{"action":"assert_text","contains":["Reverse horizontal","60 %"]}
+{"action":"capture","path":"lighting-wave-940.png"}
 {"action":"assert_ops","sequence":["SaveProfile","SaveProfile"],"counts":{"SaveProfile":2,"ApplyDevice":0,"SetHostControl":0}}
 {"action":"quit"}

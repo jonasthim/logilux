@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     error::{Error, Result},
-    model::{DeviceSettings, Lighting, LightingEffect, ZoneLighting},
+    model::{DeviceSettings, Lighting, LightingEffect, LightingWaveDirection, ZoneLighting},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -141,16 +141,32 @@ impl LightingEffect {
     }
 }
 
+impl Lighting {
+    fn hidpp_effect_ids(&self) -> &'static [u16] {
+        if self.brightness == 0 {
+            return LightingEffect::Off.hidpp_ids();
+        }
+        if self.effect == LightingEffect::Cycle && self.saturation.is_some_and(|value| value < 100)
+        {
+            return &[SATURATED_CYCLE_EFFECT];
+        }
+        self.effect.hidpp_ids()
+    }
+}
+
 impl LightingZone {
     #[cfg(feature = "desktop")]
     pub(crate) fn supports_effect(&self, effect: LightingEffect) -> bool {
-        self.resolve_effect(effect).is_some()
+        self.resolve_effect(effect.hidpp_ids()).is_some()
     }
 
-    fn resolve_effect(&self, effect: LightingEffect) -> Option<&ZoneEffect> {
-        effect
-            .hidpp_ids()
-            .iter()
+    #[cfg(feature = "desktop")]
+    pub(crate) fn supports_cycle_saturation(&self) -> bool {
+        self.resolve_effect(&[SATURATED_CYCLE_EFFECT]).is_some()
+    }
+
+    fn resolve_effect(&self, ids: &[u16]) -> Option<&ZoneEffect> {
+        ids.iter()
             .find_map(|id| self.effects.iter().find(|candidate| candidate.id == *id))
     }
 }
@@ -161,7 +177,7 @@ impl LightingState {
             && self
                 .zones
                 .iter()
-                .all(|zone| zone.resolve_effect(effect).is_some())
+                .all(|zone| zone.resolve_effect(effect.hidpp_ids()).is_some())
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -688,15 +704,8 @@ impl<T: Transport> Hidpp<T> {
         mut verify_connection: impl FnMut(&mut Self) -> Result<()>,
         allow_missing: bool,
     ) -> Result<Option<bool>> {
-        let effective = |lighting: &Lighting| {
-            if lighting.brightness == 0 {
-                LightingEffect::Off
-            } else {
-                lighting.effect
-            }
-        };
         let settings_for = |index: u8| overrides.get(&index).map_or(shared, |zone| &zone.lighting);
-        let preferred = |index| effective(settings_for(index)).hidpp_ids().first().copied();
+        let preferred = |index| settings_for(index).hidpp_effect_ids().first().copied();
         if overrides.is_empty() && preferred(0).is_none() && !allow_missing {
             return Err(unavailable(
                 "This lighting effect has no implemented hardware encoder",
@@ -738,14 +747,21 @@ impl<T: Transport> Hidpp<T> {
         let mut commands = Vec::new();
         for zone in &info.zones {
             let lighting = settings_for(zone.index);
-            let effect = effective(lighting);
-            if effect.hidpp_ids().is_empty() {
+            let effect_ids = lighting.hidpp_effect_ids();
+            if effect_ids.is_empty() {
                 return Err(unavailable(
                     "This lighting effect has no implemented hardware encoder",
                 ));
             }
-            let selected = zone.resolve_effect(effect).ok_or_else(|| {
-                unavailable("Selected effect is not available on every lighting zone")
+            let selected = zone.resolve_effect(effect_ids).ok_or_else(|| {
+                if lighting.effect == LightingEffect::Cycle
+                    && lighting.brightness > 0
+                    && lighting.saturation.is_some_and(|value| value < 100)
+                {
+                    unavailable("Cycle saturation is not available on every lighting zone")
+                } else {
+                    unavailable("Selected effect is not available on every lighting zone")
+                }
             })?;
             let mut params = vec![0; 13];
             params[0] = zone.index;
@@ -763,9 +779,19 @@ impl<T: Transport> Hidpp<T> {
                     params[8] = lighting.brightness;
                 }
                 SATURATED_CYCLE_EFFECT | WAVE_EFFECT => {
-                    params[3] = 0xff; // Full saturation.
+                    let saturation = u16::from(lighting.saturation.unwrap_or(100));
+                    params[3] = ((saturation * 255 + 50) / 100) as u8;
                     params[8..10].copy_from_slice(&period);
                     params[10] = lighting.brightness;
+                    if selected.id == WAVE_EFFECT {
+                        params[11] = match lighting.wave_direction {
+                            None => 0,
+                            Some(LightingWaveDirection::Horizontal) => 1,
+                            Some(LightingWaveDirection::Vertical) => 2,
+                            Some(LightingWaveDirection::ReverseHorizontal) => 6,
+                            Some(LightingWaveDirection::ReverseVertical) => 7,
+                        };
+                    }
                 }
                 _ => {}
             }

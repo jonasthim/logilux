@@ -8023,3 +8023,12 @@ aggregate energy agreement while preserving the original public ear responses.
 Separate validation tones confirm improvement on all five groups. Existing
 room multipliers and independent speaker levels remain in the same mix.
 [Evidence](research/2026-12-21-surround-speaker-voicing.md).
+
+### HID++ LIGHTSYNC effect parameters (2026-12-21)
+
+Added the saturation and direction fields already represented by saved
+Lighting settings to the shared and per-zone HID++ editors and compatible
+RAM effect encoders. Legacy Cycle zones still support full saturation; reduced
+saturation requires an advertised saturated Cycle variant. All selected zones
+are checked before the first write.
+[Evidence](research/2026-12-21-hidpp-lighting-parameters.md).

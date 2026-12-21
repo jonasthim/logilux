@@ -1,0 +1,12 @@
+{"action":"route","query":"g502 x lighting"}
+{"action":"assert_text","contains":["2 zones read","Cycle","SATURATION","60 %","Selected zones require 100%"],"timeout_seconds":4}
+{"action":"assert_lighting_effect","value":"Cycle","parameters":{"saturation":60}}
+{"action":"click_text","text":"60 %"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"100"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["Cycle","Save profile"],"absent":["Selected zones require 100%","SATURATION"]}
+{"action":"key","keys":["Control_L","s"]}
+{"action":"assert_lighting_effect","value":"Cycle"}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0,"SetHostControl":0}}
+{"action":"quit"}

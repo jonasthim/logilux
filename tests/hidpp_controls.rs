@@ -5,7 +5,7 @@ use logilux::{
         transport::Transport,
     },
     error::{Error, Result},
-    model::{Lighting, LightingEffect, ZoneLighting},
+    model::{Lighting, LightingEffect, LightingWaveDirection, ZoneLighting},
     protocol::HOST_CONTROL_FORWARD_BUDGET,
 };
 use std::{
@@ -599,21 +599,23 @@ fn cycle_uses_each_rgb_zones_advertised_variant_in_ram() {
 }
 
 #[test]
-fn cycle_with_saturation_on_readable_color_leds_checks_readback() {
+fn cycle_with_saturation_prefers_saturated_variant_and_checks_readback() {
     let mut steps = lighting_steps();
-    steps[5].3[3] = 0x15;
+    steps[3].3[3] = 3;
+    steps[5].3[3] = 3;
+    steps.push((6, 2, vec![0, 2], vec![0, 2, 0, 0x15, 0, 0, 0, 0]));
     steps.extend([
         (
             6,
             3,
-            vec![0, 1, 0, 0xff, 0, 0, 0, 0, 0x12, 0x34, 41, 0, 0],
+            vec![0, 2, 0, 94, 0, 0, 0, 0, 0x12, 0x34, 41, 0, 0],
             vec![],
         ),
         (
             6,
             14,
             vec![0],
-            vec![0, 1, 0, 0xff, 0, 0, 0, 0, 0x12, 0x34, 41, 0],
+            vec![0, 2, 0, 94, 0, 0, 0, 0, 0x12, 0x34, 41, 0],
         ),
     ]);
     assert!(
@@ -622,10 +624,30 @@ fn cycle_with_saturation_on_readable_color_leds_checks_readback() {
                 effect: LightingEffect::Cycle,
                 brightness: 41,
                 period_ms: 0x1234,
+                saturation: Some(37),
                 ..Lighting::default()
             })
             .unwrap()
     );
+}
+
+#[test]
+fn partial_cycle_saturation_checks_all_zones_before_writing() {
+    let mut steps = lighting_steps();
+    steps[2].3[0] = 2;
+    steps[5].3[3] = 0x15;
+    steps.extend([
+        (6, 1, vec![1], vec![1, 0, 4, 1, 0]),
+        (6, 2, vec![1, 0], vec![1, 0, 0, 3, 0, 0, 0, 0]),
+    ]);
+    let error = device(steps)
+        .set_lighting(&Lighting {
+            effect: LightingEffect::Cycle,
+            saturation: Some(60),
+            ..Lighting::default()
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("Cycle saturation"));
 }
 
 #[test]
@@ -665,33 +687,46 @@ fn wave_uses_the_advertised_rgb_slot_and_keeps_destination_in_ram() {
 }
 
 #[test]
-fn wave_on_readable_color_leds_checks_the_exact_readback() {
-    let mut steps = lighting_steps();
-    steps[5].3[3] = 0x16;
-    steps.extend([
-        (
-            6,
-            3,
-            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x01, 0xf4, 80, 0, 0],
-            vec![],
-        ),
-        (
-            6,
-            14,
-            vec![0],
-            vec![0, 1, 0, 255, 0, 0, 0, 0, 0x01, 0xf4, 80, 0],
-        ),
-    ]);
-    assert!(
-        device(steps)
-            .set_lighting(&Lighting {
-                effect: LightingEffect::Wave,
-                brightness: 80,
-                period_ms: 500,
-                ..Lighting::default()
-            })
-            .unwrap()
-    );
+fn wave_on_readable_color_leds_checks_saturation_and_each_direction() {
+    for (direction, wire_direction, saturation, wire_saturation) in [
+        (None, 0, 100, 255),
+        (Some(LightingWaveDirection::Horizontal), 1, 0, 0),
+        (Some(LightingWaveDirection::Vertical), 2, 25, 64),
+        (Some(LightingWaveDirection::ReverseHorizontal), 6, 50, 128),
+        (Some(LightingWaveDirection::ReverseVertical), 7, 75, 191),
+    ] {
+        let mut steps = lighting_steps();
+        steps[5].3[3] = 0x16;
+        let data = vec![
+            0,
+            1,
+            0,
+            wire_saturation,
+            0,
+            0,
+            0,
+            0,
+            0x01,
+            0xf4,
+            80,
+            wire_direction,
+        ];
+        let mut write = data.clone();
+        write.push(0);
+        steps.extend([(6, 3, write, vec![]), (6, 14, vec![0], data)]);
+        assert!(
+            device(steps)
+                .set_lighting(&Lighting {
+                    effect: LightingEffect::Wave,
+                    brightness: 80,
+                    period_ms: 500,
+                    saturation: Some(saturation),
+                    wave_direction: direction,
+                    ..Lighting::default()
+                })
+                .unwrap()
+        );
+    }
 }
 
 #[test]

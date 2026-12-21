@@ -922,14 +922,17 @@ QA_MODE=wheel_range_profile LOGILUX_UI_BINARY="$PWD/target/debug/logilux" python
 ```
 
 The Lighting fixtures use two synthetic zones. Run with `QA_LIGHTING_WAVE=1`
-to verify that the same Cycle control saves across two different advertised
-Cycle variants, then save Wave. The second fixture checks that an unavailable
+to verify reduced Cycle saturation across two compatible zones, then save
+Wave with the same saturation and a selected direction. Wire tests also
+verify mixed legacy and saturation-capable Cycle zones. The second desktop
+fixture checks that an unavailable
 saved Wave stays visible. Repeat both desktop commands with
 `LOGILUX_UI_BACKEND=wayland` for Wayland.
 
 ```bash
 cargo test --locked --test hidpp_controls
 QA_MODE=lighting_effects QA_LIGHTING_WAVE=1 python3 tests/native_ui.py < tests/lighting_wave_ui.jsonl
+QA_MODE=lighting_effects QA_LIGHTING_WAVE=1 QA_LIGHTING_MIXED_CYCLE=1 python3 tests/native_ui.py < tests/lighting_mixed_cycle_ui.jsonl
 QA_MODE=lighting_effects python3 tests/native_ui.py < tests/lighting_effects_ui.jsonl
 ```
 
