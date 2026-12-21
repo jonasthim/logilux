@@ -91,3 +91,35 @@ this correction and tested with the original 0.70.0 helper and DSP.
 Four new single-CPU private sessions passed, covering each playback state
 and the retained microphone through policy replacement. All four recorded
 unchanged device defaults and zero physical hardware.
+
+## Keep the recovery test stimulus alive for its deadline
+
+The live noise controls package run 50714257368 on Arch passed the delayed
+retirement, retry, nine supported rates, unsupported-rate rejection, live
+meter, policy restart, transient recovery and cancellation assertions. It
+then failed during test teardown because the generated `pw-cat` player exited
+normally at the end of its 60-second input file. The job spent about 60.3
+seconds inside the microphone graph check, and the private harness allows
+180 seconds. This failure concerned the duration of the synthetic input.
+
+The shared file-backed stimulus now lasts 240 seconds, preserving the
+periodic 80-millisecond tone and the strict requirement that the player is
+still alive when the fixture exits. The single-CPU private graph test with
+the previously verified 0.70.0 packaged helper and DSP, and the current
+release policy, passed the nine rate cases, live meter, delayed stop,
+retry, policy restart and unforced-rate recovery. A separate bounded private
+session held the same fixture for 75 seconds and still observed the source
+and live player at teardown. Both sessions preserved the original defaults
+and reported live private servers with hardware monitors disabled.
+
+An isolated rootless Arch session repeated the failing case with PipeWire
+1.6.12 and WirePlumber 0.5.21 using the exact package from run 50714257368.
+The downloaded artifact SHA-256 was
+`d51c3f8650142989560f31cc751bf2f3f447e0ad0d841b393174d0f6c0ed052d`;
+its Debian package matched the staged checksum
+`ce22fe56eb23a9c34a93defec3612a8ff5170b0135e1a0f525befc85fd385690`.
+The build metadata points to merge commit `8fec8da79c30b10cac56de33fc6db7fa479ecbb3`,
+whose tree matches the tested live noise branch. The extracted helper and
+DSP and the installed-policy files were used unchanged. The graph test
+passed with the longer stimulus, unchanged defaults, no physical devices
+and all private servers live through the end of the test.
