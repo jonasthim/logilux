@@ -53,3 +53,35 @@ Start. All runs completed without errors, physical writes or retained
 fixture state.
 
 ![Synthetic 7.1 editor](../images/surround-speaker-levels/surround-speaker-levels.png)
+
+## Calibrating steady fallback playback references
+
+The hosted package build of the integrated wired G522 candidate (run
+50727456372) failed in the Arch fallback surround fixture. With
+Entertainment selected, the reference rear tone was measured at about
+0.05805 and the center tone at about 0.01587. After switching to Gaming,
+the measured rear and center tones were about 0.04878 and 0.02385,
+outside the fixture's expected relative room ratios. The playback worker
+was running. A second test inherited the poisoned fixture lock.
+
+The fallback reference now must agree with the offline spatial renderer
+fed the same saved starting settings and exact generated multichannel
+input. Both consecutive live spectral windows must match that reference
+within the existing ten percent tolerance and satisfy the directional
+and muted-channel assertions. Subsequent room and per-speaker changes
+still have to satisfy the previously measured independent gain ratios.
+The exported player requests 25 ms latency and its input is long enough
+to cover the bounded measurement sequence.
+
+The revised directional fixture passed three optimized private host
+runs and five isolated rootless Arch runs. The Arch session used
+PipeWire 1.6.12 and WirePlumber 0.5.21, the locally built Rust test and
+helper from this source, and no physical devices. All eleven fallback
+playback-service tests also passed together in an isolated Arch session.
+Defaults and private server liveness were preserved. These checks cover
+synthetic output behavior; hosted package validation is pending.
+
+The final fixture retains the low-latency player option only on the
+fallback output. A final optimized host rerun of the exported surround
+test and a separate direct 5.1/7.1 live-update regression with the
+packaged DSP and current policy passed.

@@ -6347,3 +6347,37 @@ property enumeration failures. The same optimized inspector then passed
 all 15 playing, idle and suspended sessions on private Arch with the
 extracted package components and no observation retries. Strict Clippy
 passed for the inspector. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#preserve-callback-owned-inspection-state-in-optimized-builds).
+
+### 2026-12-21 — Calibrate the fallback surround gain reference
+
+The integrated wired package build failed its Arch fallback directional
+PCM check despite the consecutive-window stability check. The initial
+live reference now also has to agree with the offline renderer for the
+same multichannel stimulus and saved settings. The existing relative
+gain checks still verify room changes and mute restoration. The exported
+player requests a short latency and retains enough input for the entire
+measurement sequence.
+
+Three optimized host runs and five isolated Arch runs passed, followed
+by all eleven fallback playback-service tests together in Arch. These
+private sessions retained their defaults and servers and exposed no
+physical hardware. Hosted package validation remains pending.
+[Evidence](research/2026-12-20-surround-speaker-levels.md#calibrating-steady-fallback-playback-references).
+
+The final host fallback and direct 5.1/7.1 live-update regressions
+also passed after restricting the short playback latency to the
+exported fixture.
+
+Playback-service and route tests and playback implementation changes now
+trigger the package verification workflow on pull requests. The fallback
+reference PR exposed that those paths were missing from its filters.
+
+The hosted Settings-volume workflow also exposed a timing-dependent test:
+the fixture changed the external volume and waited 2.5 seconds, while the
+worker's background snapshot interval is three seconds. The native test
+now observes every external volume or identity change with an eight-second
+assertion deadline and no fixed fixture delay. It retains all three exact
+volume request assertions and the unavailable-output checks. Both local
+X11 and Wayland runs completed all 21 commands without errors or retained
+fixture state. This changes the test timing only; the user-facing refresh
+and application behavior are unchanged.
