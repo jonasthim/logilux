@@ -474,6 +474,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
     assert profile_format==7
     data[:0x1d]=bytes([3,2,0,1,0x20,0x03,0x20,0x03,1,0xb0,0x04,0xb0,0x04,2]+[0]*15)
+    data[0x25]=0 if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else 0xff
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
@@ -704,7 +705,8 @@ def serve():
      assert target['slot']==1
      if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
       assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
-      assert target['sensitivity']=={'wireless_hz':8000,'wired_hz':250,'default_stage':1,'shift_stage':1,'stages':[{'x':1600,'y':800,'lift_off':1},{'x':1200,'y':1200,'lift_off':2},None,None,None]},target
+      expected_bunny={'bunny_hopping_ms':100} if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else {}
+      assert target['sensitivity']=={**expected_bunny,'wireless_hz':8000,'wired_hz':250,'default_stage':1,'shift_stage':1,'stages':[{'x':1600,'y':800,'lift_off':1},{'x':1200,'y':1200,'lift_off':2},None,None,None]},target
      else:
       assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None
      fixture_onboard_approval=None
@@ -1803,6 +1805,7 @@ try:
    profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
    sector=bytearray.fromhex(profile['data_hex'])
    sector[:4]=bytes([6,1,1,1]);sector[4:6]=(1600).to_bytes(2,'little')
+   if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1':sector[0x25]=10
    sector[0x70:0x74]=bytes([0x80,1,0,2]);profile['g_shift']['alternate_actions'][0]=[0x80,1,0,2]
    sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
    assert json.loads(clipboard_text())==expected,'Combined draft changed unexpected sector bytes'

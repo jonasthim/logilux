@@ -252,6 +252,23 @@ impl GShiftDraft {
                     });
             }
         });
+        if let Some(timeout) = value.bunny_hopping_ms.as_mut() {
+            ui.label(title("Bunny hopping", 13.));
+            ui.horizontal_wrapped(|ui| {
+                let mut enabled = *timeout != 0;
+                if ui.checkbox(&mut enabled, "Enable bunny hopping").changed() {
+                    *timeout = if enabled { 100 } else { 0 };
+                }
+                if enabled {
+                    ui.label("Timeout");
+                    ui.add(
+                        egui::Slider::new(timeout, 100..=1000)
+                            .step_by(10.)
+                            .suffix(" ms"),
+                    );
+                }
+            });
+        }
         if let Err(error) = value.validate() {
             ui.colored_label(CAUTION, error.to_string());
         }

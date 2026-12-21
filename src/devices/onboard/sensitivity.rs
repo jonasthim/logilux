@@ -24,6 +24,9 @@ pub struct Sensitivity {
     pub default_stage: u8,
     pub shift_stage: u8,
     pub stages: [Option<DpiStage>; 5],
+    /// None preserves an unrecognized or unreadable timeout. Zero means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bunny_hopping_ms: Option<u16>,
 }
 
 impl Sensitivity {
@@ -46,6 +49,14 @@ impl Sensitivity {
             || !active(self.shift_stage)
         {
             return Err(Error::Protocol("Choose DPI values from 100 to 32000 in steps of 50, active default and shift stages, and supported polling rates.".into()));
+        }
+        if self
+            .bunny_hopping_ms
+            .is_some_and(|ms| ms != 0 && (!(100..=1000).contains(&ms) || !ms.is_multiple_of(10)))
+        {
+            return Err(Error::Protocol(
+                "Choose bunny hopping off or a timeout from 100 to 1000 ms in steps of 10.".into(),
+            ));
         }
         Ok(())
     }
@@ -74,6 +85,11 @@ impl Sensitivity {
             default_stage: settings[2],
             shift_stage: settings[3],
             stages,
+            bunny_hopping_ms: match bytes.get(0x25).copied()? {
+                0 => Some(0),
+                raw @ 10..=100 => Some(u16::from(raw) * 10),
+                _ => None,
+            },
         };
         value.validate().ok()?;
         Some(value)
@@ -106,6 +122,9 @@ impl Sensitivity {
                 }
             }
         }
+        if let Some(timeout) = self.bunny_hopping_ms {
+            *bytes.get_mut(0x25).ok_or_else(invalid)? = (timeout / 10) as u8;
+        }
         Ok(())
     }
 }
@@ -130,7 +149,12 @@ impl Backup {
 
     pub(crate) fn edit_sensitivity(&self, slot: u8, value: &Sensitivity) -> Result<Self> {
         // Never normalize a sector whose original sensitivity layout is unknown.
-        self.sensitivity(slot).ok_or_else(invalid)?;
+        let original = self.sensitivity(slot).ok_or_else(invalid)?;
+        if original.bunny_hopping_ms.is_none() && value.bunny_hopping_ms.is_some() {
+            return Err(Error::Unavailable(
+                "The original bunny-hopping timeout is unknown.".into(),
+            ));
+        }
         let (index, mut bytes) = self.verified_profile_sector(slot)?;
         let (payload, checksum) = bytes.split_last_chunk_mut::<2>().ok_or_else(invalid)?;
         value.encode(payload)?;

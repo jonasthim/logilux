@@ -1,3 +1,12 @@
+## Edit the stored bunny-hopping timeout
+
+The format-7 PRO X Superlight 2 editor now includes the captured bunny-hopping
+setting alongside the stored DPI table and polling rates. It can be turned off
+or set from 100 to 1000 ms in steps of 10. An unrecognized original byte remains
+unchanged when editing other settings. The existing guarded one-sector write
+applies the combined draft and verifies the entire sector.
+[Layout and verification](research/2026-12-21-onboard-bunny-hopping.md).
+
 ## Add the camera preview mirror and grid controls
 
 The recovered video preview definitions expose mirror and grid preferences.

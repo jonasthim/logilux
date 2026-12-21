@@ -49,6 +49,7 @@ impl Default for Wire {
         spare[..0x1d].fill(0);
         spare[..4].copy_from_slice(&[3, 3, 0, 1]);
         spare[4..14].copy_from_slice(&[0x20, 0x03, 0x20, 0x03, 1, 0xb0, 0x04, 0xb0, 0x04, 2]);
+        spare[0x25] = 0;
         spare[0x30..0x34].copy_from_slice(&[0x80, 1, 0, 8]);
         spare[0x34..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0]);
         spare[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 2]);
@@ -234,6 +235,7 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
     let mut desired = existing.clone();
     desired.wireless_hz = 8000;
     desired.wired_hz = 250;
+    desired.bunny_hopping_ms = Some(200);
     desired.default_stage = 1;
     desired.shift_stage = 2;
     desired.stages[2] = Some(DpiStage {
@@ -260,6 +262,7 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
     let mut expected = original;
     expected[..4].copy_from_slice(&[6, 1, 1, 2]);
     expected[14..19].copy_from_slice(&[0x40, 0x06, 0x60, 0x09, 3]);
+    expected[0x25] = 20;
     expected[0x30..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0, 0x80, 1, 0, 2]);
     expected[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 1]);
     checksum(&mut expected);
@@ -291,6 +294,9 @@ fn format7_invalid_sensitivity_cannot_begin_flash_write() {
     let (mut client, backup) = session();
     let original = backup.sensitivity(2).unwrap();
     let mut bad = original.clone();
+    bad.bunny_hopping_ms = Some(105);
+    assert!(backup.edit_sensitivity(2, &bad).is_err());
+    bad = original.clone();
     bad.wired_hz = 8000;
     assert!(backup.edit_sensitivity(2, &bad).is_err());
     bad = original.clone();
@@ -324,6 +330,16 @@ fn format7_invalid_sensitivity_cannot_begin_flash_write() {
     unknown.profiles[1].data_hex = super::encode_hex(&raw);
     assert!(unknown.sensitivity(2).is_none());
     assert!(unknown.edit_sensitivity(2, &original).is_err());
+    raw = client.transport.spare;
+    raw[0x25] = 0xff;
+    checksum(&mut raw);
+    unknown.profiles[1].data_hex = super::encode_hex(&raw);
+    let mut preserved = unknown.sensitivity(2).unwrap();
+    assert_eq!(preserved.bunny_hopping_ms, None);
+    assert!(unknown.edit_sensitivity(2, &original).is_err());
+    preserved.wired_hz = 250;
+    let changed = unknown.edit_sensitivity(2, &preserved).unwrap();
+    assert_eq!(&changed.profiles[1].data_hex[0x25 * 2..0x26 * 2], "ff");
 }
 
 #[test]
@@ -761,6 +777,7 @@ fn verify_service_on_guest_hidraw(
     let mut desired = original_sensitivity.clone();
     desired.wireless_hz = 8000;
     desired.wired_hz = 250;
+    desired.bunny_hopping_ms = Some(200);
     desired.stages[1] = Some(DpiStage {
         x: 1600,
         y: 2400,
