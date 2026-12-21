@@ -1,3 +1,19 @@
+## Complete MX Brio image sliders with measured protocol evidence
+
+REA confirmed eight native registered-control wrappers for tint, exposure
+compensation, vibrance and white balance compensation. The independent
+physical register snapshot supplies each selector, one-byte layout and range.
+The MX Brio helper now discovers and verifies all four controls alongside the
+field-of-view menu. The extension descriptor parser checks the full selector
+bitmap; missing or incompatible controls cannot fall through to a standard
+V4L2 write. Both disposable CachyOS kernels verified all eight image writes
+and restoration while preview remained active, including stale-value and
+out-of-range rejection; incompatible-layout cases made zero image writes.
+X11 and Wayland flows verified all four sliders, Save and Discard in 70
+commands and 68 requests. All 1,342 workspace tests (73 ignored integration
+contracts), strict Clippy and both builds passed.
+[Reference and verification](research/2026-12-21-mx-brio-image-controls.md).
+
 ## Extend existing HDR and BRIO framing controls
 
 Recovered G HUB camera definitions and independently reported model mappings

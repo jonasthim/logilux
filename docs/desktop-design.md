@@ -833,6 +833,11 @@ the matching backlight compensation control and no separate standard HDR or
 wide dynamic range control. The ordinary backlight setting is retained for
 other devices and ranges.
 
+The MX Brio also shows Tint and Vibrance under **Image**,
+Exposure compensation under **Exposure**, and White balance warmth under
+**White balance and focus** when their measured extension controls are present.
+
+
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
 
 ![Live stabilization and zoom readback with a synthetic StreamCam](images/streamcam-stabilization.png)
@@ -840,6 +845,8 @@ other devices and ranges.
 ![Live HDR control with a synthetic StreamCam](images/streamcam-hdr.png)
 
 ![Live HDR control with a synthetic BRIO 4K Stream Edition](images/brio-hdr.png)
+
+![MX Brio extension sliders with generated video](images/mx-brio-image-controls.png)
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 

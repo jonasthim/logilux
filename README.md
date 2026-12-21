@@ -761,6 +761,10 @@ range control exists. Its existing setting ID is preserved. Live edits and
 Discard use the camera's readback. The mapping uses recovered product
 definitions and independent camera measurements or reports. Physical HDR
 comparison in Logilux remains pending.
+
+MX Brio (`046d:0944`) also offers tint, vibrance, exposure compensation and
+white balance warmth when the expected Video Pipe controls are present.
+These sliders use the ordinary live preview, Save and Discard workflow.
 Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
 zoom change the camera reported during the edit. A physical StreamCam

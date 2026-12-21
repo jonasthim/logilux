@@ -99,6 +99,13 @@ if os.environ.get('QA_CAMERA_HDR')=='1':
  hdr=next(c for c in controls if c['id']==0x0098091c)
  hdr.update(name='HDR',kind=2)
  controls=[brightness,hdr]
+if os.environ.get('QA_CAMERA_MX_IMAGE')=='1':
+ camera.update(device('046d:0944','CAMERA','MX Brio'),hid_path=None)
+ brightness=next(c for c in controls if c['id']==9963776)
+ controls=[brightness,*[dict(id=control_id,name=name,kind=1,minimum=0,maximum=maximum,step=1,default=default,current=current,flags=0,menu={})
+  for control_id,name,maximum,default,current in [
+   (0x10000002,'Tint',100,50,50),(0x10000003,'Exposure compensation',255,128,128),
+   (0x10000004,'Vibrance',255,128,128),(0x10000005,'White balance warmth',100,50,62)]]]
 if os.environ.get('QA_CAMERA_STABILIZATION')=='1':
  zoom=next(c for c in controls if c['id']==0x009a090d)
  brightness=next(c for c in controls if c['id']==9963776)
