@@ -6227,3 +6227,55 @@ terminals. The service ran unprivileged and discovered a generated BRIO.
 Uninstall preserved the profile and Arch's stock camera access. The
 existing HID node retained its ACL until it was reconnected.
 [Live seat verification](research/2026-12-16-device-access-live-seat.md).
+
+### 2026-12-21 — Isolate direct-audio release cases
+
+Hosted Arch runs for live microphone control changes exposed a private
+`pipewire-pulse` SIGSEGV (run 50688519340, attempt 1) and two shared-session
+timeouts (runs 50689762506 and 50690759545). Both timed-out runs completed
+all nine direct playback service cases in about 107 seconds before the
+23 microphone rate/channel trials exhausted the 180-second shared deadline.
+The gate now starts a fresh private server for every existing direct-audio
+case, requires each case's exact functional inventory and binary hashes,
+and preserves every case's server receipt and logs. A failed case still
+fails the release gate. Hosted verification of the revised gate is pending.
+
+The local Arch-equivalent PipeWire 1.6.12/WirePlumber 0.5.21 run passed all
+44 fallback contracts and eleven isolated direct playback/retirement
+contracts. A microphone run with unchanged defaults and live servers failed
+its wall-clock high-pass sample-count assertion; the exact binaries passed
+the full microphone case in a fresh server on repeat. The high-pass fixture
+now waits up to four seconds for 72,000 additional recorded frames at each
+setting and retains its continuity, response and endpoint assertions.
+The revised microphone case passed all 23 rate/channel trials in 84.41
+seconds, with unchanged defaults and all four private servers still alive.
+
+### 2026-12-21 — Prepare Logilux 0.70.0
+
+Prepare the release from merged wheel pedal and accessory controls,
+firmware inventory, surround levels and rooms, stereo presentation, and live
+noise attenuation, microphone EQ and high-pass edits. Use the independent
+private audio sessions and measured high-pass fixture in the release gate.
+The remaining microphone stage and modern receiver changes are under review.
+[Release notes](releases/v0.70.0.md).
+
+### 2026-12-21 — Keep playback actions available during inventory refresh
+
+A hosted Wayland surround-room run saved the correct 7.1 room profile and
+showed Start EQ, but a concurrent read-only inventory refresh could block
+the button before the click reached the service. The audio intent now
+accounts for explicit pending snapshots along with background device reads.
+The service still validates the selected output and saved revision when it
+executes the queued request. Foreground operations and topology changes
+continue to gate playback starts and updates. The corrected build passed
+1,275 workspace tests, strict Clippy and the desktop build. The surround-room
+scenario completed all 37 commands and 20 requests on each of X11 and
+Wayland without fixture errors.
+
+### 2026-12-21 — Count restart-generated snapshot replies
+
+The service restart command returns a snapshot just like a queued Refresh.
+Count both replies so a restart cannot consume the later refresh's pending
+read count and temporarily disable playback controls after reconnection.
+The desktop regression exercises a restart followed by Refresh and checks
+that Start EQ remains available through both matching replies.

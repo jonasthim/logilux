@@ -81,6 +81,38 @@ EXPECTED_IN_PLACE = {
     'voice_route': ['service_applies_saved_microphone_profiles_on_the_original_input'],
 }
 
+IN_PLACE_CASES = {test: suite for suite, tests in EXPECTED_IN_PLACE.items() for test in tests}
+assert len(IN_PLACE_CASES) == sum(map(len, EXPECTED_IN_PLACE.values()))
+
+
+def run_isolated_in_place(args):
+    """Give every direct-audio contract its own real server and deadline."""
+    driver = Path(__file__).resolve()
+    results = []
+    reference = json.loads(args.compare_receipt.read_text())
+    for test, suite in IN_PLACE_CASES.items():
+        directory = args.receipt.parent / test
+        receipt = directory / 'compiled-inputs.json'
+        command = ['python3', str(driver.with_name('private_audio.py')), '--out', str(directory),
+                   '--timeout', '240', '--wireplumber-eq-leases', '--',
+                   'python3', str(driver), '--in-place', '--in-place-case', test,
+                   '--artifacts', str(args.artifacts), '--build-root', str(args.build_root),
+                   '--receipt', str(receipt), '--compare-receipt', str(args.compare_receipt)]
+        result = subprocess.run(command)
+        log = directory / 'tests.log'
+        if log.is_file():
+            print(log.read_text(), end='', flush=True)
+        if result.returncode == 0:
+            evidence = json.loads(receipt.read_text())
+            compare_inputs(evidence['inputs'], reference)
+            assert evidence['results'] == [{'suite': suite, 'exit_code': 0, 'expected': 1,
+                                            'tests': [test], 'passed': 1}], ('Incomplete case', test)
+        results.append({'suite': suite, 'test': test, 'exit_code': result.returncode})
+        args.receipt.parent.mkdir(parents=True, exist_ok=True)
+        args.receipt.write_text(json.dumps({'inputs': reference['inputs'], 'results': results}, indent=2) + '\n')
+    assert all(row['exit_code'] == 0 for row in results), 'Isolated direct audio cases failed'
+
+
 def compare_inputs(inputs, reference):
     assert inputs == reference["inputs"], "Audio stacks did not execute identical compiled inputs"
 
@@ -98,11 +130,21 @@ def main():
     parser.add_argument('--build-root', type=Path, default=Path('/build'))
     parser.add_argument('--compare-receipt', type=Path, help='Require identical old-stack inputs before execution')
     parser.add_argument('--in-place', action='store_true', help='Run the service tests that need Logilux WirePlumber policy')
+    parser.add_argument('--isolated-in-place', action='store_true',
+                        help='Run each direct-audio case in an independent private server')
+    parser.add_argument('--in-place-case', choices=tuple(IN_PLACE_CASES),
+                        help='Select one direct-audio case inside its private server')
     parser.add_argument('--playback-recovery', choices=tuple(PLAYBACK_RECOVERY),
                         help='Run one playback recovery case in a private WirePlumber restart session')
     parser.add_argument('--legacy-microphone', choices=('all', 'skip', 'only'), default='all',
                         help='Run the retained legacy microphone fixture in a separate private server')
     args = parser.parse_args()
+    if args.isolated_in_place:
+        if args.in_place or args.in_place_case or args.playback_recovery or args.legacy_microphone != 'all' or not args.compare_receipt:
+            parser.error('--isolated-in-place requires a reference receipt and no other suite selector')
+        return run_isolated_in_place(args)
+    if args.in_place_case and (not args.in_place or args.playback_recovery):
+        parser.error('--in-place-case requires --in-place and no playback recovery selector')
     if args.playback_recovery and not args.in_place:
         parser.error('--playback-recovery requires --in-place')
     if args.in_place and args.legacy_microphone != 'all':
@@ -145,6 +187,8 @@ def main():
     results = []
     args.receipt.parent.mkdir(parents=True, exist_ok=True)
     expected = EXPECTED_IN_PLACE if args.in_place else EXPECTED
+    if args.in_place_case:
+        expected = {IN_PLACE_CASES[args.in_place_case]: [args.in_place_case]}
     if args.playback_recovery:
         expected = {'playback_service': [PLAYBACK_RECOVERY[args.playback_recovery]]}
     if args.legacy_microphone == 'only':
