@@ -144,6 +144,8 @@ fn encode_bridge_framed(
 }
 enum BridgeReply {
     Unrelated,
+    Acknowledged,
+    Disconnected,
     Rejected(u8),
     Data(Vec<u8>),
 }
@@ -156,10 +158,17 @@ fn receiver_rejection(code: u8) -> Error {
 
 pub fn parse_bridge(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result<Option<Vec<u8>>> {
     match decode_bridge_reply(Framing::Unaddressed, report, bridge, feature, fn_sw)? {
-        BridgeReply::Unrelated => Ok(None),
+        BridgeReply::Unrelated | BridgeReply::Acknowledged => Ok(None),
+        BridgeReply::Disconnected => Err(Error::HeadsetOffline),
         BridgeReply::Rejected(code) => Err(receiver_rejection(code)),
         BridgeReply::Data(bytes) => Ok(Some(bytes)),
     }
+}
+
+fn disconnect_event(framing: Framing, payload: &[u8], bridge: u8) -> bool {
+    framing == Framing::G522
+        && bridge != 0
+        && matches!(payload, [index, 0, 0, 0, ..] if *index == bridge)
 }
 
 fn decode_bridge_reply(
@@ -177,6 +186,14 @@ fn decode_bridge_reply(
         && *send == (0x10 | (fn_sw & 0x0f))
     {
         return Ok(BridgeReply::Rejected(*code));
+    }
+    if disconnect_event(framing, p, bridge) {
+        return Ok(BridgeReply::Disconnected);
+    }
+    if framing == Framing::G522
+        && matches!(p, [index, send, ..] if *index == bridge && *send == (0x10 | (fn_sw & 0x0f)))
+    {
+        return Ok(BridgeReply::Acknowledged);
     }
     if p.len() < 2 || p[0] != bridge || p[1] != 0x10 {
         return Ok(BridgeReply::Unrelated);
@@ -437,6 +454,9 @@ impl<T: Transport> Centurion<T> {
             let Some(p) = framing.payload(&report)? else {
                 continue;
             };
+            if disconnect_event(framing, p, feature) {
+                return Err(Error::HeadsetOffline);
+            }
             if p.len() >= 4 && p[0] == 0xff && p[1] == feature && p[2] == fn_sw {
                 return Err(protocol("Receiver rejected the Centurion request"));
             }
@@ -506,12 +526,19 @@ impl<T: Transport> Centurion<T> {
         )? {
             self.transport.send(&report)?;
         }
-        loop {
+        let mut acknowledged = false;
+        let failure = loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(Error::Timeout);
+                break Error::Timeout;
             }
-            let report = self.transport.receive(remaining)?;
+            let report = match self.transport.receive(remaining) {
+                Err(Error::Timeout) => break Error::Timeout,
+                result => result?,
+            };
+            if Instant::now() >= deadline {
+                break Error::Timeout;
+            }
             match decode_bridge_reply(
                 self.framing,
                 &report,
@@ -520,14 +547,32 @@ impl<T: Transport> Centurion<T> {
                 (function << 4) | SOFTWARE_ID,
             )? {
                 BridgeReply::Unrelated => {}
+                BridgeReply::Acknowledged => acknowledged = true,
+                BridgeReply::Disconnected => return Err(Error::HeadsetOffline),
                 BridgeReply::Data(reply) => return Ok(reply),
                 BridgeReply::Rejected(code) => {
-                    if let Ok(true) = self.receiver_is_disconnected(deadline) {
-                        return Err(Error::HeadsetOffline);
-                    }
-                    return Err(receiver_rejection(code));
+                    let status_deadline = if self.framing == Framing::G522 {
+                        request_deadline(self.operation_deadline)
+                    } else {
+                        deadline
+                    };
+                    return Err(self.bridge_failure(receiver_rejection(code), status_deadline));
                 }
             }
+        };
+        if acknowledged && self.framing == Framing::G522 {
+            // An acknowledged but unanswered message can mean the headset
+            // powered off. Allow a status request within the operation budget,
+            // even after the response's individual request window expires.
+            return Err(self.bridge_failure(failure, request_deadline(self.operation_deadline)));
+        }
+        Err(failure)
+    }
+
+    fn bridge_failure(&mut self, failure: Error, deadline: Instant) -> Error {
+        match self.receiver_is_disconnected(deadline) {
+            Ok(true) | Err(Error::HeadsetOffline) => Error::HeadsetOffline,
+            _ => failure,
         }
     }
     fn receiver_is_disconnected(&mut self, deadline: Instant) -> Result<bool> {
@@ -857,6 +902,128 @@ mod tests {
         );
         assert!(client.transport.requests.is_empty());
         assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn g522_disconnect_event_and_ack_timeout_recover_with_exact_identity() {
+        use std::collections::VecDeque;
+        struct Receiver {
+            requests: VecDeque<Vec<u8>>,
+            replies: VecDeque<Result<Vec<u8>>>,
+        }
+        impl Transport for Receiver {
+            fn send(&mut self, frame: &[u8]) -> Result<()> {
+                let mut expected = self.requests.pop_front().expect("unexpected request");
+                expected.resize(64, 0);
+                assert_eq!(frame, expected);
+                Ok(())
+            }
+            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+                self.replies.pop_front().unwrap_or(Err(Error::Timeout))
+            }
+        }
+        let swid = SOFTWARE_ID;
+        let open = || vec![0x50, 0x23, 5, 0, 0, swid, 0, 3];
+        let open_reply = || vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1];
+        let feature = || vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 4];
+        let feature_reply = || vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 5, 0, 1];
+        let status = || vec![0x50, 0x23, 3, 0, 3, swid];
+        let status_reply = |connected| vec![0x50, 0x23, 8, 0, 3, swid, 3, 0xe8, 0, connected, 1];
+        let ack = || vec![0x50, 0x23, 3, 0, 3, 0x10 | swid];
+        let event = |address, bridge, connected| vec![0x50, address, 5, 0, bridge, 0, 0, connected];
+        for (confirm, status_messages) in [
+            (true, vec![Ok(status_reply(0))]),
+            (false, vec![Ok(status_reply(1))]),
+            (false, vec![Ok(vec![0x50, 0x23, 4, 0, 3, swid, 1])]),
+            (true, vec![Ok(event(0x23, 3, 0))]),
+            (false, vec![Err(Error::Timeout)]),
+        ] {
+            let mut replies = VecDeque::from([Ok(open_reply()), Ok(ack()), Err(Error::Timeout)]);
+            replies.extend(status_messages);
+            let mut client = Centurion::connect_until(
+                Receiver {
+                    requests: VecDeque::from([open(), feature(), status()]),
+                    replies,
+                },
+                Framing::G522,
+                None,
+            )
+            .unwrap();
+            let error = client.feature(0x0104).unwrap_err();
+            assert!(if confirm {
+                matches!(error, Error::HeadsetOffline)
+            } else {
+                matches!(error, Error::Timeout)
+            });
+            assert!(client.transport.requests.is_empty());
+        }
+        let mut client = Centurion::connect_until(
+            Receiver {
+                requests: VecDeque::from([open(), feature()]),
+                replies: VecDeque::from([Ok(open_reply()), Ok(event(0x23, 3, 0))]),
+            },
+            Framing::G522,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(client.feature(0x0104), Err(Error::HeadsetOffline)));
+        assert!(client.transport.requests.is_empty());
+        let mut client = Centurion::connect_until(
+            Receiver {
+                requests: VecDeque::from([open(), feature()]),
+                replies: VecDeque::from([
+                    Ok(open_reply()),
+                    Ok(event(0x24, 3, 0)),
+                    Ok(event(0x23, 4, 0)),
+                    Ok(event(0x23, 3, 1)),
+                    Ok(feature_reply()),
+                ]),
+            },
+            Framing::G522,
+            None,
+        )
+        .unwrap();
+        assert_eq!(client.feature(0x0104).unwrap().index, 5);
+        let mut client = Centurion::connect_until(
+            Receiver {
+                requests: VecDeque::from([open(), feature()]),
+                replies: VecDeque::from([
+                    Ok(open_reply()),
+                    Ok(vec![0x50, 0x23, 3, 0, 3, 0x1c]),
+                    Err(Error::Timeout),
+                ]),
+            },
+            Framing::G522,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(client.feature(0x0104), Err(Error::Timeout)));
+        assert!(client.transport.requests.is_empty());
+
+        struct DeadlineReceiver(Receiver);
+        impl Transport for DeadlineReceiver {
+            fn send(&mut self, frame: &[u8]) -> Result<()> {
+                self.0.send(frame)
+            }
+            fn receive(&mut self, timeout: Duration) -> Result<Vec<u8>> {
+                let result = self.0.receive(timeout);
+                if matches!(result, Err(Error::Timeout)) {
+                    std::thread::sleep(timeout);
+                }
+                result
+            }
+        }
+        let mut client = Centurion::connect_until(
+            DeadlineReceiver(Receiver {
+                requests: VecDeque::from([open(), feature()]),
+                replies: VecDeque::from([Ok(open_reply()), Ok(ack()), Err(Error::Timeout)]),
+            }),
+            Framing::G522,
+            Some(Instant::now() + Duration::from_millis(200)),
+        )
+        .unwrap();
+        assert!(matches!(client.feature(0x0104), Err(Error::Timeout)));
+        assert!(client.transport.0.requests.is_empty());
     }
 
     #[test]

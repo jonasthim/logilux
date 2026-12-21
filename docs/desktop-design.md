@@ -387,7 +387,7 @@ The microphone graph calculates the draft high-pass/peaking-filter response at 4
 
 ![Microphone delay shown on the Character panel](images/microphone-character-latency.png)
 
-The PRO X 2 **Device** page shows **Headset offline · will retry
+The PRO X 2 and G522 **Device** pages show **Headset offline · will retry
 automatically** when the USB receiver confirms the headset has disconnected.
 The desktop clears the previous live controls and retries every 30 seconds
 while the receiver stays connected. This includes a disconnect partway through

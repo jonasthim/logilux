@@ -6413,3 +6413,15 @@ interfaces. Native X11 and Wayland each verified the G522 refresh and the
 existing PRO X 2 partial-read flow with no mutations. Physical G522
 verification and the remaining hardware settings are open.
 [Protocol and verification](research/2026-12-21-g522-centurion.md).
+
+### 2026-12-21 — Recover an addressed headset after power cycling
+
+G522 receivers can acknowledge a read without a subsequent headset reply.
+Recognise the connection-state event and check the same receiver's status
+once after an acknowledged timeout, bounded by the current operation.
+Confirmed offline status retires the earlier readings and schedules the
+existing 30-second poll. REA corroborated the native event and connection
+query boundaries. The revised workspace passed 1,287 tests, strict Clippy
+and the desktop build, including addressed timeout and recovered-connection
+fixtures. Physical G522 power-cycle verification remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#receiver-power-state-recovery).

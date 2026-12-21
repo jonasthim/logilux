@@ -3166,19 +3166,21 @@ mod tests {
     }
     #[test]
     fn confirmed_offline_headset_invalidates_controls_and_recovers_on_the_same_receiver() {
-        headset_recovers_after_offline_reply(false);
+        headset_recovers_after_offline_reply(false, "046d:0af7");
+        headset_recovers_after_offline_reply(false, "046d:0b18");
     }
 
     #[test]
     fn manual_refresh_rearms_headset_polling_after_generic_retries_stop() {
-        headset_recovers_after_offline_reply(true);
+        headset_recovers_after_offline_reply(true, "046d:0af7");
+        headset_recovers_after_offline_reply(true, "046d:0b18");
     }
 
-    fn headset_recovers_after_offline_reply(manual: bool) {
+    fn headset_recovers_after_offline_reply(manual: bool, usb_id: &str) {
         let (mut app, _, events, _t) = app();
         let mut headset = camera_device("headset");
         headset.kind = "HEADSET".into();
-        headset.usb_id = "046d:0af7".into();
+        headset.usb_id = usb_id.into();
         headset.hid_path = Some("/dev/hidraw77".into());
         let id = headset.id.clone();
         let mut snapshot = app.editor.snapshot.clone();
@@ -3195,8 +3197,8 @@ mod tests {
             state: crate::devices::centurion::HeadsetState {
                 battery: Some(62),
                 charging: false,
-                sidetone: Some(40),
-                sleep_minutes: Some(15),
+                sidetone: (usb_id == "046d:0af7").then_some(40),
+                sleep_minutes: (usb_id == "046d:0af7").then_some(15),
                 onboard_eq: None,
                 diagnostics: Vec::new(),
             },
@@ -3281,7 +3283,10 @@ mod tests {
         assert_eq!(app.readings.connection_epoch(&id), Some(epoch));
         assert!(app.readings.status(&id).is_none());
         assert_eq!(app.readings.headsets[&id].battery, Some(62));
-        assert_eq!(app.readings.headsets[&id].sidetone, Some(40));
+        assert_eq!(
+            app.readings.headsets[&id].sidetone,
+            (usb_id == "046d:0af7").then_some(40)
+        );
     }
 
     #[test]
