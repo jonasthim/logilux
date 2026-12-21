@@ -402,12 +402,14 @@ Verified sidetone and auto-sleep values enable their saved-profile sliders.
 Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
 applies the saved controls, preserves the lighting inactivity timers and
 refreshes the live readings without waiting for the normal 30-second interval.
-Onboard EQ remains unavailable.
+Onboard EQ supports a successfully read active custom slot from the G522’s ten-band parametric feature. Enable **Include when applying**, drag a band horizontally for frequency and vertically for gain, or edit frequency, gain and Q directly. **Flat** resets gains, and **Use current bands** restores the last read settings in the draft. Save the profile before applying to the device. Unverified or unsupported slot layouts leave these controls unavailable.
+
+![Synthetic G522 parametric EQ](images/g522-parametric.png)
 
 ![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
 
 When a headset omits one of these features, its slider remains disabled and
-the other verified control remains applicable. A verified battery alone does
+the other verified controls remain applicable. A verified battery alone does
 not enable hardware Apply.
 
 ![Synthetic partial G522 headset read on Headphones](images/g522-sidetone.png)

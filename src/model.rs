@@ -311,6 +311,8 @@ pub struct DeviceSettings {
     pub stereo_presentation: StereoPresentation,
     #[serde(default)]
     pub onboard_eq: Option<[i8; 5]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboard_parametric_eq: Option<OnboardParametricEq>,
     #[serde(default)]
     pub camera: BTreeMap<u32, i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -334,6 +336,7 @@ impl Default for DeviceSettings {
             surround_room: SurroundRoom::default(),
             stereo_presentation: StereoPresentation::default(),
             onboard_eq: None,
+            onboard_parametric_eq: None,
             camera: BTreeMap::new(),
             wheel_range: None,
             voice: crate::dsp::VoiceConfig::default(),
@@ -396,6 +399,11 @@ impl DeviceSettings {
             "Onboard EQ gain must be between -12 and +12 dB",
         )?;
         require(
+            self.onboard_parametric_eq.is_none_or(|eq| eq.valid())
+                && (self.onboard_eq.is_none() || self.onboard_parametric_eq.is_none()),
+            "Invalid or conflicting onboard parametric EQ settings",
+        )?;
+        require(
             self.camera.len() <= 128,
             "Camera profile contains too many controls",
         )
@@ -453,6 +461,34 @@ pub enum LightingEffect {
     Audio,
     Screen,
 }
+/// Exact parameter steps exposed by the G522 hardware EQ.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OnboardParametricBand {
+    pub frequency_hz: u16,
+    /// Signed gain in 0.05 dB steps.
+    pub gain_steps: i16,
+    /// Q in 1/32 increments.
+    pub q_steps: u8,
+}
+impl OnboardParametricBand {
+    pub fn valid(self) -> bool {
+        (20..=20000).contains(&self.frequency_hz)
+            && (-120..=120).contains(&self.gain_steps)
+            && self.q_steps != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OnboardParametricEq {
+    pub slot: u8,
+    pub bands: [OnboardParametricBand; 10],
+}
+impl OnboardParametricEq {
+    pub fn valid(self) -> bool {
+        self.slot < 45 && self.bands.into_iter().all(OnboardParametricBand::valid)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct HeadsetSettings {
     pub sidetone: u8,
@@ -605,6 +641,31 @@ impl Assignment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onboard_parametric_profile_validates_exact_steps_and_slot_range() {
+        let mut settings = DeviceSettings::default();
+        let band = OnboardParametricBand {
+            frequency_hz: 20000,
+            gain_steps: -120,
+            q_steps: 255,
+        };
+        let eq = OnboardParametricEq {
+            slot: 44,
+            bands: [band; 10],
+        };
+        settings.onboard_parametric_eq = Some(eq);
+        assert!(settings.validate().is_ok());
+        settings.onboard_eq = Some([0; 5]);
+        assert!(settings.validate().is_err());
+        settings.onboard_eq = None;
+        settings.onboard_parametric_eq = Some(OnboardParametricEq { slot: 45, ..eq });
+        assert!(settings.validate().is_err());
+        let mut eq = eq;
+        eq.bands[0].q_steps = 0;
+        settings.onboard_parametric_eq = Some(eq);
+        assert!(settings.validate().is_err());
+    }
 
     #[test]
     fn headset_sleep_profile_accepts_g522_timer_range() {

@@ -42,9 +42,11 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric'):
  headset.update(device('046d:0b18','HEADSET','G522 LIGHTSPEED'))
- headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only') else None,onboard_eq=None)
+ headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric') else None,onboard_eq=None)
+if os.environ.get('QA_MODE')=='g522_parametric':
+ headset_state['onboard_parametric_eq']={'slot':0,'bands':[{'frequency_hz':f,'gain_steps':20 if i==1 else 0,'q_steps':22} for i,f in enumerate((20,50,125,250,500,1000,2500,5000,10000,20000))]}
 
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
@@ -789,6 +791,14 @@ def serve():
       else:
        headset_state['sidetone']=saved_headset['sidetone']
        additional_applied.append('Sidetone (readback verified)')
+     if os.environ.get('QA_MODE')=='g522_parametric':
+      assert data['device_id']==headset['id']
+      saved_eq=saved['devices'][headset['id']]['onboard_parametric_eq']
+      assert saved['devices'][headset['id']].get('onboard_eq') is None
+      assert saved_eq['slot']==0 and len(saved_eq['bands'])==10, saved_eq
+      assert saved_eq['bands'][1]=={'frequency_hz':65,'gain_steps':23,'q_steps':33}, saved_eq
+      headset_state['onboard_parametric_eq']=copy.deepcopy(saved_eq)
+      applied='Onboard parametric EQ (parameter readback verified)'
      if os.environ.get('QA_MODE')=='camera_apply_connection':
       assert data['device_id']==camera['id']
       if data.get('camera_connection')!=camera_connection():

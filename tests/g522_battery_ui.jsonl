@@ -7,6 +7,6 @@
 {"action":"click_text","text":"Refresh headset","expect_read":"ProbeDevice"}
 {"action":"assert_text","contains":["Battery","73%"]}
 {"action":"click_text","text":"Onboard EQ"}
-{"action":"assert_text","contains":["This model has no implemented onboard EQ adapter"],"absent":["Use current gains"]}
+{"action":"assert_text","contains":["Parametric EQ unavailable"],"absent":["Use current bands"]}
 {"action":"assert_ops","sequence":["ProbeDevice"],"counts":{"ProbeDevice":1,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
 {"action":"quit"}

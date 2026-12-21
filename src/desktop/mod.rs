@@ -257,7 +257,10 @@ impl App {
                                 .verified(device_id, presentation::Feature::Sidetone)
                                 || self
                                     .readings
-                                    .verified(device_id, presentation::Feature::Sleep))
+                                    .verified(device_id, presentation::Feature::Sleep)
+                                || self
+                                    .readings
+                                    .verified(device_id, presentation::Feature::OnboardEq))
                     } else {
                         self.foreground_idle()
                     }
@@ -1671,6 +1674,8 @@ impl App {
                                             .unwrap_or(&default);
                                         let other_hardware_changed = old.headset != after.headset
                                             || old.onboard_eq != after.onboard_eq
+                                            || old.onboard_parametric_eq
+                                                != after.onboard_parametric_eq
                                             || old.report_rate != after.report_rate
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)

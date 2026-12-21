@@ -134,6 +134,10 @@ impl App {
                 ),
             );
         });
+        if d.usb_id == "046d:0b18" {
+            self.parametric_onboard_equalizer(ui, d, s, changed);
+            return;
+        }
         let bands = self
             .readings
             .headsets
@@ -213,6 +217,143 @@ impl App {
             });
         }
     }
+    fn parametric_onboard_equalizer(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &crate::devices::Device,
+        settings: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        let live = self
+            .readings
+            .headsets
+            .get(&d.id)
+            .and_then(|h| h.onboard_parametric_eq);
+        let Some(live) = live else {
+            card().show(ui, |ui| {
+                ui.set_min_height(210.);
+                ui.label(title("Parametric EQ unavailable", 18.));
+                ui.label("Refresh headset to read the active custom EQ slot and its ten bands.");
+                if widgets::action(ui, self.can_refresh_device(), "Refresh headset").clicked() {
+                    self.read_device(d);
+                }
+            });
+            return;
+        };
+        ui.label(
+            RichText::new(format!(
+                "Active custom slot {} · 10 bands",
+                u16::from(live.slot) + 1
+            ))
+            .small()
+            .color(MUTED),
+        );
+        let mut included = settings.onboard_parametric_eq.is_some();
+        ui.horizontal_wrapped(|ui| {
+            if widgets::toggle(ui, &mut included, "Include when applying").changed() {
+                settings.onboard_parametric_eq = included.then_some(live);
+                if included {
+                    settings.onboard_eq = None;
+                }
+                *changed = true;
+            }
+            let mut draft = settings.onboard_parametric_eq.unwrap_or(live);
+            if ui
+                .add_enabled(draft.slot == live.slot, egui::Button::new("Flat"))
+                .clicked()
+            {
+                for band in &mut draft.bands {
+                    band.gain_steps = 0;
+                }
+                settings.onboard_parametric_eq = Some(draft);
+                settings.onboard_eq = None;
+                included = true;
+                *changed = true;
+            }
+            if ui.button("Use current bands").clicked() {
+                settings.onboard_parametric_eq = Some(live);
+                settings.onboard_eq = None;
+                included = true;
+                *changed = true;
+            }
+        });
+        let mut draft = settings.onboard_parametric_eq.unwrap_or(live);
+        if draft.slot != live.slot {
+            ui.label(
+                RichText::new("Active EQ slot changed. Use current bands before applying.")
+                    .small()
+                    .color(FAINT),
+            );
+        }
+        let can_edit = included && draft.slot == live.slot;
+        let height = if ui.available_width() < 500. {
+            190.
+        } else {
+            205.
+        };
+        let before = draft;
+        ui.add_enabled_ui(can_edit, |ui| {
+            graphs::parametric_onboard_eq(ui, &mut draft.bands, height);
+            let column_count = if ui.available_width() >= 600. { 2 } else { 1 };
+            let bands_per_column = draft.bands.len().div_ceil(column_count);
+            ui.columns(column_count, |columns| {
+                for (column, (ui, bands)) in columns
+                    .iter_mut()
+                    .zip(draft.bands.chunks_mut(bands_per_column))
+                    .enumerate()
+                {
+                    egui::Grid::new(("onboard-parametric-eq-bands", column))
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for heading in ["Band", "Frequency", "Gain", "Q"] {
+                                ui.label(label(heading));
+                            }
+                            ui.end_row();
+                            for (index, band) in bands.iter_mut().enumerate() {
+                                ui.label((column * bands_per_column + index + 1).to_string());
+                                ui.add(
+                                    egui::DragValue::new(&mut band.frequency_hz)
+                                        .range(20..=20000)
+                                        .suffix(" Hz"),
+                                );
+                                let mut gain = f32::from(band.gain_steps) / 20.;
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(&mut gain)
+                                            .range(-6.0..=6.0)
+                                            .speed(0.05)
+                                            .max_decimals(2)
+                                            .suffix(" dB"),
+                                    )
+                                    .changed()
+                                {
+                                    band.gain_steps = (gain * 20.).round() as i16;
+                                }
+                                let mut q = f32::from(band.q_steps) / 32.;
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(&mut q)
+                                            .range((1. / 32.)..=(255. / 32.))
+                                            .speed(1. / 32.)
+                                            .max_decimals(3),
+                                    )
+                                    .changed()
+                                {
+                                    band.q_steps = (q * 32.).round() as u8;
+                                }
+                                ui.end_row();
+                            }
+                        });
+                }
+            });
+        });
+        if draft != before && can_edit {
+            settings.onboard_parametric_eq = Some(draft);
+            *changed = true;
+        }
+        ui.label(RichText::new("Gain guides · ±6 dB. Drag bands or edit frequency, gain and Q. Save then Apply hardware to update the active custom slot.").small().color(MUTED));
+    }
+
     fn headphone_inspector(
         &mut self,
         ui: &mut egui::Ui,

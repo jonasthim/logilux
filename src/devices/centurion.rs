@@ -4,7 +4,10 @@ use super::{
     firmware::{Component, Entity, Versions, parse_centurion},
     transport::{Hidraw, Transport},
 };
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    model::{OnboardParametricBand, OnboardParametricEq},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -12,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 const SOFTWARE_ID: u8 = 0x0d;
+const MAX_FRAME_PAYLOAD: usize = 60;
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(600);
 
 fn request_deadline(operation: Option<Instant>) -> Instant {
@@ -36,12 +40,8 @@ impl Framing {
         }
     }
 
-    fn capacity(self) -> usize {
-        63 - self.prefix().len() - 2
-    }
-
     fn frame(self, payload: &[u8], flags: u8) -> Result<[u8; 64]> {
-        if payload.len() > self.capacity() {
+        if payload.len() > MAX_FRAME_PAYLOAD {
             return Err(protocol("Centurion frame is too large"));
         }
         let prefix = self.prefix();
@@ -62,7 +62,7 @@ impl Framing {
         let start = prefix.len() + 2;
         if report.len() < start
             || report[prefix.len()] == 0
-            || usize::from(report[prefix.len()]) > self.capacity() + 1
+            || usize::from(report[prefix.len()]) > MAX_FRAME_PAYLOAD + 1
         {
             return Err(protocol("Malformed Centurion report length"));
         }
@@ -123,7 +123,7 @@ fn encode_bridge_framed(
     let mut offset = 0;
     let mut index = 0;
     while offset < inner.len() {
-        let capacity = framing.capacity() - if index == 0 { 4 } else { 0 };
+        let capacity = MAX_FRAME_PAYLOAD - if index == 0 { 4 } else { 0 };
         let count = capacity.min(inner.len() - offset);
         let more = offset + count < inner.len();
         let mut part = Vec::new();
@@ -296,7 +296,16 @@ pub struct HeadsetState {
     pub sleep_minutes: Option<u16>,
     pub diagnostics: Vec<String>,
     pub onboard_eq: Option<[EqBand; 5]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboard_parametric_eq: Option<OnboardParametricEq>,
 }
+
+struct ParametricReadback {
+    feature: Feature,
+    settings: OnboardParametricEq,
+    parameters: Vec<u8>,
+}
+
 pub struct Centurion<T: Transport> {
     transport: T,
     framing: Framing,
@@ -693,10 +702,26 @@ impl<T: Transport> Centurion<T> {
                 }
             }
         };
+        let onboard_parametric_eq = if self.framing == Framing::G522 {
+            match self.parametric_equalizer() {
+                Ok(value) => Some(value),
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(e) => {
+                    diagnostics.push(e.to_string());
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
             Err(error) => {
-                if sidetone.is_none() && sleep_minutes.is_none() && onboard_eq.is_none() {
+                if sidetone.is_none()
+                    && sleep_minutes.is_none()
+                    && onboard_eq.is_none()
+                    && onboard_parametric_eq.is_none()
+                {
                     return Err(error);
                 }
                 diagnostics.insert(0, format!("Battery: {error}"));
@@ -710,8 +735,105 @@ impl<T: Transport> Centurion<T> {
             sleep_minutes,
             diagnostics,
             onboard_eq,
+            onboard_parametric_eq,
         })
     }
+    fn parametric_eq_raw(&mut self) -> Result<ParametricReadback> {
+        if self.framing != Framing::G522 {
+            return Err(Error::Unavailable(
+                "This headset has no supported parametric EQ adapter".into(),
+            ));
+        }
+        let feature = self.feature(0x020d)?;
+        let info = self.request(feature.index, 0, &[])?;
+        // A single instance with custom-only slots makes the active slot
+        // unambiguous. The native count expands mode 1 to two or three
+        // host contexts according to the advertised bit.
+        if info.len() != 13 || info[0] != 1 || info[1] & 0xf0 != 0 || info[1] & 0x0f == 0 {
+            return Err(protocol("Unsupported G522 parametric EQ slot layout"));
+        }
+        let contexts = match info[6] >> 4 {
+            0 => 1,
+            1 => 2 + u8::from(info[6] & 8 != 0),
+            _ => return Err(protocol("Unsupported G522 parametric EQ host mode")),
+        };
+        let slot_count = (info[1] & 0x0f) * contexts;
+        let active = self.request(feature.index, 3, &[0])?;
+        let [slot] = active.as_slice() else {
+            return Err(protocol("Invalid G522 active EQ slot reply"));
+        };
+        if *slot >= slot_count {
+            return Err(protocol(
+                "G522 active EQ is outside its custom slot inventory",
+            ));
+        }
+        let parameters = self.request(feature.index, 1, &[0, *slot])?;
+        let required = if feature.version >= 4 { 53 } else { 51 };
+        if parameters.len() != required {
+            return Err(protocol("Incomplete or unexpected G522 EQ parameters"));
+        }
+        let bands = std::array::from_fn(|i| {
+            let start = 1 + i * 5;
+            OnboardParametricBand {
+                frequency_hz: u16::from_be_bytes([parameters[start], parameters[start + 1]]),
+                q_steps: parameters[start + 2],
+                gain_steps: i16::try_from(u16::from_be_bytes([
+                    parameters[start + 3],
+                    parameters[start + 4],
+                ]))
+                .map_or(i16::MAX, |gain| gain - 120),
+            }
+        });
+        let settings = OnboardParametricEq { slot: *slot, bands };
+        if !settings.valid() {
+            return Err(protocol(
+                "G522 EQ parameters are outside the supported range",
+            ));
+        }
+        Ok(ParametricReadback {
+            feature,
+            settings,
+            parameters,
+        })
+    }
+
+    pub fn parametric_equalizer(&mut self) -> Result<OnboardParametricEq> {
+        Ok(self.parametric_eq_raw()?.settings)
+    }
+
+    pub fn set_parametric_equalizer(&mut self, settings: OnboardParametricEq) -> Result<()> {
+        if !settings.valid() {
+            return Err(protocol("Invalid saved G522 parametric EQ parameters"));
+        }
+        let mut observed = self.parametric_eq_raw()?;
+        if observed.settings.slot != settings.slot {
+            return Err(protocol(
+                "G522 active EQ slot changed. Read the current EQ before applying.",
+            ));
+        }
+        for (i, band) in settings.bands.into_iter().enumerate() {
+            let start = 1 + i * 5;
+            observed.parameters[start..start + 2].copy_from_slice(&band.frequency_hz.to_be_bytes());
+            observed.parameters[start + 2] = band.q_steps;
+            observed.parameters[start + 3..start + 5]
+                .copy_from_slice(&((band.gain_steps + 120) as u16).to_be_bytes());
+        }
+        let mut data = vec![0, settings.slot];
+        data.extend_from_slice(&observed.parameters);
+        self.request(observed.feature.index, 2, &data)?;
+        let verified = self.parametric_eq_raw()?;
+        if verified.feature.index != observed.feature.index
+            || verified.feature.version != observed.feature.version
+            || verified.settings != settings
+            || verified.parameters != observed.parameters
+        {
+            return Err(protocol(
+                "G522 parametric EQ readback did not match the requested settings",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn equalizer(&mut self) -> Result<[EqBand; 5]> {
         let feature = self.feature(0x0636)?;
         if feature.version != 1 {
@@ -954,12 +1076,34 @@ mod tests {
                     0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 11, swid, minutes, 2, 5,
                 ]);
             }
+            transport.requests.push_back(vec![
+                0x50,
+                0x23,
+                10,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                5,
+                0,
+                0,
+                swid,
+                2,
+                0x0d,
+            ]);
+            transport
+                .replies
+                .push_back(vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0]);
             let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
             let state = client.state().unwrap();
             assert_eq!(state.battery, Some(73));
             assert!(state.charging);
             assert_eq!(state.sleep_minutes, sleep.map(u16::from));
-            assert!(state.sidetone.is_none() && state.onboard_eq.is_none());
+            assert!(
+                state.sidetone.is_none()
+                    && state.onboard_eq.is_none()
+                    && state.onboard_parametric_eq.is_none()
+            );
             assert!(client.transport.requests.is_empty());
             assert!(client.transport.replies.is_empty());
         }
@@ -1174,6 +1318,206 @@ mod tests {
     }
 
     #[test]
+    fn addressed_parametric_eq_preserves_parameters_and_checks_active_slot() {
+        let swid = SOFTWARE_ID;
+        let open = vec![0x50, 0x23, 5, 0, 0, swid, 0, 3];
+        let open_reply = vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1];
+        let lookup = vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 2, 0x0d];
+        let lookup_reply =
+            |version| vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 13, 0, version];
+        let request = |function, params: &[u8]| {
+            let mut frame = vec![
+                0x50,
+                0x23,
+                8 + params.len() as u8,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                3 + params.len() as u8,
+                0,
+                13,
+                function | swid,
+            ];
+            frame.extend_from_slice(params);
+            frame
+        };
+        let reply = |function, params: &[u8]| {
+            let mut frame = vec![
+                0x50,
+                0x23,
+                8 + params.len() as u8,
+                0,
+                3,
+                0x10,
+                0,
+                3 + params.len() as u8,
+                0,
+                13,
+                function | swid,
+            ];
+            frame.extend_from_slice(params);
+            frame
+        };
+        let info = [1, 2, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let frequencies = [20, 50, 125, 250, 500, 1000, 2500, 5000, 10000, 20000];
+        let original = OnboardParametricEq {
+            slot: 1,
+            bands: frequencies.map(|frequency_hz| OnboardParametricBand {
+                frequency_hz,
+                gain_steps: 0,
+                q_steps: 22,
+            }),
+        };
+        let mut edited = original;
+        edited.bands[1] = OnboardParametricBand {
+            frequency_hz: 65,
+            gain_steps: 23,
+            q_steps: 33,
+        };
+        for (version, valid) in [(3, true), (4, true), (4, false)] {
+            let mut previous = vec![0x02];
+            for frequency in frequencies {
+                previous.extend_from_slice(&frequency.to_be_bytes());
+                previous.extend_from_slice(&[22, 0, 120]);
+            }
+            if version == 4 {
+                previous.extend_from_slice(&[0x80, 0x81]);
+            }
+            let mut changed = previous.clone();
+            changed[6..11].copy_from_slice(&[0, 65, 33, 0, 143]);
+            let mut payload = vec![0, 1];
+            payload.extend_from_slice(&changed);
+            let mut readback = changed.clone();
+            if !valid {
+                *readback.last_mut().unwrap() = 0x80;
+            }
+            let mut requests = VecDeque::from([
+                open.clone(),
+                lookup.clone(),
+                request(0, &[]),
+                request(0x30, &[0]),
+                request(0x10, &[0, 1]),
+            ]);
+            if version == 3 {
+                let expected = request(0x20, &payload);
+                assert_eq!(expected.len(), 64);
+                requests.push_back(expected);
+            } else {
+                let mut first = vec![0x50, 0x23, 61, 1, 3, 0x10 | swid, 0, 58, 0, 13, 0x20 | swid];
+                first.extend_from_slice(&payload[..53]);
+                requests.push_back(first);
+                requests.push_back(vec![0x50, 0x23, 3, 2, 0x80, 0x81]);
+            }
+            requests.extend([
+                lookup.clone(),
+                request(0, &[]),
+                request(0x30, &[0]),
+                request(0x10, &[0, 1]),
+            ]);
+            let replies = VecDeque::from([
+                open_reply.clone(),
+                lookup_reply(version),
+                reply(0, &info),
+                reply(0x30, &[1]),
+                reply(0x10, &previous),
+                reply(0x20, &[]),
+                lookup_reply(version),
+                reply(0, &info),
+                reply(0x30, &[1]),
+                reply(0x10, &readback),
+            ]);
+            let mut client = Centurion::connect_until(
+                AddressedReceiver { requests, replies },
+                Framing::G522,
+                None,
+            )
+            .unwrap();
+            assert_eq!(client.set_parametric_equalizer(edited).is_ok(), valid);
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+        let mut previous = vec![0];
+        for frequency in frequencies {
+            previous.extend_from_slice(&frequency.to_be_bytes());
+            previous.extend_from_slice(&[22, 0, 120]);
+        }
+        let requests = VecDeque::from([
+            open.clone(),
+            lookup.clone(),
+            request(0, &[]),
+            request(0x30, &[0]),
+            request(0x10, &[0, 1]),
+        ]);
+        let replies = VecDeque::from([
+            open_reply.clone(),
+            lookup_reply(3),
+            reply(0, &info),
+            reply(0x30, &[1]),
+            reply(0x10, &previous),
+        ]);
+        let mut client =
+            Centurion::connect_until(AddressedReceiver { requests, replies }, Framing::G522, None)
+                .unwrap();
+        assert_eq!(client.parametric_equalizer().unwrap(), original);
+        let mut host_layout = info;
+        host_layout[6] = 0x18;
+        let requests = VecDeque::from([
+            open.clone(),
+            lookup.clone(),
+            request(0, &[]),
+            request(0x30, &[0]),
+            request(0x10, &[0, 5]),
+        ]);
+        let replies = VecDeque::from([
+            open_reply.clone(),
+            lookup_reply(3),
+            reply(0, &host_layout),
+            reply(0x30, &[5]),
+            reply(0x10, &previous),
+        ]);
+        let mut client =
+            Centurion::connect_until(AddressedReceiver { requests, replies }, Framing::G522, None)
+                .unwrap();
+        assert_eq!(
+            client.parametric_equalizer().unwrap(),
+            OnboardParametricEq {
+                slot: 5,
+                ..original
+            }
+        );
+        let mut mixed = info;
+        mixed[1] = 0x12;
+        let requests = VecDeque::from([open.clone(), lookup.clone(), request(0, &[])]);
+        let replies = VecDeque::from([open_reply.clone(), lookup_reply(3), reply(0, &mixed)]);
+        let mut client =
+            Centurion::connect_until(AddressedReceiver { requests, replies }, Framing::G522, None)
+                .unwrap();
+        assert!(client.set_parametric_equalizer(edited).is_err());
+        assert!(client.transport.requests.is_empty());
+        let wrong_slot = OnboardParametricEq { slot: 0, ..edited };
+        let requests = VecDeque::from([
+            open,
+            lookup,
+            request(0, &[]),
+            request(0x30, &[0]),
+            request(0x10, &[0, 1]),
+        ]);
+        let replies = VecDeque::from([
+            open_reply,
+            lookup_reply(3),
+            reply(0, &info),
+            reply(0x30, &[1]),
+            reply(0x10, &previous),
+        ]);
+        let mut client =
+            Centurion::connect_until(AddressedReceiver { requests, replies }, Framing::G522, None)
+                .unwrap();
+        assert!(client.set_parametric_equalizer(wrong_slot).is_err());
+        assert!(client.transport.requests.is_empty());
+    }
+
+    #[test]
     fn g522_disconnect_event_and_ack_timeout_recover_with_exact_identity() {
         use std::collections::VecDeque;
         struct Receiver {
@@ -1296,12 +1640,12 @@ mod tests {
     }
 
     #[test]
-    fn addressed_frames_enforce_the_smaller_payload_limit() {
+    fn addressed_frames_use_the_full_payload_without_overflow() {
         let framing = Framing::G522;
-        assert!(framing.frame(&[0; 60], 0).is_err());
-        let report = framing.frame(&[0; 59], 0).unwrap();
-        assert_eq!(&report[..4], &[0x50, 0x23, 60, 0]);
-        assert_eq!(framing.payload(&report).unwrap().unwrap().len(), 59);
+        assert!(framing.frame(&[0; 61], 0).is_err());
+        let report = framing.frame(&[0; 60], 0).unwrap();
+        assert_eq!(&report[..4], &[0x50, 0x23, 61, 0]);
+        assert_eq!(framing.payload(&report).unwrap().unwrap().len(), 60);
         assert!(framing.payload(&report[..62]).is_err());
         let mut unrelated = report;
         unrelated[1] = 0x24;

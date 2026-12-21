@@ -6464,3 +6464,23 @@ verified control and still requires a clean draft and current connection.
 The revised workspace passed 1,291 tests and strict Clippy. Both sleep-only
 X11 and Wayland workflows completed 16 commands with one saved edit, one
 Apply and automatic readback.
+
+### 2026-12-21 — G522 wireless onboard parametric EQ
+
+REA confirmed native `0x020d` info, active slot, custom-parameter read
+and write request builders. The addressed G522 supports ten editable bands
+in a verified single-instance, custom-only active slot. The adapter now
+accepts full-size 60-byte payloads, preserves unrelated parameter bytes and
+verifies the feature identity, active slot and complete readback. The desktop
+provides a draggable graph and frequency, gain and Q fields, with the
+existing saved-profile and Apply workflow. Enabling this EQ replaces the
+conflicting five-band field if present in a saved draft.
+The workspace passed 1,293 tests, strict Clippy and the desktop build. Both
+native X11 and Wayland workflows completed 25 commands and 13 requests,
+including a frequency drag, exact gain and Q edits, one profile save, one
+synthetic device Apply and an automatic read. The fixture saved 65 Hz,
+1.15 dB and Q 33/32 to the expected band. Eight additional native runs
+verified existing G522 battery, sidetone and sleep-only workflows and PRO X 2
+partial reads on both backends. Mixed factory/custom inventory
+layouts and physical headset acceptance remain open.
+[Evidence](research/2026-12-21-g522-centurion.md#parametric-onboard-eq).

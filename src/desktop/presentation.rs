@@ -71,7 +71,9 @@ pub(super) fn feature_support(
         {
             Support::Implemented
         }
-        Feature::Battery | Feature::Sidetone | Feature::Sleep if d.supports_centurion_read() => {
+        Feature::Battery | Feature::Sidetone | Feature::Sleep | Feature::OnboardEq
+            if d.supports_centurion_read() =>
+        {
             Support::Implemented
         }
         Feature::Battery if hidpp.is_some_and(|s| s.battery.is_some()) => Support::Implemented,

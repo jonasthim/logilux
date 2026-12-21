@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn eq(ui: &mut egui::Ui, bands: &[(f32, f32)], height: f32) {
     let width = ui.available_width();
     let (outer, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-    draw_eq(ui, bands, outer);
+    draw_eq(ui, bands, outer, 12);
 }
 /// Fixed frequencies; dragging edits only the draft gain, in0.1dB steps.
 pub(super) fn playback_eq(ui: &mut egui::Ui, gains: &mut [f32; 10], height: f32) -> egui::Response {
@@ -81,14 +81,99 @@ pub(super) fn playback_eq(ui: &mut egui::Ui, gains: &mut [f32; 10], height: f32)
         .zip(gains.iter())
         .map(|(f, g)| (*f as f32, *g))
         .collect::<Vec<_>>();
-    draw_eq(ui, &bands, outer);
+    draw_eq(ui, &bands, outer, 12);
     if let Some(point) = focused {
         ui.painter()
             .circle_stroke(point, 9., egui::Stroke::new(1., TEXT));
     }
     response
 }
-fn draw_eq(ui: &egui::Ui, bands: &[(f32, f32)], outer: egui::Rect) {
+pub(super) fn parametric_onboard_eq(
+    ui: &mut egui::Ui,
+    bands: &mut [crate::model::OnboardParametricBand; 10],
+    height: f32,
+) {
+    let (outer, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let r = outer.shrink2(egui::vec2(34., 20.));
+    let plot_id = ui.make_persistent_id("onboard-parametric-eq-handles");
+    let position = |band: crate::model::OnboardParametricBand| {
+        egui::pos2(
+            r.left() + (f32::from(band.frequency_hz) / 20.).log10() / 3. * r.width(),
+            r.center().y - f32::from(band.gain_steps) / 240. * r.height(),
+        )
+    };
+    let mut focused = None;
+    for (index, band) in bands.iter_mut().enumerate() {
+        let handle = ui.interact(
+            egui::Rect::from_center_size(position(*band), egui::vec2(22., 28.)),
+            plot_id.with(index),
+            egui::Sense::drag(),
+        );
+        let start_id = handle.id.with("drag-start-band");
+        if handle.drag_started_by(egui::PointerButton::Primary)
+            && let Some(origin) = ui.input(|input| input.pointer.press_origin())
+        {
+            let origin = ui
+                .ctx()
+                .layer_transform_from_global(handle.layer_id)
+                .map_or(origin, |transform| transform * origin);
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(start_id, (*band, origin)));
+            handle.request_focus();
+        }
+        if handle.enabled()
+            && (handle.dragged_by(egui::PointerButton::Primary)
+                || handle.drag_stopped_by(egui::PointerButton::Primary))
+            && let Some(pointer) = handle.interact_pointer_pos()
+            && let Some((start, origin)) = ui.ctx().data(|data| {
+                data.get_temp::<(crate::model::OnboardParametricBand, egui::Pos2)>(start_id)
+            })
+        {
+            let delta = pointer - origin;
+            band.frequency_hz = (f32::from(start.frequency_hz)
+                * 10f32.powf(delta.x / r.width() * 3.))
+            .round()
+            .clamp(20., 20000.) as u16;
+            band.gain_steps = (f32::from(start.gain_steps) - delta.y * 240. / r.height())
+                .round()
+                .clamp(-120., 120.) as i16;
+        }
+        if handle.has_focus() && handle.enabled() {
+            let step = ui.input_mut(|input| {
+                i16::from(input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp))
+                    - i16::from(input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+            });
+            band.gain_steps = (band.gain_steps + step).clamp(-120, 120);
+            focused = Some(position(*band));
+        }
+        handle.on_hover_text(format!(
+            "{} Hz · {:+.2} dB · Q {:.3}",
+            band.frequency_hz,
+            f32::from(band.gain_steps) / 20.,
+            f32::from(band.q_steps) / 32.
+        ));
+    }
+    let mut points = bands
+        .iter()
+        .map(|band| {
+            (
+                f32::from(band.frequency_hz),
+                f32::from(band.gain_steps) / 20.,
+            )
+        })
+        .collect::<Vec<_>>();
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    draw_eq(ui, &points, outer, 6);
+    if let Some(point) = focused {
+        ui.painter()
+            .circle_stroke(point, 9., egui::Stroke::new(1., TEXT));
+    }
+}
+
+fn draw_eq(ui: &egui::Ui, bands: &[(f32, f32)], outer: egui::Rect, gain_limit: i32) {
     let p = ui.painter();
     p.rect_filled(outer, 10, CHROME);
     p.rect_stroke(
@@ -100,8 +185,9 @@ fn draw_eq(ui: &egui::Ui, bands: &[(f32, f32)], outer: egui::Rect) {
     let r = outer.shrink2(egui::vec2(34., 20.));
     let x =
         |f: f32| r.left() + ((f.max(20.).log10() - 20f32.log10()) / 3.).clamp(0., 1.) * r.width();
-    let y = |g: f32| r.center().y - g.clamp(-12., 12.) / 24. * r.height();
-    for gain in [-12, -6, 0, 6, 12] {
+    let limit = gain_limit as f32;
+    let y = |g: f32| r.center().y - g.clamp(-limit, limit) / (2. * limit) * r.height();
+    for gain in [-gain_limit, -gain_limit / 2, 0, gain_limit / 2, gain_limit] {
         let yy = y(gain as f32);
         p.line_segment(
             [egui::pos2(r.left(), yy), egui::pos2(r.right(), yy)],

@@ -2699,6 +2699,19 @@ impl Service {
                                     Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
                                 }
                             }
+                            if !device.has_pro_x2_hid()
+                                && let Some(equalizer) = settings.onboard_parametric_eq
+                            {
+                                match headset.set_parametric_equalizer(equalizer) {
+                                    Ok(()) => report.applied.push(
+                                        "Onboard parametric EQ (parameter readback verified)"
+                                            .into(),
+                                    ),
+                                    Err(e) => {
+                                        report.errors.push(format!("Onboard parametric EQ: {e}"))
+                                    }
+                                }
+                            }
                             Ok(headset.state().ok())
                         },
                     )?;
@@ -6433,6 +6446,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             sleep_minutes: None,
             diagnostics: Vec::new(),
             onboard_eq: None,
+            onboard_parametric_eq: None,
         };
         service.remember_headset_battery(&connections, &devices[0], &live);
         service.decorate_headset_batteries(&connections, &mut devices);

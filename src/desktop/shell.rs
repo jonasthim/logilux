@@ -972,7 +972,7 @@ impl App {
                                         if pending
                                             && let Some(device) = device.as_ref().filter(|d| d.supports_centurion_read())
                                             && ui.add_enabled(self.hardware_apply_ready(&device.id), egui::Button::new("Apply hardware"))
-                                                .on_hover_text(if device.has_pro_x2_hid() { "Apply saved sidetone, sleep and included onboard EQ settings to the headset." } else { "Apply saved sidetone to the headset." })
+                                                .on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.")
                                                 .clicked()
                                         {
                                             self.apply_hardware(&device.id, profile.id, profile.revision);
@@ -1201,7 +1201,7 @@ mod tests {
     }
 
     #[test]
-    fn g522_hardware_apply_accepts_either_verified_control() {
+    fn g522_hardware_apply_accepts_each_verified_control() {
         let (mut app, _, events, _root) = app();
         let mut headset = camera_device("g522");
         headset.kind = "HEADSET".into();
@@ -1218,12 +1218,21 @@ mod tests {
             .unwrap();
         app.receive();
         app.connected = true;
-        for (sidetone, sleep_minutes, ready) in [
-            (None, None, false),
-            (Some(44), None, true),
-            (None, Some(35), true),
-            (Some(44), Some(35), true),
-            (None, None, false),
+        let eq = crate::model::OnboardParametricEq {
+            slot: 0,
+            bands: [crate::model::OnboardParametricBand {
+                frequency_hz: 1000,
+                gain_steps: 0,
+                q_steps: 22,
+            }; 10],
+        };
+        for (sidetone, sleep_minutes, parametric_eq, ready) in [
+            (None, None, None, false),
+            (Some(44), None, None, true),
+            (None, Some(35), None, true),
+            (Some(44), Some(35), None, true),
+            (None, None, Some(eq), true),
+            (None, None, None, false),
         ] {
             app.readings.observe(
                 &Response::HeadsetState {
@@ -1235,6 +1244,7 @@ mod tests {
                         sleep_minutes,
                         diagnostics: Vec::new(),
                         onboard_eq: None,
+                        onboard_parametric_eq: parametric_eq,
                     },
                 },
                 std::time::SystemTime::now(),
@@ -3246,6 +3256,7 @@ mod tests {
                 sidetone: (usb_id == "046d:0af7").then_some(40),
                 sleep_minutes: (usb_id == "046d:0af7").then_some(15),
                 onboard_eq: None,
+                onboard_parametric_eq: None,
                 diagnostics: Vec::new(),
             },
         };

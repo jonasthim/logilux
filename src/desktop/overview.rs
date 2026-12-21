@@ -176,6 +176,8 @@ impl App {
                         "EQUALIZER",
                         if headset.is_some_and(|h| h.onboard_eq.is_some()) {
                             "Five bands read"
+                        } else if headset.is_some_and(|h| h.onboard_parametric_eq.is_some()) {
+                            "Ten bands read"
                         } else {
                             "Not read"
                         }

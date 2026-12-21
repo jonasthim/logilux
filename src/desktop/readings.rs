@@ -251,7 +251,7 @@ impl Readings {
                 if state.sleep_minutes.is_some() {
                     f.insert(Feature::Sleep);
                 }
-                if state.onboard_eq.is_some() {
+                if state.onboard_eq.is_some() || state.onboard_parametric_eq.is_some() {
                     f.insert(Feature::OnboardEq);
                 }
                 self.times.insert(device_id.clone(), at);
