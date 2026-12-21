@@ -422,6 +422,7 @@ restart_reply_input=None
 voice_baseline=None
 preview=PreviewFixture(stop,errors)
 camera_live_mode="normal";camera_generation=1;camera_writes=0;camera_editing=[]
+verified_camera_replies=[];automatic_framing_replies=[]
 def camera_connection():return f'fixture-connection-{camera_generation}'
 if os.environ.get("QA_MODE")=="camera_live":preview.control_value=lambda: next(c["current"] for c in controls if c["id"]==9963776)
 if os.environ.get("QA_MODE")=="preview_unread":fail_ops.update(["AutomaticReadDevice","CameraControls"])
@@ -1177,7 +1178,15 @@ def serve():
      result={'Playback':snapshot['playback']}
     elif op=='StopPlaybackEq':snapshot['playback'].update(phase='Stopped',peak=0.,error=None,surround_activity=None);result={'Playback':snapshot['playback']}
     else:raise RuntimeError('Disallowed fixture operation: '+op)
-    c.sendall(json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n')
+    reply_bytes=json.dumps({'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Ok':result}}).encode()+b'\n'
+    c.sendall(reply_bytes)
+    if os.environ.get('QA_CAMERA_SHOW_MODE')=='1':
+     sent=json.loads(reply_bytes)['result']['Ok']
+     if op=='SetCameraControl' and sent['CameraControl']['outcome']['status']=='verified':
+      verified_camera_replies.append(sent['CameraControl']['command']['intent'])
+     if op=='AutomaticReadDevice' and 'CameraControls' in sent:
+      observed={c['id']:c['current'] for c in sent['CameraControls']['controls']}
+      automatic_framing_replies.append((observed.get(0x10000001),observed.get(0x009a090d)))
    except (BrokenPipeError,ConnectionResetError) as e:
     if op=='StartCameraPreview':preview.increment('cancelled_replies')
     else:errors.append(str(e))
@@ -1419,8 +1428,18 @@ try:
   if action=='camera_external_framing':
    assert os.environ.get('QA_CAMERA_SHOW_MODE')=='1'
    assert next(c['current'] for c in controls if c['id']==0x10000006)==1
+   deadline=time.monotonic()+8
+   while len(verified_camera_replies)<command.get('after_verified_write',0):
+    assert time.monotonic()<deadline,('Camera write reply not delivered',verified_camera_replies,command)
+    time.sleep(.025)
+   start=len(automatic_framing_replies)
    next(c for c in controls if c['id']==0x10000001)['current']=command['fov']
    next(c for c in controls if c['id']==0x009a090d)['current']=command['zoom']
+   deadline=time.monotonic()+8
+   expected=(command['fov'],command['zoom'])
+   while expected not in automatic_framing_replies[start:]:
+    assert time.monotonic()<deadline,('No automatic framing reply after external event',expected,automatic_framing_replies[start:])
+    time.sleep(.025)
    continue
   if action=='assert_camera_writes':
    assert camera_writes==command['count'],('Unexpected camera writes',camera_writes,command)

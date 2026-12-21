@@ -7826,3 +7826,24 @@ Generated UVC verified exact driver rate readback, unsupported-rate rejection
 and restoration. Native desktop acceptance exercises live changes, rate
 availability by size and persistent preferences.
 [Evidence](research/2026-12-21-camera-preview-frame-rate.md).
+
+### Public 0.73.0 delivery (2026-12-21)
+
+The stable release passed all six distribution/package targets and public
+verification. Independent download and comparison verified all nine files
+and the exact source tag. The product page links select all four current
+package assets. Three privately generated released-AppImage desktop flows
+completed 82 commands and 72 service requests without physical writes or
+retained state. [Evidence](research/2026-12-21-0.73.0-release-acceptance.md).
+
+### Compact BRIO and Show Mode hosted fixture corrections
+
+The 0.74 development stack's hosted desktop checks exposed two fixture timing
+and viewport assumptions. Compact BRIO now verifies that scrolling exposes a
+lower image or exposure control while the preview and Refresh remain visible.
+The Show Mode fixture waits for the actual verified write response before
+injecting the conflicting external orientation, and waits for a new automatic
+read response containing that orientation before checking the rendered warning.
+This preserves the existing requirement for conflict-aware Discard and avoids
+racing the slower hosted OCR capture. Both corrected flows passed on private
+X11 and Wayland with no physical writes or retained private state.
