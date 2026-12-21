@@ -2905,7 +2905,7 @@ impl Service {
                 let mut preset_names = if device.is_g522() {
                     connections.observed_hid(&device).map(|connection| {
                         previous_names
-                            .filter(|names| automatic_read && &names.connection == connection)
+                            .filter(|names| &names.connection == connection)
                             .unwrap_or_else(|| HeadsetPresetNames {
                                 connection: connection.clone(),
                                 scan: Default::default(),
@@ -2924,15 +2924,25 @@ impl Service {
                         if let (Some(slots), Some(names)) =
                             (state.onboard_parametric_slots, &mut preset_names)
                         {
+                            if !automatic_read {
+                                names.scan = Default::default();
+                            }
                             headset.read_parametric_names(slots, &mut names.scan)?;
                             state.onboard_parametric_names.clone_from(&names.scan.names);
                         }
                         Ok(state)
                     },
-                )?;
-                if let Some(names) = preset_names {
+                );
+                // Preserve both completed names and paused scans on transient errors
+                // for this connection. An explicit offline result or replacement
+                // retires the cache before the next request.
+                if !matches!(&state, Err(Error::HeadsetOffline))
+                    && connections.owns_hid(&self.sysfs, &device)
+                    && let Some(names) = preset_names
+                {
                     self.headset_preset_names.insert(device.id.clone(), names);
                 }
+                let state = state?;
                 self.remember_headset_battery(&connections, &device, &state);
                 return Ok(Response::HeadsetState { device_id, state });
             }
@@ -6495,6 +6505,89 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         assert!(service.playback_follow_notice.is_some());
         service.stop_playback();
         assert_eq!(service.playback_status().phase, "Stopped");
+    }
+
+    #[test]
+    fn transient_g522_read_error_preserves_names_until_connection_changes() {
+        use std::os::unix::fs::symlink;
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let usb = sysfs.join("devices/usb5/5-2");
+        let interface = usb.join("interface3");
+        let class = sysfs.join("class/hidraw/hidraw9999");
+        fs::create_dir_all(&class).unwrap();
+        fs::create_dir_all(&interface).unwrap();
+        fs::write(usb.join("idVendor"), "046d\n").unwrap();
+        fs::write(usb.join("idProduct"), "0b18\n").unwrap();
+        fs::write(usb.join("product"), "G522 LIGHTSPEED - Wireless Mode\n").unwrap();
+        fs::write(interface.join("bInterfaceNumber"), "03\n").unwrap();
+        let original = interface.join("HID-a");
+        let replacement = interface.join("HID-b");
+        for path in [&original, &replacement] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(path.join("uevent"), "HID_ID=0003:0000046D:00000B18\n").unwrap();
+            fs::write(
+                path.join("report_descriptor"),
+                [
+                    0x06, 0xa0, 0xff, 0x85, 0x50, 0x75, 8, 0x95, 63, 0x81, 0, 0x91, 0,
+                ],
+            )
+            .unwrap();
+        }
+        let endpoint = class.join("device");
+        symlink(&original, &endpoint).unwrap();
+        let (devices, connections) = crate::devices::discover_with_connections(&sysfs);
+        let [device] = devices.as_slice() else {
+            panic!("expected one headset")
+        };
+        assert!(!device.hid_path.as_ref().unwrap().exists());
+        let id = device.id.clone();
+        let connection = connections.observed_hid(device).unwrap().clone();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut scan = crate::devices::centurion::ParametricNameScan::default();
+        scan.names.insert(0, "Reference".into());
+        service.headset_preset_names.insert(
+            id.clone(),
+            HeadsetPresetNames {
+                connection: connection.clone(),
+                scan,
+            },
+        );
+        for request in [
+            Request::AutomaticReadDevice {
+                device_id: id.clone(),
+                connection_epoch: 1,
+            },
+            Request::ProbeDevice {
+                device_id: id.clone(),
+            },
+        ] {
+            assert!(service.dispatch(request).is_err());
+            assert_eq!(
+                service.headset_preset_names[&id].scan.names[&0],
+                "Reference"
+            );
+            assert_eq!(service.headset_preset_names[&id].connection, connection);
+        }
+        fs::remove_file(&endpoint).unwrap();
+        symlink(&replacement, &endpoint).unwrap();
+        assert!(
+            service
+                .dispatch(Request::AutomaticReadDevice {
+                    device_id: id.clone(),
+                    connection_epoch: 2
+                })
+                .is_err()
+        );
+        assert!(
+            service
+                .headset_preset_names
+                .get(&id)
+                .is_none_or(|names| names.scan.names.is_empty())
+        );
     }
 
     #[test]

@@ -1,4 +1,6 @@
-//! A private QA client whose connection enables a WirePlumber test rule.
+//! A private QA client that enables test rules or inspects a single endpoint.
+#[path = "pipewire_policy_client/inspection.rs"]
+mod inspection;
 use pipewire_sys as pw;
 use std::ffi::CString;
 use std::path::PathBuf;
@@ -16,7 +18,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("Run this client through tests/private_audio.py".into());
     }
-    let lease = CString::new(std::env::args().nth(1).ok_or("Missing test rule name")?)?;
+    let mut args = std::env::args().skip(1);
+    let mode = args
+        .next()
+        .ok_or("Missing test rule name or inspection mode")?;
+    let inspect = if mode == "--inspect" {
+        Some(args.next().ok_or("Missing endpoint name")?)
+    } else {
+        None
+    };
+    if args.next().is_some() {
+        return Err("Unexpected test client arguments".into());
+    }
+    let lease = CString::new(mode)?;
 
     // The main loop owns the context and connection on this thread. Ownership
     // of the properties transfers to the connection when it is opened.
@@ -31,24 +45,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pw::pw_main_loop_destroy(main_loop);
             return Err("Could not create the PipeWire context".into());
         }
-        let properties = pw::pw_properties_new(
-            c"application.name".as_ptr(),
-            c"Logilux QA policy client".as_ptr(),
-            c"logilux.qa.filter-lease".as_ptr(),
-            lease.as_ptr(),
-            null::<std::ffi::c_char>(),
-        );
+        let properties = if inspect.is_some() {
+            pw::pw_properties_new(
+                c"application.name".as_ptr(),
+                c"Logilux QA inspector".as_ptr(),
+                null::<std::ffi::c_char>(),
+            )
+        } else {
+            pw::pw_properties_new(
+                c"application.name".as_ptr(),
+                c"Logilux QA policy client".as_ptr(),
+                c"logilux.qa.filter-lease".as_ptr(),
+                lease.as_ptr(),
+                null::<std::ffi::c_char>(),
+            )
+        };
         let core = pw::pw_context_connect(context, properties, 0);
         let result = if core.is_null() {
             Err("Could not open the private PipeWire connection".into())
         } else {
-            let status = pw::pw_main_loop_run(main_loop);
-            pw::pw_core_disconnect(core);
-            if status < 0 {
-                Err(std::io::Error::from_raw_os_error(-status).into())
+            let result = if let Some(target) = inspect {
+                inspection::run(core, pw::pw_main_loop_get_loop(main_loop), &target)
+                    .map_err(Into::into)
             } else {
-                Ok(())
-            }
+                let status = pw::pw_main_loop_run(main_loop);
+                if status < 0 {
+                    Err(std::io::Error::from_raw_os_error(-status).into())
+                } else {
+                    Ok(())
+                }
+            };
+            pw::pw_core_disconnect(core);
+            result
         };
         pw::pw_context_destroy(context);
         pw::pw_main_loop_destroy(main_loop);

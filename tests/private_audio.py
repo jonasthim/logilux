@@ -137,11 +137,15 @@ def main():
     eq_policy.add_argument("--packaged-wireplumber-eq-leases", type=Path, metavar="SHARE_DIR",
                            help="Use the WirePlumber component from an extracted package")
     parser.add_argument("--expect-wireplumber-restart", action="store_true")
+    parser.add_argument("--single-cpu", action="store_true",
+                        help="Constrain only this private audio case and its children to one available CPU")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("provide a test command after --")
+    if args.single_cpu:
+        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="logilux-audio-qa-") as name:
         root = Path(name)
@@ -277,10 +281,22 @@ def main():
                         policy.kill()
                         if policy.wait(timeout=3) != -signal.SIGKILL:
                             raise RuntimeError("Owned WirePlumber did not stop for the restart test")
+                        # A terminated process can still own registry globals
+                        # until PipeWire handles the disconnect. Do not start
+                        # the replacement while the old policy owns metadata.
+                        retirement_deadline = time.monotonic() + 3
+                        while 'Found "default" metadata ' in call("pw-metadata", "-l"):
+                            if time.monotonic() >= retirement_deadline:
+                                raise RuntimeError("The old policy registry did not retire")
+                            time.sleep(.025)
+                        # Match the 100 ms restart interval used by the stock
+                        # WirePlumber systemd user service on our Arch host.
+                        time.sleep(.1)
                         servers["wireplumber"] = spawn(policy_command, name="wireplumber-restarted")
                         restarted = True
             outcome = session_outcome(call, before, servers)
             receipt = dict(exit_code=result, timed_out=result is None, versions=versions,
+                           cpu_affinity=sorted(os.sched_getaffinity(0)),
                            hardware_devices=0, wireplumber_config=config_mode,
                            configuration_proofs=config_proofs, command=command,
                            wireplumber_restarted=restarted, **outcome)

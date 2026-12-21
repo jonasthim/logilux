@@ -6,6 +6,19 @@ impl App {
         self.send(Request::Snapshot);
     }
 
+    pub(super) fn restart_service(&mut self, peer: crate::client::upgrade::ServicePeer) {
+        if self.tx.restart_service(peer).is_ok() {
+            self.pending += 1;
+            // The worker returns a Snapshot reply for this command.
+            self.snapshot_pending += 1;
+        } else {
+            self.notice = Some((
+                "Device service worker stopped. Relaunch the app.".into(),
+                true,
+            ));
+        }
+    }
+
     pub(super) fn home(&mut self, ui: &mut egui::Ui) {
         use presentation::{HomeView, Section};
         let devices = self.editor.snapshot.devices.clone();
@@ -78,14 +91,7 @@ impl App {
                             )
                             .clicked()
                     {
-                        if self.tx.restart_service(notice.peer).is_ok() {
-                            self.pending += 1;
-                        } else {
-                            self.notice = Some((
-                                "Device service worker stopped. Relaunch the app.".into(),
-                                true,
-                            ));
-                        }
+                        self.restart_service(notice.peer);
                     }
                 } else if ui.button("Retry connection").clicked() {
                     self.refresh_gear();

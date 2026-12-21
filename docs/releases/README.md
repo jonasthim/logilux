@@ -85,15 +85,37 @@ socket.
    in release notes so links resolve on the GitHub release page. Merge after CI/review.
 2. For a prerelease, push an annotated `vX.Y.Z` tag pointing to that main commit.
    Tag pushes build, validate and publish automatically as prereleases.
-3. For a stable release, run **Release packages** manually on **main**, with
-   **Publish release** checked and **Mark as prerelease** unchecked. The workflow
-   creates the version tag at the exact tested source SHA if it does not exist.
-   An existing matching tag can also be selected. To promote an already published
+3. For a stable release, either merge a release request on main or run
+   **Release packages** manually on **main**, with **Publish release** checked
+   and **Mark as prerelease** unchecked. The workflow creates the version
+   tag at the exact tested source SHA if it does not exist. An existing
+   matching tag can also be selected. To promote an already published
    prerelease, use `gh release edit vX.Y.Z --prerelease=false --latest` and
-   publish its validated AUR recipe manually; assets are not rebuilt or replaced.
+   publish its validated AUR recipe manually.
+
+## Release request pull request
+
+To publish through a reviewed pull request, create or update
+`docs/releases/publish.json` with the exact source version and an explicit
+prerelease setting. The following requests a stable 0.70.0 release.
+
+```json
+{"version": "0.70.0", "prerelease": false}
+```
+
+The version must match `Cargo.toml` and have authored versioned release
+notes. The pull request builds and validates packages as a preview. Once
+the request is merged into main, GitHub Actions builds that commit, runs
+all package checks, publishes the exact tested source and verifies the
+public downloads. A stable request also publishes the AUR recipe when
+its credentials are configured. Only changes to the request file trigger
+this publication path on main. Tag and manual triggers remain available.
+The workflow skips a request whose version already has a published release.
+Deleting or reverting the request file leaves publication idle.
+[GitHub Actions path filters](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore).
 
 A manual run without Publish is a build preview.
-Preflight lets manual runs and pull-request previews proceed without looking
+Manual runs and pull-request previews proceed without looking
 up a release. Publication requires a successful build, and the AUR job also
 requires successful GitHub publication.
 The release workflow pins Node.js 24 versions of the cache and artifact
@@ -110,7 +132,7 @@ a retained recording during explicit replacement of an active service.
 After validation, the staging job uploads `logilux-release`. GitHub publication reads that
 artifact, and the AUR job reads the published recipe.
 [GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
-Pull requests affecting packaging, direct microphone routing or the native
+Pull requests affecting packaging, microphone or playback routing, or the native
 audio helper build and install packages and exercise the GUI with synthetic
 devices and private IPC.
 The preview also checks microphone routing and recovery with generated audio.
@@ -121,12 +143,12 @@ retry before the same recorder returns to dry capture.
 The Ubuntu audio test images reuse the package retry helper for transient APT
 index and download failures. The release workflow builds them with `scripts`
 as the Docker context. Signed indexes and package hashes are still verified.
-Each new preview replaces any earlier run for the same pull request. Tag builds
+Each new preview replaces any earlier run for the same pull request. Tag builds, merged release requests
 and manually dispatched release runs can finish even when a preview changes.
 Publication requires main or a version-matching tag whose commit is on main.
 Any existing version tag must point to the exact source commit being built. The
-build, test and package checks must all pass first. A tag push skips the
-build if the tag already has a public release. The publisher checks the live
+build, test and package checks must all pass first. A tag push or merged release request skips the
+build if the version already has a public release. The publisher checks the live
 tag, build receipt and existing GitHub releases again before creating a draft.
 It compares the names, upload states and SHA-256 digests of all nine uploaded
 files with the build artifact. The publisher then publishes the draft by its
@@ -213,7 +235,7 @@ Create an AUR account and register a dedicated SSH public key there. Add:
 - Secret `AUR_KNOWN_HOSTS`: verified `aur.archlinux.org` host key entries,
   obtained from the official AUR SSH fingerprints through a trusted channel.
 
-Stable manual publications then push PKGBUILD, .SRCINFO and the install hook
+Stable manual publications and merged stable release requests then push PKGBUILD, .SRCINFO and the install hook
 to `logilux-bin` after the public GitHub downloads pass verification. SSH requires the configured
 host key and pushes without force. The publisher preserves a newer AUR
 version or epoch and rejects a different recipe at the same upstream
@@ -384,8 +406,12 @@ The native packages stage the Logilux configuration fragment and Lua component
 under `/usr/share/wireplumber`. Arch package acceptance uses the installed
 component and default LADSPA search path. It checks generated capture and
 playback, then restarts the private WirePlumber process during stereo EQ and
-microphone processing. It checks graph cleanup, retention of an independent
-effect and capture through the original microphone.
+microphone processing. The installed EQ policy is tested separately with
+active playback, an idle output and a suspended output; each private case is restricted to
+one available CPU and records its affinity. It verifies old graph removal,
+resumed playback, retention of an independent effect and a new EQ lease.
+The microphone case checks capture through the original input. Failure logs
+and receipts identify the affected private session.
 The microphone check also exercises a separate 48 kHz AUX0 fixture. The
 graph recovery check exercises 16 and 24 kHz on the original input and
 checks recovery from an unsupported 12 kHz graph.

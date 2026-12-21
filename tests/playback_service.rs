@@ -2131,7 +2131,7 @@ exec "$folder/real-helper" "$@"
             SurroundStart::ClockChanges => 22,
             SurroundStart::PolicyRestart(_) => 20,
             SurroundStart::Direct => 16,
-            SurroundStart::Export => 8,
+            SurroundStart::Export => 30,
             SurroundStart::BeforeStream | SurroundStart::SideChannels => 12,
             _ => 4,
         };
@@ -2153,7 +2153,7 @@ exec "$folder/real-helper" "$@"
                 })
             })
             .collect();
-        fs::write(&data, frames).unwrap();
+        fs::write(&data, &frames).unwrap();
         let capture = server.state.path().join("consumer.f32");
         let _recorder = AudioChild(
             Command::new("parec")
@@ -2184,6 +2184,7 @@ exec "$folder/real-helper" "$@"
                     &format!("--channel-map={positions}"),
                     &format!("--device={destination}"),
                 ])
+                .args((!direct).then_some("--latency-msec=25"))
                 .args((!direct).then_some("--no-remap"))
                 .args((!direct).then_some("--no-remix"))
                 .stdin(fs::File::open(&data).unwrap())
@@ -2227,6 +2228,31 @@ exec "$folder/real-helper" "$@"
             assert_eq!(active.surround_activity, None);
         }
 
+        let measure_window = |steady: &[[u8; 8]]| {
+            let level = |ear: usize, frequency: f64| {
+                let mut real = 0.0;
+                let mut imag = 0.0;
+                for (i, frame) in steady.iter().enumerate() {
+                    let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
+                    assert!(sample.is_finite() && sample.abs() <= 1.0);
+                    let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
+                    real += f64::from(sample) * phase.cos();
+                    imag += f64::from(sample) * phase.sin();
+                }
+                2. * real.hypot(imag) / steady.len() as f64
+            };
+            let center = if test_center {
+                (level(0, 400.) + level(1, 400.)) / 2.
+            } else {
+                0.
+            };
+            let levels = frequencies[..count - 4]
+                .iter()
+                .enumerate()
+                .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
+                .collect::<Vec<_>>();
+            (levels, center)
+        };
         let measure =
             |after,
              expected_ratio: Option<(f64, std::ops::RangeInclusive<f64>)>,
@@ -2239,46 +2265,39 @@ exec "$folder/real-helper" "$@"
                     let captured = fs::read(&capture).unwrap();
                     let frames = captured.as_chunks::<8>().0;
                     if frames.len() >= after + 24000 {
-                        let steady = &frames[frames.len() - 12000..];
-                        let level = |ear: usize, frequency: f64| {
-                            let mut real = 0.0;
-                            let mut imag = 0.0;
-                            for (i, frame) in steady.iter().enumerate() {
-                                let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
-                                assert!(sample.is_finite() && sample.abs() <= 1.0);
-                                let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
-                                real += f64::from(sample) * phase.cos();
-                                imag += f64::from(sample) * phase.sin();
-                            }
-                            2. * real.hypot(imag) / steady.len() as f64
-                        };
-                        last_center = if test_center {
-                            (level(0, 400.) + level(1, 400.)) / 2.
-                        } else {
-                            0.
-                        };
-                        last_levels = frequencies[..count - 4]
-                            .iter()
-                            .enumerate()
-                            .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
-                            .collect();
-                        if last_levels
-                            .iter()
-                            .enumerate()
-                            .all(|(port, &(_, near, far))| {
+                        let (prior_levels, prior_center) =
+                            measure_window(&frames[frames.len() - 24000..frames.len() - 12000]);
+                        (last_levels, last_center) =
+                            measure_window(&frames[frames.len() - 12000..]);
+                        let valid = |levels: &[(f64, f64, f64)], center: f64| {
+                            levels.iter().enumerate().all(|(port, &(_, near, far))| {
                                 if Some(port) == muted {
                                     near < 0.002 && far < 0.002
                                 } else {
                                     near > 0.020 && far > 0.004 && near > 1.6 * far
                                 }
-                            })
-                            && expected_ratio.as_ref().is_none_or(|(before, ratio)| {
-                                ratio.contains(&(last_levels[0].1 / before))
-                            })
-                            && (!test_center || last_center > 0.002)
-                            && expected_center.as_ref().is_none_or(|(before, ratio)| {
-                                ratio.contains(&(last_center / before))
-                            })
+                            }) && expected_ratio.as_ref().is_none_or(|(before, ratio)| {
+                                ratio.contains(&(levels[0].1 / before))
+                            }) && (!test_center || center > 0.002)
+                                && expected_center.as_ref().is_none_or(|(before, ratio)| {
+                                    ratio.contains(&(center / before))
+                                })
+                        };
+                        // A single window can contain only the end of startup, yet
+                        // exceed the directional floor. Require two complete stable
+                        // windows before using their magnitude as a gain reference.
+                        let stable =
+                            |before: f64, after: f64| (0.9..=1.1).contains(&(after / before));
+                        let stable_levels = prior_levels.iter().zip(&last_levels).enumerate().all(
+                            |(port, (prior, last))| {
+                                Some(port) == muted
+                                    || (stable(prior.1, last.1) && stable(prior.2, last.2))
+                            },
+                        );
+                        if valid(&prior_levels, prior_center)
+                            && valid(&last_levels, last_center)
+                            && stable_levels
+                            && (!test_center || stable(prior_center, last_center))
                         {
                             return (frames.len(), last_levels[0].1, last_center);
                         }
@@ -2293,6 +2312,36 @@ exec "$folder/real-helper" "$@"
                     std::thread::sleep(Duration::from_millis(20));
                 }
             };
+        // A fallback capture can have short gaps or startup audio even when
+        // successive spectral windows look stable. Calibrate its initial
+        // reference against steady output from the offline renderer using
+        // the identical multichannel PCM and saved settings. The live room
+        // changes below still have to meet their independent gain ratios.
+        let reference = if !direct && test_levels {
+            let mut renderer = logilux::playback::SurroundStream::for_layout(layout).unwrap();
+            renderer
+                .set_mix(settings.surround_levels, settings.surround_room)
+                .unwrap();
+            let rendered: Vec<[u8; 8]> = frames
+                .chunks_exact(count * 4)
+                .take(24000)
+                .map(|frame| {
+                    let mut channels = [0.; 8];
+                    for (sample, word) in channels.iter_mut().zip(frame.as_chunks::<4>().0) {
+                        *sample = f32::from_le_bytes(*word);
+                    }
+                    let [left, right] = renderer.render_frame(&channels);
+                    let mut stereo = [0; 8];
+                    stereo[..4].copy_from_slice(&left.to_le_bytes());
+                    stereo[4..].copy_from_slice(&right.to_le_bytes());
+                    stereo
+                })
+                .collect();
+            let (levels, center) = measure_window(&rendered[12000..]);
+            Some((levels[0].1, center))
+        } else {
+            None
+        };
         // A direct player starts before EQ attaches. Measure only frames
         // recorded after the service has confirmed the new graph.
         let after_start = fs::metadata(&capture).unwrap().len() as usize / 8;
@@ -2300,7 +2349,12 @@ exec "$folder/real-helper" "$@"
         assert_eq!(active.room, settings.surround_room);
         let (initial_level, initial_center) = if test_levels {
             // The saved mute and Entertainment room must affect PCM at startup.
-            let (_, rear, center) = measure(after_start, None, Some(port - 4), None);
+            let (_, rear, center) = measure(
+                after_start,
+                reference.map(|(rear, _)| (rear, 0.9..=1.1)),
+                Some(port - 4),
+                reference.map(|(_, center)| (center, 0.9..=1.1)),
+            );
             let settings = profile.devices.get_mut(DEVICE_ID).unwrap();
             settings.surround_levels.0[port] = 10;
             settings.surround_room = SurroundRoom::Gaming;

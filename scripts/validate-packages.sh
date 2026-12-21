@@ -241,12 +241,22 @@ if [[ "$check" == all || "$check" == archlinux:base ]]; then
     --eq-helper /usr/bin/logilux-audio --eq-leases || audio_status=$?
   find "$audio_qa/results" -maxdepth 1 -name tests.log -exec cat {} \;
   test "$audio_status" -eq 0
-  recovery_status=0
-  runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/recovery" \
-    --installed-wireplumber-eq-leases --expect-wireplumber-restart -- \
-    python3 /source/tests/wireplumber_eq_recovery.py /usr/bin/logilux-audio || recovery_status=$?
-  find "$audio_qa/recovery" -maxdepth 1 -name tests.log -exec cat {} \;
-  test "$recovery_status" -eq 0
+  for recovery_mode in playing idle suspended; do
+    recovery_status=0
+    recovery_args=()
+    if [[ "$recovery_mode" != playing ]]; then
+      recovery_args=("--$recovery_mode")
+    fi
+    recovery_out="$audio_qa/recovery-$recovery_mode"
+    runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$recovery_out" \
+      --installed-wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
+      python3 /source/tests/wireplumber_eq_recovery.py /usr/bin/logilux-audio --inspector "$qa_examples/pipewire_policy_client" "${recovery_args[@]}" || recovery_status=$?
+    find "$recovery_out" -maxdepth 1 -name tests.log -exec cat {} \;
+    if test "$recovery_status" -ne 0; then
+      find "$recovery_out" -maxdepth 1 \( -name '*.log' -o -name receipt.json \) ! -name tests.log -type f -print -exec tail -n 100 {} \;
+      exit "$recovery_status"
+    fi
+  done
   microphone_status=0
   runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$audio_qa/microphone" \
     --installed-wireplumber-eq-leases --expect-wireplumber-restart -- \

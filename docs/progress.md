@@ -6331,6 +6331,15 @@ setting and retains its continuity, response and endpoint assertions.
 The revised microphone case passed all 23 rate/channel trials in 84.41
 seconds, with unchanged defaults and all four private servers still alive.
 
+### 2026-12-21 — Prepare Logilux 0.70.0
+
+Prepare the release from merged wheel pedal and accessory controls,
+firmware inventory, surround levels and rooms, stereo presentation, and live
+noise attenuation, microphone EQ and high-pass edits. Use the independent
+private audio sessions and measured high-pass fixture in the release gate.
+The remaining microphone stage and modern receiver changes are under review.
+[Release notes](releases/v0.70.0.md).
+
 ### 2026-12-21 — Keep playback actions available during inventory refresh
 
 A hosted Wayland surround-room run saved the correct 7.1 room profile and
@@ -6344,6 +6353,88 @@ continue to gate playback starts and updates. The corrected build passed
 scenario completed all 37 commands and 20 requests on each of X11 and
 Wayland without fixture errors.
 
+### 2026-12-21 — Require stable directional audio before using gain references
+
+The hosted Ubuntu fallback fixture reported a startup reference of about
+0.022 and a later Gaming room magnitude of about 0.049, outside the measured
+room transfer ratio. Its first qualifying window could include a partial
+startup signal. Require two consecutive 12,000-frame windows to satisfy the
+existing directional, mute and ratio criteria and agree within 10 percent
+before accepting a reference. Both the exported 5.1 and 7.1 workflow and
+the original-output counterpart passed on the private host audio stack.
+The server receipts preserve the original default devices and show no
+physical audio devices.
+A newly compiled Ubuntu 22.04 private-container run of the same exported
+5.1 and 7.1 contract also passed in 9.21 seconds. Strict all-target and
+all-feature Clippy passed.
+
+### 2026-12-21 — Count restart-generated snapshot replies
+
+The service restart command returns a snapshot just like a queued Refresh.
+Count both replies so a restart cannot consume the later refresh's pending
+read count and temporarily disable playback controls after reconnection.
+The desktop regression exercises a restart followed by Refresh and checks
+that Start EQ remains available through both matching replies.
+
+### 2026-12-21 — Verify saved audio graph retirement before policy readiness
+
+Reproduced an Arch package recovery failure with the exact unpublished 0.70.0
+helper and DSP when a private PipeWire session was constrained to one CPU.
+Graph removal acknowledgement could precede actual retirement, and an idle
+converter could temporarily omit controls that reappeared at playback.
+The corrected policy explicitly retries removal, confirms two absent control
+reads and retains unresolved journal entries. Eighteen host and thirteen
+rootless Arch sessions passed with the unchanged 0.70.0 binaries, unchanged
+defaults and live private audio servers. The installed package gate now checks
+playing, idle and suspended playback separately with a single CPU. Final
+hosted and public package verification follow the corrected candidate.
+[Recovery evidence](research/2026-12-21-wireplumber-recovery-readback.md).
+
+The exact 0.70.0 packaged executable also passed the full older PipeWire
+1.6.2 microphone graph recovery fixture using DSP activation receipts.
+The three playback states passed on the same Ubuntu 26.04 stack. The live
+noise-control policy generation 5 accepts the recovery change and passed
+four additional private restart sessions using the previous release helper
+and DSP. [Compatibility checks](research/2026-12-21-wireplumber-recovery-readback.md#additional-compatibility-checks).
+
+### 2026-12-21 — Cover the private audio gate with the test stimulus
+
+The live noise branch's hosted Arch graph-recovery check completed its
+functional assertions, then the 60-second synthetic file ended during
+teardown. Extend the file-backed fixture to 240 seconds so it covers the
+180-second harness deadline without weakening the live-player assertion.
+The released-candidate helper and policy passed the private graph test,
+and a separate 75-second session verified the player remained alive beyond
+the former EOF. A private graph-test reproduction in isolated Arch also
+passed with the corrected fixture, using the helper and DSP extracted from
+the Debian package in the failing run's validation artifact. Defaults were
+unchanged and no physical hardware was used.
+[Evidence](research/2026-12-21-wireplumber-recovery-readback.md#keep-the-recovery-test-stimulus-alive-for-its-deadline).
+
+The live limiter candidate with policy generation 6 now includes the same
+recovery correction and current release base. The combined workspace passed
+1,275 tests and strict Clippy. A separate direct microphone session with
+the rebuilt helper and DSP completed all 23 capture rate/channel trials,
+including live limiter, noise, EQ and high-pass measurements, in 69.08
+seconds. The owned private audio servers stayed alive and device defaults
+remained unchanged.
+
+Policy generation 7 (live gate and compressor) also carries the recovery
+correction, the current 0.70.0 base and the stable surround measurement.
+The combined workspace passed 1,276 tests and strict Clippy. The rebuilt
+direct microphone service completed all 23 capture combinations in 76.16
+seconds, and the exported directional surround case passed in 8.46 seconds.
+Both private sessions preserved audio default devices and had no physical
+hardware or exited servers.
+
+Policy generation 8 (live de-popper and de-esser controls) now includes the
+release recovery correction and stable surround reference fixture. The
+combined workspace passed 1,278 tests and strict Clippy. The rebuilt direct
+microphone service passed all 23 capture combinations in 80.59 seconds,
+including the live band cleanup measurement. The fallback surround case
+completed in 8.45 seconds. Both private sessions retained defaults, reported
+zero physical devices, and kept all private audio servers alive.
+
 ### 2026-12-21 — Decode modern LIGHTSPEED receiver capacity
 
 The feature `0x1894` information parser, transceiver consumer and generated
@@ -6355,6 +6446,12 @@ instructions from three bounded slices at the original addresses. The
 workspace passed 1,278 tests and strict Clippy; the synthetic X11 and
 Wayland Device pages showed, retired and reread the capacity.
 [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md).
+
+After integrating the release recovery and stable surround reference changes,
+the combined modern receiver capacity branch passed 1,280 workspace tests,
+strict Clippy and the desktop build. Each native desktop completed nine
+commands and twelve requests, including removal and rediscovery of the
+receiver's two-slot capacity, with no fixture errors or hardware writes.
 
 ### 2026-12-21 — Report modern responding paired devices
 
@@ -6382,6 +6479,13 @@ The workspace passed 1,281 tests, strict Clippy and the desktop build. X11
 and Wayland each completed nineteen modern inventory commands, including
 held responses, with a single explicit inventory request.
 
+With the current release recovery and stable surround reference integrated,
+the combined receiver inventory branch passed 1,282 workspace tests,
+strict Clippy and the desktop build. On each backend, the modern receiver
+flow completed 19 commands and 17 requests, and the legacy receiver
+inventory flow completed 23 commands and 15 requests. All four native runs
+finished without fixture errors or physical hardware writes.
+
 ### 2026-12-21 — Include announced sleeping LIGHTSPEED slots
 
 Traced the `0x1895` native arrival notification and empty enumeration request
@@ -6401,6 +6505,13 @@ payloads and the removal acknowledgement. The caller and dispatch addresses
 are recorded in the [pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#pairing-change-request-evidence).
 A modern pairing write still requires validated mode selection and a stored
 slot postcondition.
+
+With the current release recovery and stable surround reference integrated,
+the receiver notification branch passed 1,284 workspace tests, strict Clippy
+and the desktop build. On X11 and Wayland the modern notification scenario
+completed 22 commands with 17 and 18 requests, respectively. Both legacy
+inventory scenarios completed 23 commands with 15 requests. All four native
+runs finished without fixture errors or physical hardware writes.
 
 ### 2026-12-21 — G522 wireless battery adapter
 
@@ -6432,6 +6543,13 @@ Headphones checks now require both strings without requiring consecutive OCR
 tokens. The Gear check still requires the label and number together, and
 the manual read and no-write request assertions remain in place.
 
+With the current release recovery and stable surround reference integrated,
+the G522 battery branch passed 1,288 workspace tests, strict Clippy and the
+desktop build. On each of X11 and Wayland the G522 battery scenario completed
+12 commands and eight requests, and the PRO X 2 partial-read scenario
+completed 15 commands and eight requests. All four native runs finished
+without fixture errors or physical hardware writes.
+
 ### 2026-12-21 — G522 wireless sidetone
 
 REA confirmed the version-aware Centurion sidetone request builders. The
@@ -6444,6 +6562,14 @@ G522 desktop flows pass. Each native flow completed 16 commands with one profile
 hardware-request fixture Apply followed by an automatic reread. The battery and PRO X 2 partial-read native flows also passed on both
 backends. Physical G522 verification remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#single-microphone-sidetone).
+
+With the current release recovery and stable surround reference integrated,
+the G522 sidetone branch passed 1,289 workspace tests, strict Clippy and the
+desktop build. The native sidetone scenario completed 16 commands and 11
+or 12 requests on X11 and Wayland, including one saved edit, one synthetic
+Apply and automatic readback. The existing G522 battery and PRO X 2 partial
+read scenarios also passed on both backends. All six native runs finished
+without fixture errors or physical hardware writes.
 
 ### 2026-12-21 — G522 wireless auto-sleep
 
@@ -6464,6 +6590,12 @@ verified control and still requires a clean draft and current connection.
 The revised workspace passed 1,291 tests and strict Clippy. Both sleep-only
 X11 and Wayland workflows completed 16 commands with one saved edit, one
 Apply and automatic readback.
+
+With the current release recovery and stable surround reference integrated,
+the G522 auto-sleep branch passed 1,292 workspace tests, strict Clippy and
+the desktop build. Both the combined sidetone/sleep and sleep-only native
+scenarios passed on X11 and Wayland, each completing 16 commands and 12
+requests with no fixture errors or physical hardware writes.
 
 ### 2026-12-21 — G522 wireless onboard parametric EQ
 
@@ -6497,6 +6629,12 @@ verified all ten names, roles and values against the draft.
 The current desktop build also repeated the two native scenarios with 25
 commands and 14 requests each, one save, one Apply and automatic readback.
 
+With the current release recovery and verified auto-sleep integration,
+the parametric EQ branch passed 1,295 workspace tests, strict Clippy and
+the desktop build. Both X11 and Wayland repeated the full edit, save, Apply
+and automatic readback workflow, each completing 25 commands and 13
+requests without fixture errors or physical hardware writes.
+
 ### 2026-12-21 — G522 factory curves and active preset selection
 
 REA confirmed native `0x020d` function 4 for selecting a slot and function 5
@@ -6527,6 +6665,13 @@ this partial read, with one saved removal and no Apply request. The full
 factory-to-custom scenarios also passed, with 18 commands and 13 requests
 on each backend.
 
+With the current release recovery and verified parametric integration,
+the preset selection branch passed 1,295 workspace tests, strict Clippy
+and the desktop build. The full factory-to-custom workflows repeated on
+X11 and Wayland with 18 commands and 13 requests each. The partial-factory
+read workflows completed nine commands and seven requests on both backends,
+without fixture errors or physical hardware writes.
+
 ### 2026-12-21 — G522 preset friendly names
 
 REA confirmed native `0x020d` function 6 and its length-prefixed name parser.
@@ -6545,6 +6690,22 @@ each backend. The partial-factory-read workflows also passed with one saved
 removal and no hardware-request fixture Apply. Physical G522 validation
 remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#device-reported-eq-preset-names).
+
+Review identified a transient error path that discarded cached G522 preset
+names and the paused name scan before the normal headset read returned. The
+service now restores the connection-bound scan on read errors while the
+observed interface stays current. A manual read resets the name scan only
+once its regular headset read succeeds. Confirmed offline and changed
+connections still retire the prior names.
+
+With the current release recovery integrated, the revised name-cache branch
+passed 1,298 workspace tests, strict Clippy and the desktop build. The new
+service regression exercises automatic and manual read errors against a
+synthetic unavailable HID node and verifies that the cached name survives
+until the same USB identity is observed with a replacement HID interface.
+Four native X11 and Wayland runs repeated the named preset and partial
+factory-read flows with 18/13 and nine/seven commands/requests respectively,
+without fixture errors or physical hardware writes.
 
 ### 2026-12-21 — G522 wired USB transport
 
@@ -6569,6 +6730,22 @@ editing (25 commands, 13 requests), factory-to-custom selection (18 commands,
 13 requests) and auto-sleep Apply (16 commands, 12 requests), each on both X11
 and Wayland without fixture errors or physical hardware writes. The label
 and factory preset check is also included in the hosted CI workflow.
+
+The hosted package build of the older wired candidate (run 50721953393)
+failed the isolated Arch fallback surround reference test, then a later
+playback test inherited the poisoned fixture lock. The reported failure was
+in the older 0.69-base test's reference-magnitude measurement. The current
+wired integration includes the 0.70 release recovery and the later stable
+surround reference correction, which waits for stable unmuted windows before
+using their magnitude as a gain reference. The integrated candidate requires
+its own package validation.
+
+The integrated wired tree passed 1,302 workspace tests, strict Clippy and
+the desktop build. The wired identification fixture passed again on X11
+and Wayland (six commands and five requests each), and an isolated
+directional PCM fallback surround check passed in 8.44 seconds. The
+private session retained its defaults and audio servers and exposed no
+physical hardware. The integrated hosted package validation is pending.
 
 ### 2026-12-21 — G522 onboard lighting
 
@@ -6704,3 +6881,142 @@ UI flows completed 15 commands (13 X11 requests and 12 Wayland requests),
 including one saved revision and one confirmed Apply, without errors or
 retained state. The updated animated and lifecycle regression flows also
 passed. A new synthetic screenshot and both backend checks are included.
+
+### 2026-12-21 — Verify the WirePlumber restart boundary
+
+The next hosted Arch check timed out in its registry observation during
+a playing restart. The exact validation artifact was acquired and its
+corrected policy, helper and DSP were verified. A targeted native
+inspector exposed a failed relink, while a broad client registry query
+could stall even with responsive native control clients. The harness
+now confirms removal of the old manager's metadata before launching its
+replacement, using the observed 100 ms service restart interval. The
+native QA client reads only the selected sink and verifies the new marker,
+original endpoint identity, resumed playback, old EQ retirement,
+independent effect, new lease and endpoint inventories. All 15 isolated
+Arch sessions passed with the extracted package components and no
+physical hardware. The existing PCM graph workflow also passed using the
+updated QA client. Hosted package verification remains pending.
+[Evidence](research/2026-12-21-wireplumber-recovery-readback.md#observe-a-completed-policy-restart-without-binding-unrelated-globals).
+
+A further playing restart failed before the new detachment assertion.
+The pipe-sink diagnostic exposed hidden controls after dormancy. In
+four no-lease control cases the independent effect still halved the
+measured PCM, including after a policy restart. The gate now uses
+fresh output samples to verify the independent filter, EQ gain,
+retirement and renewed gain. It keeps the marker serial, sink state,
+native detachment, and endpoint identity assertions. Two sets of 15
+isolated Arch cases passed with the exact packaged components and
+the final gate passed all three playback states five times. Rust
+workspace tests (1,271), strict Clippy and the existing PCM graph
+workflow also passed. Hosted package validation remains pending.
+
+The subsequent hosted Arch validation failed in the optimized QA
+inspector before the EQ or restart operation. Private reproduction
+showed a synchronization timeout reporting the expected sequence as
+already received. The inspector now stores callback-owned data in an
+`UnsafeCell` and never carries an exclusive Rust reference across the
+native event loop. Phase diagnostics distinguish registry, binding and
+property enumeration failures. The same optimized inspector then passed
+all 15 playing, idle and suspended sessions on private Arch with the
+extracted package components and no observation retries. Strict Clippy
+passed for the inspector. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#preserve-callback-owned-inspection-state-in-optimized-builds).
+
+### 2026-12-21 — Calibrate the fallback surround gain reference
+
+The integrated wired package build failed its Arch fallback directional
+PCM check despite the consecutive-window stability check. The initial
+live reference now also has to agree with the offline renderer for the
+same multichannel stimulus and saved settings. The existing relative
+gain checks still verify room changes and mute restoration. The exported
+player requests a short latency and retains enough input for the entire
+measurement sequence.
+
+Three optimized host runs and five isolated Arch runs passed, followed
+by all eleven fallback playback-service tests together in Arch. These
+private sessions retained their defaults and servers and exposed no
+physical hardware. Hosted package validation remains pending.
+[Evidence](research/2026-12-20-surround-speaker-levels.md#calibrating-steady-fallback-playback-references).
+
+The final host fallback and direct 5.1/7.1 live-update regressions
+also passed after restricting the short playback latency to the
+exported fixture.
+
+Playback-service and route tests and playback implementation changes now
+trigger the package verification workflow on pull requests. The fallback
+reference PR exposed that those paths were missing from its filters.
+
+The hosted Settings-volume workflow also exposed a timing-dependent test:
+the fixture changed the external volume and waited 2.5 seconds, while the
+worker's background snapshot interval is three seconds. The native test
+now observes every external volume or identity change with an eight-second
+assertion deadline and no fixed fixture delay. It retains all three exact
+volume request assertions and the unavailable-output checks. Both local
+X11 and Wayland runs completed all 21 commands without errors or retained
+fixture state. This changes the test timing only; the user-facing refresh
+and application behavior are unchanged.
+
+### 2026-12-21 — Release requests reviewed through pull requests
+
+The package workflow supports an explicit version and prerelease flag
+in a reviewed release request. A main-branch change to that request
+triggers the existing package build, installed-package checks, draft
+publication, public download comparison and configured stable AUR
+publication. The request version must match the source Cargo manifest
+and its authored release notes; previews remain unprivileged builds.
+Published versions are skipped. Existing manual and tag routes remain
+available.
+
+Local validation passed Actionlint with ShellCheck, all 16 applicable
+packaging tests (one optional check skipped), and isolated simulated
+preflight cases for stable requests, duplicate versions, invalid
+versions, tag and manual events, and pull-request previews. The
+workflow change contains no release request. Actual publication will
+follow a reviewed request after its source and package gates pass.
+
+Review identified a missing-file case when a request is withdrawn.
+Removing the file now leaves main-push publication idle and allows
+the pull-request build preview to proceed. No release intent is
+inferred from a removed file.
+
+A hosted wheel-accessory check held a simulated write for 15 seconds
+while OCR spent over 12 seconds rediscovering the value field. The
+fixture now retains that field's previously located position and uses
+it during the pending write. The assertions still attempt the second
+edit, check that the original 55% write alone takes effect, and verify
+all four exact accessory edits. The integrated 0.71 development build
+completed all 59 commands on X11 (26 requests) and Wayland (27 requests)
+without fixture errors or retained state. The change is limited to the
+native test sequence.
+
+### 2026-12-21 — Keep production audio callback state valid
+
+The QA inspector failure identified an exclusive-reference hazard at the
+PipeWire callback boundary. The native helper's effect session, capture-link
+listeners and graph-clock observer now store callback-owned state in
+`UnsafeCell`, matching the existing native stream owner, with reads/edits
+confined to periods between event dispatches. Callback data remain allocated
+until their listeners are removed.
+
+The optimized helper passed six isolated Arch playback/microphone cases,
+seven private host ALSA graph-rate cases and an isolated Arch full service
+microphone recovery case using the unchanged packaged CLI and candidate
+helper. All 14 successful sessions preserved audio servers and defaults
+with zero hardware devices. The 1,271 workspace tests and strict Clippy
+passed. The local Arch image had no `arecord`; its ALSA attempt is recorded
+and the host sessions supply the actual ALSA checks. This is a production
+ownership correction following the reproduced QA issue; complete vendor
+behavior and physical acceptance remain open. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#production-audio-callback-state-ownership).
+
+### 2026-12-21 — Integrated 0.71 development candidate
+
+The accumulated live microphone controls, native audio callback correction,
+modern receiver inventory and G522 feature branches are now tested together.
+The 0.71 candidate passed 1,311 workspace tests (73 ignored integration
+contracts), strict workspace Clippy, and the native application build.
+The integrated binary also passed the generated stored Custom lighting flow
+(X11, 15 commands), Signature state flow (Wayland, 20 commands), modern
+receiver inventory (X11, 22 commands), and corrected wheel accessory flow
+(X11 and Wayland, 59 commands each). All five desktop fixtures completed
+without errors or retained state, and used no physical writes. Physical
+G522, modern receiver and vendor audio acceptance remain outstanding.

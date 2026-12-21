@@ -404,7 +404,7 @@ desktop design and screenshots as applicable. Include verification and remaining
 limits. Document new releases in a new versioned note; published notes remain a
 record of that release. A docs-only follow-up is not the normal completion path.
 
-Release packaging and publishing are described in [the release guide](docs/releases/README.md).
+Release packaging, reviewed release requests and manual workflow publication are described in the [release guide](docs/releases/README.md).
 The release workflow reports each distro and the AppImage administrator test
 as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
@@ -509,13 +509,31 @@ LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output -- --ignored
 ```
 
-Verify recovery with active EQ while replacing WirePlumber in the same private
-PipeWire session:
+Verify recovery with playing, idle and suspended outputs while replacing WirePlumber in
+private PipeWire sessions. Restrict each private session to one available CPU
+to exercise the graph renegotiation timing observed during Arch validation.
+The receipt records the affinity and the fixture checks resumed playback,
+old graph retirement, retention of an independent effect and a new EQ lease.
+The QA inspector binds the selected node and reads registry identities and
+effect parameters directly. The harness waits for the previous manager's
+metadata to retire before starting its replacement. A private pipe sink
+measures fresh PCM in each case to verify the independent effect, EQ gain,
+retirement and replacement gain, including when dormant controls are hidden.
 
 ```sh
+cargo build --release --locked --no-default-features --example pipewire_policy_client
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
-  --out target/in-place-recovery --wireplumber-eq-leases --expect-wireplumber-restart -- \
-  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
+  --out target/in-place-recovery --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" \
+  --inspector "$PWD/target/release/examples/pipewire_policy_client"
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-recovery-idle --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" \
+  --inspector "$PWD/target/release/examples/pipewire_policy_client" --idle
+LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
+  --out target/in-place-recovery-suspended --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" \
+  --inspector "$PWD/target/release/examples/pipewire_policy_client" --suspended
 ```
 
 The direct surround release checks replace WirePlumber separately for each
