@@ -250,7 +250,7 @@ if [[ "$check" == all || "$check" == archlinux:base ]]; then
     recovery_out="$audio_qa/recovery-$recovery_mode"
     runuser -u qa -- env -u LADSPA_PATH python3 /source/tests/private_audio.py --out "$recovery_out" \
       --installed-wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
-      python3 /source/tests/wireplumber_eq_recovery.py /usr/bin/logilux-audio "${recovery_args[@]}" || recovery_status=$?
+      python3 /source/tests/wireplumber_eq_recovery.py /usr/bin/logilux-audio --inspector "$qa_examples/pipewire_policy_client" "${recovery_args[@]}" || recovery_status=$?
     find "$recovery_out" -maxdepth 1 -name tests.log -exec cat {} \;
     if test "$recovery_status" -ne 0; then
       find "$recovery_out" -maxdepth 1 \( -name '*.log' -o -name receipt.json \) ! -name tests.log -type f -print -exec tail -n 100 {} \;

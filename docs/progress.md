@@ -6293,3 +6293,57 @@ defaults and live private audio servers. The installed package gate now checks
 playing, idle and suspended playback separately with a single CPU. Final
 hosted and public package verification follow the corrected candidate.
 [Recovery evidence](research/2026-12-21-wireplumber-recovery-readback.md).
+
+### 2026-12-21 — Cover the private audio gate with the test stimulus
+
+The live noise branch's hosted Arch graph-recovery check completed its
+functional assertions, then the 60-second synthetic file ended during
+teardown. Extend the file-backed fixture to 240 seconds so it covers the
+180-second harness deadline without weakening the live-player assertion.
+The released-candidate helper and policy passed the private graph test,
+and a separate 75-second session verified the player remained alive beyond
+the former EOF. A private graph-test reproduction in isolated Arch also
+passed with the corrected fixture, using the helper and DSP extracted from
+the Debian package in the failing run's validation artifact. Defaults were
+unchanged and no physical hardware was used.
+[Evidence](research/2026-12-21-wireplumber-recovery-readback.md#keep-the-recovery-test-stimulus-alive-for-its-deadline).
+
+### 2026-12-21 — Verify the WirePlumber restart boundary
+
+The next hosted Arch check timed out in its registry observation during
+a playing restart. The exact validation artifact was acquired and its
+corrected policy, helper and DSP were verified. A targeted native
+inspector exposed a failed relink, while a broad client registry query
+could stall even with responsive native control clients. The harness
+now confirms removal of the old manager's metadata before launching its
+replacement, using the observed 100 ms service restart interval. The
+native QA client reads only the selected sink and verifies the new marker,
+original endpoint identity, resumed playback, old EQ retirement,
+independent effect, new lease and endpoint inventories. All 15 isolated
+Arch sessions passed with the extracted package components and no
+physical hardware. The existing PCM graph workflow also passed using the
+updated QA client. Hosted package verification remains pending.
+[Evidence](research/2026-12-21-wireplumber-recovery-readback.md#observe-a-completed-policy-restart-without-binding-unrelated-globals).
+
+A further playing restart failed before the new detachment assertion.
+The pipe-sink diagnostic exposed hidden controls after dormancy. In
+four no-lease control cases the independent effect still halved the
+measured PCM, including after a policy restart. The gate now uses
+fresh output samples to verify the independent filter, EQ gain,
+retirement and renewed gain. It keeps the marker serial, sink state,
+native detachment, and endpoint identity assertions. Two sets of 15
+isolated Arch cases passed with the exact packaged components and
+the final gate passed all three playback states five times. Rust
+workspace tests (1,271), strict Clippy and the existing PCM graph
+workflow also passed. Hosted package validation remains pending.
+
+The subsequent hosted Arch validation failed in the optimized QA
+inspector before the EQ or restart operation. Private reproduction
+showed a synchronization timeout reporting the expected sequence as
+already received. The inspector now stores callback-owned data in an
+`UnsafeCell` and never carries an exclusive Rust reference across the
+native event loop. Phase diagnostics distinguish registry, binding and
+property enumeration failures. The same optimized inspector then passed
+all 15 playing, idle and suspended sessions on private Arch with the
+extracted package components and no observation retries. Strict Clippy
+passed for the inspector. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#preserve-callback-owned-inspection-state-in-optimized-builds).

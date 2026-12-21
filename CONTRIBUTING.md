@@ -514,17 +514,26 @@ private PipeWire sessions. Restrict each private session to one available CPU
 to exercise the graph renegotiation timing observed during Arch validation.
 The receipt records the affinity and the fixture checks resumed playback,
 old graph retirement, retention of an independent effect and a new EQ lease.
+The QA inspector binds the selected node and reads registry identities and
+effect parameters directly. The harness waits for the previous manager's
+metadata to retire before starting its replacement. A private pipe sink
+measures fresh PCM in each case to verify the independent effect, EQ gain,
+retirement and replacement gain, including when dormant controls are hidden.
 
 ```sh
+cargo build --release --locked --no-default-features --example pipewire_policy_client
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   --out target/in-place-recovery --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
-  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio"
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" \
+  --inspector "$PWD/target/release/examples/pipewire_policy_client"
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   --out target/in-place-recovery-idle --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
-  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" --idle
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" \
+  --inspector "$PWD/target/release/examples/pipewire_policy_client" --idle
 LADSPA_PATH="$PWD/target/release" python3 tests/private_audio.py \
   --out target/in-place-recovery-suspended --wireplumber-eq-leases --expect-wireplumber-restart --single-cpu -- \
-  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" --suspended
+  python3 tests/wireplumber_eq_recovery.py "$PWD/target/release/logilux-audio" \
+  --inspector "$PWD/target/release/examples/pipewire_policy_client" --suspended
 ```
 
 The direct surround release checks replace WirePlumber separately for each

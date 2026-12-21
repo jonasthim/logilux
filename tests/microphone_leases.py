@@ -55,7 +55,10 @@ def input_fixture(runtime, source, channel_map):
     if sys.byteorder != "little":
         pcm.byteswap()
     samples = runtime / "microphone-tones.pcm"
-    samples.write_bytes(pcm.tobytes() * 750)
+    # The private harness allows 180 seconds for the graph recovery case.
+    # Keep the finite file alive through that window and a cleanup margin;
+    # running_client still requires the player to remain alive until teardown.
+    samples.write_bytes(pcm.tobytes() * 3000)
 
     sink = "logilux_fixture_tone_sink"
     channel = channel_map.upper()

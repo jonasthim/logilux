@@ -31,6 +31,7 @@ name: Release packages
       - 'tests/wireplumber_eq_recovery.py'
       - 'tests/microphone_policy_late_activation.py'
       - 'examples/pipewire_policy_client.rs'
+      - 'examples/pipewire_policy_client/**'
       - 'tests/test_private_audio.py'
       - 'tests/compiled_audio.py'
       - 'tests/test_compiled_audio.py'

@@ -281,6 +281,17 @@ def main():
                         policy.kill()
                         if policy.wait(timeout=3) != -signal.SIGKILL:
                             raise RuntimeError("Owned WirePlumber did not stop for the restart test")
+                        # A terminated process can still own registry globals
+                        # until PipeWire handles the disconnect. Do not start
+                        # the replacement while the old policy owns metadata.
+                        retirement_deadline = time.monotonic() + 3
+                        while 'Found "default" metadata ' in call("pw-metadata", "-l"):
+                            if time.monotonic() >= retirement_deadline:
+                                raise RuntimeError("The old policy registry did not retire")
+                            time.sleep(.025)
+                        # Match the 100 ms restart interval used by the stock
+                        # WirePlumber systemd user service on our Arch host.
+                        time.sleep(.1)
                         servers["wireplumber"] = spawn(policy_command, name="wireplumber-restarted")
                         restarted = True
             outcome = session_outcome(call, before, servers)
