@@ -179,3 +179,32 @@ the test with the full old-EQ prefix check and direct native
 detachment assertion. All preserved the private servers, defaults
 and hardware isolation. Hosted installed-package checks remain
 pending.
+
+### Preserve callback-owned inspection state in optimized builds
+
+Hosted Arch validation subsequently failed at the initial native
+inspection, before starting the EQ lease or restarting WirePlumber.
+The failure reproduced on the private Arch image with the packaged
+helper, DSP and policy. Starting PCM first did not resolve it. Phase
+diagnostics showed the registry sync timing out while displaying the
+same returned and expected sequence (`1073741827`), two audio endpoints
+and one policy marker. Reopening the inspection three times reproduced
+the same contradiction.
+
+The optimized QA inspector was holding a Rust exclusive reference to
+its callback state across the PipeWire event loop. Callbacks could
+update that state through their registered user-data pointer while the
+exclusive reference was live. The receiver is now stored in an
+`UnsafeCell`, and every access through that cell is confined to code
+that does not dispatch callbacks. The same timeout is retained, with
+phase and sequence diagnostics on failure. The recovery test obtains
+its initial sink properties after confirming live PCM delivery.
+
+With these changes, the optimized inspector completed 15 isolated Arch
+sessions, five in each playback state, without observation retries.
+Each measured the same RMS sequence: 5656.48 baseline, 2828.41 with the
+independent effect, 5643.05 with EQ, 2828.41 following recovery and
+5643.05 with a fresh lease. All retained the original endpoints and
+session defaults and completed with no hardware devices or server
+exits. The inspector's strict Clippy check also passed. Hosted package
+verification of this correction remains pending.
