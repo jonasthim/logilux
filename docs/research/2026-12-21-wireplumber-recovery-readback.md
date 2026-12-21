@@ -92,9 +92,11 @@ session held the same fixture for 75 seconds and still observed the source
 and live player at teardown. Both sessions preserved the original defaults
 and reported live private servers with hardware monitors disabled.
 
-An isolated rootless Arch session repeated the failing case with PipeWire
-1.6.12 and WirePlumber 0.5.21 using the exact package from run 50714257368.
-The downloaded artifact SHA-256 was
+An isolated rootless Arch session repeated the failing graph-test case
+with PipeWire 1.6.12 and WirePlumber 0.5.21. It used the Debian package
+from the validation artifact (ID 17402259276) produced by run 50714257368,
+which is distinct from the separate Arch package built and installed by
+the hosted job. The downloaded validation artifact SHA-256 was
 `d51c3f8650142989560f31cc751bf2f3f447e0ad0d841b393174d0f6c0ed052d`;
 its Debian package matched the staged checksum
 `ce22fe56eb23a9c34a93defec3612a8ff5170b0135e1a0f525befc85fd385690`.
