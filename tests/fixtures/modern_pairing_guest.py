@@ -1,7 +1,9 @@
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import subprocess
+from hidpp_claim_listener import start_claim_listener
 from macro_uinput_guest import APP, AS_USER, STATE, USER, prepare_user, request, until
 
 
@@ -34,7 +36,7 @@ def verify_receiver(product):
         report = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)
         expected = [{'slot': 2, 'wireless_pid': '40ab', 'device_type': 2, 'name': 'Fixture Mouse'},
                     {'slot': 5, 'wireless_pid': '4028', 'device_type': 1, 'name': 'Fixture Keys'},
-                    {'slot': 7, 'wireless_pid': '4029', 'device_type': 1, 'name': 'Sleeping Keys'}]
+                    {'slot': 7, 'wireless_pid': '4029', 'device_type': 1, 'name': 'Sleeping Keys' if product == 'c541' else 'Extended Keys'}]
         actual = report['Ok']['PairingInventory']
         assert actual['protocol'] == 'modern' and actual['slots'] == expected and actual['approval'] and actual['removable_slots'] == [2, 5, 7], report
         if product == 'c541':
@@ -43,8 +45,19 @@ def verify_receiver(product):
             assert 'Err' in failure and 'HID++ feature 00' in str(failure['Err']), failure
         probe = request('ProbeDevice', {'device_id': receiver['id']}, timeout=12)
         entries = probe['Ok']['HidppStates']
-        assert [entry['device']['hidpp']['index'] for entry in entries] == [255, 2, 5], probe
+        assert [entry['device']['hidpp']['index'] for entry in entries] == ([255, 2, 5] if product == 'c541' else [255, 2, 5, 7]), probe
         assert entries[0]['state']['pairing_inventory'] == expected, probe
+        if product != 'c541':
+            child = entries[-1]['device']
+            assert child['id'] == f"{receiver['id']}:hidpp:7:01020307040506070809", child
+            assert child['name'] == 'Extended Keys · receiver slot 7' and child['kind'] == 'KEYBOARD' and not child['model_id'], child
+            assert any(row['id'] == child['id'] for row in request('Snapshot', timeout=12)['Ok']['Snapshot']['devices'])
+            live_reply = request('ProbeDevice', {'device_id': child['id']}, timeout=12)
+            assert 'Ok' in live_reply, live_reply
+            live = live_reply['Ok']['HidppStates']
+            assert len(live) == 1 and live[0]['device']['id'] == child['id'], live
+            changed = request('ProbeDevice', {'device_id': child['id']}, timeout=12)
+            assert 'Err' in changed and 'Receiver slot/device changed' in str(changed['Err']), changed
         failed = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)
         assert 'Err' in failed and 'requested slot' in str(failed['Err']), failed
         change = {'device_id': receiver['id'], 'connection_epoch': 1, 'approval': actual['approval'], 'slot': 2}
@@ -73,12 +86,13 @@ def verify_receiver(product):
             *(['FEATURE_REJECT'] if product == 'c541' else []),
             'TYPE_READ 255', 'TYPE_READ 2', 'TYPE_READ 5',
             'ARRIVAL_REQUEST', *summaries,
+            *(['TYPE_READ 7', 'TYPE_READ 7', 'IDENTITY_CHANGED 7'] if product != 'c541' else []),
             'ARRIVAL_REQUEST', *summaries[:4],
             'ARRIVAL_REQUEST', *summaries, *identities,
             *identities[:3], 'REMOVE 2', 'SLOT_READ 6 2',
             'ARRIVAL_REQUEST', *summaries[2:],
         ], stdout
-        print(f'Unprivileged modern receiver capacity, sparse slot CLI, sleeping slot notifications and one acknowledged removal with stale approval rejection through kernel hidraw verified for 046d:{product} on {os.uname().release}')
+        print(f'Unprivileged modern receiver capacity, sparse slot CLI, announced slot read and one acknowledged removal with stale approval rejection through kernel hidraw verified for 046d:{product} on {os.uname().release}')
     finally:
         if service is not None and service.poll() is None:
             service.terminate()
@@ -86,7 +100,11 @@ def verify_receiver(product):
         if fixture.poll() is None:
             fixture.terminate()
             fixture.wait(timeout=3)
+            print(fixture.stdout.read())
 
 prepare_user()
-for product in ('eeee', 'c541'):
-    verify_receiver(product)
+with ExitStack() as cleanup:
+    listener = start_claim_listener(cleanup)()
+    for product in ('eeee', 'c541'):
+        verify_receiver(product)
+    assert listener.poll() is None, 'HID++ claim listener stopped unexpectedly'

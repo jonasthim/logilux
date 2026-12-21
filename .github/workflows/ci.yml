@@ -331,6 +331,8 @@ jobs:
         run: |
           QA_MODE=modern_receiver LOGILUX_UI_OUT="$PWD/target/modern-receiver-x11" python3 tests/native_ui.py < tests/modern_receiver_ui.jsonl
           QA_MODE=modern_receiver LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-wayland" python3 tests/native_ui.py < tests/modern_receiver_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_EXTENDED=1 LOGILUX_UI_OUT="$PWD/target/modern-extended-x11" python3 tests/native_ui.py < tests/modern_receiver_extended_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_EXTENDED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-extended-wayland" python3 tests/native_ui.py < tests/modern_receiver_extended_ui.jsonl
           QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-remove-x11" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
           QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-remove-wayland" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
           QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-inventory-change-x11" python3 tests/native_ui.py < tests/modern_receiver_inventory_change_ui.jsonl

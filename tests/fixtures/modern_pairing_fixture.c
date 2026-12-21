@@ -40,10 +40,12 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     static int removed = 0;
     static int initial_identity_complete = 0;
     static int feature_rejected = 0;
+    static unsigned extended_identity_reads = 0;
     uint8_t endpoint = request[1];
     uint8_t function = request[3] >> 4;
     uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
-    if (endpoint != 0xff && (endpoint != 2 || removed) && endpoint != 5) {
+    if (endpoint != 0xff && (endpoint != 2 || removed) && endpoint != 5 &&
+        (endpoint != 7 || overlap_receiver)) {
         reply[2] = 0xff;
         reply[3] = request[2];
         reply[4] = request[3];
@@ -53,6 +55,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply[6] = request[6];
     } else if (request[2] == 0 && function == 0) {
         if (request[4] == 0 && request[5] == 5) reply[4] = 1;
+        if (endpoint == 7 && request[4] == 0 && request[5] == 3) reply[4] = 2;
         if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x94) {
             if (overlap_receiver && initial_identity_complete && !feature_rejected) {
                 feature_rejected = 1;
@@ -71,8 +74,18 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             reply[4] = 10;
             reply[6] = 1;
         }
+    } else if (endpoint == 7 && request[2] == 2 && function == 0) {
+        const uint8_t identity[] = {0, 1, 2, 3, 7, 0, 0, 4, 5, 6, 7, 8, 9};
+        memcpy(reply + 4, identity, sizeof(identity));
+        if (++extended_identity_reads >= 7) {
+            reply[8] = 8;
+            puts("IDENTITY_CHANGED 7");
+            fflush(stdout);
+        }
     } else if (request[2] == 1 && function == 0) {
-        reply[4] = 0;
+        reply[4] = endpoint == 7 ? sizeof("Extended Keys") - 1 : 0;
+    } else if (endpoint == 7 && request[2] == 1 && function == 1 && request[4] == 0) {
+        memcpy(reply + 4, "Extended Keys", sizeof("Extended Keys") - 1);
     } else if (request[2] == 1 && function == 2) {
         reply[4] = endpoint == 0xff ? 7 : endpoint == 2 ? 3 : 0;
         printf("TYPE_READ %u\n", endpoint);
@@ -88,13 +101,14 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             if (request[byte] != 0) exit(4);
         }
         const uint8_t awake[20] = {0x11, 0xff, 10, 0x10, 2, 1, 2, 0xab, 0x40};
-        const uint8_t sleeping[20] = {0x11, 0xff, 10, 0x10, 7, 1, 0x41, 0x29, 0x40};
+        const uint8_t extended[20] = {0x11, 0xff, 10, 0x10, 7, 1,
+            overlap_receiver ? 0x41 : 0x01, 0x29, 0x40};
         arrival_count++;
         puts("ARRIVAL_REQUEST");
         fflush(stdout);
         if (!removed) send_report(fd, awake, sizeof(awake));
         send_report(fd, reply, sizeof(reply));
-        send_report(fd, sleeping, sizeof(sleeping));
+        send_report(fd, extended, sizeof(extended));
         return;
     } else if (endpoint == 0xff && request[2] == 9 && function == 4 && request[4] == 2 && !removed) {
         for (size_t byte = 5; byte < length; byte++) {
@@ -113,7 +127,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             reply[4] = request[3];
             reply[5] = 2;
         } else if (function == 5) {
-            const char *name = slot == 2 ? "Fixture Mouse" : slot == 5 ? "Fixture Keys" : "Sleeping Keys";
+            const char *name = slot == 2 ? "Fixture Mouse" : slot == 5 ? "Fixture Keys" : overlap_receiver ? "Sleeping Keys" : "Extended Keys";
             memcpy(reply + 5, name, strlen(name));
         } else if (function == 6) {
             if (slot == 5 && arrival_count == 3) reply[4] = 4;

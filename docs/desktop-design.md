@@ -1122,7 +1122,11 @@ zero. The receiver remains selectable alongside discovered child endpoints;
 a reconnect retires the old reading. **Observed paired devices** lists the
 stored name, slot and wireless product ID for responding endpoints and
 additional slots announced by receiver notification feature `0x1895`.
-The normal receiver read fills this inventory. For receivers with a USB ID
+The normal receiver read fills this inventory. An announced slot beyond
+address 6 is also queried as a separate child device. If its identity and
+live settings can be read on the same connection, Gear presents the child
+with its own name, type and settings. Sleeping or unavailable children remain
+in the receiver's observed-pairing list. For receivers with a USB ID
 associated with both protocols, the Device page follows the protocol confirmed
 by the inventory response and uses the live HID++ feature when advertised.
 Existing rows remain visible during a refresh. **Refresh pairings** performs a new receiver scan with child
@@ -1139,7 +1143,9 @@ stored-slot enumeration and opening a modern pairing window remain open.
 [Synthetic receiver capacity and observed inventory](images/modern-receiver-capacity.png) ·
 [Modern slot confirmation](images/modern-receiver-confirm.png) ·
 [Modern removal acknowledgement](images/modern-receiver-removal.png) ·
-[Modern protocol on an overlapping receiver ID](images/modern-receiver-overlap.png).
+[Modern protocol on an overlapping receiver ID](images/modern-receiver-overlap.png) ·
+[Announced slot 7 in Gear](images/announced-endpoint-gear.png) ·
+[Announced keyboard's Device page](images/announced-endpoint-device.png).
 
 Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.
 The page reads the pairings when it opens and after the receiver reconnects.

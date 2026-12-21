@@ -750,8 +750,12 @@ python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
 ```
 
 The fixture checks the CLI and normal daemon request path, including a
-sparse set of responding endpoints, a sleeping slot reported by the arrival
-notification, and an incorrect slot echo. It verifies removal approval,
+sparse set of responding endpoints, a responding and a sleeping slot beyond
+address 6 reported by arrival notifications, and an incorrect slot echo.
+The responding extra child is read directly through the ordinary HID++ claim
+listener, and a later unit-identity change rejects the read. The guest starts
+its own unprivileged listener using the same fixture as HID++ assignment QA.
+It verifies removal approval,
 rejection of the invalidated approval, exact identity reads, one slot removal
 request, the post-command observation and rejection of token reuse. It uses
 emulated USB HID reports and does not access host devices. The modern fixture

@@ -289,6 +289,8 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
         modules = ['hid_generic', 'uhid']
         fixture = 'modern_pairing' if modern_pairing else 'legacy_pairing'
         shutil.copy2(FIXTURES / f'{fixture}_guest.py', root / 'hidpp_assignment_guest.py')
+        if modern_pairing:
+            shutil.copy2(FIXTURES / 'hidpp_claim_listener.py', root / 'hidpp_claim_listener.py')
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
                         FIXTURES / f'{fixture}_fixture.c',
                         '-o', root / 'usr/bin/hidpp-assignment-fixture'], check=True)
@@ -304,6 +306,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
             modules.extend(('evdev', 'uinput'))
             (root / 'hidpp-macro-service').touch()
         shutil.copy2(FIXTURES / 'hidpp_assignment_guest.py', root / 'hidpp_assignment_guest.py')
+        shutil.copy2(FIXTURES / 'hidpp_claim_listener.py', root / 'hidpp_claim_listener.py')
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',
                         FIXTURES / 'hidpp_assignment_fixture.c',
                         '-o', root / 'usr/bin/hidpp-assignment-fixture'], check=True)

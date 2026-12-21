@@ -7329,3 +7329,24 @@ read-only drafting, overlapping receiver IDs and changed pairing approvals.
 Every fixture reported no errors or physical writes and removed its temporary
 state. The G522 battery and sleep fixtures also carry forward the exact
 focused battery-row OCR fallback verified in the 0.71 candidate.
+
+
+### 2026-12-21 — Discover devices in additional modern receiver slots
+
+A modern receiver read now follows notification-confirmed slot addresses
+beyond 6. The service verifies the stored pairing summary, the physical USB
+connection and the responding child's stable identity before presenting a
+separate endpoint. A sleeping slot stays in the pairing inventory. The desktop
+checks the extra child against the modern inventory in the receiver response,
+and saved device IDs can resolve those addresses with the same unit-identity
+checks used for existing receiver slots.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#discover-additional-announced-endpoints).
+
+The 1,331 workspace tests (73 ignored integration contracts), strict Clippy,
+native build and workflow validation passed. Four guest kernels each verified
+the responding seventh-slot identity, direct child read and rejection of the
+changed identity, while the overlapping receiver kept its sleeping seventh
+slot in the inventory. All four legacy guest regressions passed too. The
+shared ordinary-user HID++ claim listener also passed the full assignment
+fixture on CachyOS. Eight X11 and Wayland workflows completed 172 commands and
+126 requests with no fixture errors, retained state or physical writes.

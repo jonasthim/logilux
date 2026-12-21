@@ -326,3 +326,44 @@ parent and retires it when the physical parent changes. Six additional
 native desktop flows cover the cold overlap, changed confirmation and legacy
 removal on X11 and Wayland (130 commands, 92 requests, no fixture errors,
 physical writes or retained state).
+
+
+## Discover additional announced endpoints
+
+The existing native `AccessoryDevice::pairing_info` and `AccessoryDevice::write`
+traces associate the announced slot with the HID++ packet address. Logilux
+now follows that address for an additional slot after the notification and
+stored pairing record agree. The normal 1–6 scan remains available, and the
+reported capacity is still a count rather than the largest slot address.
+
+The receiver probe attempts additional observed addresses within its existing
+read deadline, after the inventory has been assembled. An extra Gear endpoint
+needs a successful HID++ ping and stable unit identity, both before and after
+reading settings. The receiver connection is checked throughout. An unavailable
+or unidentifiable endpoint is kept in the observed pairing inventory, and the
+receiver remains selectable. The desktop accepts an additional child in a root
+reply only when that reply also contains the matching modern inventory.
+Direct reads and saved per-device settings continue to verify the exact unit
+identity when addressing the child. Physical modern receiver acceptance remains
+open.
+
+The emulated uncatalogued receiver exposes an awake keyboard at slot 7.
+The ordinary daemon returns a Gear endpoint with its independently read
+20-character hexadecimal unit identity. A direct read of that endpoint succeeds through
+the actual unprivileged HID++ ownership listener, and another read rejects
+a changed unit identity. The overlapping `046d:c541` receiver announces
+its sleeping slot 7 without yielding a new Gear endpoint. Both modern cases,
+including guarded slot removal, and the separate legacy receiver fixture
+passed on CachyOS 7.3.9-2, Debian 6.12.117, Ubuntu 24.04 6.8.0-155 and
+Ubuntu 22.04 5.15.0-208. The shared claim-listener helper passed the existing
+HID++ assignment guest, including its listener restart and account-change
+cases, on CachyOS. All 1,331 workspace tests (73 ignored integration
+contracts), strict Clippy, native build and workflow validation passed.
+
+The new X11 and Wayland fixture navigates the announced child in Gear,
+reads it explicitly and returns to the receiver's pairing inventory. Six
+additional native regressions cover the modern and legacy inventories and
+removal. All eight flows processed 172 commands and 126 requests without
+fixture errors, physical writes or retained state.
+[Synthetic Gear list](../images/announced-endpoint-gear.png) ·
+[Synthetic child Device page](../images/announced-endpoint-device.png).

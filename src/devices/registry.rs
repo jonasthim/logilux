@@ -171,6 +171,60 @@ pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<Prob
     }
     result
 }
+/// Read an additional child whose slot was observed on a modern receiver.
+pub(crate) fn probe_announced_slot(
+    sysfs: &Path,
+    connections: &Connections,
+    receiver: &Device,
+    slot: u8,
+    deadline: Instant,
+) -> Result<ProbedDevice> {
+    let address = receiver
+        .hidpp
+        .as_ref()
+        .filter(|address| {
+            address.index == 0xff && address.parent_id.is_none() && !address.bluetooth
+        })
+        .ok_or_else(|| Error::Unavailable("No USB receiver control interface".into()))?;
+    if !(7..=0xfe).contains(&slot) {
+        return Err(Error::Unavailable("Invalid announced receiver slot".into()));
+    }
+    let path = receiver
+        .hid_path
+        .as_deref()
+        .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+    let check = || verify_current_interface(sysfs, connections, receiver);
+    check()?;
+    let mut client = open_endpoint(
+        path,
+        slot,
+        address.reports,
+        false,
+        Some(deadline),
+        true,
+        super::hidpp::SOFTWARE_ID,
+    )?;
+    let identity = client
+        .identity()?
+        .ok_or_else(|| Error::Unavailable("Announced device has no stable unit identity".into()))?;
+    let mut child_address = address.clone();
+    child_address.index = slot;
+    child_address.parent_id = Some(receiver.id.clone());
+    child_address.identity = Some(identity.clone());
+    let state = client.state_confirmed(Some(&identity), |client| {
+        check()?;
+        verify_identity(client, &child_address)
+    })?;
+    check()?;
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    Ok(ProbedDevice {
+        device: endpoint_device(receiver, slot, &state),
+        state,
+    })
+}
+
 /// Ping each supported child address without reading its settings.
 pub(crate) fn responding_receiver_slots(device: &Device, deadline: Instant) -> Result<Vec<u8>> {
     let address = device
@@ -511,7 +565,7 @@ fn saved_receiver_endpoint(physical: &[Device], id: &str) -> Option<Device> {
     let slot = slot
         .parse::<u8>()
         .ok()
-        .filter(|index| (1..=6).contains(index))?;
+        .filter(|index| (1..=0xfe).contains(index))?;
     if identity.len() != 20 || !identity.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
@@ -519,6 +573,9 @@ fn saved_receiver_endpoint(physical: &[Device], id: &str) -> Option<Device> {
     let receiver = matching.next().filter(|_| matching.next().is_none())?;
     let mut device = receiver.clone();
     let address = device.hidpp.as_mut()?;
+    if slot > 6 && (address.index != 0xff || address.bluetooth || address.parent_id.is_some()) {
+        return None;
+    }
     address.index = slot;
     address.identity = Some(identity.to_owned());
     address.parent_id = Some(parent.to_owned());
@@ -767,6 +824,23 @@ mod tests {
             )
             .is_none()
         );
+        let extended_id = "receiver:hidpp:7:0102030405060708090a";
+        let extended = DeviceRegistry::default()
+            .resolve_profile_endpoint(std::slice::from_ref(&receiver), extended_id)
+            .unwrap();
+        assert_eq!(extended.hidpp.unwrap().index, 7);
+        for invalid in [0, 255] {
+            assert!(
+                saved_receiver_endpoint(
+                    std::slice::from_ref(&receiver),
+                    &format!("receiver:hidpp:{invalid}:0102030405060708090a")
+                )
+                .is_none()
+            );
+        }
+        let mut bluetooth = receiver.clone();
+        bluetooth.hidpp.as_mut().unwrap().bluetooth = true;
+        assert!(saved_receiver_endpoint(&[bluetooth], extended_id).is_none());
         assert!(saved_receiver_endpoint(&[receiver.clone(), receiver], id).is_none());
     }
 }

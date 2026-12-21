@@ -126,6 +126,7 @@ paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fix
 pairing_slots=[paired_fixture_mouse,paired_fixture_other] if unpair_session else []
 if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_session:
  snapshot.update(devices=[headset,receiver])
+modern_extended=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_EXTENDED')=='1'
 if os.environ.get('QA_MODE')=='modern_receiver':
  receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
  if os.environ.get('QA_MODERN_OVERLAP')=='1':
@@ -133,7 +134,19 @@ if os.environ.get('QA_MODE')=='modern_receiver':
  if os.environ.get('QA_RECEIVER_CATALOGUE')=='1':
   receiver.update(usb_id='046d:c54f',model_id='receiver_c54f',name='PRO LIGHTSPEED receiver')
  snapshot.update(devices=[headset,receiver])
- modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}]}
+ modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Extended Keys' if modern_extended else 'Sleeping Keys'}]}
+ if modern_extended:
+  extended_identity='01020307040506070809'
+  extended_child=dict(receiver,id=f"{receiver['id']}:hidpp:7:{extended_identity}",model_id='',name='Extended Keys · receiver slot 7',kind='KEYBOARD',capabilities=[])
+  extended_child['hidpp']=dict(receiver['hidpp'],index=7,parent_id=receiver['id'],identity=extended_identity)
+  extended_state={'kind':'KEYBOARD','name':'Extended Keys','identity':extended_identity,'battery':{'percent':73,'charging':False,'level':None}}
+  def extended_probe(target):
+   if target['id']==extended_child['id']:
+    return [{'device':extended_child,'state':extended_state}]
+   assert target['id']==receiver['id'], target
+   if not any(row['id']==extended_child['id'] for row in snapshot['devices']):
+    snapshot['devices']=[*snapshot['devices'],extended_child]
+   return [{'device':receiver,'state':modern_pairing},{'device':extended_child,'state':extended_state}]
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
@@ -450,12 +463,16 @@ def serve():
       if os.environ.get('QA_MODE')=='modern_receiver':
        # The overlapping ID starts without a full HID++ read. Its explicit inventory must identify the protocol.
        if os.environ.get('QA_MODERN_OVERLAP')!='1' or 'ProbeDevice' in requests:state=modern_pairing
-      result={'HidppStates':[{'device':target,'state':state}]}
+      result={'HidppStates':extended_probe(target) if modern_extended else [{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
      if os.environ.get('QA_MODE')=='modern_receiver':
-      assert req['request']['data']['device_id']==receiver['id']
-      result={'HidppStates':[{'device':receiver,'state':modern_pairing}]}
+      if modern_extended:
+       target=next(row for row in snapshot['devices'] if row['id']==req['request']['data']['device_id'])
+       result={'HidppStates':extended_probe(target)}
+      else:
+       assert req['request']['data']['device_id']==receiver['id']
+       result={'HidppStates':[{'device':receiver,'state':modern_pairing}]}
      elif os.environ.get('QA_MODE')=='lighting_zones':
       assert req['request']['data']['device_id']==mouse['id']
       result={'HidppStates':[{'device':mouse,'state':lighting_state}]}
@@ -486,8 +503,8 @@ def serve():
       base='U1 65.03.B0038' if target['device_id']==g29['id'] else 'U2 10.02.B0009'
       motor=({'component':'WheelMotor','entities':[{'kind':0,'name':'','version':'SC 02.01.B0042'}],'issue':None} if target['device_id']==g29['id'] else {'component':'WheelMotor','entities':[],'issue':'The driver did not report this version.'})
       result={'FirmwareVersions':{'device_id':target['device_id'],'versions':[{'component':'WheelBase','entities':[{'kind':0,'name':'','version':base}],'issue':None},motor]}}
-     elif os.environ.get('QA_MODE')=='modern_receiver' and target['device_id']==receiver['id']:
-      result={'FirmwareVersions':{'device_id':receiver['id'],'versions':[]}}
+     elif os.environ.get('QA_MODE')=='modern_receiver' and (target['device_id']==receiver['id'] or (modern_extended and target['device_id']==extended_child['id'])):
+      result={'FirmwareVersions':{'device_id':target['device_id'],'versions':[]}}
      elif os.environ.get('QA_MODE')=='onboard_profiles':
       assert target['device_id']==mouse['id']
       result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}
@@ -1210,7 +1227,7 @@ try:
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','profile_gaming_keys':'3 devices detected','profile_mouse_buttons':'4 devices detected','audio_overview':'3 devices detected','usb_mic_levels':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','lighting_zones':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
- assert initial_expected in initial,initial
+ assert initial_expected in initial or (modern_extended and '3 devices detected' in initial),initial
  last_text_target=None;closed_expected=False
  saved_text_targets={}
  for line in sys.stdin:

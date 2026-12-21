@@ -4014,16 +4014,34 @@ impl Service {
                         (address.parent_id.as_ref() == Some(&device.id)).then_some(address.index)
                     })
                     .collect::<Vec<_>>();
-                let receiver = &mut entries[index];
+                let receiver = entries[index].device.clone();
                 match crate::devices::pairing::read_observed_slots(
                     &self.sysfs,
                     connections,
-                    &receiver.device,
+                    &receiver,
                     &responding,
                     deadline,
                 ) {
-                    Ok(slots) => receiver.state.pairing_inventory = Some(slots),
-                    Err(error) => receiver
+                    Ok(slots) => {
+                        // A stored pairing can be asleep. Only report an extra
+                        // Gear endpoint after its own identity-bound read succeeds.
+                        for slot in slots.iter().filter(|slot| (7..=0xfe).contains(&slot.slot)) {
+                            if Instant::now() >= deadline {
+                                break;
+                            }
+                            if let Ok(entry) = registry::probe_announced_slot(
+                                &self.sysfs,
+                                connections,
+                                &receiver,
+                                slot.slot,
+                                deadline,
+                            ) {
+                                entries.push(entry);
+                            }
+                        }
+                        entries[index].state.pairing_inventory = Some(slots);
+                    }
+                    Err(error) => entries[index]
                         .state
                         .diagnostics
                         .push(format!("Pairing inventory: {error}")),
