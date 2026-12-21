@@ -413,6 +413,14 @@ the draft has none saved. Logilux
 saves the cluster identity with the included effect and verifies its
 parameters during Apply. Removing the inclusion clears that saved lighting
 setting. Saved overrides can also be removed if the cluster is no longer available. Custom and synchronized effect adjustments remain open.
+The separate **Startup, shutdown and passive effects** cards appear for
+reported lifecycle selectors. Include an effect to store its enabled state,
+two colors and brightness. If the device does not advertise complete color
+and brightness support, those controls stay disabled while the enabled
+state can still be saved. Readback shows the device's current state and
+brightness. **Use device values** restores the last successful reading in
+the draft. Save the profile, then apply to verify every included effect.
+Removing an inclusion leaves that device effect out of subsequent applies.
 
 ![Synthetic G522 static lighting draft](images/g522-lighting-static.png)
 
@@ -423,6 +431,8 @@ setting. Saved overrides can also be removed if the cluster is no longer availab
 ![Synthetic G522 Signature draft with both colors](images/g522-lighting-signature.png)
 
 ![Synthetic G522 breathing effect readback](images/g522-lighting-breathing.png)
+
+![Synthetic G522 startup and passive effects applied](images/g522-lifecycle-lighting.png)
 Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
 applies the saved controls, preserves the lighting inactivity timers and
 refreshes the live readings without waiting for the normal 30-second interval.

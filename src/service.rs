@@ -2762,6 +2762,16 @@ impl Service {
                                     );
                                 }
                             }
+                            if device.is_g522() && !settings.signature_lighting.is_empty() {
+                                match headset.set_signature_lighting(&settings.signature_lighting) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Signature lighting (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Signature lighting: {error}"))
+                                    }
+                                }
+                            }
                             Ok(headset.state().ok())
                         },
                     )?;
@@ -6534,6 +6544,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             onboard_parametric_slots: None,
             onboard_parametric_names: BTreeMap::new(),
             lighting: None,
+            signature_lighting: Default::default(),
         };
         service.remember_headset_battery(&connections, &devices[0], &live);
         service.decorate_headset_batteries(&connections, &mut devices);

@@ -261,14 +261,12 @@ impl App {
                                 || self
                                     .readings
                                     .verified(device_id, presentation::Feature::OnboardEq)
-                                || self
-                                    .readings
-                                    .headsets
-                                    .get(device_id)
-                                    .and_then(|state| state.lighting.as_ref())
-                                    .is_some_and(|lighting| {
-                                        !lighting.available_effects().is_empty()
-                                    }))
+                                || self.readings.headsets.get(device_id).is_some_and(|state| {
+                                    !state.signature_lighting.is_empty()
+                                        || state.lighting.as_ref().is_some_and(|lighting| {
+                                            !lighting.available_effects().is_empty()
+                                        })
+                                }))
                     } else {
                         self.foreground_idle()
                     }
@@ -1691,6 +1689,7 @@ impl App {
                                                 != after.dpi.get(after.active_dpi)
                                             || old.lighting != after.lighting
                                             || old.lighting_zones != after.lighting_zones
+                                            || old.signature_lighting != after.signature_lighting
                                             || old.illumination != after.illumination;
                                         let camera_current = self
                                             .editor

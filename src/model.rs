@@ -297,6 +297,8 @@ pub struct DeviceSettings {
     pub lighting: Lighting,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lighting_zones: BTreeMap<u8, ZoneLighting>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signature_lighting: BTreeMap<SignatureLightingKind, SignatureLightingSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub illumination: Option<IlluminationSettings>,
     pub headset: HeadsetSettings,
@@ -330,6 +332,7 @@ impl Default for DeviceSettings {
             report_rate: 1000,
             lighting: Lighting::default(),
             lighting_zones: BTreeMap::new(),
+            signature_lighting: BTreeMap::new(),
             illumination: None,
             headset: HeadsetSettings::default(),
             eq: [0.0; 10],
@@ -393,7 +396,11 @@ impl DeviceSettings {
                 && self
                     .lighting_zones
                     .iter()
-                    .all(|(index, zone)| *index < 16 && zone.lighting.parameters_valid()),
+                    .all(|(index, zone)| *index < 16 && zone.lighting.parameters_valid())
+                && self
+                    .signature_lighting
+                    .values()
+                    .all(|effect| effect.brightness <= 100),
             "Lighting zone, brightness, period or saturation is out of range",
         )?;
         require(
@@ -472,6 +479,32 @@ impl Default for Lighting {
         }
     }
 }
+/// Independent effects played when the headset starts, shuts down or is inactive.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SignatureLightingKind {
+    Startup,
+    Shutdown,
+    Passive,
+}
+
+impl SignatureLightingKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Startup => "Startup",
+            Self::Shutdown => "Shutdown",
+            Self::Passive => "Passive",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignatureLightingSettings {
+    pub enabled: bool,
+    pub color: [u8; 3],
+    pub secondary_color: [u8; 3],
+    pub brightness: u8,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LightingWaveDirection {
     Horizontal,

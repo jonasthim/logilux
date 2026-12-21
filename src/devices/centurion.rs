@@ -8,7 +8,7 @@ use crate::{
     error::{Error, Result},
     model::{
         Lighting, LightingEffect, LightingWaveDirection, OnboardParametricBand,
-        OnboardParametricEq, ZoneLighting,
+        OnboardParametricEq, SignatureLightingKind, ZoneLighting,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,9 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+mod signature_lighting;
+pub use signature_lighting::SignatureLightingReading;
+
 const SOFTWARE_ID: u8 = 0x0d;
 const MAX_FRAME_PAYLOAD: usize = 60;
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(600);
@@ -319,6 +322,8 @@ pub struct HeadsetState {
     pub onboard_parametric_names: BTreeMap<u8, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting: Option<HeadsetLighting>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signature_lighting: BTreeMap<SignatureLightingKind, SignatureLightingReading>,
 }
 
 /// The reported G522 onboard lighting cluster and its current ten-byte effect.
@@ -1050,6 +1055,18 @@ impl<T: Transport> Centurion<T> {
         } else {
             None
         };
+        let signature_lighting = if self.framing.is_g522() {
+            match self.read_signature_lighting(&mut diagnostics) {
+                Ok(readings) => readings,
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(error) => {
+                    diagnostics.push(format!("Signature lighting: {error}"));
+                    BTreeMap::new()
+                }
+            }
+        } else {
+            BTreeMap::new()
+        };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
             Err(error) => {
@@ -1059,6 +1076,7 @@ impl<T: Transport> Centurion<T> {
                     && onboard_parametric_eq.is_none()
                     && onboard_parametric_slots.is_none()
                     && lighting.is_none()
+                    && signature_lighting.is_empty()
                 {
                     return Err(error);
                 }
@@ -1077,6 +1095,7 @@ impl<T: Transport> Centurion<T> {
             onboard_parametric_slots,
             onboard_parametric_names: BTreeMap::new(),
             lighting,
+            signature_lighting,
         })
     }
     pub(crate) fn read_lighting(&mut self) -> Result<HeadsetLighting> {
@@ -1817,6 +1836,129 @@ mod tests {
         }
     }
 
+    fn signature_exchange(function: u8, input: &[u8], output: &[u8]) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let swid = SOFTWARE_ID;
+        let command = (function << 4) | swid;
+        let mut request = vec![0x50, 2, 3 + input.len() as u8, 0, 7, command];
+        request.extend(input);
+        let mut reply = vec![0x50, 2, 3 + output.len() as u8, 0, 7, command];
+        reply.extend(output);
+        (request, vec![reply])
+    }
+
+    fn signature_inventory_exchanges(flags: u8) -> Vec<(Vec<u8>, Vec<Vec<u8>>)> {
+        let swid = SOFTWARE_ID;
+        vec![
+            (
+                vec![0x50, 2, 5, 0, 0, swid, 6, 0x22],
+                vec![vec![0x50, 2, 6, 0, 0, swid, 7, 0, 1]],
+            ),
+            signature_exchange(0, &[], &[3, 0, 0, 0, flags, 0, 1, 0, flags, 0, 2, 0, flags]),
+        ]
+    }
+
+    fn signature_read_exchanges(
+        id: u8,
+        brightness: u8,
+        enabled: u8,
+    ) -> [(Vec<u8>, Vec<Vec<u8>>); 2] {
+        [
+            signature_exchange(1, &[0, id], &[0, id, 0, 184, 252, 255, 0, 171, brightness]),
+            signature_exchange(3, &[0, id], &[0, id, enabled]),
+        ]
+    }
+
+    #[test]
+    fn g522_lifecycle_effects_require_verified_identity_and_readback() {
+        use crate::model::{SignatureLightingKind::*, SignatureLightingSettings};
+        let saved = SignatureLightingSettings {
+            enabled: false,
+            color: [15, 20, 25],
+            secondary_color: [40, 50, 60],
+            brightness: 70,
+        };
+        for (selector, kind) in [(0, Startup), (1, Shutdown), (2, Passive)] {
+            for mismatched in [false, true] {
+                let mut exchanges = signature_inventory_exchanges(7);
+                exchanges.extend(signature_read_exchanges(selector, 50, 1));
+                exchanges.push(signature_exchange(
+                    2,
+                    &[0, selector, 15, 20, 25, 40, 50, 60, 70],
+                    &[],
+                ));
+                exchanges.push(signature_exchange(4, &[0, selector, 0], &[]));
+                exchanges.extend(signature_inventory_exchanges(7));
+                exchanges.push(signature_exchange(
+                    1,
+                    &[0, selector],
+                    &[0, selector, 15, 20, 25, 40, 50, 60, 70],
+                ));
+                exchanges.push(signature_exchange(
+                    3,
+                    &[0, selector],
+                    &[0, selector, u8::from(mismatched)],
+                ));
+                let mut client = wired_lighting_fixture(exchanges);
+                let result = client.set_signature_lighting(&BTreeMap::from([(kind, saved)]));
+                assert_eq!(result.is_err(), mismatched);
+                assert!(client.transport.exchanges.is_empty());
+            }
+        }
+        let mut exchanges = signature_inventory_exchanges(3);
+        exchanges.extend(signature_read_exchanges(0, 50, 1));
+        let mut client = wired_lighting_fixture(exchanges);
+        assert!(
+            client
+                .set_signature_lighting(&BTreeMap::from([(Startup, saved)]))
+                .is_err()
+        );
+        assert!(client.transport.exchanges.is_empty());
+
+        // A partial parameter inventory still permits a state-only write.
+        let mut exchanges = signature_inventory_exchanges(3);
+        exchanges.extend(signature_read_exchanges(2, 50, 1));
+        exchanges.push(signature_exchange(4, &[0, 2, 0], &[]));
+        exchanges.extend(signature_inventory_exchanges(3));
+        exchanges.extend(signature_read_exchanges(2, 50, 0));
+        let mut client = wired_lighting_fixture(exchanges);
+        let state_only = SignatureLightingSettings {
+            enabled: false,
+            color: [0, 184, 252],
+            secondary_color: [255, 0, 171],
+            brightness: 50,
+        };
+        client
+            .set_signature_lighting(&BTreeMap::from([(Passive, state_only)]))
+            .unwrap();
+        assert!(client.transport.exchanges.is_empty());
+
+        let mut exchanges = signature_inventory_exchanges(7);
+        exchanges.push(signature_exchange(
+            1,
+            &[0, 0],
+            &[0, 1, 0, 184, 252, 255, 0, 171, 50],
+        ));
+        exchanges.push(signature_exchange(3, &[0, 0], &[0, 0, 1]));
+        let mut client = wired_lighting_fixture(exchanges);
+        assert!(
+            client
+                .set_signature_lighting(&BTreeMap::from([(Startup, saved)]))
+                .is_err()
+        );
+        assert!(client.transport.exchanges.is_empty());
+
+        let mut exchanges = signature_inventory_exchanges(7);
+        exchanges.extend(signature_read_exchanges(0, 50, 1));
+        exchanges.extend(signature_read_exchanges(1, 80, 0));
+        exchanges.extend(signature_read_exchanges(2, 25, 1));
+        let mut client = wired_lighting_fixture(exchanges);
+        let read = client.read_signature_lighting(&mut Vec::new()).unwrap();
+        assert_eq!(read[&Startup].settings.brightness, 50);
+        assert!(!read[&Shutdown].settings.enabled);
+        assert_eq!(read[&Passive].settings.secondary_color, [255, 0, 171]);
+        assert!(client.transport.exchanges.is_empty());
+    }
+
     #[test]
     fn g522_lighting_only_read_keeps_verified_state() {
         let swid = SOFTWARE_ID;
@@ -1830,6 +1972,10 @@ mod tests {
             })
             .collect();
         exchanges.extend(lighting_exchanges([0; 10], 1));
+        exchanges.push((
+            vec![0x50, 2, 5, 0, 0, swid, 6, 0x22],
+            vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+        ));
         let mut client = wired_lighting_fixture(exchanges);
         let state = client.state().unwrap();
         assert_eq!(state.lighting.unwrap().fixed_color(), Some([0; 3]));
@@ -2066,6 +2212,24 @@ mod tests {
                 swid,
                 6,
                 0x21,
+            ]);
+            transport
+                .replies
+                .push_back(vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0]);
+            transport.requests.push_back(vec![
+                0x50,
+                0x23,
+                10,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                5,
+                0,
+                0,
+                swid,
+                6,
+                0x22,
             ]);
             transport
                 .replies

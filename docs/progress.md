@@ -6660,3 +6660,27 @@ workflows passed on X11 and Wayland with 17 and nine commands respectively.
 No physical hardware was written. Actual Signature illumination and custom
 lighting remain open.
 [Protocol evidence](research/2026-12-21-g522-centurion.md#signature-lighting).
+
+### 2026-12-21 — Reconstruct G522 lifecycle lighting
+
+REA/Ghidra traced the native independent startup, shutdown and passive
+lighting feature `0x0622`: its inventory, state, parameter and upper
+conversion methods and selector mapping. The Rust implementation reads
+supported lifecycle effects independently of the all-device cluster and
+saves per-effect profile overrides. It preflights each included selector,
+writes only changed supported parameters or state, and verifies the full
+requested values and feature inventory. The desktop exposes the verified
+controls in Lighting and keeps unsupported parameter controls disabled.
+Physical device acceptance and the identified native host-triggered play
+behavior remain open. [Evidence](research/2026-12-21-g522-centurion.md#independent-startup-shutdown-and-passive-signature-lighting).
+
+The full workspace passed 1,308 tests (73 ignored), and strict Clippy and
+the desktop build passed. Exact synthetic G522 frames verified all three
+selector writes, readback mismatch rejection and partial-flag preservation.
+A profile storage test checked valid persistence and rejection of invalid
+brightness. The native UI ran 20 commands on each backend (12 requests on
+wireless X11 and 13 on wired Wayland), including profile Save and Apply,
+full-parameter Startup editing, state-only Passive editing and unchanged
+Shutdown. Both sessions completed without physical writes or retained
+fixture state. The workflow retains these two native cases and the design
+guide includes a synthetic applied screenshot.

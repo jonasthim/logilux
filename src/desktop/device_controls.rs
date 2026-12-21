@@ -3536,6 +3536,111 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         }
     }
 
+    fn headset_signature_lighting(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        settings: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        let Some(reading) = self.readings.headsets.get(&device.id) else {
+            return;
+        };
+        if reading.signature_lighting.is_empty() && settings.signature_lighting.is_empty() {
+            return;
+        }
+        ui.add_space(16.);
+        ui.heading("Startup, shutdown and passive effects");
+        for (kind, live) in &reading.signature_lighting {
+            ui.push_id(kind.label(), |ui| {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let mut included = settings.signature_lighting.contains_key(kind);
+                    let mut draft = settings
+                        .signature_lighting
+                        .get(kind)
+                        .copied()
+                        .unwrap_or(live.settings);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(title(kind.label(), 17.));
+                        ui.add_space(12.);
+                        if widgets::toggle(ui, &mut included, "Include when applying").changed() {
+                            if included {
+                                settings.signature_lighting.insert(*kind, draft);
+                            } else {
+                                settings.signature_lighting.remove(kind);
+                            }
+                            *changed = true;
+                        }
+                    });
+                    ui.label(
+                        RichText::new(format!(
+                            "Device: {} · {}% brightness",
+                            if live.settings.enabled { "On" } else { "Off" },
+                            live.settings.brightness
+                        ))
+                        .color(MUTED),
+                    );
+                    let mut edited = false;
+                    ui.add_enabled_ui(included, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            edited |= widgets::toggle(ui, &mut draft.enabled, "Enabled").changed();
+                            ui.add_space(8.);
+                            ui.add_enabled_ui(live.parameters_adjustable(), |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Colour 1");
+                                    edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                                    ui.label("Colour 2");
+                                    edited |= ui
+                                        .color_edit_button_srgb(&mut draft.secondary_color)
+                                        .changed();
+                                    ui.label("Brightness");
+                                    edited |= widgets::value_slider(
+                                        ui,
+                                        &mut draft.brightness,
+                                        0..=100,
+                                        " %",
+                                        false,
+                                    );
+                                });
+                            });
+                            if ui.button("Use device values").clicked() {
+                                draft = live.settings;
+                                edited = true;
+                            }
+                        });
+                        if !live.parameters_adjustable() {
+                            ui.label(
+                                RichText::new(
+                                    "Custom colors and brightness are unavailable for this effect.",
+                                )
+                                .color(MUTED),
+                            );
+                        }
+                    });
+                    if included && edited {
+                        settings.signature_lighting.insert(*kind, draft);
+                        *changed = true;
+                    }
+                });
+                ui.add_space(10.);
+            });
+        }
+        if settings
+            .signature_lighting
+            .keys()
+            .any(|kind| !reading.signature_lighting.contains_key(kind))
+        {
+            ui.colored_label(CAUTION, "Some saved lifecycle effects are unavailable.");
+            if ui.button("Remove unavailable lifecycle effects").clicked() {
+                settings
+                    .signature_lighting
+                    .retain(|kind, _| reading.signature_lighting.contains_key(kind));
+                *changed = true;
+            }
+        }
+    }
+
     pub(super) fn lighting(
         &mut self,
         ui: &mut egui::Ui,
@@ -3545,6 +3650,7 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
     ) {
         if d.is_g522() {
             self.headset_lighting(ui, d, s, changed);
+            self.headset_signature_lighting(ui, d, s, changed);
             return;
         }
         if d.kind == "ILLUMINATION_LIGHT" {

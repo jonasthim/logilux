@@ -2,10 +2,25 @@ use super::*;
 use presentation::{Feature, Section, Support};
 
 fn lighting_summary(settings: &DeviceSettings) -> String {
-    match settings.lighting_zones.len() {
+    let zones = match settings.lighting_zones.len() {
+        0 if !settings.signature_lighting.is_empty() => String::new(),
         0 => format!("Saved {:?}", settings.lighting.effect),
         1 => "1 zone override".into(),
         count => format!("{count} zone overrides"),
+    };
+    if settings.signature_lighting.is_empty() {
+        zones
+    } else {
+        let effects = if settings.signature_lighting.len() == 1 {
+            "1 lifecycle effect".into()
+        } else {
+            format!("{} lifecycle effects", settings.signature_lighting.len())
+        };
+        if zones.is_empty() {
+            effects
+        } else {
+            format!("{zones} · {effects}")
+        }
     }
 }
 impl App {

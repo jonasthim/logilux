@@ -59,6 +59,44 @@ fn import_export_preserves_uuid_but_does_not_overwrite_existing() {
     assert_eq!(b.profiles().unwrap().len(), 1);
 }
 #[test]
+fn saved_signature_lighting_roundtrips_and_rejects_invalid_brightness() {
+    let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut profile = Profile::new("Lifecycle lighting").unwrap();
+    let effect = SignatureLightingSettings {
+        enabled: true,
+        color: [15, 20, 25],
+        secondary_color: [40, 50, 60],
+        brightness: 70,
+    };
+    profile
+        .devices
+        .entry("headset".into())
+        .or_default()
+        .signature_lighting
+        .insert(SignatureLightingKind::Startup, effect);
+    let mut saved = store.save_profile(&profile, 0).unwrap();
+    assert_eq!(
+        store.profile(profile.id).unwrap().devices["headset"].signature_lighting
+            [&SignatureLightingKind::Startup],
+        effect
+    );
+    saved
+        .devices
+        .get_mut("headset")
+        .unwrap()
+        .signature_lighting
+        .get_mut(&SignatureLightingKind::Startup)
+        .unwrap()
+        .brightness = 101;
+    assert!(store.save_profile(&saved, 1).is_err());
+    assert_eq!(
+        store.profile(profile.id).unwrap().devices["headset"].signature_lighting
+            [&SignatureLightingKind::Startup],
+        effect
+    );
+}
+
+#[test]
 fn saved_lighting_zones_roundtrip_and_reject_invalid_settings() {
     let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let mut profile = Profile::new("Lighting").unwrap();
