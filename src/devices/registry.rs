@@ -158,6 +158,38 @@ pub(crate) fn probe_until(parent: &Device, deadline: Instant) -> Result<Vec<Prob
     }
     result
 }
+/// Ping each supported child address without reading its settings.
+pub(crate) fn responding_receiver_slots(device: &Device, deadline: Instant) -> Result<Vec<u8>> {
+    let address = device
+        .hidpp
+        .as_ref()
+        .ok_or_else(|| Error::Unavailable("No HID++ interface is advertised".into()))?;
+    let path = device
+        .hid_path
+        .as_deref()
+        .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+    let mut slots = Vec::new();
+    for index in 1..=6 {
+        match open_endpoint(
+            path,
+            index,
+            address.reports,
+            false,
+            Some(deadline),
+            true,
+            super::hidpp::SOFTWARE_ID,
+        ) {
+            Ok(_) => slots.push(index),
+            Err(Error::Io(error)) => return Err(error.into()),
+            Err(_) => {}
+        }
+    }
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    Ok(slots)
+}
+
 pub fn open_verified(device: &Device) -> Result<Hidpp<Hidraw>> {
     open_verified_native(device, None, true, super::hidpp::SOFTWARE_ID)
 }

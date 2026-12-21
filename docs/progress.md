@@ -6368,3 +6368,16 @@ verified the modern and legacy inventory flows. A disposable CachyOS
 7.3.9-2 guest verified capacity, typed slot records, sparse responding
 endpoints and rejection of an incorrect slot echo through real kernel hidraw.
 [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md#responding-slot-inventory).
+
+### 2026-12-21 — Reuse receiver scans for automatic pairing inventory
+
+Use the responding slot indexes already discovered by the normal root read
+when filling the modern receiver inventory. Preserve the last successful
+rows during further reads on the same connection. Manual Refresh validates
+the root pairing feature and pings children without reading unrelated
+settings. A cold daemon can identify an uncatalogued root through the live
+feature instead of requiring a previous ProbeDevice request.
+The guest verified the cold-daemon path and root poll through actual hidraw.
+The workspace passed 1,281 tests, strict Clippy and the desktop build. X11
+and Wayland each completed nineteen modern inventory commands, including
+held responses, with a single explicit inventory request.

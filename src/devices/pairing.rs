@@ -108,14 +108,25 @@ pub(crate) fn read_observed_slots(
     connections: &Connections,
     device: &Device,
     slots: &[u8],
+    deadline: Instant,
 ) -> Result<Vec<PairingSlot>> {
-    read_current(
-        sysfs,
-        connections,
-        device,
-        Instant::now() + Duration::from_secs(3),
-        |client| read_slot_summaries(client, slots),
-    )
+    read_current(sysfs, connections, device, deadline, |client| {
+        read_slot_summaries(client, slots)
+    })
+}
+
+pub(crate) fn read_receiver_inventory(
+    sysfs: &Path,
+    connections: &Connections,
+    device: &Device,
+) -> Result<Vec<PairingSlot>> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    // Feature discovery identifies even uncatalogued USB receiver roots.
+    read_current(sysfs, connections, device, deadline, |client| {
+        pairing_feature(client).map(|_| ())
+    })?;
+    let slots = registry::responding_receiver_slots(device, deadline)?;
+    read_observed_slots(sysfs, connections, device, &slots, deadline)
 }
 
 fn read_current<R>(

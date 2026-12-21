@@ -56,6 +56,8 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         reply[4] = 0;
     } else if (request[2] == 1 && function == 2) {
         reply[4] = endpoint == 0xff ? 7 : endpoint == 2 ? 3 : 0;
+        printf("TYPE_READ %u\n", endpoint);
+        fflush(stdout);
     } else if (endpoint == 0xff && request[2] == 9 && function <= 1) {
         if (function == 0) reply[4] = 0xa0;
         else {
@@ -69,7 +71,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             const char *name = slot == 2 ? "Fixture Mouse" : "Fixture Keys";
             memcpy(reply + 5, name, strlen(name));
         } else if (function == 6) {
-            if (slot == 5 && ++second_slot_reads == 2) reply[4] = 4;
+            if (slot == 5 && ++second_slot_reads == 3) reply[4] = 4;
             reply[6] = 0x40;
             reply[7] = slot == 2 ? 0xab : 0x28;
             reply[10] = slot == 2 ? 2 : 1;

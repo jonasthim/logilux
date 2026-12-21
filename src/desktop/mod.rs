@@ -1855,15 +1855,26 @@ impl App {
                             self.send(Request::Snapshot);
                         }
                         Response::HidppStates(entries) => {
-                            if entries.iter().any(|entry| {
-                                entry.state.pairing.is_some()
-                                    && self
-                                        .pairing_read_visit
-                                        .as_ref()
-                                        .is_some_and(|(id, _)| id == &entry.device.id)
-                                    && !crate::devices::pairing::legacy_supported(&entry.device)
-                            }) {
-                                self.pairing_read_visit = None;
+                            for entry in &entries {
+                                let id = &entry.device.id;
+                                if crate::devices::pairing::legacy_supported(&entry.device) {
+                                    continue;
+                                }
+                                if let Some(slots) = &entry.state.pairing_inventory
+                                    && let Some(epoch) = self.readings.connection_epoch(id)
+                                    && (self.editor.selected_device.as_ref() == Some(id)
+                                        || self.pairing_inventory.result(id, epoch).is_some())
+                                {
+                                    self.pairing_inventory.complete(
+                                        id,
+                                        epoch,
+                                        Ok(device_controls::PairingInventory {
+                                            slots: slots.clone(),
+                                            approval: None,
+                                            removable_slots: Vec::new(),
+                                        }),
+                                    );
+                                }
                             }
                             if automatic.is_none() {
                                 self.notice = Some((

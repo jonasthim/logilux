@@ -84,7 +84,7 @@ if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_s
 if os.environ.get('QA_MODE')=='modern_receiver':
  receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
  snapshot.update(devices=[headset,receiver])
- modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2}}
+ modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse]}
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
@@ -397,7 +397,10 @@ def serve():
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     if os.environ.get('QA_MODE')=='lighting_zones':
+     if os.environ.get('QA_MODE')=='modern_receiver':
+      assert req['request']['data']['device_id']==receiver['id']
+      result={'HidppStates':[{'device':receiver,'state':modern_pairing}]}
+     elif os.environ.get('QA_MODE')=='lighting_zones':
       assert req['request']['data']['device_id']==mouse['id']
       result={'HidppStates':[{'device':mouse,'state':lighting_state}]}
      elif os.environ.get('QA_MODE')=='litra_light':
@@ -1495,7 +1498,7 @@ try:
    expect_read=command.get('expect_read')
    request_start=len(requests)
    if expect_read is not None:
-    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting','FirmwareUpdates','OnboardProfiles')
+    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting','FirmwareUpdates','OnboardProfiles','ProbeDevice','PairingInventory')
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
    if action=='click_text':
     hold_seconds=float(command.get('hold_before_release',.06 if expect_read else 0))

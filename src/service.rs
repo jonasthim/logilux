@@ -2891,39 +2891,11 @@ impl Service {
                     .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                 if !receiver_pairing::legacy_supported(&device) {
                     self.pairing.invalidate_approval(&device_id);
-                    if device.kind != "RECEIVER" {
-                        return Err(Error::Unavailable("Select a supported USB receiver".into()));
-                    }
-                    let entries = self.read_hidpp_current(
-                        &connections,
-                        &device,
-                        Instant::now() + Duration::from_secs(5),
-                        HidppRead::Manual,
-                    )?;
-                    let receiver = entries
-                        .iter()
-                        .find(|entry| entry.device.id == device.id && entry.state.pairing.is_some())
-                        .ok_or_else(|| {
-                            Error::Unavailable(
-                                "This receiver does not advertise LIGHTSPEED pairing (0x1894)"
-                                    .into(),
-                            )
-                        })?;
-                    let indices = entries
-                        .iter()
-                        .filter_map(|entry| {
-                            let address = entry.device.hidpp.as_ref()?;
-                            (address.parent_id.as_ref() == Some(&device.id))
-                                .then_some(address.index)
-                        })
-                        .collect::<Vec<_>>();
-                    let slots = receiver_pairing::read_observed_slots(
+                    let slots = receiver_pairing::read_receiver_inventory(
                         &self.sysfs,
                         &connections,
-                        &receiver.device,
-                        &indices,
+                        &device,
                     )?;
-                    self.device_registry.replace(&device, entries);
                     return Ok(Response::PairingInventory {
                         device_id,
                         slots,
@@ -3704,13 +3676,42 @@ impl Service {
             .as_ref()
             .filter(|address| address.parent_id.is_some() && address.identity.is_some())
         else {
-            let entries = registry::probe_until(device, deadline)?;
-            if entries.iter().any(|entry| entry.state.pairing.is_some())
-                && !connections.owns_hid(&self.sysfs, device)
+            let mut entries = registry::probe_until(device, deadline)?;
+            if let Some(index) = entries
+                .iter()
+                .position(|entry| entry.state.pairing.is_some())
             {
-                return Err(Error::Unavailable(
-                    "USB receiver changed during the read".into(),
-                ));
+                if !connections.owns_hid(&self.sysfs, device) {
+                    return Err(Error::Unavailable(
+                        "USB receiver changed during the read".into(),
+                    ));
+                }
+                let responding = entries
+                    .iter()
+                    .filter_map(|entry| {
+                        let address = entry.device.hidpp.as_ref()?;
+                        (address.parent_id.as_ref() == Some(&device.id)).then_some(address.index)
+                    })
+                    .collect::<Vec<_>>();
+                let receiver = &mut entries[index];
+                match crate::devices::pairing::read_observed_slots(
+                    &self.sysfs,
+                    connections,
+                    &receiver.device,
+                    &responding,
+                    deadline,
+                ) {
+                    Ok(slots) => receiver.state.pairing_inventory = Some(slots),
+                    Err(error) => receiver
+                        .state
+                        .diagnostics
+                        .push(format!("Pairing inventory: {error}")),
+                }
+                if !connections.owns_hid(&self.sysfs, device) {
+                    return Err(Error::Unavailable(
+                        "USB receiver changed during the read".into(),
+                    ));
+                }
             }
             return Ok(entries);
         };

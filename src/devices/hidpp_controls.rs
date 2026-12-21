@@ -180,6 +180,8 @@ pub struct HidppState {
     pub onboard_mode: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing: Option<super::pairing::ReceiverPairingInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing_inventory: Option<Vec<super::pairing::PairingSlot>>,
 }
 
 /// Zero terminates the list. E000+step denotes a range ending at the next word.

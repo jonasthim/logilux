@@ -110,3 +110,24 @@ read operations, verifies their exact sequence and shuts down the private
 guest service. The reproducible command is documented in
 [CONTRIBUTING](../../CONTRIBUTING.md#kernel-level-modern-receiver-inventory).
 No physical modern receiver was available for acceptance.
+
+### Reuse automatic reads
+
+The full receiver poll already observes responding child indexes. It now
+reads those slot summaries within the same operation deadline and returns
+the inventory with the root state. The desktop reuses this response and
+retains the last successful rows during a further read on the same
+connection. Explicit Refresh independently verifies the USB root and
+feature, then performs only HID++ pings before reading the matching stored
+records. It leaves full child settings collection to ordinary device polls.
+The direct inventory request also works for an uncatalogued USB receiver
+when its live root advertises `0x1894`.
+
+The full workspace passed 1,281 tests, strict Clippy and the desktop build.
+The reproducible CachyOS guest issued the first inventory request before
+ProbeDevice, then verified the same slot summaries in the normal root read.
+The exact request sequence confirms that only ProbeDevice reads the
+children's device type. Both X11 and Wayland processed nineteen commands
+and retained the existing rows while a live read and an explicit inventory
+refresh were held. The only explicit PairingInventory request in each native
+scenario came from the Refresh pairings action.

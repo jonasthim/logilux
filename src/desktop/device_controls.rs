@@ -695,15 +695,31 @@ impl App {
         let progress = self.editor.snapshot.pairing.as_ref();
         let active = self.pairing_active();
         let ready = self.connected && !self.topology_pending && self.foreground_idle() && !active;
-        let needs_initial_read = self
-            .pairing_read_visit
-            .as_ref()
-            .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
-        let result = if needs_initial_read {
-            None
-        } else {
-            self.pairing_inventory.result(&device.id, epoch)
-        };
+        if !legacy
+            && self.pairing_inventory.result(&device.id, epoch).is_none()
+            && let Some(slots) = self
+                .readings
+                .hidpp
+                .get(&device.id)
+                .and_then(|state| state.pairing_inventory.as_ref())
+        {
+            self.pairing_inventory.complete(
+                &device.id,
+                epoch,
+                Ok(PairingInventory {
+                    slots: slots.clone(),
+                    approval: None,
+                    removable_slots: Vec::new(),
+                }),
+            );
+        }
+        let current = self.pairing_inventory.result(&device.id, epoch);
+        let needs_initial_read = (legacy || current.is_none())
+            && self
+                .pairing_read_visit
+                .as_ref()
+                .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
+        let result = if needs_initial_read { None } else { current };
         let matching_job = progress.filter(|job| job.device_id == device.id);
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
@@ -870,7 +886,9 @@ impl App {
         ui.separator();
         if refresh || (ready && needs_initial_read && self.pending == 0) {
             self.pairing_read_visit = Some((device.id.clone(), epoch));
-            self.pairing_inventory = Default::default();
+            if legacy {
+                self.pairing_inventory = Default::default();
+            }
             self.pairing_confirmation = None;
             self.send(Request::PairingInventory {
                 device_id: device.id.clone(),

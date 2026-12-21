@@ -1027,8 +1027,10 @@ Modern USB HID++ receivers that identify as receivers and advertise feature
 an automatic read. The value is **Unspecified** when the receiver reports
 zero. The receiver remains selectable alongside discovered child endpoints;
 a reconnect retires the old reading. **Responding paired devices** lists the
-stored name, slot and wireless product ID for each responding endpoint.
-**Refresh pairings** performs a new receiver scan. Sleeping endpoint
+stored name, slot and wireless product ID for each responding endpoint from
+the automatic receiver read. Existing rows remain visible during a refresh.
+**Refresh pairings** performs a new receiver scan with child pings and reads
+the corresponding stored records. Sleeping endpoint
 enumeration and pairing changes for this protocol remain open.
 [Synthetic receiver capacity and responding inventory](images/modern-receiver-capacity.png).
 
