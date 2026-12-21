@@ -1,3 +1,17 @@
+## Improve Catalogue result-count readability
+
+The hosted native settings workflow captured all ten receiver entries and the
+correct result count, but its OCR read the small uppercase number incorrectly.
+The Catalogue now renders result counts as high-contrast proportional body
+text, including singular counts. The hosted G-SHIFT recovery fixture on the
+pairing-target stack also captured the correct two-line notice while full-frame
+OCR interleaved adjacent table text. The assertion now reads both message
+lines in focused regions and retains its exact recovery and RPC checks.
+The 1,334-test workspace (73 ignored), strict Clippy and native build passed.
+The Catalogue, window sizing, keyboard navigation and G-SHIFT recovery
+fixtures passed on the supported desktop backends. Screenshots use the
+synthetic fixture state.
+
 ## Preserve the live de-popper and de-esser history
 
 Repeated guarded mono and stereo reference runs verified all twelve scalar
