@@ -6425,3 +6425,9 @@ query boundaries. The revised workspace passed 1,287 tests, strict Clippy
 and the desktop build, including addressed timeout and recovered-connection
 fixtures. Physical G522 power-cycle verification remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#receiver-power-state-recovery).
+
+The hosted G522 X11 check showed the battery label and 73% charge in its
+sparse OCR output but returned them in separate reading-order regions. The
+Headphones checks now require both strings without requiring consecutive OCR
+tokens. The Gear check still requires the label and number together, and
+the manual read and no-write request assertions remain in place.

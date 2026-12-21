@@ -1,11 +1,11 @@
 {"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
 {"action":"assert_text","contains":["G522 LIGHTSPEED","BATTERY 73"]}
 {"action":"route","query":"g522 headphones"}
-{"action":"assert_text","contains":["Refresh headset","Battery 73%","Sidetone Unavailable","Sleep Unavailable"]}
+{"action":"assert_text","contains":["Refresh headset","Battery","73%","Sidetone Unavailable","Sleep Unavailable"]}
 {"action":"move","x":302,"y":700}
 {"action":"capture","path":"g522-battery.png"}
 {"action":"click_text","text":"Refresh headset","expect_read":"ProbeDevice"}
-{"action":"assert_text","contains":["Battery 73%"]}
+{"action":"assert_text","contains":["Battery","73%"]}
 {"action":"click_text","text":"Onboard EQ"}
 {"action":"assert_text","contains":["This model has no implemented onboard EQ adapter"],"absent":["Use current gains"]}
 {"action":"assert_ops","sequence":["ProbeDevice"],"counts":{"ProbeDevice":1,"ApplyDevice":0,"SaveProfile":0,"SetHostControl":0}}
