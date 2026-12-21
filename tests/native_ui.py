@@ -48,6 +48,8 @@ if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g5
 if os.environ.get('QA_MODE') in ('g522_parametric','g522_presets'):
  headset_state['onboard_parametric_slots']={'active':0,'factory_per_context':int(os.environ.get('QA_MODE')=='g522_presets'),'custom_per_context':1,'contexts':1}
  headset_state['onboard_parametric_eq']={'slot':0,'bands':[{'frequency_hz':f,'gain_steps':20 if i==1 else 0,'q_steps':22} for i,f in enumerate((20,50,125,250,500,1000,2500,5000,10000,20000))]}
+ if os.environ.get('QA_MODE')=='g522_presets':
+  headset_state['onboard_parametric_names']={'0':'Reference','1':'Custom Mix'}
 
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}

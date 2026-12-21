@@ -10,6 +10,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     time::{Duration, Instant},
@@ -17,6 +18,7 @@ use std::{
 const SOFTWARE_ID: u8 = 0x0d;
 const MAX_FRAME_PAYLOAD: usize = 60;
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(600);
+const PRESET_NAME_REFRESH: Duration = Duration::from_secs(300);
 
 fn request_deadline(operation: Option<Instant>) -> Instant {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
@@ -300,6 +302,8 @@ pub struct HeadsetState {
     pub onboard_parametric_eq: Option<OnboardParametricEq>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onboard_parametric_slots: Option<ParametricEqSlots>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub onboard_parametric_names: BTreeMap<u8, String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -326,6 +330,48 @@ impl ParametricEqSlots {
             && slot % (self.factory_per_context + self.custom_per_context)
                 >= self.factory_per_context
     }
+}
+
+#[derive(Default)]
+pub(crate) struct ParametricNameScan {
+    layout: Option<ParametricEqSlots>,
+    queried: BTreeSet<u8>,
+    pub(crate) names: BTreeMap<u8, String>,
+    paused: bool,
+    completed_at: Option<Instant>,
+}
+
+impl ParametricNameScan {
+    fn set_layout(&mut self, slots: ParametricEqSlots) {
+        let layout = ParametricEqSlots { active: 0, ..slots };
+        if self.layout != Some(layout) {
+            *self = Self {
+                layout: Some(layout),
+                ..Self::default()
+            };
+        } else if self
+            .completed_at
+            .is_some_and(|time| time.elapsed() >= PRESET_NAME_REFRESH)
+        {
+            self.queried.clear();
+            self.completed_at = None;
+        }
+    }
+
+    fn next_slot(&self, slots: ParametricEqSlots) -> Option<u8> {
+        if self.paused {
+            return None;
+        }
+        std::iter::once(slots.active)
+            .chain(0..slots.count())
+            .find(|slot| *slot < slots.count() && !self.queried.contains(slot))
+    }
+}
+
+fn decode_parametric_name(data: &[u8]) -> Option<String> {
+    let length = usize::from(*data.first()?);
+    let name = std::str::from_utf8(data.get(1..=length)?).ok()?.trim();
+    (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_owned())
 }
 
 struct ParametricReadback {
@@ -776,6 +822,7 @@ impl<T: Transport> Centurion<T> {
             onboard_eq,
             onboard_parametric_eq,
             onboard_parametric_slots,
+            onboard_parametric_names: BTreeMap::new(),
         })
     }
     fn parametric_inventory(&mut self) -> Result<(Feature, ParametricEqSlots)> {
@@ -864,6 +911,59 @@ impl<T: Transport> Centurion<T> {
     pub fn parametric_equalizer(&mut self) -> Result<OnboardParametricEq> {
         let (feature, slots) = self.parametric_inventory()?;
         Ok(self.read_parametric_curve(feature, slots)?.settings)
+    }
+
+    pub(crate) fn read_parametric_names(
+        &mut self,
+        slots: ParametricEqSlots,
+        scan: &mut ParametricNameScan,
+    ) -> Result<()> {
+        scan.set_layout(slots);
+        if !self.healthy || scan.next_slot(slots).is_none() {
+            return Ok(());
+        }
+        let original_deadline = self.operation_deadline;
+        let budget = Instant::now() + Duration::from_millis(1200);
+        let deadline = original_deadline.map_or(budget, |original| original.min(budget));
+        if deadline.saturating_duration_since(Instant::now()) < REQUEST_TIMEOUT {
+            return Ok(());
+        }
+        // Friendly names are optional. Preserve the regular headset read and
+        // finish a large inventory across automatic reads instead of using the
+        // full device-operation window on labels.
+        self.operation_deadline = Some(deadline);
+        let result = (|| {
+            let feature = self.feature(0x020d)?;
+            while deadline.saturating_duration_since(Instant::now()) >= REQUEST_TIMEOUT {
+                let Some(slot) = scan.next_slot(slots) else {
+                    break;
+                };
+                let reply = self.request(feature.index, 6, &[0, slot])?;
+                scan.queried.insert(slot);
+                if let Some(name) = decode_parametric_name(&reply) {
+                    scan.names.insert(slot, name);
+                } else {
+                    scan.names.remove(&slot);
+                }
+            }
+            Ok(())
+        })();
+        self.operation_deadline = original_deadline;
+        match result {
+            Err(Error::HeadsetOffline) => Err(Error::HeadsetOffline),
+            Err(_) => {
+                // A failed command retires this native session. Retry names on
+                // manual Refresh or after the observed connection/layout changes.
+                scan.paused = true;
+                Ok(())
+            }
+            Ok(()) => {
+                if scan.queried.len() == usize::from(slots.count()) {
+                    scan.completed_at = Some(Instant::now());
+                }
+                Ok(())
+            }
+        }
     }
 
     pub fn select_parametric_eq_slot(&mut self, slot: u8) -> Result<()> {
@@ -1405,6 +1505,143 @@ mod tests {
         assert!(client.set_sleep_minutes(91).is_err());
         assert_eq!(client.sleep_minutes().unwrap(), 75);
         assert!(client.transport.requests.is_empty());
+    }
+
+    #[test]
+    fn g522_friendly_names_are_length_delimited_and_safe_to_display() {
+        assert_eq!(decode_parametric_name(b"\x05Voice\0"), Some("Voice".into()));
+        assert_eq!(decode_parametric_name(b"\x04  EQ"), Some("EQ".into()));
+        assert_eq!(decode_parametric_name(&[2, 0xc3, 0xa9]), Some("é".into()));
+        for malformed in [
+            &[][..],
+            &[0],
+            &[2, b'A'],
+            &[1, 0xff],
+            b"\x03a\nb",
+            b"\x02  ",
+        ] {
+            assert_eq!(decode_parametric_name(malformed), None);
+        }
+    }
+
+    #[test]
+    fn g522_name_scan_prefers_active_slot_and_retains_names_for_the_layout() {
+        let swid = SOFTWARE_ID;
+        let open = vec![0x50, 0x23, 5, 0, 0, swid, 0, 3];
+        let open_reply = vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1];
+        let lookup = vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 2, 0x0d];
+        let lookup_reply = vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 13, 0, 4];
+        let request = |slot| {
+            vec![
+                0x50,
+                0x23,
+                10,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                5,
+                0,
+                13,
+                0x60 | swid,
+                0,
+                slot,
+            ]
+        };
+        let reply = |name: &[u8]| {
+            let mut frame = vec![
+                0x50,
+                0x23,
+                8 + name.len() as u8,
+                0,
+                3,
+                0x10,
+                0,
+                3 + name.len() as u8,
+                0,
+                13,
+                0x60 | swid,
+            ];
+            frame.extend_from_slice(name);
+            frame
+        };
+        let slots = ParametricEqSlots {
+            active: 1,
+            factory_per_context: 1,
+            custom_per_context: 2,
+            contexts: 1,
+        };
+        let mut scan = ParametricNameScan::default();
+        let mut client = Centurion::connect_until(
+            AddressedReceiver {
+                requests: VecDeque::from([
+                    open.clone(),
+                    lookup.clone(),
+                    request(1),
+                    request(0),
+                    request(2),
+                ]),
+                replies: VecDeque::from([
+                    open_reply.clone(),
+                    lookup_reply.clone(),
+                    reply(b"\x0aCustom Mix"),
+                    reply(b"\x09Reference"),
+                    reply(&[1, 0xff]),
+                ]),
+            },
+            Framing::G522,
+            None,
+        )
+        .unwrap();
+        client.read_parametric_names(slots, &mut scan).unwrap();
+        assert_eq!(
+            scan.names,
+            BTreeMap::from([(0, "Reference".into()), (1, "Custom Mix".into())])
+        );
+        assert!(client.transport.requests.is_empty());
+        assert!(client.transport.replies.is_empty());
+        client
+            .read_parametric_names(ParametricEqSlots { active: 0, ..slots }, &mut scan)
+            .unwrap();
+        assert!(client.transport.requests.is_empty());
+        assert_eq!(scan.names.len(), 2);
+        scan.completed_at = Some(Instant::now() - PRESET_NAME_REFRESH);
+        scan.set_layout(slots);
+        assert_eq!(scan.names.len(), 2);
+        assert!(scan.queried.is_empty());
+        assert_eq!(scan.next_slot(slots), Some(1));
+
+        let mut failed = ParametricNameScan::default();
+        let mut client = Centurion::connect_until(
+            AddressedReceiver {
+                requests: VecDeque::from([open.clone(), lookup, request(1)]),
+                replies: VecDeque::from([open_reply.clone(), lookup_reply]),
+            },
+            Framing::G522,
+            None,
+        )
+        .unwrap();
+        client.read_parametric_names(slots, &mut failed).unwrap();
+        assert!(failed.paused && failed.names.is_empty());
+        assert!(client.transport.requests.is_empty());
+        let mut reconnect = Centurion::connect_until(
+            AddressedReceiver {
+                requests: VecDeque::from([open]),
+                replies: VecDeque::from([open_reply]),
+            },
+            Framing::G522,
+            None,
+        )
+        .unwrap();
+        reconnect.read_parametric_names(slots, &mut failed).unwrap();
+        assert!(reconnect.transport.requests.is_empty());
+        let changed = ParametricEqSlots {
+            custom_per_context: 1,
+            ..slots
+        };
+        failed.set_layout(changed);
+        assert!(!failed.paused && failed.names.is_empty());
+        assert_eq!(failed.next_slot(changed), Some(1));
     }
 
     #[test]

@@ -1,17 +1,17 @@
 {"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
 {"action":"route","query":"g522 headphones"}
 {"action":"click_text","text":"Onboard EQ"}
-{"action":"assert_text","contains":["Active factory slot 1","10 bands","Factory preset","read-only bands","Follow device","Remove saved custom curve"]}
+{"action":"assert_text","contains":["Active Reference","factory slot 1","10 bands","Factory preset","read-only bands","Follow device","Remove saved custom curve"]}
 {"action":"capture","path":"g522-factory-preset.png"}
 {"action":"click_text","text":"Remove saved custom curve","hold_before_release":0.12}
 {"action":"assert_text","contains":["Save profile","Follow device"],"absent":["Remove saved custom curve"]}
 {"action":"click_text","text":"Follow device"}
-{"action":"click_text","text":"Custom slot 2"}
+{"action":"click_text","text":"Custom Mix"}
 {"action":"assert_text","contains":["Save and apply to switch slots","Save profile"]}
 {"action":"click_text","text":"Save profile","hold_before_release":0.12}
 {"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
 {"action":"click_text","text":"Apply to device","hold_before_release":0.12}
-{"action":"assert_text","contains":["Active custom slot 2","10 bands","Include when applying"],"absent":["Save and apply to switch slots"],"timeout_seconds":8}
+{"action":"assert_text","contains":["Active Custom Mix","custom slot 2","10 bands","Include when applying"],"absent":["Save and apply to switch slots"],"timeout_seconds":8}
 {"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
 {"action":"move","x":302,"y":700}
 {"action":"capture","path":"g522-custom-preset.png"}

@@ -6526,3 +6526,22 @@ Native X11 and Wayland each completed nine commands and seven requests for
 this partial read, with one saved removal and no Apply request. The full
 factory-to-custom scenarios also passed, with 18 commands and 13 requests
 on each backend.
+
+### 2026-12-21 — G522 preset friendly names
+
+REA confirmed native `0x020d` function 6 and its length-prefixed name parser.
+Logilux reads actual device-provided names after the regular headset state,
+prioritising the active slot and continuing through the remaining advertised
+slots within a bounded optional scan. The cache is tied to the observed HID
+connection and slot layout; names refresh on manual read or after five
+minutes. Invalid or unavailable names retain their numbered labels. The
+service keeps the verified slot selection and curve independent of names.
+The workspace passed 1,296 tests, strict Clippy and the desktop build,
+including exact addressed requests, malformed-name handling, scan caching,
+and cache retirement after connection replacement. The named factory-to-
+custom workflow completed 18 commands and 13 requests on each of X11 and
+Wayland, and the graph workflow completed 25 commands and 13 requests on
+each backend. The partial-factory-read workflows also passed with one saved
+removal and no hardware-request fixture Apply. Physical G522 validation
+remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#device-reported-eq-preset-names).

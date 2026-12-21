@@ -1253,6 +1253,7 @@ mod tests {
                         onboard_eq: None,
                         onboard_parametric_eq: parametric_eq,
                         onboard_parametric_slots: parametric_slots,
+                        onboard_parametric_names: Default::default(),
                     },
                 },
                 std::time::SystemTime::now(),
@@ -3266,6 +3267,7 @@ mod tests {
                 onboard_eq: None,
                 onboard_parametric_eq: None,
                 onboard_parametric_slots: None,
+                onboard_parametric_names: Default::default(),
                 diagnostics: Vec::new(),
             },
         };

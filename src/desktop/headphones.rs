@@ -238,7 +238,7 @@ impl App {
             });
             return;
         };
-        let slot_name = |slot: u8| {
+        let slot_description = |slot: u8| {
             format!(
                 "{} slot {}",
                 if slots.is_custom(slot) {
@@ -249,13 +249,24 @@ impl App {
                 u16::from(slot) + 1
             )
         };
+        let device_name =
+            |slot: u8| state.and_then(|headset| headset.onboard_parametric_names.get(&slot));
+        let slot_name = |slot: u8| match device_name(slot) {
+            Some(name) => format!("{} · {}", name, slot_description(slot)),
+            None => slot_description(slot),
+        };
+        let active_description = slot_description(slots.active).to_lowercase();
+        let active_name = device_name(slots.active).map_or_else(
+            || active_description.clone(),
+            |name| format!("{name} · {active_description}"),
+        );
         let custom = slots.is_custom(slots.active);
         let mut selected = settings.onboard_parametric_slot;
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!(
                     "Active {} · {}",
-                    slot_name(slots.active).to_lowercase(),
+                    active_name,
                     if live.is_some() {
                         "10 bands"
                     } else {

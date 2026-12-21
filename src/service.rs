@@ -53,6 +53,11 @@ struct HeadsetBattery {
     charging: bool,
 }
 
+struct HeadsetPresetNames {
+    connection: crate::devices::HidConnection,
+    scan: crate::devices::centurion::ParametricNameScan,
+}
+
 type FirmwareLookup = Result<(
     crate::devices::Device,
     crate::devices::Connections,
@@ -230,6 +235,7 @@ pub struct Service {
     profile_devices: profile_device_settings::Controller,
     profile_connections: BTreeMap<String, ProfileConnection>,
     headset_batteries: BTreeMap<String, HeadsetBattery>,
+    headset_preset_names: BTreeMap<String, HeadsetPresetNames>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     wheel_read: Option<PendingWheelRead>,
@@ -371,6 +377,7 @@ impl Service {
             observe_native_cameras: true,
             profile_connections: Default::default(),
             headset_batteries: BTreeMap::new(),
+            headset_preset_names: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             wheel_read: None,
@@ -2143,6 +2150,15 @@ impl Service {
         connections: &crate::devices::Connections,
         devices: &mut [crate::devices::Device],
     ) {
+        self.headset_preset_names.retain(|id, names| {
+            devices
+                .iter()
+                .find(|device| &device.id == id)
+                .is_some_and(|device| {
+                    connections.observed_hid(device) == Some(&names.connection)
+                        && connections.owns_hid(&self.sysfs, device)
+                })
+        });
         self.headset_batteries.retain(|id, battery| {
             let Some(device) = devices.iter_mut().find(|device| &device.id == id) else {
                 return false;
@@ -2857,13 +2873,38 @@ impl Service {
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
+                let previous_names = self.headset_preset_names.remove(&device.id);
+                let mut preset_names = if device.usb_id == "046d:0b18" {
+                    connections.observed_hid(&device).map(|connection| {
+                        previous_names
+                            .filter(|names| automatic_read && &names.connection == connection)
+                            .unwrap_or_else(|| HeadsetPresetNames {
+                                connection: connection.clone(),
+                                scan: Default::default(),
+                            })
+                    })
+                } else {
+                    None
+                };
                 let state = crate::devices::centurion::Centurion::with_current(
                     &self.sysfs,
                     &connections,
                     &device,
                     Instant::now() + Duration::from_secs(6),
-                    crate::devices::centurion::Centurion::state,
+                    |headset| {
+                        let mut state = headset.state()?;
+                        if let (Some(slots), Some(names)) =
+                            (state.onboard_parametric_slots, &mut preset_names)
+                        {
+                            headset.read_parametric_names(slots, &mut names.scan)?;
+                            state.onboard_parametric_names.clone_from(&names.scan.names);
+                        }
+                        Ok(state)
+                    },
                 )?;
+                if let Some(names) = preset_names {
+                    self.headset_preset_names.insert(device.id.clone(), names);
+                }
                 self.remember_headset_battery(&connections, &device, &state);
                 return Ok(Response::HeadsetState { device_id, state });
             }
@@ -6455,6 +6496,15 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let (mut devices, connections) = crate::devices::discover_with_connections(&sysfs);
         assert_eq!(devices.len(), 1);
         let id = devices[0].id.clone();
+        let mut scan = crate::devices::centurion::ParametricNameScan::default();
+        scan.names.insert(0, "Reference".into());
+        service.headset_preset_names.insert(
+            id.clone(),
+            HeadsetPresetNames {
+                connection: connections.observed_hid(&devices[0]).unwrap().clone(),
+                scan,
+            },
+        );
         let live = crate::devices::centurion::HeadsetState {
             battery: Some(62),
             charging: true,
@@ -6464,11 +6514,16 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             onboard_eq: None,
             onboard_parametric_eq: None,
             onboard_parametric_slots: None,
+            onboard_parametric_names: BTreeMap::new(),
         };
         service.remember_headset_battery(&connections, &devices[0], &live);
         service.decorate_headset_batteries(&connections, &mut devices);
         assert_eq!(devices[0].battery, Some(62));
         assert_eq!(devices[0].status, "Last reading: charging");
+        assert_eq!(
+            service.headset_preset_names[&id].scan.names[&0],
+            "Reference"
+        );
 
         let partial = crate::devices::centurion::HeadsetState {
             battery: None,
@@ -6490,6 +6545,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         service.decorate_headset_batteries(&connections, &mut devices);
         assert_eq!(devices[0].battery, None);
         assert!(service.headset_batteries.is_empty());
+        assert!(service.headset_preset_names.is_empty());
     }
 
     #[test]
