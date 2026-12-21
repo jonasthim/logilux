@@ -180,6 +180,9 @@ impl Readings {
     pub fn headset_settings_changed(&mut self, id: &str) {
         self.retire(id, "Headset settings changed · reading again");
     }
+    pub fn onboard_settings_changed(&mut self, id: &str) {
+        self.retire(id, "Onboard settings changed · reading again");
+    }
     pub fn invalidate_read(&mut self, id: &str) {
         for target in self.scope(id) {
             self.retire(&target, "Read failed · read again");

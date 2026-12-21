@@ -459,21 +459,53 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
   onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],selected_slot=2)
   fixture_onboard_approval=None
   fixture_onboard_write_pending=False
- g502_format2=os.environ.get('QA_ONBOARD_G502')
- if g502_format2:
+ onboard_target=os.environ.get('QA_ONBOARD_ACTIVE_TARGET')
+ if onboard_target:
   from binascii import crc_hqx
-  assert g502_format2 in ('core','hero') and os.environ.get('QA_SHIFT_WRITE')=='1'
-  model,product,name=('g502_core','046d:c07d','G502') if g502_format2=='core' else ('g502_hero','046d:c08b','G502 HERO')
+  assert onboard_target in ('active','enabled') and os.environ.get('QA_SHIFT_WRITE')=='1'
+  onboard_backup['onboard_mode']=1
+  onboard_backup['selected_slot']=1 if onboard_target=='active' else 2
+  raw=bytearray.fromhex(onboard_backup['directory_hex']);raw[2]=1
+  raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big')
+  onboard_backup['directory_hex']=raw.hex();onboard_backup['profiles'][0]['flag']=1
+ g502_legacy=os.environ.get('QA_ONBOARD_G502')
+ if g502_legacy:
+  from binascii import crc_hqx
+  assert g502_legacy in ('core','spectrum','hero','lightspeed') and os.environ.get('QA_SHIFT_WRITE')=='1'
+  model,product,name,profile_format,sector_size={
+   'core':('g502_core','046d:c07d','G502',2,256),
+   'spectrum':('g502_spectrum','046d:c332','G502',2,256),
+   'hero':('g502_hero','046d:c08b','G502 HERO',2,256),
+   'lightspeed':('g502_wireless','046d:c08d','G502 LIGHTSPEED',3,255),
+  }[g502_legacy]
   mouse.update(name=name,model_id=model,usb_id=product)
-  onboard_backup.update(model_id=model,usb_id=product,sector_size=256,profile_format=2)
-  raw=bytearray(b'\xff'*256);raw[:12]=bytes([0,4,0,0,0,1,1,0,0xff,0xff,0,0])
+  onboard_backup.update(model_id=model,usb_id=product,sector_size=sector_size,profile_format=profile_format)
+  if os.environ.get('QA_ONBOARD_SCALAR')=='1':
+   onboard_backup['scalar_limits']={'dpi':list(range(100,25601 if g502_legacy in ('hero','lightspeed') else 12001,50)),'rates':[1000,500,250,125]}
+  raw=bytearray(b'\xff'*sector_size);raw[:12]=bytes([0,4,0,0,0,1,1,0,0xff,0xff,0,0])
   raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big');onboard_backup['directory_hex']=raw.hex()
   for profile in onboard_backup['profiles']:
-   data=bytearray(range(254))+bytearray(2)
+   data=bytearray(range(sector_size-2))+bytearray(2)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=data.hex()
+ if os.environ.get('QA_ONBOARD_SUPERLIGHT')=='1':
+  from binascii import crc_hqx
+  assert os.environ.get('QA_SHIFT_WRITE')=='1'
+  mouse.update(name='PRO X SUPERLIGHT',model_id='pro_x_wireless_mouse',usb_id='046d:c094')
+  onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],profile_format=4)
+  if os.environ.get('QA_ONBOARD_SCALAR')=='1':
+   onboard_backup['scalar_limits']={'dpi':list(range(100,25601,50)),'rates':[1000,500,250,125]}
+ if os.environ.get('QA_ONBOARD_LIGHTSYNC')=='1':
+  from binascii import crc_hqx
+  assert os.environ.get('QA_SHIFT_WRITE')=='1' and os.environ.get('QA_ONBOARD_SCALAR')=='1'
+  mouse.update(name='G203 LIGHTSYNC',model_id='g203_lightsync',usb_id='046d:c092')
+  onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],profile_format=4,selected_slot=1,onboard_mode=1,
+                        scalar_limits={'dpi':list(range(50,8001,50)),'rates':[1000,500,250,125]})
+  raw=bytearray(b'\xff'*255);raw[:8]=bytes([0,1,1,0,0xff,0xff,0,0]);raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big')
+  onboard_backup['directory_hex']=raw.hex();onboard_backup['profiles']=onboard_backup['profiles'][:1]
+  onboard_backup['profiles'][0].update(address=1,flag=1)
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
-  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (2,5,7)
+  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (2,3,4,5,7)
   onboard_backup['profile_format']=profile_format
   normal,alternate=(0x20,0x60) if profile_format<=5 else (0x30,0x70)
   for profile in onboard_backup['profiles']:
@@ -482,10 +514,17 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    actions=[[0x80,2,1,4],[0x80,3,0,0xcd],[0x92,0xee,0xaa,0xbb]] if triggers else [[0x80,1,0,1],[0x80,0,0xff,0xff],[0x91,7,0xff,0]]
    data[normal:normal+12]=bytes([0xff]*12)
    if triggers:data[normal:normal+12]=bytes([0x80,1,0,8,0x90,0x0b,0,0,0x80,1,0,4])
-   if profile_format==2:
+   if profile_format in (2,3):
     actions.extend([[0x80,1,0,1] for _ in range(8)])
     data[normal+12:normal+44]=b'\xff'*32
     data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
+    if os.environ.get('QA_ONBOARD_SCALAR')=='1':data[:13]=bytes([1,0,0,0xa4,0x06]+[0]*8)
+   if profile_format==4:
+    button_count=5 if os.environ.get('QA_ONBOARD_SUPERLIGHT')=='1' else 6
+    actions.extend([[0x80,1,0,1] for _ in range(button_count-3)])
+    data[normal+12:normal+4*button_count]=b'\xff'*(4*(button_count-3))
+    data[0xa0:0xd0]='Practice'.encode('utf-16le').ljust(48,b'\0')
+    data[:13]=bytes([1,0,0,0xa4,0x06]+[0]*8)
    data[alternate:alternate+4*len(actions)]=bytes(byte for action in actions for byte in action)
    if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
     assert profile_format==7
@@ -570,8 +609,14 @@ def serve():
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
      elif target['usb_id'] in ('046d:0af7','046d:0b18','046d:0b19'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
-      state={'onboard_mode':1 if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' else 2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
+      refresh_result=os.environ.get('QA_ONBOARD_ACTIVE_REFRESH') if os.environ.get('QA_ONBOARD_ACTIVE_REFRESH') and fixture_onboard_write_pending else None
+      if refresh_result=='error':
+       error={'kind':'Unavailable','message':'Fixture automatic device read failed'}
+       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
+       c.sendall(json.dumps(reply).encode()+b'\n');continue
+      state={'onboard_mode':1 if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' or os.environ.get('QA_ONBOARD_ACTIVE_TARGET') else 2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
+      if refresh_result=='missing-mode':state={}
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
       if os.environ.get('QA_MODE')=='modern_receiver':
@@ -580,7 +625,7 @@ def serve():
       result={'HidppStates':extended_probe(target) if modern_extended else [{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1':
+     if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' or os.environ.get('QA_ONBOARD_ACTIVE_TARGET'):
       assert req['request']['data']['device_id']==mouse['id']
       result={'HidppStates':[{'device':mouse,'state':{'onboard_mode':1}}]}
      elif os.environ.get('QA_MODE')=='modern_receiver':
@@ -743,7 +788,11 @@ def serve():
      assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']
      assert target['connection_epoch']>0 and fixture_onboard_approval and target['approval']==fixture_onboard_approval
      assert target['slot']==1
-     if os.environ.get('QA_ONBOARD_G502'):
+     if os.environ.get('QA_ONBOARD_SCALAR')=='1':
+      assert target['edits']==[] and target.get('name') is None and target['sensitivity']=={'rate_hz':250,'default_stage':0,'shift_stage':0,'stages':[1200,None,None,None,None]},target
+     elif os.environ.get('QA_ONBOARD_SUPERLIGHT')=='1':
+      assert target['edits']==[{'layer':'alternate','button':5,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target['name']=='Ranked',target
+     elif os.environ.get('QA_ONBOARD_G502'):
       assert target['edits']==[{'layer':'alternate','button':11,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target['name']=='Ranked',target
      elif os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
       assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
@@ -1851,6 +1900,15 @@ try:
    sector[0xa0:0xd0]=command['name'].encode('utf-16le').ljust(48,b'\0')
    sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
    assert json.loads(clipboard_text())==expected,'Renaming changed unexpected sector bytes'
+   continue
+  if action=='assert_clipboard_scalar_sensitivity':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   sector=bytearray.fromhex(profile['data_hex'])
+   sector[0]=4;sector[3:5]=(1200).to_bytes(2,'little')
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
+   assert json.loads(clipboard_text())==expected,'Scalar draft changed unexpected sector bytes'
    continue
   if action=='assert_clipboard_sensitivity':
    from binascii import crc_hqx

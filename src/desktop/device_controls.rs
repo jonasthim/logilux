@@ -1,7 +1,8 @@
 use super::*;
 use crate::devices::onboard::{
     BunnyHopping, ButtonLayer, DPI_STEP, DpiStage, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits,
-    MAX_DPI, MIN_DPI, RATES, Sensitivity, is_g_shift_trigger, validate_profile_name,
+    MAX_DPI, MIN_DPI, ProfileEditTarget, RATES, ScalarLimits, ScalarSensitivity, StoredSensitivity,
+    is_g_shift_trigger, validate_profile_name,
 };
 use presentation::Feature;
 
@@ -138,8 +139,10 @@ pub(super) struct GShiftDraft {
     layer: ButtonLayer,
     normal_actions: Vec<[u8; 4]>,
     edits: GShiftEdits,
-    sensitivity: Option<Sensitivity>,
-    original_sensitivity: Option<Sensitivity>,
+    sensitivity: Option<StoredSensitivity>,
+    original_sensitivity: Option<StoredSensitivity>,
+    scalar_limits: Option<ScalarLimits>,
+    remembered_scalar_stages: [Option<u16>; 5],
     remembered_stages: [Option<DpiStage>; 5],
     name: Option<String>,
     original_name: Option<String>,
@@ -176,12 +179,111 @@ fn parse_onboard_dpi(text: &str) -> Option<f64> {
     Some(f64::from(dpi))
 }
 
+fn edit_scalar_sensitivity(
+    ui: &mut egui::Ui,
+    value: &mut ScalarSensitivity,
+    limits: &ScalarLimits,
+    remembered: &mut [Option<u16>; 5],
+) {
+    ui.label(title("Stored polling rate", 13.));
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label("Wired");
+        egui::ComboBox::from_id_salt("onboard-scalar-rate")
+            .width(100.)
+            .selected_text(format!("{} Hz", value.rate_hz))
+            .show_ui(ui, |ui| {
+                for &rate in &limits.rates {
+                    ui.selectable_value(&mut value.rate_hz, rate, format!("{rate} Hz"));
+                }
+            })
+            .response
+            .labelled_by(label.id);
+    });
+    ui.label(title("Stored DPI stages", 13.));
+    let min = limits.dpi[0];
+    let max = *limits.dpi.last().unwrap();
+    let speed = limits
+        .dpi
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .min()
+        .unwrap_or(1);
+    egui::Grid::new("onboard-scalar-dpi-stages")
+        .spacing([12., 6.])
+        .show(ui, |ui| {
+            ui.label(RichText::new("Stage").small().color(MUTED));
+            ui.label(RichText::new("DPI").small().color(MUTED));
+            ui.end_row();
+            for (index, stage) in value.stages.iter_mut().enumerate() {
+                let mut enabled = stage.is_some();
+                if ui
+                    .checkbox(&mut enabled, format!("{}", index + 1))
+                    .accessible_name(format!("Enable stage {}", index + 1))
+                    .changed()
+                {
+                    if enabled {
+                        *stage = Some(
+                            remembered[index]
+                                .take()
+                                .unwrap_or_else(|| widgets::nearest_dpi(&limits.dpi, 800)),
+                        );
+                    } else {
+                        remembered[index] = stage.take();
+                    }
+                }
+                if let Some(dpi) = stage {
+                    ui.add(
+                        egui::DragValue::from_get_set(|input| {
+                            if let Some(input) = input {
+                                *dpi = widgets::nearest_dpi(&limits.dpi, input.round() as u16);
+                            }
+                            f64::from(*dpi)
+                        })
+                        .range(min..=max)
+                        .speed(f64::from(speed))
+                        .custom_parser(|text| {
+                            let dpi = text.trim().parse::<u16>().ok()?;
+                            limits.dpi.binary_search(&dpi).ok().map(|_| f64::from(dpi))
+                        }),
+                    )
+                    .accessible_name(format!("Stage {} DPI", index + 1));
+                } else {
+                    ui.label("–");
+                }
+                ui.end_row();
+            }
+        });
+    ui.horizontal_wrapped(|ui| {
+        for (label, index) in [
+            ("Default stage", &mut value.default_stage),
+            ("Shift stage", &mut value.shift_stage),
+        ] {
+            let label_response = ui.label(label);
+            egui::ComboBox::from_id_salt(("onboard-scalar-stage", label))
+                .width(90.)
+                .selected_text(format!("Stage {}", u16::from(*index) + 1))
+                .show_ui(ui, |ui| {
+                    for (slot, stage) in value.stages.iter().enumerate() {
+                        if stage.is_some() {
+                            ui.selectable_value(index, slot as u8, format!("Stage {}", slot + 1));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label_response.id);
+        }
+    });
+    if let Err(error) = value.validate(limits) {
+        ui.colored_label(CAUTION, error.to_string());
+    }
+}
+
 impl GShiftDraft {
     pub(super) fn is_current(&self, readings: &readings::Readings) -> bool {
         readings.connection_epoch(&self.device_id) == Some(self.epoch)
     }
 
-    fn sensitivity_edit(&self) -> Option<&Sensitivity> {
+    fn sensitivity_edit(&self) -> Option<&StoredSensitivity> {
         self.sensitivity
             .as_ref()
             .filter(|value| self.original_sensitivity.as_ref() != Some(value))
@@ -203,7 +305,7 @@ impl GShiftDraft {
 
     fn valid(&self) -> bool {
         self.sensitivity_edit()
-            .is_none_or(|value| value.validate().is_ok())
+            .is_none_or(|value| value.validate(self.scalar_limits.as_ref()).is_ok())
             && self
                 .name_edit()
                 .is_none_or(|name| validate_profile_name(name).is_ok())
@@ -231,6 +333,15 @@ impl GShiftDraft {
     fn edit_sensitivity(&mut self, ui: &mut egui::Ui) {
         let Some(value) = self.sensitivity.as_mut() else {
             return;
+        };
+        let value = match value {
+            StoredSensitivity::Advanced(value) => value,
+            StoredSensitivity::Scalar(value) => {
+                if let Some(limits) = self.scalar_limits.as_ref() {
+                    edit_scalar_sensitivity(ui, value, limits, &mut self.remembered_scalar_stages);
+                }
+                return;
+            }
         };
         ui.label(title("Stored polling rates", 13.));
         ui.horizontal_wrapped(|ui| {
@@ -3146,6 +3257,7 @@ impl App {
             .get(&device.id)
             .and_then(|state| state.onboard_mode)
             .is_none()
+            && self.onboard.result(&device.id, epoch).is_none()
         {
             return;
         }
@@ -3333,11 +3445,11 @@ impl App {
                 }
                 if backup.profiles.iter().any(|slot| {
                     slot.g_shift.is_some()
-                        || backup.sensitivity(slot.slot).is_some()
+                        || backup.stored_sensitivity(slot.slot).is_some()
                         || backup.profile_name(slot.slot).is_some()
                 }) {
                     let section_title = if backup.profiles.iter().any(|slot| {
-                        backup.sensitivity(slot.slot).is_some()
+                        backup.stored_sensitivity(slot.slot).is_some()
                             || backup.profile_name(slot.slot).is_some()
                     }) {
                         "Onboard profile settings"
@@ -3347,7 +3459,7 @@ impl App {
                     ui.collapsing(section_title, |ui| {
                         for profile in &backup.profiles {
                             let layer = profile.g_shift.as_ref();
-                            let sensitivity = backup.sensitivity(profile.slot);
+                            let sensitivity = backup.stored_sensitivity(profile.slot);
                             let name = backup.profile_name(profile.slot);
                             let settings_available = sensitivity.is_some() || name.is_some();
                             if layer.is_none() && !settings_available {
@@ -3380,6 +3492,8 @@ impl App {
                                                 edits: GShiftEdits::new(),
                                                 sensitivity: sensitivity.clone(),
                                                 original_sensitivity: sensitivity.clone(),
+                                                scalar_limits: backup.scalar_limits.clone(),
+                                                remembered_scalar_stages: [None; 5],
                                                 remembered_stages: [None; 5],
                                                 name: name.clone(),
                                                 original_name: name.clone(),
@@ -3468,24 +3582,29 @@ impl App {
                                     }
                                     discard = ui.button(if draft.sensitivity.is_some() || draft.name.is_some() { "Discard onboard draft" } else { "Discard G-SHIFT draft" }).clicked();
                                 });
-                                let approval = readback.approval.filter(|_| {
-                                    layer.is_some() && profile.flag == 0
-                                        && backup
-                                            .selected_slot
-                                            .is_some_and(|active| active != profile.slot)
-                                        && draft.has_edits() && draft.valid()
-                                });
-                                if let Some(approval) = approval {
+                                if layer.is_some() && profile.flag == 1 && backup.onboard_mode != Some(1) && draft.has_edits() {
+                                    ui.label(RichText::new("Enabled slots require a verified read in onboard mode before writing.").small().color(MUTED));
+                                }
+                                let approval = readback.approval.filter(|_| layer.is_some() && draft.has_edits() && draft.valid());
+                                if let Some((approval, target)) = approval.zip(backup.profile_edit_target(profile.slot)) {
                                     let confirmation = OnboardConfirmation {
                                         slot: profile.slot,
                                         approval,
                                         enabled: None,
                                     };
                                     if self.onboard_confirmation == Some(confirmation) {
-                                        ui.label(format!(
-                                            "Write draft to disabled onboard profile {} on {}?",
-                                            profile.slot, device.name
-                                        ));
+                                        let target_label = match target {
+                                            ProfileEditTarget::Disabled => "disabled",
+                                            ProfileEditTarget::Enabled => "enabled",
+                                            ProfileEditTarget::Active => "active",
+                                        };
+                                        ui.label(format!("Write draft to {target_label} onboard profile {} on {}?", profile.slot, device.name));
+                                        if target == ProfileEditTarget::Active {
+                                            ui.colored_label(CAUTION, "This writes the currently selected profile. Copy the original backup first if you want to keep it.");
+                                        }
+                                        if target != ProfileEditTarget::Disabled {
+                                            ui.colored_label(CAUTION, "Leave the selected profile unchanged until verification finishes.");
+                                        }
                                         ui.colored_label(CAUTION, "Experimental write. Keep the mouse connected until verification finishes.");
                                         ui.horizontal_wrapped(|ui| {
                                             if ui
@@ -4738,10 +4857,61 @@ mod tests {
     }
 
     #[test]
+    fn onboard_scalar_controls_expose_actual_dpi_and_named_selectors() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let limits = ScalarLimits {
+            dpi: vec![100, 150, 800, 1200, 1700, 2400],
+            rates: vec![1000, 500, 250, 125],
+        };
+        let mut value = ScalarSensitivity {
+            rate_hz: 1000,
+            default_stage: 0,
+            shift_stage: 1,
+            stages: [Some(800), Some(1700), None, None, None],
+        };
+        let mut remembered = [None; 5];
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(940., 640.),
+                )),
+                ..Default::default()
+            },
+            |ui| edit_scalar_sensitivity(ui, &mut value, &limits, &mut remembered),
+        );
+        output.textures_delta.clear();
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        for (label, dpi) in [("Stage 1 DPI", 800), ("Stage 2 DPI", 1700)] {
+            let node = &nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(label))
+                .unwrap()
+                .1;
+            assert_eq!(node.numeric_value(), Some(f64::from(dpi)));
+            assert_eq!(node.numeric_value_step(), Some(50.));
+        }
+        for label in ["Wired", "Default stage", "Shift stage"] {
+            let (id, _) = nodes
+                .iter()
+                .find(|(_, node)| node.role() == egui::Role::Label && node.value() == Some(label))
+                .unwrap();
+            assert!(
+                nodes
+                    .iter()
+                    .any(|(_, node)| node.role() == egui::Role::ComboBox
+                        && node.labelled_by().contains(id)),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
     fn onboard_sensitivity_controls_expose_names_and_actual_dpi_values() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let sensitivity = Sensitivity {
+        let sensitivity = crate::devices::onboard::Sensitivity {
             wireless_hz: 1000,
             wired_hz: 1000,
             default_stage: 0,
@@ -4770,8 +4940,10 @@ mod tests {
             layer: ButtonLayer::Alternate,
             normal_actions: Vec::new(),
             edits: GShiftEdits::new(),
-            sensitivity: Some(sensitivity.clone()),
-            original_sensitivity: Some(sensitivity),
+            sensitivity: Some(sensitivity.clone().into()),
+            original_sensitivity: Some(sensitivity.into()),
+            scalar_limits: None,
+            remembered_scalar_stages: [None; 5],
             remembered_stages: [None; 5],
             name: None,
             original_name: None,
@@ -5571,6 +5743,8 @@ mod tests {
             edits: edits.clone(),
             sensitivity: None,
             original_sensitivity: None,
+            scalar_limits: None,
+            remembered_scalar_stages: [None; 5],
             remembered_stages: [None; 5],
             name: None,
             original_name: None,

@@ -1170,6 +1170,29 @@ impl App {
             }) = &request
             {
                 if self.readings.connection_epoch(device_id) == Some(*connection_epoch) {
+                    let active = self
+                        .onboard
+                        .result(device_id, *connection_epoch)
+                        .and_then(|result| result.as_ref().ok())
+                        .is_some_and(|readback| {
+                            readback.backup.selected_slot == Some(*slot)
+                                && readback.backup.onboard_mode == Some(1)
+                        });
+                    // A flash commit may have reached the active slot even if its response was lost.
+                    if active
+                        && !matches!(&result, Ok(Response::OnboardProfileApplied {
+                        device_id: returned,
+                        slot: applied,
+                        outcome: crate::devices::onboard::WriteOutcome::Unchanged,
+                    }) if returned == device_id && applied == slot)
+                    {
+                        self.readings.onboard_settings_changed(device_id);
+                        self.automatic.refresh_now(
+                            device_id,
+                            *connection_epoch,
+                            std::time::Instant::now(),
+                        );
+                    }
                     let notice = match &result {
                         Ok(Response::OnboardProfileApplied {
                             device_id: returned,

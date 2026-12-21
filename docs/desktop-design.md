@@ -373,7 +373,7 @@ device** action enables onboard control.
 
 ![Synthetic verified onboard profile selection](images/onboard-profile-selection.png)
 
-On the verified wired format-7 PRO X Superlight 2 and format-2 G502/G502 HERO,
+On the verified wired format-7 PRO X Superlight 2 and format-2 G502 Core, Spectrum and HERO and format-3 G502 LIGHTSPEED on USB,
 **Enabled onboard profiles** lists
 selected, enabled and disabled slots from the verified directory. Enable or
 disable an inactive slot, then confirm the change. The service verifies the
@@ -403,8 +403,8 @@ draft when a verified button table is available. The editor offers settings
 and JSON export even when the button table is unavailable. A combined change
 writes one verified eligible sector. Copy the original using **Copy backup
 JSON** before confirming a write if you want to retain it. Successful writes
-clear the backup and require a fresh read. Sensitivity writes require the
-verified wired format-7 connection and a disabled, unselected user slot.
+clear the backup and require a fresh read. Sensitivity writes require an eligible wired model and verified user slot.
+Enabled slots also require a verified read in onboard mode.
 
 ![Generated stored sensitivity and polling-rate draft](images/onboard-sensitivity.png)
 
@@ -415,10 +415,40 @@ verified wired format-7 connection and a disabled, unselected user slot.
 ![Generated stored name draft](images/onboard-profile-name.png)
 
 The stored name and G-SHIFT layers are also editable for the verified
-wired format-2 G502 and G502 HERO. Their layout provides eleven button slots
-and a 256-byte sector; stored scalar DPI/rate editing is still open.
+wired format-2 G502 Core, Spectrum and HERO and format-3 G502 LIGHTSPEED.
+These layouts provide eleven button slots and 256-byte or 255-byte sectors,
+respectively. With verified live scalar DPI and report-rate options,
+**Stored sensitivity** offers the single wired rate and five scalar DPI
+stages, including default and shift stage selectors. The advertised DPI grid
+varies by mouse. Enabled stages must be consecutive, and the draft preserves
+previous stage values through temporary disablement.
+The same scalar editor supports the independently captured format-4 G203/G102
+LIGHTSYNC endpoint `046d:c092`, with one user slot and six button records.
+The only slot can be edited in verified onboard mode. Its enable/disable and
+profile selection controls are unavailable because there is no alternate slot.
+The original PRO X SUPERLIGHT on direct USB `046d:c094` uses a five-slot
+format-4 layout with five button records and scalar DPI stages. The editor
+uses the live advertised scalar limits for stored changes.
 
 ![Synthetic G502 HERO onboard profile draft](images/onboard-g502-format2.png)
+
+![Synthetic G502 Spectrum onboard profile draft](images/onboard-g502-spectrum.png)
+
+![Synthetic scalar G502 sensitivity draft](images/onboard-scalar-sensitivity.png)
+
+![Synthetic direct USB G502 LIGHTSPEED settings draft](images/onboard-g502-lightspeed.png)
+
+![Synthetic single-slot G203 LIGHTSYNC stored sensitivity draft](images/onboard-lightsync-sensitivity.png)
+
+![Synthetic original PRO X SUPERLIGHT scalar sensitivity draft](images/onboard-superlight-scalar.png)
+
+![Synthetic original PRO X SUPERLIGHT name and alternate button draft](images/onboard-superlight-draft.png)
+
+![Synthetic active onboard profile write confirmation](images/onboard-active-write-confirmation.png)
+
+![Synthetic reconnect requirement after an unconfirmed active-slot write](images/onboard-active-unconfirmed.png)
+
+![Synthetic enabled onboard profile write confirmation](images/onboard-enabled-write-confirmation.png)
 
 A supported G-SHIFT layout adds **G-SHIFT bindings** or **Onboard profile
 settings** to the same verified result. It lists the onboard trigger slots and the alternate action
@@ -447,12 +477,22 @@ device refresh is in flight. A new onboard read discards the draft, and a
 connection change invalidates the previous backup.
 [Opening the editor during a held generated read](images/onboard-background-read/edit-during-read.png).
 **Apply G-SHIFT draft** or **Apply onboard draft** (when stored settings
-change) appears for a disabled, unselected onboard profile on an eligible
-wired model after a verified read. The confirmation names the mouse and onboard profile and asks you to keep the mouse connected until verification finishes. The operation has emulated acceptance and is marked experimental.
+change) appears for an eligible user profile on a supported wired model
+after a verified read. Editing an enabled or current profile requires onboard
+mode. The confirmation names the mouse, slot and its selected or enabled state,
+and asks you to keep the mouse connected and leave the selected profile
+unchanged until verification finishes. Copy the original backup first if you
+want to retain it. The operation has emulated acceptance and is marked
+experimental.
 **Write G-SHIFT to mouse** or **Write onboard settings to mouse** starts the
 write. **Cancel write** returns to the
 same draft. After verified readback, the app clears the draft and prompts you
-to read onboard profiles again. If confirmation of the write is lost, the
+to read onboard profiles again. A verified change to the selected profile
+also triggers a fresh read of the device’s controls. An unconfirmed current-slot
+write clears previous live values and triggers the same read-only refresh. The
+cached backup and **Read onboard profiles** remain available if that refresh
+fails or returns no onboard mode. If
+confirmation of the write is lost, the
 app asks you to reconnect the mouse before another write. You can still copy
 a verified backup when the firmware returns valid sectors.
 [Write verification scope](research/2026-12-11-onboard-profile-backup.md#apply-through-the-device-service)

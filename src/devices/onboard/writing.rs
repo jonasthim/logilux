@@ -1,7 +1,7 @@
 //! Verified sector replacement for explicitly supported wired onboard profiles.
 use super::{
-    Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, WRITE_FINISH, check_crc, crc,
-    current_profile,
+    Backup, DIRECTORY, GET_MODE, Geometry, Hidpp, ProfileEditTarget, READ_MEMORY, READ_SIZE,
+    WRITE_FINISH, check_crc, crc, current_profile,
     editing::{GShiftEdits, decode_sector},
     read_sector,
 };
@@ -13,8 +13,11 @@ use crate::{
 };
 
 pub(super) const FORMAT_7: [u8; 11] = [1, 7, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
-pub(super) const FORMAT_2_CORE: [u8; 11] = [1, 2, 1, 3, 3, 11, 16, 1, 0, 0x0a, 1];
+pub(super) const FORMAT_2_G502: [u8; 11] = [1, 2, 1, 3, 3, 11, 16, 1, 0, 0x0a, 1];
 pub(super) const FORMAT_2_HERO: [u8; 11] = [1, 2, 1, 5, 5, 11, 16, 1, 0, 0x0a, 1];
+pub(super) const FORMAT_3_LIGHTSPEED: [u8; 11] = [1, 3, 1, 5, 1, 11, 16, 0, 255, 0x0a, 4];
+pub(super) const FORMAT_4_LIGHTSYNC: [u8; 11] = [1, 4, 1, 1, 1, 6, 16, 0, 255, 0x0a, 1];
+pub(super) const FORMAT_4_SUPERLIGHT: [u8; 11] = [1, 4, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
 pub(super) const SECTOR_SIZE: usize = 255;
 const BEGIN_SECTOR_WRITE: u8 = 6;
 const WRITE_CHUNK: u8 = 7;
@@ -32,8 +35,11 @@ pub enum WriteOutcome {
 fn write_header(model_id: &str, usb_id: &str) -> Option<&'static [u8; 11]> {
     match (model_id, usb_id) {
         (MODEL, USB) => Some(&FORMAT_7),
-        ("g502_core", "046d:c07d") => Some(&FORMAT_2_CORE),
+        ("g502_core", "046d:c07d") | ("g502_spectrum", "046d:c332") => Some(&FORMAT_2_G502),
         ("g502_hero", "046d:c08b") => Some(&FORMAT_2_HERO),
+        ("g502_wireless", "046d:c08d") => Some(&FORMAT_3_LIGHTSPEED),
+        ("g203_lightsync", "046d:c092") => Some(&FORMAT_4_LIGHTSYNC),
+        ("pro_x_wireless_mouse", "046d:c094") => Some(&FORMAT_4_SUPERLIGHT),
         _ => None,
     }
 }
@@ -71,12 +77,12 @@ pub(super) fn reserve_flash_window<T: Transport>(
 
 pub(super) struct ProfileChanges<'a> {
     pub buttons: &'a GShiftEdits,
-    pub sensitivity: Option<&'a super::Sensitivity>,
+    pub sensitivity: Option<&'a super::StoredSensitivity>,
     pub name: Option<&'a str>,
 }
 
 #[cfg(test)]
-pub(super) fn write_spare_profile<T: Transport>(
+pub(super) fn write_profile_buttons<T: Transport>(
     client: &mut Hidpp<T>,
     backup: &Backup,
     slot: u8,
@@ -121,6 +127,9 @@ pub(super) fn write_profile<T: Transport>(
     {
         return Err(Error::Protocol("Invalid onboard settings draft".into()));
     }
+    let target = backup.profile_edit_target(slot).ok_or_else(|| Error::Unavailable(
+        "The onboard profile is unavailable for writing. Read profiles in onboard mode before editing an enabled slot.".into()
+    ))?;
     let edited = backup.edit_profile(slot, changes.buttons, changes.sensitivity, changes.name)?;
     let stored = backup
         .profiles
@@ -144,14 +153,19 @@ pub(super) fn write_profile<T: Transport>(
     if !known_geometry(&backup.model_id, &backup.usb_id, &header) {
         return Err(unsupported());
     }
+    if matches!(
+        changes.sensitivity,
+        Some(super::StoredSensitivity::Scalar(_))
+    ) && super::ScalarLimits::read(client)?.as_ref() != backup.scalar_limits.as_ref()
+    {
+        return Err(stale());
+    }
     if geometry.shifted_buttons(&original).as_ref() != stored.g_shift.as_ref() {
         return Err(stale());
     }
     let entries = geometry.entries(&directory)?;
-    if entries.get(usize::from(slot) - 1) != Some(&(sector, 0)) {
-        return Err(Error::Unavailable(
-            "The target must be a disabled onboard profile.".into(),
-        ));
+    if entries.get(usize::from(slot) - 1) != Some(&(sector, stored.flag)) {
+        return Err(stale());
     }
     let read = |client: &mut Hidpp<T>, address| {
         read_sector(address, geometry.size, &mut |params| {
@@ -162,10 +176,26 @@ pub(super) fn write_profile<T: Transport>(
         return Err(stale());
     }
     let active = current_profile(client, feature.index)?;
-    if active == sector || !entries.iter().any(|&(address, _)| address == active) {
-        return Err(Error::Unavailable(
-            "The current onboard profile cannot be ruled out as the write target.".into(),
-        ));
+    if !entries
+        .iter()
+        .any(|&(address, flag)| address == active && flag == 1)
+    {
+        return Err(stale());
+    }
+    if target == ProfileEditTarget::Disabled {
+        if active == sector {
+            return Err(stale());
+        }
+    } else {
+        let expected = backup
+            .profiles
+            .iter()
+            .find(|profile| Some(profile.slot) == backup.selected_slot)
+            .ok_or_else(stale)?
+            .address;
+        if active != expected || client.request(feature.index, GET_MODE, &[])?.first() != Some(&1) {
+            return Err(stale());
+        }
     }
     verify_connection(client)?;
     if original == edited {
@@ -177,6 +207,16 @@ pub(super) fn write_profile<T: Transport>(
     let readback = read(client, sector).map_err(uncertain)?;
     check_crc(sector, &readback).map_err(uncertain)?;
     if readback != edited || read(client, DIRECTORY).map_err(uncertain)? != directory {
+        return Err(uncertain(stale()));
+    }
+    if target != ProfileEditTarget::Disabled
+        && (current_profile(client, feature.index).map_err(uncertain)? != active
+            || client
+                .request(feature.index, GET_MODE, &[])
+                .map_err(uncertain)?
+                .first()
+                != Some(&1))
+    {
         return Err(uncertain(stale()));
     }
     verify_connection(client).map_err(uncertain)?;

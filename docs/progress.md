@@ -1,3 +1,35 @@
+## Edit enabled and active onboard profiles
+
+REA confirmed that G HUB's active-profile setter uses its normal sector write
+path. Logilux now allows explicit edits of enabled and currently selected user
+slots on existing eligible wired models after a verified onboard-mode read.
+The selection and mode must match before and after writing, input ownership
+blocks enabled-slot settings changes, and a verified active write refreshes
+device controls. [Reference and verification](research/2026-12-21-onboard-active-write-reference.md).
+
+## Extend stored onboard settings to wired G502 LIGHTSPEED
+
+The five-slot format-3 profile geometry captured from direct USB product
+`046d:c08d` is now supported by the same guarded name, G-SHIFT, directory and
+scalar sensitivity editor. The existing connection fence requires a direct
+USB endpoint, and the complete 255-byte sector and directory are verified.
+[Layout and verification](research/2026-12-21-onboard-g502-lightspeed.md).
+
+## Edit stored scalar G502 sensitivity
+
+The format-2 G502 Core, Spectrum and HERO editor now uses live legacy DPI and
+report-rate advertisements to validate and edit the stored five-slot scalar
+DPI table, default/shift indexes and USB polling interval. The service
+rechecks those capabilities during a confirmed write. Recognized settings
+share the existing inactive-sector transaction and preserve unrelated bytes.
+[Layout and verification](research/2026-12-21-onboard-g502-scalar-sensitivity.md).
+
+## Extend stored onboard settings to G502 Spectrum
+
+The exact product `046d:c332` from the independent three-slot format-2
+sector capture is now included in the guarded name, G-SHIFT and directory
+workflows. [Model evidence](research/2026-12-21-onboard-g502-spectrum.md).
+
 ## Resolve onboard profile review findings
 
 Connection-bound approvals survive unrelated device reads, stage values
@@ -7924,3 +7956,42 @@ entire readback, with the established disabled/unselected wired-slot and
 reconnect guards. Five generated kernel checks verified combined changes and
 restoration through the real hidraw service path.
 [Evidence](research/2026-12-21-onboard-sensitivity.md).
+
+
+### G203/G102 LIGHTSYNC onboard memory (2026-12-21)
+
+Added the exact direct USB `046d:c092` single-slot format-4 geometry to the
+guarded onboard editor. The existing active-slot transaction can change a
+recognized name, scalar sensitivity and G-SHIFT records while the device reports
+onboard mode. The captured sector and directory are replayed unchanged before
+editing and the full original bytes are restored in the unit fixture.
+[Evidence](research/2026-12-21-onboard-g203-lightsync.md).
+
+
+### Original PRO X SUPERLIGHT onboard memory (2026-12-21)
+
+Added the original PRO X SUPERLIGHT `046d:c094` direct USB identity and its
+captured five-slot format-4 layout to the guarded onboard editor. The saved
+factory sector verifies the scalar DPI/rate parser and five button records.
+The existing combined name, sensitivity, G-SHIFT, selection and directory
+transactions are available when the live direct endpoint and geometry match.
+[Evidence](research/2026-12-21-onboard-pro-x-superlight.md).
+
+
+### Active onboard write review (2026-12-21)
+
+An unconfirmed current-slot write now retires any prior live HID++ values and
+verification proof and schedules a read-only refresh. The service’s reconnect
+reservation remains in effect. The guest exercises active macro ownership,
+diversion recovery, script routing and pending native mapping recovery with
+real service requests, checking that blocked enabled/active writes retain the
+approval and that disabled-slot writes still complete and restore.
+[Evidence](research/2026-12-21-onboard-active-write-review.md).
+
+
+### Integrated onboard identity and recovery review (2026-12-21)
+
+The direct wired flash approval now checks the actual USB parent vendor and
+product in addition to the HID identity and exact advertised layout. The
+current-slot recovery page retains the connection-bound read/copy controls if
+automatic device refresh fails or returns no onboard mode.

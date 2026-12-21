@@ -56,8 +56,16 @@ int main(int argc, char **argv) {
     uint16_t product = 0xc09b;
     if (argc == 2 && strcmp(argv[1], "c07d") == 0) {
         product = 0xc07d;
+    } else if (argc == 2 && strcmp(argv[1], "c332") == 0) {
+        product = 0xc332;
     } else if (argc == 2 && strcmp(argv[1], "c08b") == 0) {
         product = 0xc08b;
+    } else if (argc == 2 && strcmp(argv[1], "c08d") == 0) {
+        product = 0xc08d;
+    } else if (argc == 2 && strcmp(argv[1], "c092") == 0) {
+        product = 0xc092;
+    } else if (argc == 2 && strcmp(argv[1], "c094") == 0) {
+        product = 0xc094;
     } else if (argc != 1) {
         return 1;
     }
