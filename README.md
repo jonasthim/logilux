@@ -587,12 +587,15 @@ In the development AppImage, **Open direct audio setup** takes you to the
 setup card in Settings while the current EQ session continues. Use **Restart
 audio session…** once the files match, then start EQ again.
 If WirePlumber restarts during direct stereo playback, Logilux tries to
-restore the last applied curve on the same output. **Stop EQ** cancels the
-attempt. If your headset reconnects and the output changes, stop the old EQ
+restore the last applied curve on the same output. During recovery the audio
+policy verifies removal of the earlier Logilux graph before advertising
+readiness. This also covers a restart between playback sessions. **Stop EQ**
+cancels the attempt. If your headset reconnects and the output changes, stop the old EQ
 session and choose **Start EQ** on the current output. A queued Start checks
 that the selected output is still the one shown when you clicked.
 **Start EQ** and **Update EQ** can queue while a background device read
-or inventory snapshot finishes. Save the profile first and wait for any pending profile writes.
+or inventory snapshot finishes, including a refresh queued during a service
+restart. Save the profile first and wait for any pending profile writes.
 When using **Logilux Headphones**, EQ keeps processing during one slow output
 check and retries the check. If two checks time out in a row, EQ stops and
 reports the timeout. After the route closes, use **Start EQ** to try again.
