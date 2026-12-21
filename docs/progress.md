@@ -7168,3 +7168,14 @@ PRO X 2 USB mixer regression completed 25 commands and 16 requests; the
 G522 LED regression completed 13 commands and 11 requests.
 Physical G522 latch acceptance remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#headset-microphone-mute-state-0601).
+
+### 2026-12-21 — Public Logilux 0.70.0 acceptance
+
+The released source commit c8d5822e passed all six package checks, staging,
+publication and public-download verification. Independent downloads of all
+nine files match the checksums and byte comparisons; the product page
+resolves the four expected package links. Four exact AppImage desktop
+workflows completed 182 commands and 84 requests, with no physical writes
+and all fixture state removed. Version 0.70.0 is stable and public; the
+0.71 development integration retains the existing release request file.
+[Acceptance](research/2026-12-21-0.70.0-release-acceptance.md).

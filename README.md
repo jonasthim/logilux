@@ -160,7 +160,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.69.0 download verification](docs/research/2026-12-20-0.69.0-release-acceptance.md)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.70.0 download verification](docs/research/2026-12-21-0.70.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
