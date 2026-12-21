@@ -280,6 +280,7 @@ def build_initramfs(directory, binary, kernel_root, kernel_release, build, proto
     elif profile_gaming_keys or profile_mouse_buttons:
         modules = ['hid_generic', 'uhid', 'evdev', 'uinput']
         shutil.copy2(FIXTURES / 'profile_gaming_keys_guest.py', root / 'profile_gaming_keys_guest.py')
+        shutil.copy2(FIXTURES / 'hidpp_claim_listener.py', root / 'hidpp_claim_listener.py')
         if profile_mouse_buttons:
             shutil.copy2(FIXTURES / 'profile_mouse_buttons_guest.py', root / 'profile_mouse_buttons_guest.py')
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', '-static',

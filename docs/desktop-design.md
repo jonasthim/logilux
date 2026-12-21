@@ -1691,10 +1691,13 @@ The code, enabled checkbox and Remove action are part of the current draft.
 Only saving the profile changes the active script. The status and bounded log
 show the service's running state for that profile. Imported or copied scripts
 retain their source and require explicit enabling. The editor lists the supported
-profile events, named macros, keyboard and mouse input, mouse-button state, logging and timing functions.
+profile events, named macros, keyboard and mouse input, M-key banks, mouse-button state, logging and timing functions.
 The **Gaming-key events** selector assigns a connected gaming keyboard to the
 script, or leaves G/M key routing with the keyboard. The saved script status
 shows when the G/M key reader is listening and reports routing failures.
+Lua can read and select its current M-key bank. The selected keyboard's M-key
+presses update the bank, and supported indicator commands use the same verified
+connection as the reader.
 The independent **Mouse-button events** selector enables physical callbacks for
 one compatible connected mouse. Its status indicates whether the mouse reader
 is listening and reports separate errors. Users can clear either selection

@@ -7350,3 +7350,28 @@ slot in the inventory. All four legacy guest regressions passed too. The
 shared ordinary-user HID++ claim listener also passed the full assignment
 fixture on CachyOS. Eight X11 and Wayland workflows completed 172 commands and
 126 requests with no fixture errors, retained state or physical writes.
+
+
+### 2026-12-21 — Lua M-key state and keyboard indicators
+
+Native traces identify independent family state, the default first bank and
+HID++ feature `0x8020` function 1 for the corresponding indicator. The
+script exposes GetMKeyState and SetMKeyState for the keyboard and mouse
+families. Physical M presses update the host keyboard bank. The daemon
+applies the latest requested keyboard indicator after the selected keyboard's
+opted-in routing becomes available, validating the observed connection,
+unit identity and live supported bank count. The existing persisted HID++
+software-ID reservation prevents reuse after an uncertain indicator reply.
+The mouse state is script-local.
+[Evidence](research/2026-12-20-gaming-key-events.md#m-key-bank-selection-in-lua).
+
+REA/Ghidra assembled seven byte-identical slices and decoded 21 selected
+instructions in the pinned Windows reference. The candidate passed 1,333
+workspace tests (73 ignored integration contracts), strict Clippy and the
+native build. The four Linux guest kernels exercised activated and physical
+bank selection, a lost indicator reply followed by explicit selection with a
+distinct software ID and stale reply, and identity-bound receiver recovery.
+The direct Lua and combined mouse-button regressions also passed on CachyOS.
+Six native editor workflows completed 124 commands and 75 requests with
+no errors, physical writes or retained fixture state. Updated screenshots
+show the M-key bank support in the Lua editor.

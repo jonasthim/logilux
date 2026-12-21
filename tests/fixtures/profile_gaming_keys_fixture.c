@@ -21,7 +21,14 @@ static const uint8_t descriptor[] = {
 static unsigned enabled;
 static unsigned enables;
 static unsigned disables;
+static unsigned m_led;
+static unsigned m_led_writes;
+static unsigned m_led_last_id;
+static unsigned m_led_previous_id;
+static uint8_t stale_mled[7];
+static int stale_mled_pending;
 static int lose_enable;
+static int lose_mled;
 static int receiver;
 static int replacement;
 static int mouse;
@@ -92,8 +99,24 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         } else {
             disables++;
         }
-    } else if (request[2] == 15 && function == 0) {
+    } else if (!mouse && request[2] == 15 && function == 0) {
         reply[4] = 3;
+    } else if (!mouse && request[2] == 15 && function == 1 &&
+               (request[4] == 1 || request[4] == 2 || request[4] == 4)) {
+        m_led = request[4];
+        m_led_writes++;
+        m_led_previous_id = m_led_last_id;
+        m_led_last_id = request[3] & 15;
+        if (lose_mled) {
+            lose_mled = 0;
+            memcpy(stale_mled, reply, sizeof(stale_mled));
+            stale_mled_pending = 1;
+            return;
+        }
+        if (stale_mled_pending) {
+            stale_mled_pending = 0;
+            send_report(fd, stale_mled, sizeof(stale_mled));
+        }
     } else {
         fprintf(stderr, "Unexpected HID++ feature %u function %u\n", request[2], function);
         exit(1);
@@ -106,6 +129,13 @@ static int command(int fd) {
     if (fgets(line, sizeof(line), stdin) == NULL) return 0;
     if (strcmp(line, "state\n") == 0) {
         printf("%u %u %u\n", enabled, enables, disables);
+    } else if (strcmp(line, "mled\n") == 0) {
+        printf("%u %u\n", m_led, m_led_writes);
+    } else if (strcmp(line, "mled ids\n") == 0) {
+        printf("%u %u\n", m_led_previous_id, m_led_last_id);
+    } else if (strcmp(line, "lose mled\n") == 0) {
+        lose_mled = 1;
+        puts("ok");
     } else if (strcmp(line, "lose enable\n") == 0) {
         lose_enable = 1;
         puts("ok");

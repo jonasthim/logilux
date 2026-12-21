@@ -29,6 +29,7 @@ const COMMAND_BUDGET: Duration = Duration::from_millis(800);
 pub(super) struct ProfileScriptInputs {
     keyboard: Subscription,
     mouse: Subscription,
+    pending_keyboard_bank: Option<u8>,
 }
 
 #[derive(Default)]
@@ -90,6 +91,7 @@ struct Listener {
     pending: Option<Vec<ScriptInputEvent>>,
     check_at: Instant,
     verification_deferred_since: Option<Instant>,
+    acknowledged_bank: Option<u8>,
 }
 
 impl Listener {
@@ -118,6 +120,7 @@ impl Listener {
             pending: None,
             check_at: Instant::now(),
             verification_deferred_since: None,
+            acknowledged_bank: None,
         }
     }
 
@@ -275,6 +278,9 @@ impl Service {
     }
 
     fn stop_script_input(&mut self, kind: ScriptInputKind) {
+        if kind == ScriptInputKind::Keyboard {
+            self.profile_script_inputs.pending_keyboard_bank = None;
+        }
         if let Some(mut listener) = self
             .profile_script_inputs
             .subscription_mut(kind)
@@ -306,6 +312,85 @@ impl Service {
             self.profile_script.input_device(kind).is_some()
                 && self.profile_script_inputs.subscription(kind).starting_due()
         })
+    }
+
+    pub(super) fn queue_script_keyboard_bank(&mut self, bank: u8) {
+        if self
+            .profile_script
+            .configured_input_device(ScriptInputKind::Keyboard)
+            .is_some()
+        {
+            self.profile_script_inputs.pending_keyboard_bank = Some(bank);
+        }
+    }
+
+    fn apply_script_keyboard_bank(&mut self) -> Result<bool> {
+        let inputs = &mut self.profile_script_inputs;
+        let Some(listener) = inputs.keyboard.listener.as_mut() else {
+            return Ok(false);
+        };
+        let Some(bank) = inputs.pending_keyboard_bank.take() else {
+            return Ok(false);
+        };
+        if listener.acknowledged_bank == Some(bank) {
+            return Ok(false);
+        }
+        if self.pairing.blocks(&listener.device.id) {
+            return Err(Error::Unavailable(
+                "Finish pairing before changing the keyboard bank".into(),
+            ));
+        }
+        let record = self
+            .store
+            .script_input_route(ScriptInputKind::Keyboard)?
+            .filter(|route| route.device.id == listener.device.id)
+            .ok_or_else(|| Error::Unavailable("No active keyboard routing reservation".into()))?;
+        let connection = listener
+            .connections
+            .observed_hid(&listener.device)
+            .ok_or_else(|| Error::HidDeviceChanged("Script keyboard connection changed"))?;
+        let endpoint = listener
+            .device
+            .hid_path
+            .as_deref()
+            .ok_or_else(|| Error::Unavailable("HID path is missing".into()))?;
+        let address = listener
+            .device
+            .hidpp
+            .as_ref()
+            .ok_or_else(|| Error::Unavailable("No HID++ endpoint was discovered".into()))?;
+        let boot = boot_id()?;
+        let journal =
+            super::lighting_journal::Journal::acquire(endpoint, address.index, &boot, connection)?;
+        let mut ids = journal.read()?;
+        let software_id = ids.available(None).ok_or_else(|| {
+            Error::Unavailable(
+                "Reconnect the keyboard before trying another M-key indicator command".into(),
+            )
+        })?;
+        // A lost reply can outlive this helper or daemon. Persist the ID
+        // reservation before sending, and retire it on an uncertain command.
+        let mut in_flight = ids;
+        in_flight.retire(software_id);
+        journal.write(in_flight)?;
+        listener.acknowledged_bank = None;
+        let result = record.set_mkey_bank(
+            &self.sysfs,
+            &listener.connections,
+            bank,
+            Instant::now() + COMMAND_BUDGET,
+            software_id,
+            &mut ids,
+        );
+        if !listener.connections.owns_hid(&self.sysfs, &listener.device) {
+            return Err(Error::HidDeviceChanged(
+                "Script keyboard connection changed",
+            ));
+        }
+        journal.write(ids)?;
+        result?;
+        listener.acknowledged_bank = Some(bank);
+        Ok(true)
     }
 
     pub(super) fn poll_profile_script_inputs(&mut self) {
@@ -357,6 +442,17 @@ impl Service {
                         );
                         self.profile_script.input_status(kind, false, Some(message));
                     }
+                }
+            }
+            if kind == ScriptInputKind::Keyboard {
+                match self.apply_script_keyboard_bank() {
+                    Ok(true) => self.profile_script.input_status(kind, true, None),
+                    Ok(false) => {}
+                    Err(error) => self.profile_script.input_status(
+                        kind,
+                        true,
+                        Some(format!("M-key indicator: {error}")),
+                    ),
                 }
             }
             if let Some(listener) = self

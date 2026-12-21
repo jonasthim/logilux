@@ -68,6 +68,30 @@ impl<T: Transport> Hidpp<T> {
         verify(self)
     }
 
+    /// Select the indicator for a host-owned M-key bank. The feature exposes
+    /// an acknowledgement but has no verified LED-state getter.
+    pub(super) fn set_mkey_bank(
+        &mut self,
+        bank: u8,
+        mut verify: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let feature = self
+            .feature(MKEYS)?
+            .filter(|feature| feature.version == 0)
+            .ok_or_else(|| {
+                Error::Unavailable(
+                    "The keyboard does not advertise supported M-key indicators".into(),
+                )
+            })?;
+        let count = self.request(feature.index, 0, &[])?[0];
+        if !(1..=3).contains(&count) || !(1..=count).contains(&bank) {
+            return Err(malformed("The requested M-key bank is unavailable"));
+        }
+        verify(self)?;
+        self.request(feature.index, 1, &[1 << (bank - 1)])?;
+        verify(self)
+    }
+
     /// Discover the exact feature indices, then yield the HID command lock
     /// before listening. The reader does not alter routing or LED state.
     pub fn into_gaming_key_events(mut self) -> Result<GamingKeyEvents<T>> {
@@ -186,7 +210,7 @@ mod tests {
                     _ => panic!("Unknown feature"),
                 },
                 (15, 0) => vec![3],
-                (12, 2) => vec![],
+                (12, 2) | (15, 1) => vec![],
                 _ => panic!("Unknown request"),
             };
             state.requests.push((frame[2], function, frame[4]));
@@ -228,6 +252,49 @@ mod tests {
     }
     fn event(key: GamingKey, pressed: bool) -> GamingKeyEvent {
         GamingKeyEvent { key, pressed }
+    }
+
+    #[test]
+    fn m_key_banks_send_one_indicator_after_verifying_identity() {
+        let state = Rc::new(RefCell::new(State::default()));
+        let mut client = connect(state.clone(), 2);
+        for bank in 1..=3 {
+            let mut verified = 0;
+            client
+                .set_mkey_bank(bank, |_| {
+                    verified += 1;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(verified, 2);
+        }
+        assert_eq!(
+            state
+                .borrow()
+                .requests
+                .iter()
+                .filter(|(index, function, _)| (*index, *function) == (15, 1))
+                .map(|(_, _, mask)| *mask)
+                .collect::<Vec<_>>(),
+            [1, 2, 4]
+        );
+        for invalid in [0, 4] {
+            assert!(client.set_mkey_bank(invalid, |_| Ok(())).is_err());
+        }
+        assert!(
+            client
+                .set_mkey_bank(2, |_| Err(Error::Unavailable("replaced".into())))
+                .is_err()
+        );
+        assert_eq!(
+            state
+                .borrow()
+                .requests
+                .iter()
+                .filter(|(index, function, _)| (*index, *function) == (15, 1))
+                .count(),
+            3
+        );
     }
 
     #[test]

@@ -985,6 +985,13 @@ the enabled profile script is active. Leaving the profile returns that routing
 to the keyboard. Leave the selector on **Keyboard handles G/M keys** to keep
 its current routing. The tested HID++ feature reports an acknowledgement for
 routing changes and has no documented getter for the previous ownership state.
+`GetMKeyState()` and `SetMKeyState(1–3)` expose the script's current M-key bank,
+initially M1. The optional family is `kb` or `mouse`, with independent script
+state. A physical M-key press updates the keyboard bank. Selecting a bank
+requests the corresponding LED on the opted-in keyboard if it advertises
+compatible M-key indicators; the reply confirms command acceptance. Mouse
+M-bank state is script-local. Physical LED behavior and device assignment
+banks remain open.
 Select a compatible HID++ mouse under **Mouse-button events** to receive
 `MOUSE_BUTTON_PRESSED` and `MOUSE_BUTTON_RELEASED` with the `mouse` family.
 The script observes physical buttons while their saved native behavior continues.
@@ -1051,7 +1058,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current development source uses database and profile schema 18 and service protocol 57. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse and schema 16 stores independent surround speaker levels and schema 17 stores the selected surround room and schema 18 stores stereo presentation. Protocol 57 includes live stereo presentation, live surround room selection and speaker levels, as well as driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–18. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 18 and service protocol 59. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse and schema 16 stores independent surround speaker levels and schema 17 stores the selected surround room and schema 18 stores stereo presentation. Protocol 58 identifies the live receiver pairing mode, and protocol 59 adds the guarded onboard G-SHIFT write request and response. Protocol 57 includes live stereo presentation, live surround room selection and speaker levels, as well as driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–18. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help

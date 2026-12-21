@@ -663,8 +663,9 @@ Add `--profile-lua-input` to exercise a saved profile's Lua keyboard and mouse
 output in the guest, including signed relative movement, wheel events and
 retirement of the script's two virtual devices when switching profiles.
 Add `--profile-gaming-keys` to boot the emulated HID++ gaming keyboard and
-exercise numbered callbacks, profile routing release, lost acknowledgements
-and recovery after an abrupt daemon exit. Add `--profile-mouse-buttons` to
+exercise numbered callbacks, script M-bank selection and M-key indicator
+commands, profile routing release, lost acknowledgements and recovery after an
+abrupt daemon exit. Add `--profile-mouse-buttons` to
 exercise simultaneous keyboard and mouse callbacks, primary-button opt-in,
 independent route recovery and receiver-slot replacement. These modes use the
 guest's own kernel devices.

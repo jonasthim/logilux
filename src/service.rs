@@ -1237,6 +1237,9 @@ impl Service {
                     }
                 }
                 crate::profile_script::ScriptOutput::AbortMacro => self.stop_script_macro(),
+                crate::profile_script::ScriptOutput::SetKeyboardBank(bank) => {
+                    self.queue_script_keyboard_bank(bank)
+                }
                 _ => {}
             }
         }

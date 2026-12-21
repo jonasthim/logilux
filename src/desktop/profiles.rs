@@ -358,7 +358,7 @@ impl App {
                 if !crate::profile_script::valid_source(&script.source) {
                     ui.colored_label(CAUTION, "Enter Lua source up to 64 KiB before saving.");
                 }
-                ui.label(RichText::new("Available: profile and button events, named macros, key and mouse input, mouse-button state, logging and Sleep.").small().color(MUTED));
+                ui.label(RichText::new("Available: profile and button events, named macros, key and mouse input, M-key banks, mouse-button state, logging and Sleep.").small().color(MUTED));
                 changed |= script_input_picker(ui, &self.editor.snapshot.devices, ScriptInputKind::Keyboard, &mut script.gaming_keyboard);
                 if script.gaming_keyboard.is_some() {
                     ui.label(RichText::new("While the script is active, G/M keys go to Logilux. Stopping the script returns control to the keyboard.").small().color(MUTED));
