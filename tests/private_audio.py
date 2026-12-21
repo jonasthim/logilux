@@ -137,11 +137,15 @@ def main():
     eq_policy.add_argument("--packaged-wireplumber-eq-leases", type=Path, metavar="SHARE_DIR",
                            help="Use the WirePlumber component from an extracted package")
     parser.add_argument("--expect-wireplumber-restart", action="store_true")
+    parser.add_argument("--single-cpu", action="store_true",
+                        help="Constrain only this private audio case and its children to one available CPU")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("provide a test command after --")
+    if args.single_cpu:
+        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="logilux-audio-qa-") as name:
         root = Path(name)
@@ -281,6 +285,7 @@ def main():
                         restarted = True
             outcome = session_outcome(call, before, servers)
             receipt = dict(exit_code=result, timed_out=result is None, versions=versions,
+                           cpu_affinity=sorted(os.sched_getaffinity(0)),
                            hardware_devices=0, wireplumber_config=config_mode,
                            configuration_proofs=config_proofs, command=command,
                            wireplumber_restarted=restarted, **outcome)
