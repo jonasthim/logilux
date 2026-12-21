@@ -876,7 +876,13 @@ hardware profile. The resolution menu defaults to **Auto resolution**. An
 explicit choice uses the selected advertised size, restarts an active preview
 after releasing its previous lease, and is remembered independently for each
 camera. An unavailable remembered choice can be replaced with Auto or an
-available resolution. The control pane remains independently scrollable.
+available resolution. After choosing a size, the **Auto fps** menu offers that
+size’s advertised frame rates. An explicit rate is remembered with the size,
+and changing the size resets the rate to Auto. Changing either setting during
+capture reopens the owned preview. The control pane remains independently
+scrollable.
+
+![Generated preview with an explicit 60 fps choice](images/camera-preview-frame-rate.png)
 
 ![Generated preview at an explicit 640 × 360 resolution](images/camera-preview-resolution.png)
 

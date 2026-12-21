@@ -30,7 +30,7 @@ pub fn run(
     device_id: &str,
     session: Uuid,
     connection: Option<&str>,
-    resolution: Option<super::native::PreviewResolution>,
+    selection: super::native::PreviewSelection,
 ) -> Result<()> {
     let control = duplicate(0)?;
     let output = duplicate(1)?;
@@ -48,7 +48,7 @@ pub fn run(
                         .into(),
                 )
             })?;
-            NativeStreamIo::open(&device, connection)?.with_resolution(resolution)
+            NativeStreamIo::open(&device, connection)?.with_selection(selection)
         },
         session,
         control,

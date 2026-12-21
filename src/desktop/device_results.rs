@@ -124,22 +124,23 @@ pub(super) fn validate_device_response(
                 && known(device_id).is_some_and(|d| d.kind == "CAMERA")
         }
         (
-            Some(Request::CameraPreviewResolutions { device_id }),
+            Some(Request::CameraPreviewResolutions {
+                device_id,
+                rate_resolution,
+            }),
             Response::CameraPreviewResolutions {
                 device_id: returned,
                 connection,
-                resolutions,
+                rate_resolution: returned_resolution,
+                inventory,
             },
         ) => {
             device_id == returned
+                && rate_resolution == returned_resolution
                 && !connection.is_empty()
                 && connection.len() <= 1024
                 && known(device_id).is_some_and(|d| d.kind == "CAMERA")
-                && resolutions.len() <= crate::camera::native::MAX_PREVIEW_RESOLUTIONS
-                && resolutions
-                    .iter()
-                    .all(|resolution| resolution.validate().is_ok())
-                && resolutions.windows(2).all(|pair| pair[0] < pair[1])
+                && inventory.valid_for(*rate_resolution)
         }
         (
             Some(Request::ProbeDevice { device_id }),

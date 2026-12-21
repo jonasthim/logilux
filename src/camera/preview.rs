@@ -55,7 +55,7 @@ pub trait PreviewSourceFactory: Send + Sync {
         device: &Device,
         session: Uuid,
         connection: Option<&str>,
-        resolution: Option<super::native::PreviewResolution>,
+        selection: super::native::PreviewSelection,
     ) -> Result<Child>;
 }
 impl<F: Fn(&Device, Uuid) -> Result<Child> + Send + Sync> PreviewSourceFactory for F {
@@ -64,7 +64,7 @@ impl<F: Fn(&Device, Uuid) -> Result<Child> + Send + Sync> PreviewSourceFactory f
         device: &Device,
         session: Uuid,
         _: Option<&str>,
-        _: Option<super::native::PreviewResolution>,
+        _: super::native::PreviewSelection,
     ) -> Result<Child> {
         self(device, session)
     }
@@ -76,20 +76,20 @@ impl PreviewSourceFactory for NativeFactory {
         device: &Device,
         session: Uuid,
         connection: Option<&str>,
-        resolution: Option<super::native::PreviewResolution>,
+        selection: super::native::PreviewSelection,
     ) -> Result<Child> {
         // Resolve the pinned descriptor before CLOEXEC closes it in the new ELF
         // process. A package upgrade may already have replaced its former path.
         let mut command = Command::new(format!("/proc/self/fd/{}", self.0.as_raw_fd()));
         command.args(["camera-preview-helper", &device.id, &session.to_string()]);
         command.args(connection);
-        if let Some(resolution) = resolution {
+        if selection != super::native::PreviewSelection::default() {
             if connection.is_none() {
                 return Err(Error::Unavailable(
                     "Camera connection could not be verified".into(),
                 ));
             }
-            command.arg(serde_json::to_string(&resolution)?);
+            command.arg(serde_json::to_string(&selection)?);
         }
         command
             .stdin(Stdio::piped())
@@ -177,17 +177,15 @@ impl PreviewSessions {
         }
     }
     pub fn start(&mut self, device: Device, session: Uuid) -> Result<SessionDescriptor> {
-        self.start_with_resolution(device, session, None)
+        self.start_with_selection(device, session, super::native::PreviewSelection::default())
     }
-    pub fn start_with_resolution(
+    pub fn start_with_selection(
         &mut self,
         device: Device,
         session: Uuid,
-        resolution: Option<super::native::PreviewResolution>,
+        selection: super::native::PreviewSelection,
     ) -> Result<SessionDescriptor> {
-        if let Some(resolution) = resolution {
-            resolution.validate()?;
-        }
+        selection.validate()?;
         self.reap();
         if device.kind != "CAMERA"
             || device.id.is_empty()
@@ -256,7 +254,7 @@ impl PreviewSessions {
                         factory,
                         binding,
                         flag,
-                        resolution,
+                        selection,
                     );
                 }
             })?;
@@ -441,7 +439,7 @@ fn serve(
     factory: Arc<dyn PreviewSourceFactory>,
     binding: Option<UsbBinding>,
     cancel: Arc<AtomicBool>,
-    resolution: Option<super::native::PreviewResolution>,
+    selection: super::native::PreviewSelection,
 ) {
     let startup = Instant::now() + STARTUP;
     let mut control = match consumer
@@ -461,7 +459,7 @@ fn serve(
         return;
     }
     let connection = binding.as_ref().map(|binding| binding.instance.to_string());
-    let child = match factory.spawn(&device, session, connection.as_deref(), resolution) {
+    let child = match factory.spawn(&device, session, connection.as_deref(), selection) {
         Ok(child) => child,
         Err(error) => {
             let _ = control.finish();

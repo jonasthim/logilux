@@ -794,9 +794,13 @@ of profiles and control reads, including when a camera returns no controls.
 resolution from the same menu to use that exact size. Changing it during
 preview releases and reopens capture. Each camera remembers its selection;
 choose Auto again if a remembered resolution is unavailable. Capture above
-1920×1080 is downscaled for display while preserving aspect ratio. Preview chooses
-an advertised rate near 30 fps for the negotiated format.
-When the driver provides no rate list, preview uses its default for that format.
+1920×1080 is downscaled for display while preserving aspect ratio. After choosing
+a resolution, the **Auto fps** menu offers the frame rates advertised for that
+size. Choose a rate to use it exactly, or leave Auto to choose an advertised
+rate near 30 fps. Changing a live rate restarts the preview while preserving
+the camera’s original capture format and rate on Stop. The rate is remembered
+with the resolution, and a new resolution resets the rate to Auto. When the
+driver provides no rate list, Auto uses its default for that format.
 Camera controls scroll independently, keeping the image and Stop visible at
 the minimum window size. With a profile, the save bar stays in place during edits.
 Frames stay in memory; preview does not record or save images. Navigation and

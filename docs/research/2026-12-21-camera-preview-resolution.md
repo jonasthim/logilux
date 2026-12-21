@@ -41,5 +41,6 @@ resolutions.
   The two additional native regression tests passed in the final 22-test
   negotiation run. Strict Clippy and the desktop build passed.
 
-The automatic rate policy still selects an advertised rate near 30 fps. User
-selection of frame rates and acceptance on physical cameras remain open.
+The automatic rate policy selects an advertised rate near 30 fps. The
+subsequent [frame-rate selection](2026-12-21-camera-preview-frame-rate.md)
+adds exact user-selected intervals. Physical capture acceptance remains open.

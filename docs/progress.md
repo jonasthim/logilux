@@ -7816,3 +7816,13 @@ restoration of the original format and rate. Native generated video verified
 that the picture follows the explicit selection. Physical resolution and
 user-selected frame-rate acceptance remain open.
 [Evidence](research/2026-12-21-camera-preview-resolution.md).
+
+### Preview frame-rate selection (2026-12-21)
+
+Added size-specific driver interval inventory and exact rate selection through
+IPC 63. Rate preferences survive reopening; switching resolution resets to
+Auto. Changing rate during preview retires and restarts the owned capture.
+Generated UVC verified exact driver rate readback, unsupported-rate rejection
+and restoration. Native desktop acceptance exercises live changes, rate
+availability by size and persistent preferences.
+[Evidence](research/2026-12-21-camera-preview-frame-rate.md).

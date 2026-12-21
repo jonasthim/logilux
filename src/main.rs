@@ -274,15 +274,16 @@ fn run() -> Result<()> {
         if session.is_nil() {
             return Err(Error::Protocol("Camera preview session is missing".into()));
         }
-        let resolution = args
+        let selection = args
             .get(4)
-            .map(|value| serde_json::from_str::<logilux::camera::native::PreviewResolution>(value))
-            .transpose()?;
+            .map(|value| serde_json::from_str::<logilux::camera::native::PreviewSelection>(value))
+            .transpose()?
+            .unwrap_or_default();
         return logilux::camera::helper::run(
             &args[1],
             session,
             args.get(3).map(String::as_str),
-            resolution,
+            selection,
         );
     }
     if args.first().is_some_and(|arg| arg == "help")

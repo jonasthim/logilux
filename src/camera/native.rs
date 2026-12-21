@@ -27,6 +27,75 @@ impl PreviewResolution {
     }
 }
 
+/// Exact V4L2 time per frame, in seconds.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewFrameInterval {
+    pub numerator: u32,
+    pub denominator: u32,
+}
+impl PreviewFrameInterval {
+    pub fn validate(self) -> Result<()> {
+        if self.numerator == 0 || self.denominator == 0 {
+            return Err(Error::Protocol("Invalid preview frame interval".into()));
+        }
+        Ok(())
+    }
+    pub fn frames_per_second(self) -> f64 {
+        f64::from(self.denominator) / f64::from(self.numerator)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PreviewSelection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<PreviewResolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_interval: Option<PreviewFrameInterval>,
+}
+impl PreviewSelection {
+    pub fn validate(self) -> Result<()> {
+        if let Some(resolution) = self.resolution {
+            resolution.validate()?;
+        }
+        if let Some(interval) = self.frame_interval {
+            interval.validate()?;
+            if self.resolution.is_none() {
+                return Err(Error::Protocol(
+                    "Choose a preview resolution before setting a frame rate".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) const MAX_PREVIEW_INTERVALS: usize = 256;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewInventory {
+    pub resolutions: Vec<PreviewResolution>,
+    pub intervals: Vec<PreviewFrameInterval>,
+}
+impl PreviewInventory {
+    pub(crate) fn valid_for(&self, resolution: Option<PreviewResolution>) -> bool {
+        self.resolutions.len() <= MAX_PREVIEW_RESOLUTIONS
+            && self.resolutions.iter().all(|mode| mode.validate().is_ok())
+            && self.resolutions.windows(2).all(|pair| pair[0] < pair[1])
+            && self.intervals.len() <= MAX_PREVIEW_INTERVALS
+            && self
+                .intervals
+                .iter()
+                .all(|interval| interval.validate().is_ok())
+            && self.intervals.windows(2).all(|pair| pair[0] < pair[1])
+            && (self.intervals.is_empty()
+                || resolution.is_some_and(|chosen| self.resolutions.contains(&chosen)))
+    }
+}
+
 #[derive(Clone, Copy)]
 enum SizeSelection {
     Automatic,

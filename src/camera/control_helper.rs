@@ -1,7 +1,7 @@
 //! Owned, bounded camera reads and single-control adjustments.
 use super::{
     control::Adjustment,
-    native::{MAX_PREVIEW_RESOLUTIONS, NativeStreamIo, PreviewResolution},
+    native::{NativeStreamIo, PreviewInventory, PreviewResolution},
     transport::{DeadlineIo, nonblocking},
 };
 use crate::error::{Error, Result};
@@ -213,12 +213,13 @@ pub struct PreviewResolutionsCommand {
     device_id: String,
     intent: Uuid,
     resolution_inventory: bool,
+    rate_resolution: Option<PreviewResolution>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewResolutionsReply {
     command: PreviewResolutionsCommand,
-    result: std::result::Result<(String, Vec<PreviewResolution>), String>,
+    result: std::result::Result<(String, PreviewInventory), String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -318,6 +319,9 @@ impl ControlOperation {
                     || command.device_id.len() > 4096
                     || command.intent.is_nil()
                     || !command.resolution_inventory
+                    || command
+                        .rate_resolution
+                        .is_some_and(|resolution| resolution.validate().is_err())
                 {
                     return Err(Error::Protocol(
                         "Invalid camera preview resolution request".into(),
@@ -393,12 +397,10 @@ impl ControlResult {
             (Self::PreviewResolutions(reply), ControlOperation::PreviewResolutions(command))
                 if reply.command == *command =>
             {
-                if let Ok((connection, resolutions)) = &reply.result
+                if let Ok((connection, inventory)) = &reply.result
                     && (connection.is_empty()
                         || connection.len() > 1024
-                        || resolutions.len() > MAX_PREVIEW_RESOLUTIONS
-                        || resolutions.iter().any(|mode| mode.validate().is_err())
-                        || resolutions.windows(2).any(|pair| pair[0] >= pair[1]))
+                        || !inventory.valid_for(command.rate_resolution))
                 {
                     return Err(Error::Protocol(
                         "Invalid camera preview resolution inventory".into(),
@@ -599,12 +601,14 @@ impl ControlHelpers {
     pub(crate) fn read_preview_resolutions(
         &mut self,
         device_id: &str,
-    ) -> Result<(String, Vec<PreviewResolution>)> {
+        rate_resolution: Option<PreviewResolution>,
+    ) -> Result<(String, PreviewInventory)> {
         let response = self.submit(ControlOperation::PreviewResolutions(
             PreviewResolutionsCommand {
                 device_id: device_id.into(),
                 intent: Uuid::new_v4(),
                 resolution_inventory: true,
+                rate_resolution,
             },
         ))?;
         let ControlResult::PreviewResolutions(reply) = response else {
@@ -873,7 +877,9 @@ pub fn run() -> Result<()> {
                 }
                 ControlOperation::PreviewResolutions(command) => {
                     let result = selected_camera(&devices, &command.device_id)
-                        .and_then(|device| NativeStreamIo::read_preview_resolutions(&device))
+                        .and_then(|device| {
+                            NativeStreamIo::read_preview_inventory(&device, command.rate_resolution)
+                        })
                         .map_err(|error| error.to_string());
                     ControlResult::PreviewResolutions(PreviewResolutionsReply {
                         command: command.clone(),

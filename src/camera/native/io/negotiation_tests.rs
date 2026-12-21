@@ -15,6 +15,7 @@ struct Kernel {
     busy_on: Option<libc::c_ulong>,
     invalid_preferred: bool,
     substituted_size: Option<(u32, u32)>,
+    substituted_interval: Option<(u32, u32)>,
     fail_buffers: bool,
     fail_restore: bool,
     disconnect_on: Option<libc::c_ulong>,
@@ -77,9 +78,12 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
                 return error(errno);
             }
             let v = data.downcast_mut::<FrameInterval>().unwrap();
-            assert_eq!(
-                (v.width, v.height, v.pixel_format),
-                (k.pixels.width, k.pixels.height, k.pixels.pixel_format)
+            assert!(
+                matches!(
+                    (v.width, v.height, v.pixel_format),
+                    (1280, 720, MJPG) | (640, 480, YUYV)
+                ) || (v.width, v.height, v.pixel_format)
+                    == (k.pixels.width, k.pixels.height, k.pixels.pixel_format)
             );
             let Some(&(kind, data)) = k.advertised_intervals.get(v.index as usize) else {
                 return error(libc::EINVAL);
@@ -158,6 +162,11 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
             {
                 (v.data[2], v.data[3]) = interval;
             }
+            if k.pixels.width != 1920
+                && let Some(interval) = k.substituted_interval
+            {
+                (v.data[2], v.data[3]) = interval;
+            }
             k.interval = (v.data[2], v.data[3]);
         }
         REQBUFS => {
@@ -196,6 +205,7 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
         busy_on: None,
         invalid_preferred: false,
         substituted_size: None,
+        substituted_interval: None,
         fail_buffers: false,
         fail_restore: false,
         disconnect_on: None,
@@ -206,6 +216,7 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
         file: tempfile::tempfile().unwrap(),
         extended: true,
         resolution: None,
+        frame_interval: None,
         original: None,
         restore_format: false,
         script: Some(Box::new(move |request, data| {
@@ -342,6 +353,96 @@ fn ranged_resolution_choices_obey_driver_steps_and_reject_invalid_exact_sizes() 
         )
         .unwrap()
         .is_empty()
+    );
+}
+
+#[test]
+fn exact_rate_inventory_and_negotiation_preserve_fractional_intervals() {
+    let (mut io, kernel) = fixture();
+    kernel.borrow_mut().advertised_intervals = vec![
+        (1, [1, 60, 0, 0, 0, 0]),
+        (1, [1001, 30000, 0, 0, 0, 0]),
+        (1, [2, 120, 0, 0, 0, 0]),
+    ];
+    let size = PreviewResolution {
+        width: 1280,
+        height: 720,
+    };
+    let rates = io.rates_for_resolution(size).unwrap();
+    assert_eq!(
+        rates,
+        [
+            PreviewFrameInterval {
+                numerator: 1,
+                denominator: 60
+            },
+            PreviewFrameInterval {
+                numerator: 1001,
+                denominator: 30000
+            }
+        ]
+    );
+    assert!(kernel.borrow().events.is_empty());
+    io.resolution = Some(size);
+    io.frame_interval = Some(rates[1]);
+    io.negotiate().unwrap();
+    assert_eq!(kernel.borrow().interval, (1001, 30000));
+    io.restore().unwrap();
+    assert_original(&kernel.borrow());
+}
+
+#[test]
+fn unsupported_or_substituted_exact_rate_never_silently_uses_a_different_rate() {
+    let (mut io, kernel) = fixture();
+    kernel.borrow_mut().advertised_intervals = vec![(1, [1, 60, 0, 0, 0, 0])];
+    io.resolution = Some(PreviewResolution {
+        width: 1280,
+        height: 720,
+    });
+    io.frame_interval = Some(PreviewFrameInterval {
+        numerator: 1,
+        denominator: 30,
+    });
+    assert!(
+        io.negotiate()
+            .unwrap_err()
+            .to_string()
+            .contains("no longer available")
+    );
+    assert!(kernel.borrow().events.is_empty());
+    io.frame_interval = Some(PreviewFrameInterval {
+        numerator: 1,
+        denominator: 60,
+    });
+    kernel.borrow_mut().substituted_interval = Some((1, 30));
+    assert!(
+        io.negotiate()
+            .unwrap_err()
+            .to_string()
+            .contains("did not accept")
+    );
+    io.restore().unwrap();
+    assert_original(&kernel.borrow());
+}
+
+#[test]
+fn interval_range_choices_and_exact_validation_respect_steps() {
+    let min = Interval::read(&[1, 60]).unwrap();
+    let max = Interval::read(&[1, 15]).unwrap();
+    let step = Interval::read(&[1, 60]).unwrap();
+    let choices = FrameIntervals::Range {
+        min,
+        max,
+        step: Some(step),
+    };
+    assert!(choices.allows(Interval::read(&[1, 30]).unwrap()));
+    assert!(!choices.allows(Interval::read(&[1, 24]).unwrap()));
+    assert!(
+        choices
+            .choices()
+            .unwrap()
+            .into_iter()
+            .all(|interval| choices.allows(interval))
     );
 }
 

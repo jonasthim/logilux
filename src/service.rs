@@ -2509,7 +2509,7 @@ impl Service {
             Request::StartCameraPreview {
                 device_id,
                 session_id,
-                resolution,
+                selection,
             } => {
                 let physical = (self.camera_inventory)();
                 let device = physical
@@ -2520,7 +2520,7 @@ impl Service {
                     })?;
                 return Ok(Response::CameraPreviewSession(
                     self.previews
-                        .start_with_resolution(device, session_id, resolution)?,
+                        .start_with_selection(device, session_id, selection)?,
                 ));
             }
             Request::SaveProfile {
@@ -2924,7 +2924,10 @@ impl Service {
                     controls,
                 });
             }
-            Request::CameraPreviewResolutions { device_id } => {
+            Request::CameraPreviewResolutions {
+                device_id,
+                rate_resolution,
+            } => {
                 let devices = (self.control_inventory)();
                 let mut matching = devices.iter().filter(|d| d.id == device_id);
                 let device = matching
@@ -2935,12 +2938,14 @@ impl Service {
                         "Camera identity is unavailable or ambiguous".into(),
                     ));
                 }
-                let (connection, resolutions) =
-                    self.camera_controls.read_preview_resolutions(&device_id)?;
+                let (connection, inventory) = self
+                    .camera_controls
+                    .read_preview_resolutions(&device_id, rate_resolution)?;
                 return Ok(Response::CameraPreviewResolutions {
                     device_id,
                     connection,
-                    resolutions,
+                    rate_resolution,
+                    inventory,
                 });
             }
             Request::SetAudioVolume {
@@ -8129,7 +8134,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             .request(Request::StartCameraPreview {
                 device_id: "generated-camera-a".into(),
                 session_id: uuid::Uuid::new_v4(),
-                resolution: None,
+                selection: Default::default(),
             })
             .unwrap()
         else {
@@ -8147,7 +8152,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
                 .request(Request::StartCameraPreview {
                     device_id: "generated-camera-a".into(),
                     session_id: uuid::Uuid::new_v4(),
-                    resolution: None,
+                    selection: Default::default(),
                 })
                 .is_err()
         );
@@ -8171,7 +8176,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             crate::client::Client::new(&state).request(Request::StartCameraPreview {
                 device_id: "generated-camera-a".into(),
                 session_id: uuid::Uuid::new_v4(),
-                resolution: None,
+                selection: Default::default(),
             })
         });
         while !blocked.load(Ordering::Acquire) {

@@ -79,7 +79,7 @@ impl Client {
         &self,
         device_id: &str,
         session_id: uuid::Uuid,
-        resolution: Option<crate::camera::native::PreviewResolution>,
+        selection: crate::camera::native::PreviewSelection,
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<(crate::camera::preview::SessionDescriptor, i32)> {
@@ -94,7 +94,7 @@ impl Client {
             request: Request::StartCameraPreview {
                 device_id: device_id.into(),
                 session_id,
-                resolution,
+                selection,
             },
         };
         let body = serde_json::to_vec(&request)?;

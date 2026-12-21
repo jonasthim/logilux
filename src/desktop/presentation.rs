@@ -425,8 +425,8 @@ pub(super) enum HomeView {
 pub(super) struct PreviewAppearance {
     pub mirror: bool,
     pub grid: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resolution: Option<crate::camera::native::PreviewResolution>,
+    #[serde(flatten)]
+    pub selection: crate::camera::native::PreviewSelection,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Preferences {
@@ -797,12 +797,21 @@ mod tests {
         let mirror = PreviewAppearance {
             mirror: true,
             grid: false,
-            resolution: None,
+            selection: Default::default(),
         };
         let grid = PreviewAppearance {
             mirror: false,
             grid: true,
-            resolution: None,
+            selection: crate::camera::native::PreviewSelection {
+                resolution: Some(crate::camera::native::PreviewResolution {
+                    width: 1920,
+                    height: 1080,
+                }),
+                frame_interval: Some(crate::camera::native::PreviewFrameInterval {
+                    numerator: 1001,
+                    denominator: 30000,
+                }),
+            },
         };
         prefs.camera_preview.insert("camera-one".into(), mirror);
         prefs.camera_preview.insert("camera-two".into(), grid);

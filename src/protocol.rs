@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 62;
+pub const VERSION: u32 = 63;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -358,6 +358,8 @@ pub enum Request {
     },
     CameraPreviewResolutions {
         device_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_resolution: Option<crate::camera::native::PreviewResolution>,
     },
     SetCameraControl(crate::camera::control_helper::ControlCommand),
     CameraEditing {
@@ -367,8 +369,8 @@ pub enum Request {
     StartCameraPreview {
         device_id: String,
         session_id: Uuid,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        resolution: Option<crate::camera::native::PreviewResolution>,
+        #[serde(flatten)]
+        selection: crate::camera::native::PreviewSelection,
     },
     CancelMacro,
     StartMicrophone {
@@ -569,7 +571,8 @@ pub enum Response {
     CameraPreviewResolutions {
         device_id: String,
         connection: String,
-        resolutions: Vec<crate::camera::native::PreviewResolution>,
+        rate_resolution: Option<crate::camera::native::PreviewResolution>,
+        inventory: crate::camera::native::PreviewInventory,
     },
     CameraPreviewSession(crate::camera::preview::SessionDescriptor),
     CameraControl(crate::camera::control_helper::ControlReply),

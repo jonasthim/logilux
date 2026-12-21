@@ -2051,7 +2051,8 @@ impl App {
                         Response::CameraPreviewResolutions {
                             device_id,
                             connection,
-                            resolutions,
+                            rate_resolution,
+                            inventory,
                         } => {
                             let epoch = self.readings.connection_epoch(&device_id);
                             if self
@@ -2065,7 +2066,12 @@ impl App {
                                     "Camera connection changed. Refresh controls and resolutions.",
                                 );
                             } else {
-                                self.preview.resolution_read(&device_id, epoch, resolutions);
+                                self.preview.resolution_read(
+                                    &device_id,
+                                    epoch,
+                                    rate_resolution,
+                                    inventory,
+                                );
                             }
                         }
                         // Only the dedicated preview controller may subscribe.

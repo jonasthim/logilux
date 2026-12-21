@@ -308,7 +308,7 @@ fn producer_child() {
                 .request(logilux::protocol::Request::StartCameraPreview {
                     device_id: "a".into(),
                     session_id: Uuid::new_v4(),
-                    resolution: None,
+                    selection: Default::default(),
                 })
                 .unwrap()
         else {

@@ -510,7 +510,10 @@ def serve():
     elif op=='CameraPreviewResolutions':
      target=req['request']['data']['device_id']
      assert any(d['id']==target and d['kind']=='CAMERA' for d in snapshot['devices']),target
-     result={'CameraPreviewResolutions':{'device_id':target,'connection':camera_connection(),'resolutions':[{'width':320,'height':240},{'width':640,'height':360}]}}
+     size=req['request']['data'].get('rate_resolution')
+     modes=[{'width':320,'height':240},{'width':640,'height':360}]
+     intervals=[{'numerator':1,'denominator':fps} for fps in ([15,30,60] if size==modes[0] else [15,30] if size==modes[1] else [])]
+     result={'CameraPreviewResolutions':{'device_id':target,'connection':camera_connection(),'rate_resolution':size,'inventory':{'resolutions':modes,'intervals':intervals}}}
     elif op=='StartCameraPreview':result={'CameraPreviewSession':preview.start(req['request']['data'],snapshot['devices'])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='MicrophoneStatus':
@@ -1463,6 +1466,9 @@ try:
   if action=='assert_preview_resolutions':
    actual=[r['data'].get('resolution') for r in request_details if r['op']=='StartCameraPreview']
    assert actual==command['resolutions'],(actual,command)
+   if 'intervals' in command:
+    intervals=[r['data'].get('frame_interval') for r in request_details if r['op']=='StartCameraPreview']
+    assert intervals==command['intervals'],(intervals,command)
    continue
   if action=='assert_preview_appearance':
    path=qa/command['path'];capture(command['path'])

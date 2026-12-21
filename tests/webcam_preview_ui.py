@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','redraw-timeout','appearance','resolution'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','redraw-timeout','appearance','resolution','frame-rate'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -290,6 +290,42 @@ elif args.case=='resolution':
   {'action':'click_text','text':'Stop preview'},
   {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'stopped':3,'active':0}},
   {'action':'assert_ops','sequence':['CameraPreviewResolutions','StartCameraPreview','StartCameraPreview','StartCameraPreview'],'counts':{'StartCameraPreview':3,'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='frame-rate':
+ small={'width':320,'height':240};wide={'width':640,'height':360}
+ fast={'numerator':1,'denominator':60};slow={'numerator':1,'denominator':15};normal={'numerator':1,'denominator':30}
+ commands += [
+  {'action':'preview_fixture','mode':'appearance'},
+  {'action':'click_text','text':'Auto resolution'},
+  {'action':'click_text','text':'320','region':[523,565,115,35]},
+  {'action':'click_text','text':'Auto fps'},
+  {'action':'assert_text','contains':['15 fps','30 fps','60 fps'],'timeout_seconds':5},
+  {'action':'click_text','text':'60 fps'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  {'action':'assert_preview_resolutions','resolutions':[small],'intervals':[fast]},
+  {'action':'capture','path':'preview-60fps.png'},
+  {'action':'click_text','text':'60 fps'},
+  {'action':'click_text','text':'15 fps'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':1,'stopped':1,'active':1}},
+  {'action':'assert_preview_resolutions','resolutions':[small,small],'intervals':[fast,slow]},
+  {'action':'click_text','text':'320x240','region':[516,485,135,33]},
+  {'action':'click_text','text':'640','region':[523,606,115,35]},
+  {'action':'assert_preview','counts':{'opens':3,'cleanups':2,'stopped':2,'active':1}},
+  {'action':'assert_preview_resolutions','resolutions':[small,small,wide],'intervals':[fast,slow,None]},
+  {'action':'click_text','text':'Auto fps'},
+  {'action':'assert_text','contains':['15 fps','30 fps'],'absent':['60 fps'],'timeout_seconds':5},
+  {'action':'click_text','text':'30 fps'},
+  {'action':'assert_preview','counts':{'opens':4,'cleanups':3,'stopped':3,'active':1}},
+  {'action':'route','query':'gear'},
+  {'action':'assert_preview','counts':{'opens':4,'cleanups':4,'stopped':4,'active':0}},
+  {'action':'route','query':'streamcam image'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':5,'active':1}},
+  {'action':'assert_preview_resolutions','resolutions':[small,small,wide,wide,wide],'intervals':[fast,slow,None,normal,normal]},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':5,'cleanups':5,'stopped':5,'active':0}},
+  {'action':'assert_ops','sequence':['CameraPreviewResolutions','StartCameraPreview','StartCameraPreview','StartCameraPreview','StartCameraPreview','StartCameraPreview'],'counts':{'StartCameraPreview':5,'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
  ]
 commands.append({'action':'quit'})
 out=args.out or Path(__file__).resolve().parents[1]/'target'/f'webcam-preview-ui-{args.case}';out.mkdir(parents=True,exist_ok=True)

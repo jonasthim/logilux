@@ -1,7 +1,7 @@
 use super::presentation::PreviewAppearance;
 use super::*;
 use crate::camera::{
-    native::PreviewResolution,
+    native::{PreviewFrameInterval, PreviewInventory, PreviewResolution, PreviewSelection},
     preview_client::{Phase, PreviewClient},
 };
 use std::time::{Duration, Instant};
@@ -14,6 +14,8 @@ struct ResolutionInventory {
     device: String,
     epoch: u64,
     resolutions: Option<Vec<PreviewResolution>>,
+    rate_resolution: Option<PreviewResolution>,
+    intervals: Vec<PreviewFrameInterval>,
     error: Option<String>,
 }
 
@@ -26,7 +28,7 @@ pub(super) struct State {
     connection: Option<String>,
     local_error: Option<String>,
     resolution_inventory: Option<ResolutionInventory>,
-    restart: Option<(String, u64, Option<PreviewResolution>)>,
+    restart: Option<(String, u64, PreviewSelection)>,
     selected_epoch: Option<u64>,
 }
 impl State {
@@ -87,18 +89,13 @@ impl State {
             ctx.request_repaint_after(Duration::from_millis(20));
         }
     }
-    fn start_preview(
-        &mut self,
-        device: &str,
-        resolution: Option<PreviewResolution>,
-        ctx: &egui::Context,
-    ) {
+    fn start_preview(&mut self, device: &str, selection: PreviewSelection, ctx: &egui::Context) {
         self.clear_image();
         self.connection = None;
         let ctx = ctx.clone();
         self.local_error = self
             .client
-            .start_with_resolution(device, resolution, move || ctx.request_repaint())
+            .start_with_selection(device, selection, move || ctx.request_repaint())
             .err()
             .map(|error| error.to_string());
     }
@@ -114,13 +111,31 @@ impl State {
                 .is_some_and(|choices| choices.contains(&resolution))
         })
     }
+    fn intervals(
+        &self,
+        device: &str,
+        resolution: Option<PreviewResolution>,
+    ) -> &[PreviewFrameInterval] {
+        self.resolution_inventory
+            .as_ref()
+            .filter(|entry| entry.device == device && entry.rate_resolution == resolution)
+            .map_or(&[], |entry| entry.intervals.as_slice())
+    }
+    fn selection_available(&self, device: &str, selection: PreviewSelection) -> bool {
+        selection.validate().is_ok()
+            && self.resolution_available(device, selection.resolution)
+            && selection.frame_interval.is_none_or(|interval| {
+                self.intervals(device, selection.resolution)
+                    .contains(&interval)
+            })
+    }
     pub(super) fn resolution_read_failed(&mut self, device: &str, message: &str) {
         if let Some(entry) = self
             .resolution_inventory
             .as_mut()
             .filter(|entry| entry.device == device)
         {
-            entry.resolutions = None;
+            entry.intervals.clear();
             entry.error = Some(message.into());
         }
     }
@@ -128,14 +143,16 @@ impl State {
         &mut self,
         device: &str,
         epoch: Option<u64>,
-        resolutions: Vec<PreviewResolution>,
+        rate_resolution: Option<PreviewResolution>,
+        inventory: PreviewInventory,
     ) {
-        if let Some(entry) = self
-            .resolution_inventory
-            .as_mut()
-            .filter(|entry| entry.device == device && Some(entry.epoch) == epoch)
-        {
-            entry.resolutions = Some(resolutions);
+        if let Some(entry) = self.resolution_inventory.as_mut().filter(|entry| {
+            entry.device == device
+                && Some(entry.epoch) == epoch
+                && entry.rate_resolution == rate_resolution
+        }) {
+            entry.resolutions = Some(inventory.resolutions);
+            entry.intervals = inventory.intervals;
             entry.error = None;
         }
     }
@@ -144,7 +161,7 @@ impl State {
         ui: &mut egui::Ui,
         d: &crate::devices::Device,
         eligible: bool,
-        resolution: Option<PreviewResolution>,
+        selection: PreviewSelection,
     ) {
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Camera preview", 16.));
@@ -160,7 +177,7 @@ impl State {
                             "Start preview"
                         };
                         (
-                            eligible && self.resolution_available(&d.id, resolution),
+                            eligible && self.selection_available(&d.id, selection),
                             widgets::primary(text),
                         )
                     }
@@ -173,7 +190,7 @@ impl State {
                 action.request_focus();
                 match phase {
                     Phase::Starting | Phase::Live => self.stop(),
-                    Phase::Off | Phase::Error => self.start_preview(&d.id, resolution, ui.ctx()),
+                    Phase::Off | Phase::Error => self.start_preview(&d.id, selection, ui.ctx()),
                     Phase::Stopping => {}
                 }
             });
@@ -196,13 +213,13 @@ impl State {
         device: &str,
         appearance: &mut PreviewAppearance,
     ) {
-        let previous = appearance.resolution;
+        let previous = appearance.selection;
         ui.horizontal_wrapped(|ui| {
             widgets::toggle(ui, &mut appearance.mirror, "Mirror");
             widgets::toggle(ui, &mut appearance.grid, "Grid");
             let description = |mode: PreviewResolution| format!("{} × {}", mode.width, mode.height);
-            let selected = match previous {
-                Some(resolution) if self.resolution_available(device, previous) => {
+            let selected = match previous.resolution {
+                Some(resolution) if self.resolution_available(device, previous.resolution) => {
                     description(resolution)
                 }
                 Some(resolution) => format!("{} unavailable", description(resolution)),
@@ -212,17 +229,62 @@ impl State {
                 .width(100.)
                 .selected_text(selected)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut appearance.resolution, None, "Auto resolution");
+                    ui.selectable_value(
+                        &mut appearance.selection.resolution,
+                        None,
+                        "Auto resolution",
+                    );
                     if let Some(choices) = self.resolutions(device) {
                         for &resolution in choices {
                             ui.selectable_value(
-                                &mut appearance.resolution,
+                                &mut appearance.selection.resolution,
                                 Some(resolution),
                                 description(resolution),
                             );
                         }
                     }
                 });
+            if appearance.selection.resolution != previous.resolution {
+                appearance.selection.frame_interval = None;
+            }
+            // A rate belongs to a concrete resolution. Keep the auto mode
+            // compact and make exact rates available after choosing a size.
+            if appearance.selection.resolution.is_some() {
+                let mut rates = self
+                    .intervals(device, appearance.selection.resolution)
+                    .to_vec();
+                rates.sort_by(|a, b| a.frames_per_second().total_cmp(&b.frames_per_second()));
+                let description = |interval: PreviewFrameInterval| {
+                    let fps = interval.frames_per_second();
+                    if fps.fract() == 0. {
+                        format!("{fps:.0} fps")
+                    } else {
+                        format!("{fps:.3} fps")
+                    }
+                };
+                let selected = match appearance.selection.frame_interval {
+                    Some(rate) if rates.contains(&rate) => description(rate),
+                    Some(rate) => format!("{} unavailable", description(rate)),
+                    None => "Auto fps".into(),
+                };
+                egui::ComboBox::from_id_salt("preview-frame-rate")
+                    .width(72.)
+                    .selected_text(selected)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut appearance.selection.frame_interval,
+                            None,
+                            "Auto fps",
+                        );
+                        for rate in rates {
+                            ui.selectable_value(
+                                &mut appearance.selection.frame_interval,
+                                Some(rate),
+                                description(rate),
+                            );
+                        }
+                    });
+            }
         });
         if let Some(error) = self
             .resolution_inventory
@@ -230,13 +292,13 @@ impl State {
             .filter(|entry| entry.device == device)
             .and_then(|entry| entry.error.as_deref())
             && ui
-                .button("Retry resolutions")
+                .button("Retry preview options")
                 .on_hover_text(error)
                 .clicked()
         {
             self.resolution_inventory = None;
         }
-        if previous != appearance.resolution
+        if previous != appearance.selection
             && self.client.device_id() == Some(device)
             && (matches!(self.client.phase(), Phase::Starting | Phase::Live)
                 || (self.client.phase() == Phase::Stopping && self.restart.is_some()))
@@ -244,7 +306,7 @@ impl State {
         {
             self.client.stop();
             self.clear_image();
-            self.restart = Some((device.into(), epoch, appearance.resolution));
+            self.restart = Some((device.into(), epoch, appearance.selection));
         }
     }
     fn image(&self, ui: &mut egui::Ui, height: f32, appearance: PreviewAppearance) {
@@ -321,13 +383,13 @@ impl State {
             ui.set_width(ui.available_width());
             if compact {
                 ui.columns(2, |columns| {
-                    self.heading(&mut columns[0], d, eligible, appearance.resolution);
+                    self.heading(&mut columns[0], d, eligible, appearance.selection);
                     self.notes(&mut columns[0]);
                     self.image(&mut columns[1], 128., *appearance);
                     self.appearance_controls(&mut columns[1], &d.id, appearance);
                 });
             } else {
-                self.heading(ui, d, eligible, appearance.resolution);
+                self.heading(ui, d, eligible, appearance.selection);
                 ui.add_space(8.);
                 self.image(ui, (ui.available_width() * 9. / 16.).min(300.), *appearance);
                 self.appearance_controls(ui, &d.id, appearance);
@@ -393,6 +455,10 @@ impl App {
         {
             self.preview.restart = None;
         }
+        let rate_resolution = selected
+            .as_ref()
+            .and_then(|device| self.preferences.camera_preview.get(device))
+            .and_then(|prefs| prefs.selection.resolution);
         if self.pending == 0
             && !self.topology_pending
             && !self.camera_live.busy()
@@ -401,16 +467,29 @@ impl App {
                 .preview
                 .resolution_inventory
                 .as_ref()
-                .is_some_and(|entry| entry.device == *device && entry.epoch == epoch)
+                .is_some_and(|entry| {
+                    entry.device == *device
+                        && entry.epoch == epoch
+                        && entry.rate_resolution == rate_resolution
+                })
         {
+            let previous_resolutions = self
+                .preview
+                .resolution_inventory
+                .take()
+                .filter(|entry| entry.device == *device && entry.epoch == epoch)
+                .and_then(|entry| entry.resolutions);
             self.preview.resolution_inventory = Some(ResolutionInventory {
                 device: device.clone(),
                 epoch,
-                resolutions: None,
+                resolutions: previous_resolutions,
+                rate_resolution,
+                intervals: Vec::new(),
                 error: None,
             });
             self.send(Request::CameraPreviewResolutions {
                 device_id: device.clone(),
+                rate_resolution,
             });
             if self.pending == 0 {
                 self.preview
@@ -460,7 +539,7 @@ impl App {
             && let Some((device, epoch, resolution)) = self.preview.restart.take()
             && selected.as_deref() == Some(&device)
             && selected_epoch == Some(epoch)
-            && self.preview.resolution_available(&device, resolution)
+            && self.preview.selection_available(&device, resolution)
         {
             self.preview.start_preview(&device, resolution, ctx);
         }
