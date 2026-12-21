@@ -208,3 +208,32 @@ independent effect, 5643.05 with EQ, 2828.41 following recovery and
 session defaults and completed with no hardware devices or server
 exits. The inspector's strict Clippy check also passed. Hosted package
 verification of this correction remains pending.
+
+### Production audio callback-state ownership
+
+The optimized QA inspector's sync failure prompted an audit of the actual
+native helper. Direct effect sessions, capture-link observers and the
+PipeWire profiler had separately allocated mutable state handed to callbacks
+through a raw user-data pointer. The helper now uses `UnsafeCell` for these
+single-threaded callback receivers, matching the existing stream owner.
+Normal reads or edits use short-lived references between dispatches; the
+capture-link inventory is copied before creating/destroying listeners. The
+immutable graph observer now supplies a pointer derived from a shared
+reference. Listener teardown still precedes freeing callback receivers.
+This addresses the same ownership pattern observed in the QA observer;
+there was no separately reproduced customer-facing crash for these paths.
+
+The optimized candidate helper was exercised with the unchanged packaged
+DSP and WirePlumber component from the 0.70.0 validation artifact. In
+isolated Arch, the generated PCM graph workflow, all three playback policy
+restart states, and PulseAudio mono and AUX0 microphone lease cases
+passed. The Arch image lacked `arecord`, so the seven ALSA graph rates
+were checked against the host's private PipeWire server instead. All
+seven passed. A further isolated Arch service recovery run paired the
+unchanged packaged Logilux CLI with the candidate optimized helper and
+verified the original capture stream, graph-rate transitions, microphone
+meter readback, policy restart, delayed retirement and cleanup retry.
+All 14 successful sessions kept defaults and audio servers and exposed
+zero physical hardware devices. The Rust workspace passed 1,271 tests
+(73 ignored) and strict Clippy. Hosted installed-package validation of the
+candidate helper remains pending.

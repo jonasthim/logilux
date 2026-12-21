@@ -6404,3 +6404,22 @@ Review identified a missing-file case when a request is withdrawn.
 Removing the file now leaves main-push publication idle and allows
 the pull-request build preview to proceed. No release intent is
 inferred from a removed file.
+
+### 2026-12-21 — Keep production audio callback state valid
+
+The QA inspector failure identified an exclusive-reference hazard at the
+PipeWire callback boundary. The native helper's effect session, capture-link
+listeners and graph-clock observer now store callback-owned state in
+`UnsafeCell`, matching the existing native stream owner, with reads/edits
+confined to periods between event dispatches. Callback data remain allocated
+until their listeners are removed.
+
+The optimized helper passed six isolated Arch playback/microphone cases,
+seven private host ALSA graph-rate cases and an isolated Arch full service
+microphone recovery case using the unchanged packaged CLI and candidate
+helper. All 14 successful sessions preserved audio servers and defaults
+with zero hardware devices. The 1,271 workspace tests and strict Clippy
+passed. The local Arch image had no `arecord`; its ALSA attempt is recorded
+and the host sessions supply the actual ALSA checks. This is a production
+ownership correction following the reproduced QA issue; complete vendor
+behavior and physical acceptance remain open. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#production-audio-callback-state-ownership).

@@ -4,6 +4,7 @@ use libspa_sys as spa;
 use logilux::error::{Error, Result};
 use pipewire_sys as pw;
 use std::{
+    cell::UnsafeCell,
     ffi::c_void,
     mem::zeroed,
     ptr::{null, null_mut},
@@ -15,7 +16,7 @@ const MAX_SAMPLE_AGE: Duration = Duration::from_millis(500);
 pub(super) struct GraphClock {
     proxy: *mut pw::pw_proxy,
     hook: Box<spa::spa_hook>,
-    watch: Box<Watch>,
+    watch: Box<UnsafeCell<Watch>>,
 }
 
 struct Watch {
@@ -47,28 +48,29 @@ impl GraphClock {
         let mut clock = Self {
             proxy: proxy.cast(),
             hook: Box::new(unsafe { zeroed() }),
-            watch: Box::new(Watch {
+            watch: Box::new(UnsafeCell::new(Watch {
                 target,
                 clock: None,
                 generation: 0,
                 observed_at: None,
-            }),
+            })),
         };
         unsafe {
             pw::pw_proxy_add_object_listener(
                 clock.proxy,
                 &mut *clock.hook,
                 (&EVENTS as *const pw::pw_profiler_events).cast(),
-                (&mut *clock.watch as *mut Watch).cast(),
+                clock.watch.get().cast(),
             );
         }
         Ok(clock)
     }
 
     pub fn observed(&self) -> Option<(u32, u64)> {
-        let (_, rate) = self.watch.clock?;
-        (self.watch.observed_at?.elapsed() <= MAX_SAMPLE_AGE)
-            .then_some((rate, self.watch.generation))
+        // The profiler updates this state only while its owner dispatches the loop.
+        let watch = unsafe { &*self.watch.get() };
+        let (_, rate) = watch.clock?;
+        (watch.observed_at?.elapsed() <= MAX_SAMPLE_AGE).then_some((rate, watch.generation))
     }
 }
 

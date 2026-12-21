@@ -16,6 +16,7 @@ use logilux::{
 use pipewire_sys as pw;
 use serde::Deserialize;
 use std::{
+    cell::UnsafeCell,
     collections::{HashMap, HashSet},
     ffi::{CStr, CString, OsStr, OsString, c_char, c_void},
     fs::File,
@@ -541,20 +542,20 @@ pub(super) fn probe_microphone(spec: MicrophoneSpec) -> Result<()> {
 fn probe_effect(effect: Effect, protocol: &str) -> Result<()> {
     let mut session = connect(effect, false)?;
     session.sync()?;
-    let microphone = matches!(session.state.effect.kind, Kind::Microphone(_));
-    let needs_receipt = microphone && !session.state.microphone_readback_supported;
-    let available = if needs_receipt && !session.state.microphone_receipt_compatible {
+    let microphone = matches!(session.state().effect.kind, Kind::Microphone(_));
+    let needs_receipt = microphone && !session.state().microphone_readback_supported;
+    let available = if needs_receipt && !session.state().microphone_receipt_compatible {
         "no"
     } else if !session.policy_available()
-        || (needs_receipt && session.state.microphone_receipt_policy.is_none())
+        || (needs_receipt && session.state().microphone_receipt_policy.is_none())
     {
         "no-policy"
     } else {
         session.bind_target()?;
-        if session.state.audio_convert
+        if session.state().audio_convert
             && (!microphone
                 || (session.profiler_loaded
-                    && session.state.profiler.is_some()
+                    && session.state().profiler.is_some()
                     && session.verify_microphone_clock()?
                     && session.check_running_microphone_clock()?))
         {
@@ -627,7 +628,7 @@ pub(super) fn start_surround(spec: SurroundSpec) -> Result<()> {
     let mut input = SurroundInput::new(confirmed)?;
     let disconnected = match session.hold_lease(|session| input.request(session)) {
         Ok(()) => false,
-        Err(error) if session.state.target_removed => {
+        Err(error) if session.state().target_removed => {
             eprintln!("{error}");
             true
         }
@@ -655,7 +656,7 @@ pub(super) fn surround_status(spec: SurroundSpec) -> Result<()> {
         session.watch_receipt()?;
         session.sync()?;
     }
-    let status = match (session.state.policy, session.state.receipt.as_ref()) {
+    let status = match (session.state().policy, session.state().receipt.as_ref()) {
         (None, _) => "unavailable",
         (Some((_, _, serial)), _) if session.metadata_serial != Some(serial) => {
             return Err(unavailable(
@@ -715,7 +716,7 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
         let warmup =
             session.wait_for_graph("Selected input has no matching Logilux microphone graph")?;
         let previous: Vec<f32> = session
-            .state
+            .state()
             .values
             .iter()
             .map(|value| value.unwrap())
@@ -728,13 +729,13 @@ pub(super) fn set_microphone(spec: MicrophoneSpec) -> Result<()> {
         Ok(prepared) => prepared,
         Err(error) => return unchanged(error),
     };
-    let expected = session.state.effect.expected.clone();
+    let expected = session.state().effect.expected.clone();
     if previous != expected {
         let compatible = pipewire::live_voice_edit(&previous, &expected, false).is_some()
             || (pipewire::live_voice_edit(&previous, &expected, true).is_some()
                 // Crossing the dry boundary is transparent at the native rate.
                 // Resampled graphs need replacement to keep dry PCM exact.
-                && session.state.microphone_receipt.as_ref().is_some_and(|meter| matches!(
+                && session.state().microphone_receipt.as_ref().is_some_and(|meter| matches!(
                     meter.activation(&previous), Activation::Active { matches_expected: true }
                 ))
                 && session.check_running_microphone_clock().is_ok_and(|supported| supported)
@@ -782,7 +783,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         session.sync()?;
         session.require_microphone_readback()?;
         let cookie = session
-            .state
+            .state()
             .core_cookie
             .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
         if spec.report_cookie {
@@ -833,7 +834,7 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         // Publish on the same core only after reporting its cookie.
         unsafe { properties.update_core(session.core)? };
     }
-    let clock_generation = session.state.microphone_clock.generation;
+    let clock_generation = session.state().microphone_clock.generation;
     let missing = match effect.kind {
         Kind::Playback => "WirePlumber did not attach the Logilux EQ graph",
         Kind::Microphone(_) => "WirePlumber did not attach the Logilux microphone graph",
@@ -855,12 +856,12 @@ fn start_effect(effect: Effect, handoff: bool, microphone: Option<&MicrophoneSpe
         Kind::Microphone(_) => {
             let generation = session.wait_for_graph_clock()?;
             session.verify_values(&effect.expected)?;
-            if session.state.microphone_policy_lost {
+            if session.state().microphone_policy_lost {
                 return Err(unavailable(
                     "WirePlumber changed while starting microphone effects",
                 ));
             }
-            if session.state.microphone_clock.generation != clock_generation
+            if session.state().microphone_clock.generation != clock_generation
                 || session.running_graph_generation() != Some(generation)
             {
                 return Err(unavailable(
@@ -936,7 +937,7 @@ fn verify_detached(
     detached.sync()?;
     if let Some(expected) = server_cookie {
         let actual = detached
-            .state
+            .state()
             .core_cookie
             .ok_or_else(|| unavailable("PipeWire did not identify its audio server"))?;
         if expected != actual {
@@ -953,7 +954,7 @@ fn verify_detached(
     if microphone {
         detached.verify_microphone_retirement()?;
     }
-    if detached.state.effect.receipt_required {
+    if detached.state().effect.receipt_required {
         // The retirement marker confirms the policy removed the lease. The
         // graph address stays reserved for as long as any DSP instance runs.
         loop {
@@ -969,20 +970,20 @@ fn verify_detached(
             detached.sync()?;
         }
     }
-    if detached.state.target.is_some() {
+    if detached.state().target.is_some() {
         detached.bind_target()?;
         // Suspension can hide controls while the adapter still has the
         // graph configured. Read them while the adapter stays running.
         let mut warmup = None;
         loop {
-            if detached.state.playing {
-                let generation = detached.state.playing_generation;
+            if detached.state().playing {
+                let generation = detached.state().playing_generation;
                 detached.read_curve()?;
-                if detached.state.playing_generation == generation
-                    && detached.state.values.iter().all(Option::is_none)
+                if detached.state().playing_generation == generation
+                    && detached.state().values.iter().all(Option::is_none)
                     && !matches!(
                         detached
-                            .state
+                            .state()
                             .microphone_receipt
                             .as_ref()
                             .map(|meter| meter.activation(&[])),
@@ -996,8 +997,8 @@ fn verify_detached(
                 if warmup.is_none() {
                     warmup = Some(WarmupStream::start(
                         detached.core,
-                        detached.state.effect.serial,
-                        detached.state.effect.kind,
+                        detached.state().effect.serial,
+                        detached.state().effect.kind,
                     )?);
                 }
                 detached.sync()?;
@@ -1046,7 +1047,7 @@ impl CaptureLinkState {
 struct CaptureLinkBinding {
     proxy: *mut pw::pw_proxy,
     hook: Box<spa::spa_hook>,
-    state: Box<CaptureLinkState>,
+    state: Box<UnsafeCell<CaptureLinkState>>,
     proxy_hook: Box<spa::spa_hook>,
 }
 
@@ -1063,6 +1064,11 @@ static CAPTURE_LINK_EVENTS: pw::pw_link_events = pw::pw_link_events {
 };
 
 impl CaptureLinkBinding {
+    // The listener runs on the same thread. Read only between dispatches.
+    fn state(&self) -> &CaptureLinkState {
+        unsafe { &*self.state.get() }
+    }
+
     fn new(registry: *mut pw::pw_registry, id: u32, link: CaptureLink) -> Result<Self> {
         let proxy = unsafe {
             ffi::bind(
@@ -1080,14 +1086,14 @@ impl CaptureLinkBinding {
         let mut binding = Self {
             proxy: proxy.cast(),
             hook: Box::new(unsafe { zeroed() }),
-            state: Box::new(CaptureLinkState {
+            state: Box::new(UnsafeCell::new(CaptureLinkState {
                 source: link.source,
                 active_destination: None,
                 removed: false,
-            }),
+            })),
             proxy_hook: Box::new(unsafe { zeroed() }),
         };
-        let data = (&mut *binding.state as *mut CaptureLinkState).cast();
+        let data = binding.state.get().cast();
         unsafe {
             pw::pw_proxy_add_listener(
                 binding.proxy,
@@ -1134,7 +1140,7 @@ unsafe extern "C" fn capture_link_info(data: *mut c_void, info: *const pw::pw_li
 }
 
 struct Session {
-    state: Box<Watch>,
+    state: Box<UnsafeCell<Watch>>,
     main_loop: *mut pw::pw_main_loop,
     loop_: *mut pw::pw_loop,
     context: *mut pw::pw_context,
@@ -1260,30 +1266,46 @@ fn pipewire_peer(socket: &UnixStream) -> Option<direct_journal::PipeWirePeer> {
 }
 
 impl Session {
+    // This state is shared with callbacks dispatched by this session's loop.
+    // Accessors borrow it only outside dispatch. No Rust reference into the
+    // cell may survive a call that can dispatch those callbacks.
+    fn state(&self) -> &Watch {
+        unsafe { &*self.state.get() }
+    }
+
+    fn state_mut(&mut self) -> &mut Watch {
+        unsafe { &mut *self.state.get() }
+    }
+
     fn capture_linked(&self) -> bool {
-        self.state.playing
+        self.state().playing
             && self
                 .capture_bindings
                 .iter()
                 .any(|(&(id, serial), binding)| {
                     binding
-                        .state
-                        .active_destination_for(self.state.capture_links.get(&id), serial)
+                        .state()
+                        .active_destination_for(self.state().capture_links.get(&id), serial)
                         .is_some_and(|destination| {
-                            !self.state.setup_capture_nodes.contains(&destination)
+                            !self.state().setup_capture_nodes.contains(&destination)
                         })
                 })
     }
 
     fn watch_capture_links(&mut self) {
-        let links = &self.state.capture_links;
+        let links: Vec<_> = self
+            .state()
+            .capture_links
+            .iter()
+            .map(|(&id, &link)| (id, link))
+            .collect();
         // A global can disappear before the server processes its queued bind.
         // Keep the proxy until the server confirms removal so Drop cannot send
         // a destroy for a resource that was never created.
         self.capture_bindings
-            .retain(|_, binding| !binding.state.removed);
-        if let Some((source, _)) = self.state.target {
-            for (&id, &link) in links {
+            .retain(|_, binding| !binding.state().removed);
+        if let Some((source, _)) = self.state().target {
+            for (id, link) in links {
                 if link.source == source
                     && let std::collections::hash_map::Entry::Vacant(slot) =
                         self.capture_bindings.entry((id, link.serial))
@@ -1293,33 +1315,33 @@ impl Session {
                 }
             }
         }
-        self.state.capture_link_resources.clear();
-        self.state.capture_link_resources.extend(
-            self.capture_bindings
-                .values()
-                .map(|binding| unsafe { pw::pw_proxy_get_id(binding.proxy) }),
-        );
+        let resources = self
+            .capture_bindings
+            .values()
+            .map(|binding| unsafe { pw::pw_proxy_get_id(binding.proxy) })
+            .collect();
+        self.state_mut().capture_link_resources = resources;
     }
 
     fn policy_available(&self) -> bool {
-        self.state.policy.is_some()
-            && (!matches!(self.state.effect.kind, Kind::Microphone(_))
-                || self.state.retirement_policy.is_some())
-            && (!self.state.effect.receipt_required
-                || self.state.microphone_receipt_policy.is_some())
+        self.state().policy.is_some()
+            && (!matches!(self.state().effect.kind, Kind::Microphone(_))
+                || self.state().retirement_policy.is_some())
+            && (!self.state().effect.receipt_required
+                || self.state().microphone_receipt_policy.is_some())
     }
 
     fn require_microphone_readback(&self) -> Result<()> {
-        if self.state.effect.receipt_required {
-            if (self.state.microphone_receipt_compatible
-                || self.state.microphone_readback_supported)
-                && self.state.microphone_receipt.is_some()
+        if self.state().effect.receipt_required {
+            if (self.state().microphone_receipt_compatible
+                || self.state().microphone_readback_supported)
+                && self.state().microphone_receipt.is_some()
             {
                 return Ok(());
             }
             return Err(unavailable("The microphone DSP readback is unavailable"));
         }
-        if !self.state.microphone_readback_supported {
+        if !self.state().microphone_readback_supported {
             return Err(unavailable(UNSUPPORTED_MICROPHONE_READBACK));
         }
         Ok(())
@@ -1330,14 +1352,15 @@ impl Session {
         const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(80);
         let mut next_snapshot = Instant::now() + SNAPSHOT_INTERVAL;
         while Instant::now() < self.deadline {
-            self.watch_metadata(self.state.retirement_policy)?;
+            self.watch_metadata(self.state().retirement_policy)?;
             self.sync().map_err(|error| match error {
                 Error::Timeout => unavailable(UNRETIRED),
                 error => error,
             })?;
             if self.metadata_serial.is_some()
-                && self.metadata_serial == self.state.retirement_policy.map(|(_, _, serial)| serial)
-                && self.state.retirement_confirmed
+                && self.metadata_serial
+                    == self.state().retirement_policy.map(|(_, _, serial)| serial)
+                && self.state().retirement_confirmed
             {
                 return Ok(());
             }
@@ -1359,7 +1382,7 @@ impl Session {
         socket: Option<&Path>,
     ) -> Result<Self> {
         let mut client = Self {
-            state: Box::new(state),
+            state: Box::new(UnsafeCell::new(state)),
             main_loop: null_mut(),
             loop_: null_mut(),
             context: null_mut(),
@@ -1394,7 +1417,7 @@ impl Session {
         client._registry_events.global_remove = Some(removed);
         client._node_events.info = Some(info);
         client._node_events.param = Some(param);
-        let data = (&mut *client.state as *mut Watch).cast();
+        let data = client.state.get().cast();
         unsafe {
             pw::pw_init(null_mut(), null_mut());
             client.main_loop = pw::pw_main_loop_new(null());
@@ -1409,7 +1432,7 @@ impl Session {
             if client.context.is_null() {
                 return Err(unavailable("PipeWire context is unavailable"));
             }
-            if matches!(client.state.effect.kind, Kind::Microphone(_)) {
+            if matches!(client.state().effect.kind, Kind::Microphone(_)) {
                 client.profiler_loaded = !pw::pw_context_load_module(
                     client.context,
                     c"libpipewire-module-profiler".as_ptr(),
@@ -1423,7 +1446,8 @@ impl Session {
                     return Err(unavailable("The saved PipeWire socket is invalid"));
                 }
                 Some((socket.to_owned(), connect_socket(socket)?))
-            } else if client.state.lease && matches!(client.state.effect.kind, Kind::Microphone(_))
+            } else if client.state().lease
+                && matches!(client.state().effect.kind, Kind::Microphone(_))
             {
                 Some(connect_microphone(client.context)?)
             } else {
@@ -1471,10 +1495,10 @@ impl Session {
     }
 
     fn check_error(&mut self) -> Result<()> {
-        if self.state.policy_conflict {
+        if self.state().policy_conflict {
             return Err(unavailable("Multiple Logilux audio policies are active"));
         }
-        self.state.error.take().map_or(Ok(()), Err)
+        self.state_mut().error.take().map_or(Ok(()), Err)
     }
 
     fn sync(&mut self) -> Result<()> {
@@ -1482,7 +1506,7 @@ impl Session {
         ffi::checked(seq)?;
         loop {
             self.check_error()?;
-            if self.state.done == Some(seq) {
+            if self.state().done == Some(seq) {
                 return Ok(());
             }
             if Instant::now() >= self.deadline {
@@ -1495,15 +1519,15 @@ impl Session {
     fn bind_target(&mut self) -> Result<()> {
         self.sync()?;
         let (id, version) = self
-            .state
+            .state()
             .target
-            .ok_or_else(|| self.state.effect.kind.disconnected())?;
+            .ok_or_else(|| self.state().effect.kind.disconnected())?;
         self.node =
             unsafe { ffi::bind(self.registry, id, c"PipeWire:Interface:Node", version)? }.cast();
         if self.node.is_null() {
             return Err(unavailable(&format!(
                 "Could not bind the selected PipeWire {}",
-                self.state.effect.kind.endpoint()
+                self.state().effect.kind.endpoint()
             )));
         }
         ffi::checked(unsafe {
@@ -1511,11 +1535,11 @@ impl Session {
                 self.node.cast(),
                 &mut *self.node_hook,
                 &*self._node_events,
-                (&mut *self.state as *mut Watch).cast(),
+                self.state.get().cast(),
             )?
         })?;
         self.sync()?;
-        if !self.state.bound || unsafe { pw::pw_proxy_get_bound_id(self.node) } != id {
+        if !self.state().bound || unsafe { pw::pw_proxy_get_bound_id(self.node) } != id {
             return Err(unavailable(
                 "Selected PipeWire device identity could not be verified",
             ));
@@ -1524,16 +1548,16 @@ impl Session {
     }
 
     fn read_curve(&mut self) -> Result<bool> {
-        self.state.values.fill(None);
-        if self.state.effect.receipt_required {
+        self.state_mut().values.fill(None);
+        if self.state().effect.receipt_required {
             self.sync()?;
             if let Some(controls) = self
-                .state
+                .state()
                 .microphone_receipt
                 .as_ref()
                 .and_then(Meter::active_controls)
             {
-                for (value, control) in self.state.values.iter_mut().zip(controls) {
+                for (value, control) in self.state_mut().values.iter_mut().zip(controls) {
                     *value = Some(control);
                 }
                 return Ok(true);
@@ -1544,22 +1568,22 @@ impl Session {
         // A reply from a timed-out request can still arrive during this read.
         let sequence = unsafe { ffi::enum_node_props(self.node)? };
         ffi::checked(sequence)?;
-        self.state.props_sequence = Some(sequence);
+        self.state_mut().props_sequence = Some(sequence);
         let result = self.sync();
-        self.state.props_sequence = None;
+        self.state_mut().props_sequence = None;
         result?;
-        Ok(self.state.values.iter().all(Option::is_some))
+        Ok(self.state().values.iter().all(Option::is_some))
     }
 
     fn bind_graph_clock(&mut self) -> Result<()> {
         let (id, version, serial) = self
-            .state
+            .state()
             .profiler
             .ok_or_else(|| unavailable("PipeWire does not expose a running graph clock"))?;
         let (target, _) = self
-            .state
+            .state()
             .target
-            .ok_or_else(|| self.state.effect.kind.disconnected())?;
+            .ok_or_else(|| self.state().effect.kind.disconnected())?;
         self.graph_clock = Some((
             serial,
             GraphClock::bind(self.registry, id, version, target)?,
@@ -1569,7 +1593,7 @@ impl Session {
 
     fn running_graph_clock(&self) -> Option<(u32, u64)> {
         let (serial, clock) = self.graph_clock.as_ref()?;
-        if self.state.profiler.map(|(_, _, current)| current) != Some(*serial) {
+        if self.state().profiler.map(|(_, _, current)| current) != Some(*serial) {
             return None;
         }
         clock.observed()
@@ -1586,7 +1610,7 @@ impl Session {
         let deadline = self
             .deadline
             .min(Instant::now() + Duration::from_millis(250));
-        while self.state.playing && Instant::now() < deadline {
+        while self.state().playing && Instant::now() < deadline {
             if let Some((rate, _)) = self.running_graph_clock() {
                 return Ok(pipewire::supports_direct_microphone_rate(rate));
             }
@@ -1619,13 +1643,13 @@ impl Session {
         clock_generation: u64,
         running_generation: u64,
     ) -> Result<u8> {
-        if self.state.microphone_policy_lost {
+        if self.state().microphone_policy_lost {
             // A replacement with the required markers can retire this lease
             // now. Missing markers still need the worker's recovery grace.
             return Ok(if self.policy_available() { b'3' } else { b'2' });
         }
         self.deadline = Instant::now() + Duration::from_millis(250);
-        self.watch_metadata(self.state.settings)?;
+        self.watch_metadata(self.state().settings)?;
         let attached = match self.read_curve() {
             Ok(attached) => attached,
             Err(Error::Timeout) => return Ok(b'2'),
@@ -1633,10 +1657,10 @@ impl Session {
         };
         // A suspended source can omit its controls and stop delivering clock
         // samples. Check the actual driver whenever the source is running.
-        if self.state.microphone_policy_lost
+        if self.state().microphone_policy_lost
             || !self.microphone_clock_supported()
-            || self.state.microphone_clock.generation != clock_generation
-            || (self.state.playing
+            || self.state().microphone_clock.generation != clock_generation
+            || (self.state().playing
                 && (!attached || self.running_graph_generation() != Some(running_generation)))
         {
             Ok(b'2')
@@ -1653,13 +1677,13 @@ impl Session {
         running_generation: u64,
     ) -> Result<u8> {
         self.deadline = Instant::now() + Duration::from_millis(650);
-        if self.state.microphone_policy_lost || !self.verify_microphone_clock()? {
+        if self.state().microphone_policy_lost || !self.verify_microphone_clock()? {
             return Ok(b'2');
         }
         let _warmup = self.wait_for_graph("The replacement microphone graph is unavailable")?;
         self.wait_for_graph_clock()?;
-        let playing_generation = self.state.playing_generation;
-        let source = self.state.target.map(|(source, _)| source);
+        let playing_generation = self.state().playing_generation;
+        let source = self.state().target.map(|(source, _)| source);
         let selected_links = |state: &Watch| {
             state
                 .capture_links
@@ -1669,18 +1693,18 @@ impl Session {
                 .collect::<HashMap<_, _>>()
         };
         while Instant::now() < self.deadline {
-            let links = selected_links(&self.state);
+            let links = selected_links(self.state());
             self.watch_capture_links();
-            self.verify_values(&self.state.effect.expected.clone())?;
-            if self.state.microphone_policy_lost
-                || !self.state.playing
-                || self.state.playing_generation != playing_generation
-                || self.state.microphone_clock.generation != clock_generation
+            self.verify_values(&self.state().effect.expected.clone())?;
+            if self.state().microphone_policy_lost
+                || !self.state().playing
+                || self.state().playing_generation != playing_generation
+                || self.state().microphone_clock.generation != clock_generation
                 || self.running_graph_generation() != Some(running_generation)
             {
                 return Ok(b'2');
             }
-            if selected_links(&self.state) == links {
+            if selected_links(self.state()) == links {
                 return Ok(if self.capture_linked() { b'1' } else { b'0' });
             }
         }
@@ -1688,21 +1712,21 @@ impl Session {
     }
 
     fn microphone_clock_supported(&self) -> bool {
-        self.state
+        self.state()
             .microphone_clock
             .effective_rate()
             .is_some_and(pipewire::supports_direct_microphone_rate)
     }
 
     fn verify_microphone_clock(&mut self) -> Result<bool> {
-        self.watch_metadata(self.state.settings)?;
+        self.watch_metadata(self.state().settings)?;
         self.sync()?;
         Ok(self.microphone_clock_supported())
     }
 
     fn require_graph(&mut self) -> Result<()> {
         if !self.read_curve()? {
-            return Err(unavailable(match self.state.effect.kind {
+            return Err(unavailable(match self.state().effect.kind {
                 Kind::Playback => "Selected sink has no matching Logilux EQ graph",
                 Kind::Microphone(_) => "Selected input has no matching Logilux microphone graph",
                 Kind::Surround { .. } => "Surround uses a stream lease",
@@ -1714,13 +1738,17 @@ impl Session {
     fn wait_for_graph(&mut self, unavailable_message: &str) -> Result<Option<WarmupStream>> {
         // A suspended device can retain the previous Props snapshot. Require
         // the adapter to be running before trusting those control values.
-        let warmup = if self.state.playing && self.read_curve()? {
+        let warmup = if self.state().playing && self.read_curve()? {
             return Ok(None);
         } else {
-            WarmupStream::start(self.core, self.state.effect.serial, self.state.effect.kind)?
+            WarmupStream::start(
+                self.core,
+                self.state().effect.serial,
+                self.state().effect.kind,
+            )?
         };
         loop {
-            match self.read_curve().map(|valid| valid && self.state.playing) {
+            match self.read_curve().map(|valid| valid && self.state().playing) {
                 Ok(true) => return Ok(Some(warmup)),
                 Ok(false) if Instant::now() < self.deadline => {
                     std::thread::sleep(Duration::from_millis(20));
@@ -1735,20 +1763,20 @@ impl Session {
 
     fn apply_curve(&mut self) -> Result<()> {
         self.write_params(None, None)?;
-        self.verify_values(&self.state.effect.expected.clone())
+        self.verify_values(&self.state().effect.expected.clone())
     }
 
     fn verify_values(&mut self, expected: &[f32]) -> Result<()> {
         loop {
             if self.read_curve()?
                 && self
-                    .state
+                    .state()
                     .values
                     .iter()
                     .copied()
                     .eq(expected.iter().copied().map(Some))
                 && !matches!(
-                    self.state
+                    self.state()
                         .microphone_receipt
                         .as_ref()
                         .map(|meter| meter.activation(expected)),
@@ -1781,13 +1809,13 @@ impl Session {
             *self.metadata_hook = unsafe { zeroed() };
         }
         self.metadata_serial = None;
-        self.state.receipt = None;
-        self.state.retirement_confirmed = false;
-        self.state.microphone_clock.update(None, None);
+        self.state_mut().receipt = None;
+        self.state_mut().retirement_confirmed = false;
+        self.state_mut().microphone_clock.update(None, None);
     }
 
     fn watch_receipt(&mut self) -> Result<()> {
-        self.watch_metadata(self.state.policy)
+        self.watch_metadata(self.state().policy)
     }
 
     fn watch_metadata(&mut self, metadata: Option<(u32, u32, u64)>) -> Result<()> {
@@ -1807,7 +1835,7 @@ impl Session {
                 if self.metadata.is_null() {
                     return Err(unavailable("Cannot subscribe to PipeWire metadata"));
                 }
-                let data = (&mut *self.state as *mut Watch).cast();
+                let data = self.state.get().cast();
                 ffi::checked(ffi::metadata_listen(
                     self.metadata.cast(),
                     &mut *self.metadata_hook,
@@ -1839,8 +1867,8 @@ impl Session {
                 }
             })?;
             if self.metadata_serial.is_some()
-                && self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
-                && self.state.receipt.is_some() == accepted
+                && self.metadata_serial == self.state().policy.map(|(_, _, serial)| serial)
+                && self.state().receipt.is_some() == accepted
             {
                 return Ok(());
             }
@@ -1857,15 +1885,15 @@ impl Session {
         let mut receipt_missing_since = None;
         loop {
             self.check_error()?;
-            if matches!(self.state.effect.kind, Kind::Microphone(_)) {
+            if matches!(self.state().effect.kind, Kind::Microphone(_)) {
                 self.watch_capture_links();
             }
             if control_ready()? && input(self)? {
                 return Ok(());
             }
-            if self.state.receipt_key.is_some() {
+            if self.state().receipt_key.is_some() {
                 self.watch_receipt()?;
-                if self.state.receipt.is_some() {
+                if self.state().receipt.is_some() {
                     receipt_missing_since = None;
                 } else {
                     // The policy can restart while the PipeWire owner remains connected.
@@ -1911,8 +1939,8 @@ impl Session {
         while Instant::now() < deadline {
             self.watch_receipt()?;
             self.iterate()?;
-            if self.metadata_serial == self.state.policy.map(|(_, _, serial)| serial)
-                && let Some(receipt) = &self.state.receipt
+            if self.metadata_serial == self.state().policy.map(|(_, _, serial)| serial)
+                && let Some(receipt) = &self.state().receipt
                 && receipt.curve == revision
             {
                 return Ok(receipt.attached);
@@ -1924,7 +1952,7 @@ impl Session {
     }
 
     fn write_microphone(&mut self, values: &[f32]) -> Result<()> {
-        let graph = CString::new(self.state.effect.microphone_parameters(values)).unwrap();
+        let graph = CString::new(self.state().effect.microphone_parameters(values)).unwrap();
         self.write_params(Some(&graph), None)
     }
 
@@ -1952,17 +1980,17 @@ impl Session {
             if let Some(graph) = graph {
                 let key = CString::new(format!(
                     "audioconvert.filter-graph.{}",
-                    pipewire::lease_order(self.state.effect.graph)
+                    pipewire::lease_order(self.state().effect.graph)
                 ))
                 .unwrap();
                 ffi::checked(spa::spa_pod_builder_string(&mut builder, key.as_ptr()))?;
                 ffi::checked(spa::spa_pod_builder_string(&mut builder, graph.as_ptr()))?;
             } else {
                 for (index, (name, gain)) in self
-                    .state
+                    .state()
                     .controls
                     .iter()
-                    .zip(&self.state.effect.expected)
+                    .zip(&self.state().effect.expected)
                     .enumerate()
                 {
                     if previous.is_some_and(|values| values[index] == *gain) {
@@ -2565,12 +2593,12 @@ mod tests {
             };
             let mut session = connect_effect(effect, false, None, Some(&socket)).unwrap();
             let key = format!("logilux.mic.retired.{}", Uuid::new_v4().simple());
-            session.state.retirement_key = Some(CString::new(key.as_str()).unwrap());
+            session.state_mut().retirement_key = Some(CString::new(key.as_str()).unwrap());
             session.sync().unwrap();
-            assert!(session.state.retirement_policy.is_some());
+            assert!(session.state().retirement_policy.is_some());
             std::mem::swap(&mut session.metadata_events, &mut hidden_updates);
             session
-                .watch_metadata(session.state.retirement_policy)
+                .watch_metadata(session.state().retirement_policy)
                 .unwrap();
             session.sync().unwrap();
             if let Some(published) = published {
@@ -2596,7 +2624,7 @@ mod tests {
                 );
                 session.sync().unwrap();
             }
-            assert!(!session.state.retirement_confirmed);
+            assert!(!session.state().retirement_confirmed);
             std::mem::swap(&mut session.metadata_events, &mut hidden_updates);
             session.deadline = Instant::now() + Duration::from_millis(650);
             let result = session.verify_microphone_retirement();
