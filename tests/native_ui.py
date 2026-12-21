@@ -116,7 +116,7 @@ snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':("G522 LIGHTSPEED input (fixture)" if os.environ.get('QA_MODE')=='g522_mic_mute' else "PRO X 2 LIGHTSPEED input (fixture)"),'monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 microphone_poll_peak=None
-receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
+receiver=dict(device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver'),model_id='fixture')
 pairing_session=os.environ.get('QA_MODE')=='pairing_session'
 unpair_session=os.environ.get('QA_MODE')=='unpair_session'
 pairing_approval=None
@@ -127,6 +127,8 @@ if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_s
  snapshot.update(devices=[headset,receiver])
 if os.environ.get('QA_MODE')=='modern_receiver':
  receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
+ if os.environ.get('QA_RECEIVER_CATALOGUE')=='1':
+  receiver.update(usb_id='046d:c54f',model_id='receiver_c54f',name='PRO LIGHTSPEED receiver')
  snapshot.update(devices=[headset,receiver])
  modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}]}
 if os.environ.get('QA_MODE')=='dpi_steps':

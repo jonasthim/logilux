@@ -2,7 +2,7 @@
   "source_version": "2026.8.1032159",
   "source_build": 894860,
   "core_sha256": "6965e7fcd44fcbfff5c9919fd67e26ae5830857d85b4fee49a0b9b6ab33893c6",
-  "note": "Normalized identifiers and capability names from the public vendor package, with Linux-documented G923 alternate-mode USB IDs. Catalogue entries describe model identity. Twelve protected definition files remain unresolved.",
+  "note": "Normalized identifiers and capability names from the public vendor package, with Linux-documented G923 alternate-mode USB IDs. Catalogue entries describe model identity. Twelve protected definition files remain unresolved. Ten physical USB receiver identities and pairing families are normalized from the indexed receiver definitions; no receiver control support is inferred.",
   "models": [
     {
       "model_id": "4kpro",
@@ -2395,6 +2395,106 @@
         "systemTraySupport",
         "webcam_support"
       ]
+    },
+    {
+      "model_id": "receiver_c539",
+      "name": "LIGHTSPEED Mouse receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c539"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS1"
+    },
+    {
+      "model_id": "receiver_c53a",
+      "name": "POWERPLAY receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c53a"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS_HYBRID"
+    },
+    {
+      "model_id": "receiver_c53d",
+      "name": "G613 receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c53d"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS1"
+    },
+    {
+      "model_id": "receiver_c53f",
+      "name": "G304 / G305 receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c53f"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS1"
+    },
+    {
+      "model_id": "receiver_c541",
+      "name": "G915 / G913 receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c541"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS2"
+    },
+    {
+      "model_id": "receiver_c543",
+      "name": "LIGHTSPEED Mouse receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c543"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS2"
+    },
+    {
+      "model_id": "receiver_c545",
+      "name": "G915 / G913 TKL receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c545"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS2"
+    },
+    {
+      "model_id": "receiver_c547",
+      "name": "LIGHTSPEED receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c547"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS2"
+    },
+    {
+      "model_id": "receiver_c54d",
+      "name": "PRO LIGHTSPEED receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c54d"
+      ],
+      "capabilities": [],
+      "receiver_family": "LS2"
+    },
+    {
+      "model_id": "receiver_c54f",
+      "name": "PRO LIGHTSPEED receiver",
+      "kind": "RECEIVER",
+      "usb_ids": [
+        "046d:c54f"
+      ],
+      "capabilities": [],
+      "receiver_family": "LSX"
     },
     {
       "model_id": "rs50_base_drive",

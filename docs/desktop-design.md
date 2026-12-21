@@ -71,8 +71,8 @@ stay intact. [Empty result](images/v0.8.4/camera-empty-940.png),
 [read failure](images/v0.8.4/camera-read-failed-940.png) and
 [reconnected device](images/v0.8.4/camera-reconnected-automatic-940.png) use synthetic
 fixtures. Support labels distinguish verified reads, implemented paths, saved
-preferences, recognised and unconfirmed models, and unbuilt features. The catalogue's 150 definitions
-do not imply 150 working adapters. Newer HID++ DPI, report-rate, receiver and
+preferences, recognised and unconfirmed models, and unbuilt features. The catalogue includes 150 peripheral and ten receiver definitions. Live device
+reads indicate which controls work. Newer HID++ DPI, report-rate, receiver and
 zone-lighting controls remain available even though they were absent from the older handoff.
 
 After a DPI read, the Sensitivity slider follows the mouse’s supported steps.
@@ -151,7 +151,9 @@ matching result. The detail pane scrolls independently, including at the
 minimum window size. The type filter, result rows and details use names such
 as **Racing wheel** and **Charging pad**. Search accepts these names alongside
 the catalogue codes, USB IDs and recorded product names such as **BRIO 4K
-Stream Edition**.
+Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported.
+[Synthetic receiver catalogue](images/receiver-catalogue.png) ·
+[Synthetic receiver identity](images/receiver-identity.png).
 
 ![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 

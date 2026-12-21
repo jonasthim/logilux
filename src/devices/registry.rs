@@ -30,6 +30,12 @@ pub struct ProbedDevice {
 pub fn endpoint_device(parent: &Device, index: u8, state: &HidppState) -> Device {
     let mut device = parent.clone();
     let reports = parent.hidpp.as_ref().map(|a| a.reports).unwrap_or_default();
+    if index != 255 && parent.kind == "RECEIVER" {
+        device.kind = "UNKNOWN".into();
+        device.model_id.clear();
+        device.capabilities.clear();
+        device.name = "Paired device".into();
+    }
     if let Some(kind) = &state.kind
         && kind != "UNKNOWN"
         && parent.kind != "ILLUMINATION_LIGHT"
@@ -41,11 +47,18 @@ pub fn endpoint_device(parent: &Device, index: u8, state: &HidppState) -> Device
         device.id = format!("{}:hidpp:{index}:{unit}", parent.id);
         device.name = format!(
             "{} · receiver slot {index}",
-            state.name.as_deref().unwrap_or(&parent.name)
+            state.name.as_deref().unwrap_or(&device.name)
         );
     }
     if state.dpi.is_some() && parent.kind != "ILLUMINATION_LIGHT" {
         device.kind = "MOUSE".into();
+    }
+    if index == 255 && parent.kind == "RECEIVER" && device.kind != "RECEIVER" {
+        device.model_id.clear();
+        device.capabilities.clear();
+        if let Some(name) = &state.name {
+            device.name = name.clone();
+        }
     }
     device.battery = state.battery.as_ref().and_then(|b| b.percent);
     device.status = "Last-observed HID++ endpoint; physical verification pending".into();
@@ -511,6 +524,11 @@ fn saved_receiver_endpoint(physical: &[Device], id: &str) -> Option<Device> {
     address.parent_id = Some(parent.to_owned());
     device.id = id.into();
     device.kind = "UNKNOWN".into();
+    if receiver.kind == "RECEIVER" {
+        device.model_id.clear();
+        device.capabilities.clear();
+        device.name = "Paired device".into();
+    }
     Some(device)
 }
 
@@ -667,6 +685,49 @@ mod tests {
         }
         assert!(ids.available_background().is_none());
         assert_eq!(ids.available(None), Some(next));
+    }
+
+    #[test]
+    fn known_receiver_identity_does_not_become_a_paired_device_model() {
+        let receiver = Device {
+            id: "receiver".into(),
+            model_id: "receiver_c54f".into(),
+            name: "PRO LIGHTSPEED receiver".into(),
+            kind: "RECEIVER".into(),
+            usb_id: "046d:c54f".into(),
+            hid_path: Some("/dev/fixture-only".into()),
+            capabilities: Vec::new(),
+            status: String::new(),
+            battery: None,
+            hidpp: Some(HidppAddress {
+                index: 255,
+                bluetooth: false,
+                reports: ReportSupport::default(),
+                parent_id: None,
+                identity: None,
+            }),
+        };
+        let state = HidppState {
+            kind: Some("MOUSE".into()),
+            name: Some("Fixture mouse".into()),
+            identity: Some("0102030405060708090a".into()),
+            ..Default::default()
+        };
+        let child = endpoint_device(&receiver, 2, &state);
+        assert!(child.model_id.is_empty());
+        assert_eq!(child.kind, "MOUSE");
+        assert_eq!(child.name, "Fixture mouse · receiver slot 2");
+        let unknown = endpoint_device(&receiver, 3, &HidppState::default());
+        assert_eq!(unknown.kind, "UNKNOWN");
+        assert_eq!(unknown.name, "Paired device · receiver slot 3");
+        let root = endpoint_device(&receiver, 255, &HidppState::default());
+        assert_eq!(root.model_id, "receiver_c54f");
+        let proxied = endpoint_device(&receiver, 255, &state);
+        assert!(proxied.model_id.is_empty());
+        assert_eq!(proxied.name, "Fixture mouse");
+        let saved = saved_receiver_endpoint(std::slice::from_ref(&receiver), &child.id).unwrap();
+        assert!(saved.model_id.is_empty());
+        assert_eq!(saved.kind, "UNKNOWN");
     }
 
     #[test]

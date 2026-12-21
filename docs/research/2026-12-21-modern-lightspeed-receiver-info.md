@@ -173,3 +173,54 @@ arriving on both sides of the acknowledgement. It rejected the subsequent
 incorrect slot echo. The X11 and Wayland fixtures each processed 22 commands, preserved the
 prior rows while both manual read requests were held, displayed the
 additional sleeping slot after reconnection and issued no mutation.
+
+## Receiver model identities and pairing families
+
+The pinned G HUB core package includes a separate receiver manifest under
+`data/receivers.json`. All five indexed files were available: one plaintext
+definition and four public-key capsules whose decoded SHA-256 values matched
+their headers. They identify ten physical USB receiver products:
+
+| USB product IDs | Receiver family |
+|---|---|
+| c539, c53d, c53f | LS1 |
+| c53a | LS_HYBRID |
+| c541, c543, c545, c547, c54d | LS2 |
+| c54f | LSX |
+
+The c547 definition has several extended-model variants under the same USB
+ID, so Logilux uses a generic receiver name. Additional DEVIO and HIDIO
+interface IDs appear in the definitions. Only the ten physical USB product
+IDs above are included in the receiver catalogue.
+
+The receiver definition plaintext SHA-256 values are:
+
+| Definition | SHA-256 |
+|---|---|
+| 0001 | `268ff0af92c98b238766f1634c87ba76d34be1b5ba4c70eecce9c22734890e84` |
+| 0002 | `1f11d23bdbad743a4aab3ca48e622ea3e419043b7f7432a65b11c5a1f36f5c3b` |
+| 0003 | `b5699eea7c59896afdb7d2818c51858d3381e6d2c9e803be9455aa82f62ea346` |
+| 0004 | `4c176105474bfbdcf91a194e325fe41358d51860d4b25f6d232c3fc55b702c6d` |
+| 0005 | `e58624879b1c24aba28aad4d23043bb803ed902d49ce606bfec274da16330042` |
+
+
+The reference pairing service checks a model-specific pairing value before
+accepting the LS2 compatibility request. REA/Ghidra assembled two bounded
+slices at native VAs 0x14174ec30–0x14174f7c1 and
+0x14174fc00–0x14175091d, and decoded the eight selected instructions.
+The tests at 0x14174f026–0x14174f036 and 0x1417500c0–0x1417500c8
+lead to the explicit unsupported-model error when the requested mode is
+3 and the model value differs from 1. This corroborates the existence of
+model-specific eligibility; it does not establish a general pair/remove
+transaction or a receiver's complete compatible-device set.
+
+Logilux normalizes those physical receiver identities and pairing families.
+Discovery requires a matching observed physical USB parent. The receiver
+remains selectable alongside linked children. A paired child retains its own
+reported name, kind and connection identity. A receiver root which exposes
+a peripheral endpoint uses the reported peripheral type.
+The Receiver category and Device page show the recorded family. Live pairing
+capacity, inventory and control eligibility continue to derive from the
+existing runtime protocol path. Receiver models alone cannot authorize a
+pairing change. Physical acceptance of c543 and c54f and modern pairing
+mutations remain open.

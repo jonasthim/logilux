@@ -2966,6 +2966,15 @@ impl App {
                 if !d.model_id.is_empty() {
                     ui.add(egui::Label::new(mono(&d.model_id, 11.5)).wrap());
                 }
+                if d.kind == "RECEIVER"
+                    && let Some(family) = self
+                        .catalogue_models
+                        .iter()
+                        .find(|model| model.model_id == d.model_id)
+                        .and_then(|model| model.receiver_family.as_deref())
+                {
+                    ui.label(format!("Receiver family: {family}"));
+                }
                 if let Some(path) = &d.hid_path {
                     ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());
                 }

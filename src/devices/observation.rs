@@ -84,15 +84,24 @@ impl Hid {
         Some([self.directory.dev, self.directory.ino, usb.dev, usb.ino])
     }
 
-    pub fn usb_product(&self, vid: u16, pid: u16) -> Option<String> {
-        let usb = self.usb.as_ref()?;
+    pub(super) fn matches_usb(&self, vid: u16, pid: u16) -> bool {
+        let Some(usb) = self.usb.as_ref() else {
+            return false;
+        };
         let read_id = |file| {
             let value = fs::read_to_string(usb.path.join(file)).ok()?;
             u16::from_str_radix(value.trim(), 16).ok()
         };
-        if read_id("idVendor")? != vid || read_id("idProduct")? != pid {
+        read_id("idVendor") == Some(vid)
+            && read_id("idProduct") == Some(pid)
+            && Directory::read(usb.path.clone()).as_ref() == Some(usb)
+    }
+
+    pub fn usb_product(&self, vid: u16, pid: u16) -> Option<String> {
+        if !self.matches_usb(vid, pid) {
             return None;
         }
+        let usb = self.usb.as_ref()?;
         let product = fs::read_to_string(usb.path.join("product")).ok()?;
         if Directory::read(usb.path.clone()).as_ref() != Some(usb) {
             return None;

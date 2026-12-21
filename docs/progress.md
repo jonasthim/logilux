@@ -7179,3 +7179,26 @@ workflows completed 182 commands and 84 requests, with no physical writes
 and all fixture state removed. Version 0.70.0 is stable and public; the
 0.71 development integration retains the existing release request file.
 [Acceptance](research/2026-12-21-0.70.0-release-acceptance.md).
+
+### 2026-12-21 — Normalize the USB receiver catalogue
+
+The receiver manifest contained one plaintext definition and four
+hash-verified capsules. The ten physical USB IDs are now included in the
+catalogue (160 identities total), alongside their documented LIGHTSPEED
+families. An observed matching physical USB parent is required for receiver
+recognition. Paired children retain their separate identities; a root
+reported as a peripheral does not inherit the receiver model. The catalogue
+supports family searches and the Device page shows the recorded family
+independently of live pairing capacity.
+
+REA/Ghidra assembled two bounded reference slices and verified eight
+individual instructions in the model-specific LS2 eligibility branches.
+This supports the model facts; full modern pairing mutation acceptance
+remains open. The workspace passed 1,325 tests (73 ignored integration
+contracts), focused catalogue search tests, strict Clippy and native build.
+Two receiver catalogue workflows each completed 16 commands and eight
+requests, five catalogue layout/search/keyboard workflows completed
+112 commands and 36 requests, and modern and legacy pairing regressions
+completed 45 commands and 32 requests. All nine completed without errors
+or retained fixture state, and physical devices were untouched.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#receiver-model-identities-and-pairing-families).
