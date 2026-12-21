@@ -190,14 +190,19 @@ impl Backup {
         slot: u8,
         edits: &GShiftEdits,
         sensitivity: Option<&super::Sensitivity>,
+        name: Option<&str>,
     ) -> Result<Self> {
         let edited = if edits.is_empty() {
             self.clone()
         } else {
             self.edit_g_shift(slot, edits)?
         };
-        match sensitivity {
-            Some(value) => edited.edit_sensitivity(slot, value),
+        let edited = match sensitivity {
+            Some(value) => edited.edit_sensitivity(slot, value)?,
+            None => edited,
+        };
+        match name {
+            Some(name) => edited.edit_profile_name(slot, name),
             None => Ok(edited),
         }
     }

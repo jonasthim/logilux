@@ -9,6 +9,7 @@ use std::{
 };
 
 mod editing;
+mod name;
 mod sensitivity;
 #[cfg(test)]
 mod write_probe;
@@ -17,7 +18,9 @@ mod writing;
 pub use editing::{ButtonLayer, GShiftAction, ShiftEdit};
 #[cfg(feature = "desktop")]
 pub(crate) use editing::{G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
-pub use sensitivity::Sensitivity;
+#[cfg(feature = "desktop")]
+pub(crate) use name::validate_profile_name;
+pub use sensitivity::{BunnyHopping, Sensitivity};
 #[cfg(feature = "desktop")]
 pub(crate) use sensitivity::{DPI_STEP, DpiStage, MAX_DPI, MIN_DPI, RATES};
 pub use writing::WriteOutcome;
@@ -391,6 +394,7 @@ fn select_verified<T: Transport>(
 pub(crate) struct ProfileEdits {
     pub(crate) buttons: Vec<ShiftEdit>,
     pub(crate) sensitivity: Option<Sensitivity>,
+    pub(crate) name: Option<String>,
 }
 
 pub(crate) struct WriteStart<F> {
@@ -478,6 +482,7 @@ impl WriteObservation {
             writing::ProfileChanges {
                 buttons: &buttons,
                 sensitivity: edits.sensitivity.as_ref(),
+                name: edits.name.as_deref(),
             },
             |client| {
                 if !connections.owns_hid(sysfs, device) || !same_usb() {

@@ -1,7 +1,7 @@
 use super::*;
 use crate::devices::onboard::{
-    ButtonLayer, DPI_STEP, DpiStage, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits, MAX_DPI,
-    MIN_DPI, RATES, Sensitivity, is_g_shift_trigger,
+    BunnyHopping, ButtonLayer, DPI_STEP, DpiStage, G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits,
+    MAX_DPI, MIN_DPI, RATES, Sensitivity, is_g_shift_trigger, validate_profile_name,
 };
 use presentation::Feature;
 
@@ -139,6 +139,8 @@ pub(super) struct GShiftDraft {
     edits: GShiftEdits,
     sensitivity: Option<Sensitivity>,
     original_sensitivity: Option<Sensitivity>,
+    name: Option<String>,
+    original_name: Option<String>,
     show_sensitivity: bool,
 }
 
@@ -153,13 +155,44 @@ impl GShiftDraft {
             .filter(|value| self.original_sensitivity.as_ref() != Some(value))
     }
 
+    fn name_edit(&self) -> Option<&str> {
+        self.name
+            .as_deref()
+            .filter(|name| self.original_name.as_deref() != Some(*name))
+    }
+
+    fn has_settings_edit(&self) -> bool {
+        self.sensitivity_edit().is_some() || self.name_edit().is_some()
+    }
+
     fn has_edits(&self) -> bool {
-        !self.edits.is_empty() || self.sensitivity_edit().is_some()
+        !self.edits.is_empty() || self.has_settings_edit()
     }
 
     fn valid(&self) -> bool {
         self.sensitivity_edit()
             .is_none_or(|value| value.validate().is_ok())
+            && self
+                .name_edit()
+                .is_none_or(|name| validate_profile_name(name).is_ok())
+    }
+
+    fn edit_name(&mut self, ui: &mut egui::Ui) {
+        if let Some(name) = self.name.as_mut() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Stored profile name");
+                ui.add(
+                    egui::TextEdit::singleline(name)
+                        .hint_text("Unnamed profile")
+                        .desired_width(220.),
+                );
+            });
+        }
+        if let Some(name) = self.name_edit()
+            && let Err(error) = validate_profile_name(name)
+        {
+            ui.colored_label(CAUTION, error.to_string());
+        }
     }
 
     fn edit_sensitivity(&mut self, ui: &mut egui::Ui) {
@@ -252,20 +285,30 @@ impl GShiftDraft {
                     });
             }
         });
-        if let Some(timeout) = value.bunny_hopping_ms.as_mut() {
+        if let Some(setting) = value.bunny_hopping.as_mut() {
             ui.label(title("Bunny hopping", 13.));
             ui.horizontal_wrapped(|ui| {
-                let mut enabled = *timeout != 0;
+                let mut enabled = matches!(setting, BunnyHopping::TimeoutMs(_));
                 if ui.checkbox(&mut enabled, "Enable bunny hopping").changed() {
-                    *timeout = if enabled { 100 } else { 0 };
+                    *setting = if enabled {
+                        BunnyHopping::TimeoutMs(100)
+                    } else {
+                        BunnyHopping::Off
+                    };
                 }
-                if enabled {
-                    ui.label("Timeout");
-                    ui.add(
-                        egui::Slider::new(timeout, 100..=1000)
-                            .step_by(10.)
-                            .suffix(" ms"),
-                    );
+                match setting {
+                    BunnyHopping::Unset => {
+                        ui.label("Not configured");
+                    }
+                    BunnyHopping::Off => {}
+                    BunnyHopping::TimeoutMs(timeout) => {
+                        ui.label("Timeout");
+                        ui.add(
+                            egui::Slider::new(timeout, 100..=1000)
+                                .step_by(10.)
+                                .suffix(" ms"),
+                        );
+                    }
                 }
             });
         }
@@ -3154,11 +3197,10 @@ impl App {
                     );
                 }
                 if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
-                    let section_title = if backup
-                        .profiles
-                        .iter()
-                        .any(|slot| backup.sensitivity(slot.slot).is_some())
-                    {
+                    let section_title = if backup.profiles.iter().any(|slot| {
+                        backup.sensitivity(slot.slot).is_some()
+                            || backup.profile_name(slot.slot).is_some()
+                    }) {
                         "Onboard profile settings"
                     } else {
                         "G-SHIFT bindings"
@@ -3169,14 +3211,19 @@ impl App {
                                 continue;
                             };
                             let sensitivity = backup.sensitivity(profile.slot);
+                            let name = backup.profile_name(profile.slot);
+                            let settings_available = sensitivity.is_some() || name.is_some();
                             let mut opened_draft = false;
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
+                                if let Some(name) = name.as_deref().filter(|name| !name.is_empty()) {
+                                    ui.label(name);
+                                }
                                 if self.onboard_shift_draft.is_none()
                                     && ui
                                         .add_enabled(
                                             ready && !read,
-                                            egui::Button::new(if sensitivity.is_some() { "Edit onboard settings" } else { "Edit G-SHIFT" }),
+                                            egui::Button::new(if settings_available { "Edit onboard settings" } else { "Edit G-SHIFT" }),
                                         )
                                         .clicked()
                                 {
@@ -3192,6 +3239,8 @@ impl App {
                                                 edits: GShiftEdits::new(),
                                                 sensitivity: sensitivity.clone(),
                                                 original_sensitivity: sensitivity.clone(),
+                                                name: name.clone(),
+                                                original_name: name.clone(),
                                                 show_sensitivity: false,
                                             });
                                         }
@@ -3228,6 +3277,7 @@ impl App {
                             }
                             let mut discard = false;
                             if let Some(draft) = draft.as_deref_mut() {
+                                ui.add_enabled_ui(ready && self.onboard_confirmation.is_none(), |ui| draft.edit_name(ui));
                                 ui.horizontal_wrapped(|ui| {
                                     let alternate = ui.selectable_label(!draft.show_sensitivity && draft.layer == ButtonLayer::Alternate, "Alternate actions");
                                     if opened_draft || alternate.clicked() {
@@ -3250,7 +3300,7 @@ impl App {
                                         .clicked()
                                     {
                                         match backup
-                                            .edit_profile(draft.slot, &draft.edits, draft.sensitivity_edit())
+                                            .edit_profile(draft.slot, &draft.edits, draft.sensitivity_edit(), draft.name_edit())
                                             .and_then(|updated| {
                                                 serde_json::to_string_pretty(&updated)
                                                     .map_err(Into::into)
@@ -3267,7 +3317,7 @@ impl App {
                                             }
                                         }
                                     }
-                                    discard = ui.button(if draft.sensitivity.is_some() { "Discard onboard draft" } else { "Discard G-SHIFT draft" }).clicked();
+                                    discard = ui.button(if draft.sensitivity.is_some() || draft.name.is_some() { "Discard onboard draft" } else { "Discard G-SHIFT draft" }).clicked();
                                 });
                                 let approval = readback.approval.filter(|_| {
                                     profile.flag == 0
@@ -3291,7 +3341,7 @@ impl App {
                                             if ui
                                                 .add_enabled(
                                                     ready && !read,
-                                                    widgets::primary(if draft.sensitivity_edit().is_some() { "Write onboard settings to mouse" } else { "Write G-SHIFT to mouse" }),
+                                                    widgets::primary(if draft.has_settings_edit() { "Write onboard settings to mouse" } else { "Write G-SHIFT to mouse" }),
                                                 )
                                                 .clicked()
                                             {
@@ -3318,6 +3368,7 @@ impl App {
                                                         slot: profile.slot,
                                                         edits,
                                                         sensitivity: draft.sensitivity_edit().cloned(),
+                                                        name: draft.name_edit().map(str::to_owned),
                                                     },
                                                 ));
                                             }
@@ -3328,7 +3379,7 @@ impl App {
                                     } else if ui
                                         .add_enabled(
                                             ready && !read,
-                                            egui::Button::new(if draft.sensitivity_edit().is_some() { "Apply onboard draft" } else { "Apply G-SHIFT draft" }),
+                                            egui::Button::new(if draft.has_settings_edit() { "Apply onboard draft" } else { "Apply G-SHIFT draft" }),
                                         )
                                         .clicked()
                                     {
@@ -5226,6 +5277,8 @@ mod tests {
             edits: edits.clone(),
             sensitivity: None,
             original_sensitivity: None,
+            name: None,
+            original_name: None,
             show_sensitivity: false,
         });
         events

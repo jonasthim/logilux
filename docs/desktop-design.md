@@ -378,7 +378,10 @@ settings → Edit onboard settings → Stored sensitivity** opens polling rates,
 five DPI stages with X/Y and lift-off values, and default/shift stage choices.
 The two stage selectors require enabled stages. A recognized stored bunny-hopping
 timeout is editable in the same panel using an enable checkbox and the
-100–1000 ms range. Invalid values prevent applying
+100–1000 ms range. Never-configured profiles can enable the feature. Unknown
+timeout values remain untouched. Edit onboard settings also exposes a recognized
+stored profile name, including an unnamed slot, with a 23-character limit.
+Invalid values prevent applying
 the draft. Alternate actions and Trigger buttons remain available in the same
 draft. A combined change writes one verified eligible sector and retains the
 original backup until a fresh read. Writes require the verified wired
@@ -387,6 +390,8 @@ format-7 connection and a disabled, unselected user slot.
 ![Generated stored sensitivity and polling-rate draft](images/onboard-sensitivity.png)
 
 ![Generated combined bunny-hopping draft](images/onboard-bunny-hopping.png)
+
+![Generated stored name draft](images/onboard-profile-name.png)
 
 A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
 verified result. It lists the onboard trigger slots and the alternate action

@@ -1,3 +1,13 @@
+## Rename a verified stored profile
+
+The format-7 PRO X Superlight 2 editor recognizes the independently recovered
+48-byte name region. A valid name is encoded with its terminator and zeroed
+padding. Unnamed slots can be named and unknown original layouts are retained.
+The name shares the existing verified inactive-sector transaction. An erased
+bunny-hopping byte is now distinguished from an unrecognized value, so an
+unconfigured profile can enable the setting and unrelated edits preserve it.
+[Layout and verification](research/2026-12-21-onboard-profile-name.md).
+
 ## Edit the stored bunny-hopping timeout
 
 The format-7 PRO X Superlight 2 editor now includes the captured bunny-hopping

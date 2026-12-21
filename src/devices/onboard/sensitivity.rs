@@ -16,6 +16,14 @@ pub struct DpiStage {
     pub lift_off: u8,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BunnyHopping {
+    Unset,
+    Off,
+    TimeoutMs(u16),
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sensitivity {
@@ -24,9 +32,9 @@ pub struct Sensitivity {
     pub default_stage: u8,
     pub shift_stage: u8,
     pub stages: [Option<DpiStage>; 5],
-    /// None preserves an unrecognized or unreadable timeout. Zero means off.
+    /// An erased byte is Unset; None preserves an unrecognized original.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bunny_hopping_ms: Option<u16>,
+    pub bunny_hopping: Option<BunnyHopping>,
 }
 
 impl Sensitivity {
@@ -50,9 +58,8 @@ impl Sensitivity {
         {
             return Err(Error::Protocol("Choose DPI values from 100 to 32000 in steps of 50, active default and shift stages, and supported polling rates.".into()));
         }
-        if self
-            .bunny_hopping_ms
-            .is_some_and(|ms| ms != 0 && (!(100..=1000).contains(&ms) || !ms.is_multiple_of(10)))
+        if let Some(BunnyHopping::TimeoutMs(ms)) = self.bunny_hopping
+            && (!(100..=1000).contains(&ms) || !ms.is_multiple_of(10))
         {
             return Err(Error::Protocol(
                 "Choose bunny hopping off or a timeout from 100 to 1000 ms in steps of 10.".into(),
@@ -85,9 +92,10 @@ impl Sensitivity {
             default_stage: settings[2],
             shift_stage: settings[3],
             stages,
-            bunny_hopping_ms: match bytes.get(0x25).copied()? {
-                0 => Some(0),
-                raw @ 10..=100 => Some(u16::from(raw) * 10),
+            bunny_hopping: match bytes.get(0x25).copied()? {
+                0xff => Some(BunnyHopping::Unset),
+                0 => Some(BunnyHopping::Off),
+                raw @ 10..=100 => Some(BunnyHopping::TimeoutMs(u16::from(raw) * 10)),
                 _ => None,
             },
         };
@@ -122,8 +130,13 @@ impl Sensitivity {
                 }
             }
         }
-        if let Some(timeout) = self.bunny_hopping_ms {
-            *bytes.get_mut(0x25).ok_or_else(invalid)? = (timeout / 10) as u8;
+        let timeout = match self.bunny_hopping {
+            Some(BunnyHopping::Off) => Some(0),
+            Some(BunnyHopping::TimeoutMs(ms)) => Some((ms / 10) as u8),
+            Some(BunnyHopping::Unset) | None => None,
+        };
+        if let Some(raw) = timeout {
+            *bytes.get_mut(0x25).ok_or_else(invalid)? = raw;
         }
         Ok(())
     }
@@ -150,9 +163,16 @@ impl Backup {
     pub(crate) fn edit_sensitivity(&self, slot: u8, value: &Sensitivity) -> Result<Self> {
         // Never normalize a sector whose original sensitivity layout is unknown.
         let original = self.sensitivity(slot).ok_or_else(invalid)?;
-        if original.bunny_hopping_ms.is_none() && value.bunny_hopping_ms.is_some() {
+        if original.bunny_hopping.is_none() && value.bunny_hopping.is_some() {
             return Err(Error::Unavailable(
                 "The original bunny-hopping timeout is unknown.".into(),
+            ));
+        }
+        if value.bunny_hopping == Some(BunnyHopping::Unset)
+            && original.bunny_hopping != Some(BunnyHopping::Unset)
+        {
+            return Err(Error::Unavailable(
+                "Use Off to disable a configured bunny-hopping timeout.".into(),
             ));
         }
         let (index, mut bytes) = self.verified_profile_sector(slot)?;

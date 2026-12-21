@@ -51,6 +51,7 @@ pub(super) fn reserve_flash_window<T: Transport>(
 pub(super) struct ProfileChanges<'a> {
     pub buttons: &'a GShiftEdits,
     pub sensitivity: Option<&'a super::Sensitivity>,
+    pub name: Option<&'a str>,
 }
 
 #[cfg(test)]
@@ -69,6 +70,7 @@ pub(super) fn write_spare_profile<T: Transport>(
         ProfileChanges {
             buttons: actions,
             sensitivity: None,
+            name: None,
         },
         verify_connection,
         reserve,
@@ -96,12 +98,12 @@ pub(super) fn write_profile<T: Transport>(
     {
         return Err(unsupported());
     }
-    if (changes.buttons.is_empty() && changes.sensitivity.is_none())
+    if (changes.buttons.is_empty() && changes.sensitivity.is_none() && changes.name.is_none())
         || changes.buttons.len() > 2 * usize::from(FORMAT_7[5])
     {
         return Err(Error::Protocol("Invalid number of G-SHIFT edits".into()));
     }
-    let edited = backup.edit_profile(slot, changes.buttons, changes.sensitivity)?;
+    let edited = backup.edit_profile(slot, changes.buttons, changes.sensitivity, changes.name)?;
     let stored = backup
         .profiles
         .iter()

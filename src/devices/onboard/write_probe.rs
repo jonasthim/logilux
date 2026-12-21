@@ -1,6 +1,6 @@
 //! Exercise the flash transaction through an emulated format-7 endpoint.
 use super::{
-    Backup, Hidpp, READ_SIZE, check_crc, crc,
+    Backup, BunnyHopping, Hidpp, READ_SIZE, check_crc, crc,
     editing::{
         ButtonLayer::{Alternate, Normal},
         G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftAction, GShiftEdits,
@@ -50,6 +50,8 @@ impl Default for Wire {
         spare[..4].copy_from_slice(&[3, 3, 0, 1]);
         spare[4..14].copy_from_slice(&[0x20, 0x03, 0x20, 0x03, 1, 0xb0, 0x04, 0xb0, 0x04, 2]);
         spare[0x25] = 0;
+        spare[0xa0..0xd0].fill(0);
+        spare[0xa0..0xa0 + 16].copy_from_slice(b"P\0r\0a\0c\0t\0i\0c\0e\0");
         spare[0x30..0x34].copy_from_slice(&[0x80, 1, 0, 8]);
         spare[0x34..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0]);
         spare[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 2]);
@@ -235,7 +237,7 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
     let mut desired = existing.clone();
     desired.wireless_hz = 8000;
     desired.wired_hz = 250;
-    desired.bunny_hopping_ms = Some(200);
+    desired.bunny_hopping = Some(BunnyHopping::TimeoutMs(200));
     desired.default_stage = 1;
     desired.shift_stage = 2;
     desired.stages[2] = Some(DpiStage {
@@ -251,7 +253,8 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
             2,
             ProfileChanges {
                 buttons: &buttons,
-                sensitivity: Some(&desired)
+                sensitivity: Some(&desired),
+                name: Some("Ranked"),
             },
             |_| Ok(()),
             |_| Ok(())
@@ -263,6 +266,8 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
     expected[..4].copy_from_slice(&[6, 1, 1, 2]);
     expected[14..19].copy_from_slice(&[0x40, 0x06, 0x60, 0x09, 3]);
     expected[0x25] = 20;
+    expected[0xa0..0xd0].fill(0);
+    expected[0xa0..0xac].copy_from_slice(b"R\0a\0n\0k\0e\0d\0");
     expected[0x30..0x38].copy_from_slice(&[0x90, 0x0b, 0xff, 0, 0x80, 1, 0, 2]);
     expected[0x70..0x74].copy_from_slice(&[0x80, 1, 0, 1]);
     checksum(&mut expected);
@@ -270,6 +275,7 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
     assert_eq!(client.transport.frames.len(), 18);
     let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
     assert_eq!(updated.sensitivity(2), Some(desired));
+    assert_eq!(updated.profile_name(2).as_deref(), Some("Ranked"));
     assert_eq!(
         write_profile(
             &mut client,
@@ -277,7 +283,8 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
             2,
             ProfileChanges {
                 buttons: &restore_trigger(),
-                sensitivity: Some(&existing)
+                sensitivity: Some(&existing),
+                name: Some("Practice"),
             },
             |_| Ok(()),
             |_| Ok(())
@@ -294,7 +301,7 @@ fn format7_invalid_sensitivity_cannot_begin_flash_write() {
     let (mut client, backup) = session();
     let original = backup.sensitivity(2).unwrap();
     let mut bad = original.clone();
-    bad.bunny_hopping_ms = Some(105);
+    bad.bunny_hopping = Some(BunnyHopping::TimeoutMs(105));
     assert!(backup.edit_sensitivity(2, &bad).is_err());
     bad = original.clone();
     bad.wired_hz = 8000;
@@ -315,7 +322,8 @@ fn format7_invalid_sensitivity_cannot_begin_flash_write() {
             2,
             ProfileChanges {
                 buttons: &GShiftEdits::new(),
-                sensitivity: Some(&bad)
+                sensitivity: Some(&bad),
+                name: None,
             },
             |_| Ok(()),
             |_| Ok(())
@@ -331,15 +339,94 @@ fn format7_invalid_sensitivity_cannot_begin_flash_write() {
     assert!(unknown.sensitivity(2).is_none());
     assert!(unknown.edit_sensitivity(2, &original).is_err());
     raw = client.transport.spare;
-    raw[0x25] = 0xff;
+    raw[0x25] = 0xfe;
     checksum(&mut raw);
     unknown.profiles[1].data_hex = super::encode_hex(&raw);
     let mut preserved = unknown.sensitivity(2).unwrap();
-    assert_eq!(preserved.bunny_hopping_ms, None);
+    assert_eq!(preserved.bunny_hopping, None);
     assert!(unknown.edit_sensitivity(2, &original).is_err());
     preserved.wired_hz = 250;
     let changed = unknown.edit_sensitivity(2, &preserved).unwrap();
-    assert_eq!(&changed.profiles[1].data_hex[0x25 * 2..0x26 * 2], "ff");
+    assert_eq!(&changed.profiles[1].data_hex[0x25 * 2..0x26 * 2], "fe");
+}
+
+#[test]
+fn unconfigured_bunny_hopping_and_profile_names_remain_distinct_from_unknown_bytes() {
+    let (mut client, backup) = session();
+    let mut erased = backup.clone();
+    let mut raw = client.transport.spare;
+    raw[0x25] = 0xff;
+    raw[0xa0..0xd0].fill(0xff);
+    checksum(&mut raw);
+    erased.profiles[1].data_hex = super::encode_hex(&raw);
+    assert_eq!(erased.profile_name(2).as_deref(), Some(""));
+    let mut sensitivity = erased.sensitivity(2).unwrap();
+    assert_eq!(sensitivity.bunny_hopping, Some(BunnyHopping::Unset));
+    sensitivity.wired_hz = 250;
+    let preserved = erased.edit_sensitivity(2, &sensitivity).unwrap();
+    assert_eq!(&preserved.profiles[1].data_hex[0x25 * 2..0x26 * 2], "ff");
+    sensitivity.bunny_hopping = Some(BunnyHopping::TimeoutMs(100));
+    let initialized = erased
+        .edit_profile(2, &GShiftEdits::new(), Some(&sensitivity), Some("Café"))
+        .unwrap();
+    assert_eq!(initialized.profile_name(2).as_deref(), Some("Café"));
+    assert_eq!(initialized.sensitivity(2), Some(sensitivity));
+
+    let max = "x".repeat(23);
+    let named = backup.edit_profile_name(2, &max).unwrap();
+    assert_eq!(named.profile_name(2).as_deref(), Some(max.as_str()));
+    for invalid in ["", "  ", "x\0y", "🎮", &"x".repeat(24)] {
+        assert!(backup.edit_profile_name(2, invalid).is_err());
+    }
+    let mut unknown = backup.clone();
+    raw = client.transport.spare;
+    raw[0xa0..0xd0].fill(0x42);
+    checksum(&mut raw);
+    unknown.profiles[1].data_hex = super::encode_hex(&raw);
+    assert!(unknown.profile_name(2).is_none());
+    assert!(unknown.edit_profile_name(2, "Ranked").is_err());
+    let changed = unknown
+        .edit_sensitivity(2, &unknown.sensitivity(2).unwrap())
+        .unwrap();
+    assert_eq!(changed, unknown);
+
+    let original = client.transport.spare;
+    let no_buttons = GShiftEdits::new();
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &backup,
+            2,
+            ProfileChanges {
+                buttons: &no_buttons,
+                sensitivity: None,
+                name: Some("Ranked")
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    assert_eq!(updated.profile_name(2).as_deref(), Some("Ranked"));
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &updated,
+            2,
+            ProfileChanges {
+                buttons: &no_buttons,
+                sensitivity: None,
+                name: Some("Practice")
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    assert_eq!(client.transport.spare, original);
 }
 
 #[test]
@@ -747,13 +834,18 @@ fn verify_service_on_guest_hidraw(
         assert_eq!(device_id, device.id);
         (backup, approval)
     };
-    let apply = |approval, slot, edits: GShiftEdits, sensitivity: Option<super::Sensitivity>| {
+    let apply = |approval,
+                 slot,
+                 edits: GShiftEdits,
+                 sensitivity: Option<super::Sensitivity>,
+                 name: Option<&str>| {
         client.request(Request::ApplyOnboardProfile {
             device_id: device.id.clone(),
             connection_epoch: 1,
             approval,
             slot,
             sensitivity,
+            name: name.map(str::to_owned),
             edits: edits
                 .into_iter()
                 .map(|((layer, button), action)| ShiftEdit {
@@ -766,10 +858,10 @@ fn verify_service_on_guest_hidraw(
     };
     let (original, initial) = read();
     assert_eq!(original.selected_slot, Some(1));
-    assert!(apply(uuid::Uuid::new_v4(), 2, move_trigger(), None).is_err());
-    assert!(apply(initial, 1, move_trigger(), None).is_err());
+    assert!(apply(uuid::Uuid::new_v4(), 2, move_trigger(), None, None).is_err());
+    assert!(apply(initial, 1, move_trigger(), None, None).is_err());
     assert!(
-        apply(initial, 2, move_trigger(), None).is_err(),
+        apply(initial, 2, move_trigger(), None, None).is_err(),
         "a consumed token cannot write"
     );
     let (_, approval) = read();
@@ -777,13 +869,20 @@ fn verify_service_on_guest_hidraw(
     let mut desired = original_sensitivity.clone();
     desired.wireless_hz = 8000;
     desired.wired_hz = 250;
-    desired.bunny_hopping_ms = Some(200);
+    desired.bunny_hopping = Some(BunnyHopping::TimeoutMs(200));
     desired.stages[1] = Some(DpiStage {
         x: 1600,
         y: 2400,
         lift_off: 3,
     });
-    let changed = apply(approval, 2, move_trigger(), Some(desired.clone())).unwrap();
+    let changed = apply(
+        approval,
+        2,
+        move_trigger(),
+        Some(desired.clone()),
+        Some("Ranked"),
+    )
+    .unwrap();
     assert!(matches!(
         changed,
         Response::OnboardProfileApplied {
@@ -793,7 +892,7 @@ fn verify_service_on_guest_hidraw(
         }
     ));
     assert!(
-        apply(approval, 2, restore_trigger(), None).is_err(),
+        apply(approval, 2, restore_trigger(), None, None).is_err(),
         "a write requires a new read"
     );
     let (updated, approval) = read();
@@ -802,7 +901,15 @@ fn verify_service_on_guest_hidraw(
         [1]
     );
     assert_eq!(updated.sensitivity(2), Some(desired));
-    let restored = apply(approval, 2, restore_trigger(), Some(original_sensitivity)).unwrap();
+    assert_eq!(updated.profile_name(2).as_deref(), Some("Ranked"));
+    let restored = apply(
+        approval,
+        2,
+        restore_trigger(),
+        Some(original_sensitivity),
+        Some("Practice"),
+    )
+    .unwrap();
     assert!(matches!(
         restored,
         Response::OnboardProfileApplied {
@@ -815,7 +922,7 @@ fn verify_service_on_guest_hidraw(
     assert_eq!(restored, original);
 
     *fault.lock().unwrap() = Some(Fault::LostBegin);
-    let uncertain = apply(approval, 2, move_trigger(), None).unwrap_err();
+    let uncertain = apply(approval, 2, move_trigger(), None, None).unwrap_err();
     assert!(
         uncertain
             .to_string()
@@ -851,7 +958,7 @@ fn verify_service_on_guest_hidraw(
     assert_read_only();
     fs::remove_file(usb.join("devnum")).unwrap();
     assert_read_only();
-    let refused = apply(approval, 2, move_trigger(), None).unwrap_err();
+    let refused = apply(approval, 2, move_trigger(), None, None).unwrap_err();
     assert!(
         refused.to_string().contains("Reconnect the mouse"),
         "{refused}"

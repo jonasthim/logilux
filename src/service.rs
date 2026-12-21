@@ -3346,6 +3346,7 @@ impl Service {
                 slot,
                 edits,
                 sensitivity,
+                name,
                 ..
             } => {
                 let (physical, connections) =
@@ -3377,6 +3378,7 @@ impl Service {
                     crate::devices::onboard::ProfileEdits {
                         buttons: edits,
                         sensitivity,
+                        name,
                     },
                     crate::devices::onboard::WriteStart {
                         started_at: now,

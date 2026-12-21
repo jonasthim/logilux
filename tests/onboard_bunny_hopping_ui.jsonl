@@ -20,6 +20,7 @@
 {"action":"click_text","text":"Default stage","offset":[93,81]}
 {"action":"capture","path":"onboard-stored-sensitivity.png"}
 {"action":"scroll_into_view","text":"Enable bunny hopping","y_range":[240,640]}
+{"action":"assert_text","contains":["Not configured","Enable bunny hopping"]}
 {"action":"click_text","text":"Enable bunny hopping"}
 {"action":"assert_text","contains":["Bunny hopping","100 ms"]}
 {"action":"capture","path":"onboard-bunny-hopping.png"}

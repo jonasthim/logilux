@@ -1141,6 +1141,7 @@ impl App {
                 connection_epoch,
                 slot,
                 sensitivity,
+                name,
                 ..
             }) = &request
             {
@@ -1155,10 +1156,10 @@ impl App {
                             self.onboard_shift_draft = None;
                             let summary = match outcome {
                                 crate::devices::onboard::WriteOutcome::Verified => {
-                                    if sensitivity.is_some() { "Onboard profile settings verified." } else { "Onboard G-SHIFT settings verified." }
+                                    if sensitivity.is_some() || name.is_some() { "Onboard profile settings verified." } else { "Onboard G-SHIFT settings verified." }
                                 }
                                 crate::devices::onboard::WriteOutcome::Unchanged => {
-                                    if sensitivity.is_some() { "The stored onboard settings already match." } else { "The stored G-SHIFT settings already match." }
+                                    if sensitivity.is_some() || name.is_some() { "The stored onboard settings already match." } else { "The stored G-SHIFT settings already match." }
                                 }
                             };
                             (format!("{summary} Read onboard profiles to make another edit."), false)

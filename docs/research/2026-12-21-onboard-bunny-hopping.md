@@ -36,4 +36,9 @@ the stored sensitivity value with the optional timeout.
 - Workspace testing passed 1,361 tests with 73 ignored integration contracts.
   Strict workspace Clippy, the native build and headless test build passed.
 
+A subsequent development iteration distinguishes the documented erased byte
+`0xff` (never configured) from unrecognized values. It can be enabled directly,
+while unrelated edits retain the erased byte. See the
+[stored name and unset-timeout evidence](2026-12-21-onboard-profile-name.md).
+
 Physical acceptance of Logilux's write remains open.

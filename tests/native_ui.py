@@ -474,7 +474,10 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
     assert profile_format==7
     data[:0x1d]=bytes([3,2,0,1,0x20,0x03,0x20,0x03,1,0xb0,0x04,0xb0,0x04,2]+[0]*15)
-    data[0x25]=0 if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else 0xff
+    data[0x25]=0xff if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else 0xfe
+   if os.environ.get('QA_ONBOARD_NAME')=='1':
+    assert profile_format==7
+    data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
 
@@ -705,10 +708,12 @@ def serve():
      assert target['slot']==1
      if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
       assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
-      expected_bunny={'bunny_hopping_ms':100} if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else {}
+      expected_bunny={'bunny_hopping':{'timeout_ms':100}} if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else {}
       assert target['sensitivity']=={**expected_bunny,'wireless_hz':8000,'wired_hz':250,'default_stage':1,'shift_stage':1,'stages':[{'x':1600,'y':800,'lift_off':1},{'x':1200,'y':1200,'lift_off':2},None,None,None]},target
+     elif os.environ.get('QA_ONBOARD_NAME')=='1':
+      assert target['edits']==[] and target.get('sensitivity') is None and target['name']=='Ranked',target
      else:
-      assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None
+      assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target.get('name') is None
      fixture_onboard_approval=None
      if os.environ.get('QA_SHIFT_WRITE_FAIL')=='1':
       fixture_onboard_write_pending=True
@@ -1798,6 +1803,15 @@ try:
    continue
   if action=='assert_clipboard_onboard':
    assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
+   continue
+  if action=='assert_clipboard_onboard_name':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   sector=bytearray.fromhex(profile['data_hex'])
+   sector[0xa0:0xd0]=command['name'].encode('utf-16le').ljust(48,b'\0')
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
+   assert json.loads(clipboard_text())==expected,'Renaming changed unexpected sector bytes'
    continue
   if action=='assert_clipboard_sensitivity':
    from binascii import crc_hqx
