@@ -448,32 +448,62 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    {'slot':2,'address':1,'flag':1,'data_hex':bytes(reversed(range(253))).hex()+'91c1'},
   ],
  }
+ if os.environ.get('QA_ONBOARD_SELECT')=='1':
+  from binascii import crc_hqx
+  raw=bytearray.fromhex(onboard_backup['directory_hex']);raw[2]=1
+  raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big')
+  onboard_backup['directory_hex']=raw.hex();onboard_backup['profiles'][0]['flag']=1
+  fixture_selection_approval=None
  if os.environ.get('QA_SHIFT_WRITE')=='1':
   mouse.update(name='PRO X SUPERLIGHT 2',model_id='pro_x_2_wireless_mouse',usb_id='046d:c09b')
   onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],selected_slot=2)
   fixture_onboard_approval=None
   fixture_onboard_write_pending=False
+ g502_format2=os.environ.get('QA_ONBOARD_G502')
+ if g502_format2:
+  from binascii import crc_hqx
+  assert g502_format2 in ('core','hero') and os.environ.get('QA_SHIFT_WRITE')=='1'
+  model,product,name=('g502_core','046d:c07d','G502') if g502_format2=='core' else ('g502_hero','046d:c08b','G502 HERO')
+  mouse.update(name=name,model_id=model,usb_id=product)
+  onboard_backup.update(model_id=model,usb_id=product,sector_size=256,profile_format=2)
+  raw=bytearray(b'\xff'*256);raw[:12]=bytes([0,4,0,0,0,1,1,0,0xff,0xff,0,0])
+  raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big');onboard_backup['directory_hex']=raw.hex()
+  for profile in onboard_backup['profiles']:
+   data=bytearray(range(254))+bytearray(2)
+   data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=data.hex()
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
-  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (5,7)
+  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (2,5,7)
   onboard_backup['profile_format']=profile_format
-  normal,alternate=(0x20,0x60) if profile_format==5 else (0x30,0x70)
+  normal,alternate=(0x20,0x60) if profile_format<=5 else (0x30,0x70)
   for profile in onboard_backup['profiles']:
    data=bytearray.fromhex(profile['data_hex'])
    triggers=[2] if profile['slot']==1 else []
    actions=[[0x80,2,1,4],[0x80,3,0,0xcd],[0x92,0xee,0xaa,0xbb]] if triggers else [[0x80,1,0,1],[0x80,0,0xff,0xff],[0x91,7,0xff,0]]
    data[normal:normal+12]=bytes([0xff]*12)
    if triggers:data[normal:normal+12]=bytes([0x80,1,0,8,0x90,0x0b,0,0,0x80,1,0,4])
-   data[alternate:alternate+12]=bytes(byte for action in actions for byte in action)
+   if profile_format==2:
+    actions.extend([[0x80,1,0,1] for _ in range(8)])
+    data[normal+12:normal+44]=b'\xff'*32
+    data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
+   data[alternate:alternate+4*len(actions)]=bytes(byte for action in actions for byte in action)
+   if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
+    assert profile_format==7
+    data[:0x1d]=bytes([3,2,0,1,0x20,0x03,0x20,0x03,1,0xb0,0x04,0xb0,0x04,2]+[0]*15)
+    data[0x25]=0xff if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else 0xfe
+   if os.environ.get('QA_ONBOARD_NAME')=='1':
+    assert profile_format==7
+    data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
+   if os.environ.get('QA_ONBOARD_SENSITIVITY_NO_SHIFT')=='1':profile.pop('g_shift')
 
 VOICE_STAGE_FLAGS=(('high_pass_filter','enabled'),('multi_band_eq','enabled'),('noise_reduction','enabled'),
                    ('gating_compressor','noise_gate_enabled'),('gating_compressor','compressor_enabled'),
                    ('de_popper','enabled'),('de_esser','enabled'),('hard_limiter','enabled'))
 
 def serve():
- global pairing_approval,firmware_approval,fixture_onboard_approval,fixture_onboard_write_pending
+ global pairing_approval,firmware_approval,fixture_onboard_approval,fixture_onboard_write_pending,fixture_selection_approval
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  global microphone_poll_peak
  while not stop.is_set():
@@ -540,7 +570,7 @@ def serve():
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
      elif target['usb_id'] in ('046d:0af7','046d:0b18','046d:0b19'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
-      state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
+      state={'onboard_mode':1 if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1' else 2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
@@ -550,7 +580,10 @@ def serve():
       result={'HidppStates':extended_probe(target) if modern_extended else [{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     if os.environ.get('QA_MODE')=='modern_receiver':
+     if os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1':
+      assert req['request']['data']['device_id']==mouse['id']
+      result={'HidppStates':[{'device':mouse,'state':{'onboard_mode':1}}]}
+     elif os.environ.get('QA_MODE')=='modern_receiver':
       if modern_extended:
        target=next(row for row in snapshot['devices'] if row['id']==req['request']['data']['device_id'])
        result={'HidppStates':extended_probe(target)}
@@ -668,23 +701,65 @@ def serve():
      result={'FirmwareInstall':snapshot['firmware_install']}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
-     if os.environ.get('QA_SHIFT_WRITE')=='1':
+     if os.environ.get('QA_ONBOARD_ENABLE')=='1':
+      fixture_onboard_approval=str(uuid.uuid4())
+      slots=[p['slot'] for p in onboard_backup['profiles'] if p['slot']!=onboard_backup['selected_slot'] and p['flag']==1]
+      fixture_selection_approval=str(uuid.uuid4()) if slots else None
+      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup,'approval':fixture_onboard_approval}}
+      if slots:result['OnboardProfiles']['selection']={'approval':fixture_selection_approval,'slots':slots}
+     elif os.environ.get('QA_ONBOARD_SELECT')=='1':
+      fixture_selection_approval=str(uuid.uuid4())
+      slots=[p['slot'] for p in onboard_backup['profiles'] if p['slot']!=onboard_backup['selected_slot'] and p['flag']==1]
+      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup,'selection':{'approval':fixture_selection_approval,'slots':slots}}}
+     elif os.environ.get('QA_SHIFT_WRITE')=='1':
       fixture_onboard_approval=None if fixture_onboard_write_pending else str(uuid.uuid4())
       result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup,'approval':fixture_onboard_approval,'write_pending':fixture_onboard_write_pending}}
      else:
       result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
-    elif op=='ApplyOnboardGShift':
+    elif op=='SelectOnboardProfile':
+     target=req['request']['data']
+     assert (os.environ.get('QA_ONBOARD_SELECT')=='1' or os.environ.get('QA_ONBOARD_ENABLE')=='1') and target['device_id']==mouse['id']
+     assert fixture_selection_approval==target['approval'] and target['connection_epoch']>0
+     assert target['slot']!=onboard_backup['selected_slot'] and any(p['slot']==target['slot'] and p['flag']==1 for p in onboard_backup['profiles'])
+     fixture_selection_approval=None
+     if os.environ.get('QA_ONBOARD_ENABLE')=='1':fixture_onboard_approval=None
+     onboard_backup['selected_slot']=target['slot']
+     result={'OnboardProfileSelected':{'device_id':mouse['id'],'slot':target['slot']}}
+    elif op=='SetOnboardProfileEnabled':
+     from binascii import crc_hqx
+     target=req['request']['data']
+     assert os.environ.get('QA_ONBOARD_ENABLE')=='1' and target['device_id']==mouse['id']
+     assert target['connection_epoch']>0 and fixture_onboard_approval==target['approval']
+     slot=target['slot'];assert slot==1 and onboard_backup['selected_slot']==2
+     profile=next(p for p in onboard_backup['profiles'] if p['slot']==slot)
+     assert profile['flag']==int(not target['enabled'])
+     raw=bytearray.fromhex(onboard_backup['directory_hex']);raw[(slot-1)*4+2]=int(target['enabled'])
+     raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big')
+     profile['flag']=int(target['enabled']);onboard_backup['directory_hex']=raw.hex()
+     fixture_selection_approval=None;fixture_onboard_approval=None
+     result={'OnboardProfileEnabled':{'device_id':mouse['id'],'slot':slot,'enabled':target['enabled']}}
+    elif op=='ApplyOnboardProfile':
      target=req['request']['data']
      assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']
      assert target['connection_epoch']>0 and fixture_onboard_approval and target['approval']==fixture_onboard_approval
-     assert target['slot']==1 and target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
+     assert target['slot']==1
+     if os.environ.get('QA_ONBOARD_G502'):
+      assert target['edits']==[{'layer':'alternate','button':11,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target['name']=='Ranked',target
+     elif os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
+      assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
+      expected_bunny={'bunny_hopping':{'timeout_ms':100}} if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else {}
+      assert target['sensitivity']=={**expected_bunny,'wireless_hz':8000,'wired_hz':250,'default_stage':1,'shift_stage':1,'stages':[{'x':1600,'y':800,'lift_off':1},{'x':1200,'y':1200,'lift_off':2},None,None,None]},target
+     elif os.environ.get('QA_ONBOARD_NAME')=='1':
+      assert target['edits']==[] and target.get('sensitivity') is None and target['name']=='Ranked',target
+     else:
+      assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target.get('name') is None
      fixture_onboard_approval=None
      if os.environ.get('QA_SHIFT_WRITE_FAIL')=='1':
       fixture_onboard_write_pending=True
       error={'kind':'Unavailable','message':'Onboard profile write outcome is unconfirmed. Reconnect the mouse before writing again.'}
       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
       c.sendall(json.dumps(reply).encode()+b'\n');continue
-     result={'OnboardGShiftApplied':{'device_id':mouse['id'],'slot':1,'outcome':'verified'}}
+     result={'OnboardProfileApplied':{'device_id':mouse['id'],'slot':1,'outcome':'verified'}}
     elif op=='AssignmentControls':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'AssignmentControls':{'device_id':mouse['id'],'inventory':{'feature_version':2,'controls':[
@@ -1768,11 +1843,34 @@ try:
   if action=='assert_clipboard_onboard':
    assert json.loads(clipboard_text())==onboard_backup, 'Clipboard differs from the verified onboard backup'
    continue
+  if action=='assert_clipboard_onboard_name':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   sector=bytearray.fromhex(profile['data_hex'])
+   sector[0xa0:0xd0]=command['name'].encode('utf-16le').ljust(48,b'\0')
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
+   assert json.loads(clipboard_text())==expected,'Renaming changed unexpected sector bytes'
+   continue
+  if action=='assert_clipboard_sensitivity':
+   from binascii import crc_hqx
+   expected=copy.deepcopy(onboard_backup)
+   profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
+   sector=bytearray.fromhex(profile['data_hex'])
+   if os.environ.get('QA_ONBOARD_SENSITIVITY_NO_SHIFT')=='1':
+    sector[1]=1
+   else:
+    sector[:4]=bytes([6,1,1,1]);sector[4:6]=(1600).to_bytes(2,'little')
+    if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1':sector[0x25]=10
+    sector[0x70:0x74]=bytes([0x80,1,0,2]);profile['g_shift']['alternate_actions'][0]=[0x80,1,0,2]
+   sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
+   assert json.loads(clipboard_text())==expected,'Combined draft changed unexpected sector bytes'
+   continue
   if action=='assert_clipboard_shift_draft':
    from binascii import crc_hqx
    expected=copy.deepcopy(onboard_backup)
    profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
-   normal,alternate=(0x20,0x60) if expected['profile_format']==5 else (0x30,0x70)
+   normal,alternate=(0x20,0x60) if expected['profile_format']<=5 else (0x30,0x70)
    sector=bytearray.fromhex(profile['data_hex']);shift=profile['g_shift']
    for edit in command['edits']:
     index=edit['button']-1;record=bytes.fromhex(edit['record'])
@@ -1781,9 +1879,10 @@ try:
     if edit['layer']=='alternate':shift['alternate_actions'][index]=list(record)
    shift['trigger_slots']=[i+1 for i in range(len(shift['alternate_actions']))
                             if sector[normal+4*i]>>4==9 and sector[normal+4*i+1]==0x0b]
+   if 'name' in command:sector[0xa0:0xd0]=command['name'].encode('utf-16le').ljust(48,b'\0')
    sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big')
    profile['data_hex']=sector.hex()
-   assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected actions and checksum'
+   assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected actions, name and checksum'
    continue
   if action=='assert_headset_microphone':
    observed=usb_mic_levels[command.get('device_id',headset['id'])]
@@ -1858,7 +1957,8 @@ try:
     offset_x,offset_y,width,height=map(int,command['region']);assert min(offset_x,offset_y)>=0 and min(width,height)>0
     crop=['-crop',f'{width}x{height}+{offset_x}+{offset_y}','+repage']
    subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),*crop,'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
-   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout',*(['--psm','7'] if crop else []),'-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+   region_psm=str(command.get('region_psm',7));assert region_psm in ('6','7','11')
+   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout',*(['--psm',region_psm] if crop else []),'-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
    rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
    if command.get('accent'):found=None
    if not found and not crop and not command.get('accent'):
@@ -1925,6 +2025,24 @@ try:
    xtst.XTestFakeButtonEvent(display,1,0,0);x11.XFlush(display)
   elif action=='key':key(command['keys'])
   elif action=='text':type_text(command['text'])
+  elif action=='scroll_into_view':
+   # Scroll by actual visible text, since native desktops deliver different
+   # wheel distances. Bound attempts and require the target in a safe band.
+   low,high=command.get('y_range',[120,650]);assert 0<=low<high
+   for attempt in range(10):
+    capture('scroll-target.png')
+    found=find_sparse_text(qa/'scroll-target.png',command['text'])
+    if found:
+     top=min(int(row['top']) for row in found);bottom=max(int(row['top'])+int(row['height']) for row in found)
+     y=(top+bottom)//2
+     if low<=y<=high:break
+     down=y>high
+    else:down=command.get('down',True)
+    motion(command.get('x',1000),command.get('y',680));x11.XFlush(display);time.sleep(.1)
+    for _ in range(2):
+     xtest.fake_input(xc,X.ButtonPress,5 if down else 4);xtest.fake_input(xc,X.ButtonRelease,5 if down else 4)
+    xc.sync();time.sleep(.35)
+   else:raise AssertionError(('Could not scroll target into view',command))
   elif action=='scroll':
    for _ in range(command.get('count',3)):
     xtest.fake_input(xc,X.ButtonPress,5 if command.get('down',True) else 4);xtest.fake_input(xc,X.ButtonRelease,5 if command.get('down',True) else 4)

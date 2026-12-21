@@ -14,25 +14,42 @@ def find_fixture():
     return None
 
 
+def replay(product, test, receipts):
+    args = ['/usr/bin/onboard-shift-write-fixture']
+    if product != 'c09b':
+        args.append(product)
+    emulator = subprocess.Popen(args)
+    try:
+        path = until(find_fixture, 'guest flash fixture')
+        os.chown(path, USER, USER)
+        os.chmod(path, 0o600)
+        env = dict(AS_USER['env'], LOGILUX_FLASH_HIDRAW=str(path), LOGILUX_FLASH_PRODUCT=product)
+        process = subprocess.run(['/usr/bin/onboard-shift-write-test', '--ignored', '--exact',
+                                  f'devices::onboard::write_probe::{test}', '--nocapture'],
+                                 **dict(AS_USER, env=env), timeout=12,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(process.stdout, end='', flush=True)
+        if process.returncode:
+            raise SystemExit(process.returncode)
+        for receipt in receipts:
+            if process.stdout.splitlines().count(receipt) != 1:
+                raise RuntimeError(f'Missing guest receipt: {receipt}')
+    finally:
+        emulator.terminate()
+        emulator.wait(timeout=3)
+        until(lambda: find_fixture() is None, 'guest flash fixture removal')
+        Path('/tmp/logilux-flash-qa.sock').unlink(missing_ok=True)
+
+
 prepare_user()
-emulator = subprocess.Popen(['/usr/bin/onboard-shift-write-fixture'])
-try:
-    path = until(find_fixture, 'guest flash fixture')
-    os.chown(path, USER, USER)
-    os.chmod(path, 0o600)
-    env = dict(AS_USER['env'], LOGILUX_FLASH_HIDRAW=str(path))
-    process = subprocess.run(['/usr/bin/onboard-shift-write-test', '--ignored', '--exact',
-                              'devices::onboard::write_probe::replay_through_guest_hidraw',
-                              '--nocapture'], **dict(AS_USER, env=env), timeout=12,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    print(process.stdout, end='', flush=True)
-    if process.returncode:
-        raise SystemExit(process.returncode)
-    receipt = 'Verified and restored through guest hidraw and the service with 73 write reports'
-    if process.stdout.splitlines().count(receipt) != 1:
-        raise RuntimeError('The test did not verify both flash transactions')
-finally:
-    emulator.terminate()
-    emulator.wait(timeout=3)
-    until(lambda: find_fixture() is None, 'guest flash fixture removal')
+replay('c09b', 'replay_through_guest_hidraw', [
+    'Verified and restored through guest hidraw and the service with 109 write reports',
+    'Verified two onboard selections through guest hidraw without flash writes',
+    'Verified and restored the enabled profile directory through guest hidraw',
+    'Verified combined stored sensitivity and button edits through guest hidraw',
+])
+for product in ('c07d', 'c08b'):
+    replay(product, 'replay_format2_through_guest_hidraw', [
+        f'Verified format-2 {product} guest directory, name and eleven-button writes and restoration',
+    ])
 print(f'Unprivileged guest flash test passed on {os.uname().release}')

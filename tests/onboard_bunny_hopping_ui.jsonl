@@ -1,0 +1,41 @@
+{"action":"route","query":"superlight 2 device"}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"click_text","text":"Onboard profile settings"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":4}
+{"action":"click_text","text":"Edit onboard settings"}
+{"action":"click_text","text":"Stored sensitivity"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"click_text","text":"1000 Hz"}
+{"action":"click_text","text":"8000 Hz"}
+{"action":"click_text","text":"500 Hz"}
+{"action":"click_text","text":"250 Hz"}
+{"action":"click_text","text":"X DPI","offset":[8,37]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"1600"}
+{"action":"key","keys":["Return"]}
+{"action":"scroll_into_view","text":"Default stage","y_range":[240,640]}
+{"action":"click_text","text":"Stage 1"}
+{"action":"click_text","text":"Default stage","offset":[93,81]}
+{"action":"capture","path":"onboard-stored-sensitivity.png"}
+{"action":"scroll_into_view","text":"Enable bunny hopping","y_range":[240,640]}
+{"action":"assert_text","contains":["Not configured","Enable bunny hopping"]}
+{"action":"click_text","text":"Enable bunny hopping"}
+{"action":"assert_text","contains":["Bunny hopping","100 ms"]}
+{"action":"capture","path":"onboard-bunny-hopping.png"}
+{"action":"scroll_into_view","text":"Alternate actions","down":false,"y_range":[140,650]}
+{"action":"click_text","text":"Alternate actions"}
+{"action":"click_text","text":"Keep stored action"}
+{"action":"click_text","text":"Right click"}
+{"action":"click_text","text":"Copy edited backup"}
+{"action":"assert_clipboard_sensitivity","slot":1}
+{"action":"click_text","text":"Apply onboard draft"}
+{"action":"assert_text","contains":["Write draft to disabled onboard profile 1","Write onboard settings to mouse","Cancel write"]}
+{"action":"assert_ops","sequence":["OnboardProfiles"],"counts":{"ApplyOnboardProfile":0}}
+{"action":"click_text","text":"Cancel write"}
+{"action":"click_text","text":"Apply onboard draft"}
+{"action":"click_text","text":"Write onboard settings to mouse"}
+{"action":"assert_text","contains":["Onboard profile settings verified","Read onboard profiles"],"absent":["Apply onboard draft"]}
+{"action":"assert_ops","sequence":["OnboardProfiles","ApplyOnboardProfile"],"counts":{"ApplyOnboardProfile":1,"OnboardProfiles":1,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}

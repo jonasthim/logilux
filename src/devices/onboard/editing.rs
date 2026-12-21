@@ -47,8 +47,8 @@ pub struct ShiftEdit {
     pub action: GShiftAction,
 }
 
-pub(super) fn validate_write_edits(edits: Vec<ShiftEdit>) -> Result<GShiftEdits> {
-    if edits.is_empty() || edits.len() > 10 {
+pub(super) fn validate_write_edits(edits: Vec<ShiftEdit>, count: u8) -> Result<GShiftEdits> {
+    if edits.len() > 2 * usize::from(count) {
         return Err(invalid());
     }
     let mut validated = GShiftEdits::new();
@@ -58,7 +58,7 @@ pub(super) fn validate_write_edits(edits: Vec<ShiftEdit>) -> Result<GShiftEdits>
                 .iter()
                 .any(|(_, action)| *action == edit.action);
         if !known_action
-            || !(1..=5).contains(&edit.button)
+            || !(1..=count).contains(&edit.button)
             || validated
                 .insert((edit.layer, edit.button), edit.action)
                 .is_some()
@@ -140,11 +140,10 @@ impl Backup {
         Ok(edited)
     }
 
-    fn verified_shift_sector(&self, slot: u8) -> Result<VerifiedSector> {
+    pub(super) fn verified_profile_sector(&self, slot: u8) -> Result<(usize, Vec<u8>)> {
         if self.schema_version != 1 || self.memory_model != 1 {
             return Err(invalid());
         }
-        let tables = ButtonTables::for_profile_format(self.profile_format).ok_or_else(invalid)?;
         let size = usize::from(self.sector_size);
         if !(16..=1024).contains(&size) {
             return Err(invalid());
@@ -161,14 +160,20 @@ impl Backup {
             .position(|sector| sector.slot == slot)
             .ok_or_else(invalid)?;
         let sector = &self.profiles[index];
-        let stored = sector.g_shift.as_ref().ok_or_else(invalid)?;
-        let count = stored.alternate_actions.len();
         let [high, low] = sector.address.to_be_bytes();
         if matches!(sector.address, DIRECTORY | 0xffff) || entry[..3] != [high, low, sector.flag] {
             return Err(invalid());
         }
         let bytes = decode_sector(&sector.data_hex, size).ok_or_else(invalid)?;
         check_crc(sector.address, &bytes)?;
+        Ok((index, bytes))
+    }
+
+    fn verified_shift_sector(&self, slot: u8) -> Result<VerifiedSector> {
+        let (index, bytes) = self.verified_profile_sector(slot)?;
+        let tables = ButtonTables::for_profile_format(self.profile_format).ok_or_else(invalid)?;
+        let stored = self.profiles[index].g_shift.as_ref().ok_or_else(invalid)?;
+        let count = stored.alternate_actions.len();
         if tables.shifted_buttons(&bytes, count).as_ref() != Some(stored) {
             return Err(invalid());
         }
@@ -178,6 +183,28 @@ impl Backup {
             count,
             bytes,
         })
+    }
+
+    pub(crate) fn edit_profile(
+        &self,
+        slot: u8,
+        edits: &GShiftEdits,
+        sensitivity: Option<&super::Sensitivity>,
+        name: Option<&str>,
+    ) -> Result<Self> {
+        let edited = if edits.is_empty() {
+            self.clone()
+        } else {
+            self.edit_g_shift(slot, edits)?
+        };
+        let edited = match sensitivity {
+            Some(value) => edited.edit_sensitivity(slot, value)?,
+            None => edited,
+        };
+        match name {
+            Some(name) => edited.edit_profile_name(slot, name),
+            None => Ok(edited),
+        }
     }
 }
 

@@ -10,11 +10,11 @@
 {"action":"click_text","text":"Apply G-SHIFT draft"}
 {"action":"assert_text","contains":["Write draft to disabled onboard profile 1","Keep the mouse connected","Write G-SHIFT to mouse","Cancel write"]}
 {"action":"capture","path":"onboard-gshift-write-confirmation.png"}
-{"action":"assert_ops","sequence":["OnboardProfiles"],"counts":{"OnboardProfiles":1,"ApplyOnboardGShift":0}}
+{"action":"assert_ops","sequence":["OnboardProfiles"],"counts":{"OnboardProfiles":1,"ApplyOnboardProfile":0}}
 {"action":"click_text","text":"Cancel write"}
 {"action":"assert_text","contains":["Apply G-SHIFT draft"],"absent":["Write G-SHIFT to mouse"]}
 {"action":"click_text","text":"Apply G-SHIFT draft"}
 {"action":"click_text","text":"Write G-SHIFT to mouse"}
 {"action":"assert_text","contains":["Onboard G-SHIFT settings verified","Read onboard profiles"],"absent":["Apply G-SHIFT draft"]}
-{"action":"assert_ops","sequence":["OnboardProfiles","ApplyOnboardGShift"],"counts":{"OnboardProfiles":1,"ApplyOnboardGShift":1,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"assert_ops","sequence":["OnboardProfiles","ApplyOnboardProfile"],"counts":{"OnboardProfiles":1,"ApplyOnboardProfile":1,"ApplyDevice":0,"SaveProfile":0}}
 {"action":"quit"}

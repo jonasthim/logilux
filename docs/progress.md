@@ -1,3 +1,59 @@
+## Resolve onboard profile review findings
+
+Connection-bound approvals survive unrelated device reads, stage values
+survive temporary disablement, and the sensitivity editor exposes named
+accessible controls and exact DPI steps. Recognized settings remain
+exportable when button metadata is unavailable. Whole-sector replay verifies
+sensitivity-only changes and restoration, and format-7 wireless name export
+retains its existing behavior.
+[Review verification](research/2026-12-21-onboard-review.md).
+
+## Public 0.74.0 delivery
+
+The released packages passed six isolated distribution/install checks and
+all nine public files matched the independent byte verification. The public
+AppImage ran four generated camera desktop workflows with 131 commands and
+73 service requests across X11 and Wayland.
+[Public release acceptance](research/2026-12-21-0.74.0-release-acceptance.md).
+
+## Extend stored profile writes to wired G502 models
+
+Independent format-2 captures establish different three-slot and five-slot
+geometries for the G502 family and G502 HERO. Both use a 256-byte sector
+and eleven button slots. The three-slot sector dumps are from G502 Spectrum;
+Logilux Core support requires the same header on the connected device. The existing guarded name, G-SHIFT and
+directory workflows now accept those exact identities and headers, with the
+sector length and button bound derived from the verified geometry.
+[Layout and verification](research/2026-12-21-onboard-g502-format2.md).
+
+## Enable or disable a verified stored user profile
+
+The G HUB native enable and disable paths share a routine that updates the third
+byte of a four-byte directory record. Logilux now offers the corresponding
+confirmed directory operation on the verified wired format-7 PRO X Superlight 2.
+The selected profile remains enabled, unknown directory flags block mutation,
+and a complete directory/target readback precedes refreshed selection choices.
+[REA evidence and verification](research/2026-12-21-onboard-profile-enable.md).
+
+## Rename a verified stored profile
+
+The format-7 PRO X Superlight 2 editor recognizes the independently recovered
+48-byte name region. A valid name is encoded with its terminator and zeroed
+padding. Unnamed slots can be named and unknown original layouts are retained.
+The name shares the existing verified inactive-sector transaction. An erased
+bunny-hopping byte is now distinguished from an unrecognized value, so an
+unconfigured profile can enable the setting and unrelated edits preserve it.
+[Layout and verification](research/2026-12-21-onboard-profile-name.md).
+
+## Edit the stored bunny-hopping timeout
+
+The format-7 PRO X Superlight 2 editor now includes the captured bunny-hopping
+setting alongside the stored DPI table and polling rates. It can be turned off
+or set from 100 to 1000 ms in steps of 10. An unrecognized original byte remains
+unchanged when editing other settings. The existing guarded one-sector write
+applies the combined draft and verifies the entire sector.
+[Layout and verification](research/2026-12-21-onboard-bunny-hopping.md).
+
 ## Add the camera preview mirror and grid controls
 
 The recovered video preview definitions expose mirror and grid preferences.
@@ -7847,3 +7903,24 @@ read response containing that orientation before checking the rendered warning.
 This preserves the existing requirement for conflict-aware Discard and avoids
 racing the slower hosted OCR capture. Both corrected flows passed on private
 X11 and Wayland with no physical writes or retained private state.
+
+### Verified onboard user-profile selection (2026-12-21)
+
+Added the existing HID++ onboard-memory workflow for selecting a different
+positively flagged user slot while onboard control is active. The observed
+backup, original address and identity fence the runtime setter, which is
+verified before reporting success. Device controls and the backup refresh
+on success. Five kernel hidraw guests exercised selection and restoration
+through the service, and verified the existing flash transaction independently.
+Native X11 and Wayland exercised selection success, failure and retry.
+[Evidence](research/2026-12-21-onboard-profile-selection.md).
+
+### Stored onboard sensitivity and polling (2026-12-21)
+
+Added the verified format-7 PRO X Superlight 2 DPI-stage and separate polling
+rate layout to the existing onboard profile editor. A combined draft retains
+G-SHIFT and sensitivity changes in one sector transaction and verifies the
+entire readback, with the established disabled/unselected wired-slot and
+reconnect guards. Five generated kernel checks verified combined changes and
+restoration through the real hidraw service path.
+[Evidence](research/2026-12-21-onboard-sensitivity.md).

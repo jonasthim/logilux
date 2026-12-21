@@ -543,9 +543,15 @@ until that private server shuts down. The main routing suite still checks
 automatic defaults. The other tested server versions must unload the exact
 owned modules and preserve unrelated exports.
 
-The 0.74.0 development release exercises the expanded preview workflows on
+The public 0.74.0 release exercises the expanded preview workflows on
 both X11 and Wayland, including independent Mirror/Grid, explicit size and
 frame interval selection, and external Show Mode framing conflicts. The
 private camera fixtures verify actual request payloads and capture-session
-cleanup. The released package evidence for 0.73.0 is recorded in
-[its acceptance note](../research/2026-12-21-0.73.0-release-acceptance.md).
+cleanup. All nine public downloads were independently byte-verified.
+[0.74.0 release acceptance](../research/2026-12-21-0.74.0-release-acceptance.md).
+
+The 0.75.0 candidate includes generated onboard profile selection, directory
+changes and stored settings workflows. Its kernel fixtures exercise the exact
+wired format-7 PRO X Superlight 2 and format-2 G502/G502 HERO sectors, and its
+private desktop tests check settings export and confirmed writes on X11 and
+Wayland. [Onboard review acceptance](../research/2026-12-21-onboard-review.md).

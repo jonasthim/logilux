@@ -1,0 +1,17 @@
+{"action":"route","query":"superlight 2 device"}
+{"action":"click_text","text":"Read onboard profiles"}
+{"action":"click_text","text":"Onboard profile settings"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":4}
+{"action":"click_text","text":"Edit onboard settings"}
+{"action":"scroll_into_view","text":"Stored polling rates","y_range":[240,640]}
+{"action":"assert_text","contains":["Settings export only","Stored sensitivity","Stored polling rates","Stored DPI stages"],"absent":["Alternate actions","Trigger buttons","Apply onboard draft"]}
+{"action":"click_text","text":"500 Hz"}
+{"action":"click_text","text":"250 Hz"}
+{"action":"scroll_into_view","text":"Copy edited backup","down":false,"y_range":[180,520]}
+{"action":"assert_text","contains":["Copy edited backup","Discard onboard draft"],"absent":["Apply onboard draft"]}
+{"action":"capture","path":"onboard-sensitivity-export.png"}
+{"action":"click_text","text":"Copy edited backup"}
+{"action":"assert_clipboard_sensitivity","slot":1}
+{"action":"assert_ops","sequence":["OnboardProfiles"],"counts":{"ApplyOnboardProfile":0,"OnboardProfiles":1,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}
