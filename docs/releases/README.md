@@ -111,6 +111,7 @@ public downloads. A stable request also publishes the AUR recipe when
 its credentials are configured. Only changes to the request file trigger
 this publication path on main. Tag and manual triggers remain available.
 The workflow skips a request whose version already has a published release.
+Deleting or reverting the request file leaves publication idle.
 [GitHub Actions path filters](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore).
 
 A manual run without Publish is a build preview.

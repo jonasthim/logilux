@@ -102,6 +102,10 @@ jobs:
             exit 0
           fi
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ ! -f docs/releases/publish.json ]]; then
+              echo 'build_needed=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             request=$(python3 scripts/release-request.py)
             read -r version prerelease <<< "$request"
             tag="v$version"
@@ -143,7 +147,7 @@ jobs:
         run: |
           version=$(python3 -c 'import re; print(re.search(r"^version = \"([0-9.]+)\"", open("Cargo.toml").read(), re.M)[1])')
           test -f "docs/releases/v$version.md"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -f docs/releases/publish.json ]] &&
               ! git diff --quiet HEAD^1 HEAD -- docs/releases/publish.json; then
             python3 scripts/release-request.py
           fi

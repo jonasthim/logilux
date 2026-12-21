@@ -6378,3 +6378,8 @@ preflight cases for stable requests, duplicate versions, invalid
 versions, tag and manual events, and pull-request previews. The
 workflow change contains no release request. Actual publication will
 follow a reviewed request after its source and package gates pass.
+
+Review identified a missing-file case when a request is withdrawn.
+Removing the file now leaves main-push publication idle and allows
+the pull-request build preview to proceed. No release intent is
+inferred from a removed file.
