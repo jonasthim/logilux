@@ -542,7 +542,7 @@ fn read_verified<T: Transport>(
         verify_identity(client)?;
         backup.selected_slot = backup.slot_at_address(selected);
     }
-    if known_write_layout && backup.profile_format == 2 && client.is_healthy() {
+    if known_write_layout && backup.has_scalar_layout() && client.is_healthy() {
         // Missing optional capability reads still leave the verified raw backup available.
         if let Ok(Some(limits)) = ScalarLimits::read(client) {
             verify_identity(client)?;

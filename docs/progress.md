@@ -1,3 +1,11 @@
+## Extend stored onboard settings to wired G502 LIGHTSPEED
+
+The five-slot format-3 profile geometry captured from direct USB product
+`046d:c08d` is now supported by the same guarded name, G-SHIFT, directory and
+scalar sensitivity editor. The existing connection fence requires a direct
+USB endpoint, and the complete 255-byte sector and directory are verified.
+[Layout and verification](research/2026-12-21-onboard-g502-lightspeed.md).
+
 ## Edit stored scalar G502 sensitivity
 
 The format-2 G502 Core, Spectrum and HERO editor now uses live legacy DPI and
