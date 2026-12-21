@@ -7987,3 +7987,14 @@ diversion recovery, script routing and pending native mapping recovery with
 real service requests, checking that blocked enabled/active writes retain the
 approval and that disabled-slot writes still complete and restore.
 [Evidence](research/2026-12-21-onboard-active-write-review.md).
+
+
+### Measured surround LFE response (2026-12-21)
+
+Repeated isolated native tone measurements established a strong low-bass
+response and narrower attenuation near 140 Hz for the PRO X 2 render component.
+Replaced the independent one-pole LFE path with a centered cascade of standard
+biquads fitted to aggregate amplitudes. Both 5.1 and 7.1 share the response and
+speaker levels continue to apply before rendering. An updated direct policy
+marker and LADSPA labels identify the new renderer on upgrade.
+[Evidence](research/2026-12-21-surround-lfe-response.md).

@@ -1191,7 +1191,9 @@ The numeric field and slider edit the same saved level. The scale uses 0
 for mute, 10 for the original channel level and 11 for a small boost.
 Reset restores the visible speakers only; the two side levels remain saved
 while the 5.1 or stereo format is selected. Save and Update follow the
-existing playback revision behavior.
+existing playback revision behavior. The LFE slider controls the centered bass
+response before the stereo mix. Its frequency shaping follows independent
+measurements of the existing surround reference at supported graph rates.
 
 ![Synthetic 7.1 headset speaker level controls](images/surround-speaker-levels/surround-speaker-levels.png)
 

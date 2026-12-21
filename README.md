@@ -635,7 +635,11 @@ endpoint or format.
 The **Surround speaker levels** controls adjust each input independently
 in 5.1 and 7.1. Choose 0 to mute that input, 10 for unity gain, or 11 for
 a small boost. The levels apply before binaural rendering, including the
-subwoofer. Side-channel settings are kept when switching back to 5.1.
+subwoofer. The development renderer applies an independent centered bass
+response informed by measured PRO X 2 LFE behavior, so the subwoofer has
+stronger low-bass emphasis and attenuates higher frequencies.
+[LFE response evidence](docs/research/2026-12-21-surround-lfe-response.md).
+Side-channel settings are kept when switching back to 5.1.
 **Reset speaker levels** restores all visible channels to 10.
 When the headset format is Stereo, **Stereo presentation** offers Off, Super
 Stereo Front, Super Stereo Wide and Traditional. Front and Wide use independent
