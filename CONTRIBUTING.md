@@ -329,9 +329,10 @@ processes, checks the initial graph for hardware, and passes its environment onl
 to the test child. It fails on unknown WirePlumber hardware-profile configuration
 or changed private audio defaults. Logs and a versioned receipt stay under the
 chosen output directory; owned servers and temporary state are removed on exit.
-Three pure configuration-guard tests run in CI with
-`python3 -m unittest discover -s tests -p test_private_audio.py`. Unknown hardware
-profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
+The private configuration, session-result and profiler-group tests run in CI
+with `python3 -m unittest discover -s tests -p test_private_audio.py`. Unknown
+hardware profiles/legacy enable calls are rejected. The clock parser rejects
+unrelated graph groups, unfinished cycles and invalid or missing timing data. The helper leaves PULSE_RUNTIME_PATH
 unset so older pulse servers do not append a second runtime subdirectory.
 
 To exercise late policy loading, build the matching desktop app, audio
@@ -481,7 +482,13 @@ separate WirePlumber component as the native packages, using private data
 and configuration directories. It checks Start, Stop, duplicate Start,
 forced helper termination and removal of the selected sink.
 The fixture feeds each playback sink continuously until shutdown so the
-selected stream stays available through clock changes on slower runners. The
+selected stream stays available through clock changes on slower runners.
+The direct-lease clock check uses `pw-profiler -J -n 10` from the modern
+PipeWire tools. It requires two distinct completed cycles on the original
+sink's graph at each selected rate and records their driver IDs and cycles.
+PipeWire 1.6.2 and 1.6.12 provide the required JSON option. The independent
+filter-rule lease fixture itself requires the conditional rules support used
+by the current Arch package CI stack. The
 synthetic microphone writes 32 ms chunks at its declared 48 kHz rate, with a
 small initial buffer. This avoids flooding the PipeWire FIFO source before
 measuring the existing signal tolerances.

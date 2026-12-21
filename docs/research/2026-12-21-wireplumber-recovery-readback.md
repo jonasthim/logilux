@@ -257,3 +257,41 @@ All 14 successful sessions kept defaults and audio servers and exposed
 zero physical hardware devices. The Rust workspace passed 1,271 tests
 (73 ignored) and strict Clippy. Hosted installed-package validation of the
 candidate helper remains pending.
+
+
+## Observe the active graph clock from raw profiler samples
+
+Release preview 50742073773 failed on Arch when the existing in-place audio
+fixture returned the graph clock from 32 to 48 kHz. The target sink and
+its playback stream were marked running in `pw-top`, but their displayed
+quantum and rate were both zero. The unrelated sink had a nonzero rate.
+The failure occurred before the restored-rate PCM measurement. The separate
+stable request preview 50742127059 later passed the unmodified package
+fixture, so the public release flow proceeded with that exact tested source.
+
+In independent private two-sink probes on PipeWire 1.6.12 and 1.6.2,
+`pw-top` printed zero quantum and rate for one running sink at both forced
+rates while raw `pw-profiler -J` groups contained five distinct completed
+cycles on that sink's named driver at the requested rate. The profile data
+identified the selected sink by original object ID and name. The discrepancy
+is reproducible in the presentation of the timing data. The earlier Arch
+failure’s precise cause remains unverified.
+
+The in-place audio check now reads the profiler's grouped driver and follower
+records. It requires at least two distinct completed cycles on the original
+sink at 32 kHz and again at 48 kHz. Unrelated graphs, zero-duration clocks,
+uncompleted driver or follower records, duplicate cycles and incomplete
+groups do not satisfy the check. The bounded wait and independent measured
+PCM assertions remain. The test report records both observed rates, the
+selected node and the actual driver cycles.
+
+The final fixture completed three single-CPU private Arch sessions using
+the previously checksum-verified 0.70.0 packaged helper, DSP and policy
+from validation artifact 17406296716 and its packaged policy client. All
+three observed the original playback node on a driver at 32 and 48 kHz and
+passed the independent effect, live EQ, retained gain, crash, replacement
+and restored PCM checks. Audio defaults and servers were preserved and
+hardware was absent. The Ubuntu 26.04 raw profiler probe also passed. Its
+separate full conditional-filter fixture stopped before any clock check
+when the older stack reported unknown conditional filter-rule keys. The
+raw clock format was independently verified on that stack.

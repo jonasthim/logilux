@@ -7098,3 +7098,19 @@ additional functional probes before the name lookup. Both native prompt
 flows completed 15 commands and 14 requests, and the battery-saver X11
 regression completed 13 commands and 12 requests. All three fixtures had
 no errors, physical writes or retained state.
+
+
+### 2026-12-21 — Verify graph rate using raw profiler cycles
+
+A hosted Arch direct-lease check reported zero timing fields for the running
+selected sink after the return to 48 kHz. Private two-sink probes reproduced
+the zero-display behavior on PipeWire 1.6.12 and 1.6.2 while the raw profiler
+reported five completed cycles per selected driver and rate. The modern
+in-place fixture now requires two completed cycles on the original node's
+actual graph at each forced rate, before the existing PCM assertions.
+It records the node, rate and driver-cycle pairs. The parser's two new unit
+tests passed, and the final exact 0.70.0 packaged helper and DSP completed
+three isolated single-CPU Arch runs with both clock observations, original
+PCM thresholds, server liveness and unchanged defaults. The separate raw
+Ubuntu 26.04 probe passed; its older conditional filter-rule session stopped
+before reaching the clock assertion. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#observe-the-active-graph-clock-from-raw-profiler-samples).

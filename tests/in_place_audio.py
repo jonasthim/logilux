@@ -260,21 +260,51 @@ def verify_replaced_sink(helper, graph_name):
         assert name not in endpoints()["sinks"]
 
 
-def force_playback_clock(sink, rate):
+def matching_clock_cycles(records, node, name, rate):
+    """Use the raw profiler group for the original node, including followers."""
+    cycles = set()
+    clock = driver = None
+    for record in records:
+        kind = record.get("type")
+        if kind == "info":
+            clock = driver = None
+        elif kind == "clock":
+            clock = record
+            driver = None
+        elif kind == "driver":
+            driver = record
+        elif kind != "follower":
+            continue
+        if (kind not in ("driver", "follower") or clock is None or driver is None
+                or record.get("id") != node or record.get("name") != name
+                or record.get("status") != "finished" or driver.get("status") != "finished"):
+            continue
+        if (clock.get("rate") == f"1/{rate}" and clock.get("duration", 0) > 0
+                and isinstance(clock.get("cycle"), int)):
+            cycles.add((driver["id"], clock["cycle"]))
+    return cycles
+
+
+def force_playback_clock(sink, node, rate):
     command("pw-metadata", "-n", "settings", "0", "clock.force-rate", str(rate))
     deadline = time.monotonic() + 6
+    last_sample = "No profiler sample"
     while True:
-        output = command("pw-top", "-b", "-n", "2")
-        driver_rate = None
-        for line in output.splitlines():
-            fields = line.split()
-            if len(fields) < 9 or not fields[1].isdigit():
-                continue
-            if not any(marker in fields for marker in ("+", "=")):
-                driver_rate = fields[3]
-            if fields[0] == "R" and fields[-1] == sink and driver_rate == str(rate):
-                return
-        assert time.monotonic() < deadline, output
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f"No clock readback for {sink} ({node}) at {rate} Hz: {last_sample}"
+        try:
+            output = subprocess.check_output(["pw-profiler", "-J", "-n", "10"],
+                                             text=True, timeout=min(remaining, 4))
+        except subprocess.TimeoutExpired:
+            last_sample = "Profiler did not deliver a complete sample batch"
+            continue
+        records = json.loads(output)
+        last_sample = output
+        # A formatted pw-top batch can omit a running driver's timing values.
+        # Require two completed cycles from the selected graph's raw clock.
+        cycles = matching_clock_cycles(records, node, sink, rate)
+        if len(cycles) >= 2:
+            return {"node": node, "rate": rate, "driver_cycles": sorted(cycles)}
 
 
 def measure_policy(direction, target, source, policy_client, graph_name, eq_helper, eq_leases):
@@ -360,7 +390,7 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                     low_rate = {}
                     if eq_leases:
                         try:
-                            force_playback_clock(target, 32000)
+                            switched_clock = force_playback_clock(target, node, 32000)
                             retained = sample(recording, sample_window)
                             assert 0.90 < retained / boosted < 1.10, (retained, boosted)
                             set_gain(0.0)
@@ -368,11 +398,13 @@ def measure_policy(direction, target, source, policy_client, graph_name, eq_help
                             assert 0.90 < low_flat / flat < 1.10, (low_flat, flat)
                             set_gain(6.0)
                             assert 0.90 < sample(recording, sample_window) / boosted < 1.10
-                            force_playback_clock(target, 48000)
+                            returned_clock = force_playback_clock(target, node, 48000)
                             restored_rate = sample(recording, sample_window)
                             assert 0.90 < restored_rate / boosted < 1.10, (restored_rate, boosted)
                             low_rate = {"clock_switch_rms": retained, "clock_switch_flat_rms": low_flat,
-                                        "clock_return_rms": restored_rate}
+                                        "clock_return_rms": restored_rate,
+                                        "clock_switch_observed": switched_clock,
+                                        "clock_return_observed": returned_clock}
                         finally:
                             command("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0")
                     other_current = amplitude(f"{OTHER_SINK}.monitor")
