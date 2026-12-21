@@ -169,6 +169,9 @@ fn monitor(
     shared: Arc<Shared>,
 ) -> Result<(Receiver<String>, JoinHandle<()>)> {
     const CHECK_INTERVAL: Duration = Duration::from_millis(500);
+    // Three inventory requests share this budget. A responsive but busy
+    // server can take longer than the ordinary polling interval.
+    const CHECK_TIMEOUT: Duration = Duration::from_secs(1);
     let (errors, receive) = mpsc::sync_channel(1);
     let worker = std::thread::Builder::new()
         .name("logilux-output-watch".into())
@@ -176,7 +179,7 @@ fn monitor(
             let mut timed_out = false;
             while !shared.cancel.load(Ordering::Acquire) {
                 let start = Instant::now();
-                let result = observer.check(start + CHECK_INTERVAL, &shared.cancel);
+                let result = observer.check(start + CHECK_TIMEOUT, &shared.cancel);
                 let error = match result {
                     Ok(true) => {
                         timed_out = false;
