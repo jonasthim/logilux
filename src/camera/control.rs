@@ -540,7 +540,7 @@ fn apply_controls(
 pub(super) struct NativeControlIo {
     file: File,
     path: std::path::PathBuf,
-    extension: Option<LogitechControl>,
+    extensions: Vec<LogitechControl>,
     backlight_hdr: bool,
 }
 
@@ -550,15 +550,22 @@ impl NativeControlIo {
         let mut io = Self {
             file,
             path,
-            extension: None,
+            extensions: Vec::new(),
             backlight_hdr: uses_backlight_hdr(&device.usb_id),
         };
-        if let Some(kind) = VideoPipeControl::for_device(device)
-            && (kind != VideoPipeControl::Stabilization
-                || !control_registered(&io.file, kind.id())?)
-        {
+        let kinds = VideoPipeControl::for_usb_id(&device.usb_id);
+        if !kinds.is_empty() {
             let connection = io.connection()?;
-            io.extension = kind.find(&io.file, &io.path);
+            for &kind in kinds {
+                if kind == VideoPipeControl::Stabilization
+                    && control_registered(&io.file, kind.id())?
+                {
+                    continue;
+                }
+                if let Some(control) = kind.find(&io.file, &io.path) {
+                    io.extensions.push(control);
+                }
+            }
             if io.connection()? != connection {
                 return Err(Error::Unavailable(
                     "Camera connection changed while discovering controls".into(),
@@ -569,10 +576,14 @@ impl NativeControlIo {
     }
 
     fn extension_for(&self, id: u32) -> Result<Option<LogitechControl>> {
-        let control = self.extension.filter(|control| control.kind.id() == id);
-        if id == FIELD_OF_VIEW && control.is_none() {
+        let control = self
+            .extensions
+            .iter()
+            .copied()
+            .find(|control| control.kind.id() == id);
+        if VideoPipeControl::is_extension_only_id(id) && control.is_none() {
             return Err(Error::Unavailable(
-                "Camera no longer exposes BRIO field of view".into(),
+                "Camera no longer exposes the requested Logitech control".into(),
             ));
         }
         Ok(control)
@@ -584,13 +595,13 @@ impl ControlIo for NativeControlIo {
     }
     fn controls(&mut self) -> Result<Vec<CameraControl>> {
         let mut controls = controls_on_file(&self.file)?;
-        if controls.len() < 512
-            && let Some(control) = self
-                .extension
-                .and_then(|control| control.control(&self.file).ok())
-        {
-            controls.push(control);
-        }
+        let available = 512usize.saturating_sub(controls.len());
+        controls.extend(
+            self.extensions
+                .iter()
+                .filter_map(|control| control.control(&self.file).ok())
+                .take(available),
+        );
         if self.backlight_hdr {
             describe_backlight_hdr(&mut controls);
         }

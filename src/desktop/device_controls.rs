@@ -69,6 +69,7 @@ pub(super) struct PairingInventory {
     pub slots: Vec<crate::devices::pairing::PairingSlot>,
     pub approval: Option<uuid::Uuid>,
     pub removable_slots: Vec<u8>,
+    pub pairing_choices: Vec<crate::devices::pairing::PairingChoice>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -77,22 +78,30 @@ pub(super) struct PairingConfirmation {
     epoch: u64,
     approval: uuid::Uuid,
     slot: Option<u8>,
+    target: Option<crate::devices::pairing::PairingChoice>,
 }
 
 impl PairingConfirmation {
     pub(super) fn from_request(request: &Request) -> Option<Self> {
-        let (device_id, epoch, approval, slot) = match request {
+        let (device_id, epoch, approval, slot, target) = match request {
             Request::PairingStart {
                 device_id,
                 connection_epoch,
                 approval,
-            } => (device_id, *connection_epoch, *approval, None),
+                target,
+            } => (
+                device_id,
+                *connection_epoch,
+                *approval,
+                None,
+                target.clone(),
+            ),
             Request::PairingRemove {
                 device_id,
                 connection_epoch,
                 approval,
                 slot,
-            } => (device_id, *connection_epoch, *approval, Some(*slot)),
+            } => (device_id, *connection_epoch, *approval, Some(*slot), None),
             _ => return None,
         };
         Some(Self {
@@ -100,6 +109,7 @@ impl PairingConfirmation {
             epoch,
             approval,
             slot,
+            target,
         })
     }
 }
@@ -747,6 +757,7 @@ impl App {
                     slots: slots.clone(),
                     approval: None,
                     removable_slots: Vec::new(),
+                    pairing_choices: Vec::new(),
                 }),
             );
         }
@@ -775,18 +786,31 @@ impl App {
         if let Some(job) = matching_job.filter(|job| job.phase.active() || result.is_none()) {
             match &job.phase {
                 PairingPhase::Preparing => {
-                    ui.label("Checking that the receiver is empty…");
+                    ui.label(if job.target.is_some() {
+                        "Checking the selected device and receiver…"
+                    } else {
+                        "Checking that the receiver is empty…"
+                    });
                 }
                 PairingPhase::Open => {
-                    ui.label(
-                        "Pairing window open. Put the device into LIGHTSPEED pairing mode now.",
-                    );
+                    if let Some(target) = &job.target {
+                        ui.label(format!("Pairing window open for {}", target.name));
+                        ui.label(target.activation.instruction());
+                    } else {
+                        ui.label(
+                            "Pairing window open. Put the device into LIGHTSPEED pairing mode now.",
+                        );
+                    }
                 }
                 PairingPhase::Cancelling => {
                     ui.label("Closing the pairing window…");
                 }
                 PairingPhase::Verifying => {
-                    ui.label("Verifying stored pairings…");
+                    ui.label(if job.target.is_some() {
+                        "Checking the current receiver inventory…"
+                    } else {
+                        "Verifying stored pairings…"
+                    });
                 }
                 PairingPhase::Removing => {
                     ui.label("Removing pairing…");
@@ -818,6 +842,10 @@ impl App {
                 }
                 PairingPhase::Paired(slot) => {
                     ui.colored_label(OK, "Pairing verified");
+                    pairing_slot(ui, slot);
+                }
+                PairingPhase::ModernPairingObserved(slot) => {
+                    ui.colored_label(OK, "Selected device observed after pairing");
                     pairing_slot(ui, slot);
                 }
                 PairingPhase::Cancelled => {
@@ -853,15 +881,24 @@ impl App {
                 } else {
                     "No paired devices observed"
                 });
-                if legacy && let Some(approval) = inventory.approval {
+                if legacy
+                    && inventory.pairing_choices.is_empty()
+                    && let Some(approval) = inventory.approval
+                {
                     let confirmation = PairingConfirmation {
                         device_id: device.id.clone(),
                         epoch,
                         approval,
                         slot: None,
+                        target: None,
                     };
                     if self.pairing_confirmation.as_ref() == Some(&confirmation) {
                         ui.label("Open a 15-second pairing window on this receiver.");
+                        if device.usb_id == "046d:c53a" {
+                            ui.label(
+                                "Disconnect the mouse's original receiver before starting pairing.",
+                            );
+                        }
                         ui.horizontal_wrapped(|ui| {
                             if ui
                                 .add_enabled(ready, widgets::primary("Start pairing"))
@@ -871,6 +908,7 @@ impl App {
                                     device_id: device.id.clone(),
                                     connection_epoch: epoch,
                                     approval,
+                                    target: None,
                                 });
                             }
                             if ui.button("Back").clicked() {
@@ -895,6 +933,7 @@ impl App {
                             epoch,
                             approval,
                             slot: Some(slot.slot),
+                            target: None,
                         });
                     let confirming =
                         confirmation.is_some() && self.pairing_confirmation == confirmation;
@@ -941,6 +980,92 @@ impl App {
                     ui.label("Reading pairings…");
                 }
             }
+        }
+        if let Some(Ok(inventory)) = result
+            && !inventory.pairing_choices.is_empty()
+            && let Some(approval) = inventory.approval
+        {
+            use crate::devices::pairing::PairingMethod;
+            let selected = self
+                .pairing_confirmation
+                .as_ref()
+                .and_then(|confirmation| {
+                    (confirmation.device_id == device.id
+                        && confirmation.epoch == epoch
+                        && confirmation.approval == approval)
+                        .then_some(confirmation.target.as_ref())
+                        .flatten()
+                })
+                .filter(|choice| inventory.pairing_choices.contains(choice))
+                .cloned();
+            ui.separator();
+            if let Some(choice) = selected {
+                ui.label(format!("Pair {}", choice.name));
+                ui.label(choice.activation.instruction());
+                if device.usb_id == "046d:c53a" {
+                    ui.label("Disconnect the mouse's original receiver before starting pairing.");
+                }
+                if legacy {
+                    ui.label("Open a 15-second pairing window on this receiver.");
+                } else {
+                    ui.label("Only use a compatible receiver. An unobserved, sleeping device may already be paired and could be replaced.");
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(ready, widgets::primary("Start pairing"))
+                        .clicked()
+                    {
+                        action = Some(Request::PairingStart {
+                            device_id: device.id.clone(),
+                            connection_epoch: epoch,
+                            approval,
+                            target: Some(choice),
+                        });
+                    }
+                    if ui.button("Back").clicked() {
+                        self.pairing_confirmation = None;
+                    }
+                });
+            } else {
+                let dual = inventory.pairing_choices[0].method == PairingMethod::Dual;
+                egui::ComboBox::from_id_salt(("pairing_target", &device.id))
+                    .width(ui.available_width().min(250.))
+                    .height(320.)
+                    .selected_text(if dual {
+                        "Pair a second device…"
+                    } else {
+                        "Pair a device…"
+                    })
+                    .show_ui(ui, |ui| {
+                        for choice in &inventory.pairing_choices {
+                            if ui
+                                .add_enabled(ready, egui::Button::selectable(false, &choice.name))
+                                .clicked()
+                            {
+                                self.pairing_confirmation = Some(PairingConfirmation {
+                                    device_id: device.id.clone(),
+                                    epoch,
+                                    approval,
+                                    slot: None,
+                                    target: Some(choice.clone()),
+                                });
+                                ui.close();
+                            }
+                        }
+                    });
+            }
+        }
+        if let Some(Ok(inventory)) = result
+            && !legacy
+            && inventory.pairing_choices.is_empty()
+        {
+            ui.label(
+                RichText::new(
+                    "No pairing target is available for this receiver and observed inventory.",
+                )
+                .small()
+                .color(MUTED),
+            );
         }
         ui.separator();
         if refresh || (ready && needs_initial_read && self.pending == 0) {
@@ -3125,6 +3250,21 @@ impl App {
                 {
                     ui.label(format!("Receiver family: {family}"));
                 }
+                if let Some(pairing) = self
+                    .catalogue_models
+                    .iter()
+                    .find(|model| model.model_id == d.model_id)
+                    .and_then(|model| model.receiver_pairing.as_ref())
+                {
+                    ui.label(format!("Pairing family: {}", pairing.family));
+                    ui.label(format!(
+                        "Pairing action: {}",
+                        pairing.activation.instruction()
+                    ));
+                    if let Some(receiver) = &pairing.receiver_usb_id {
+                        ui.label(format!("Required receiver: {receiver}"));
+                    }
+                }
                 if let Some(path) = &d.hid_path {
                     ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());
                 }
@@ -3184,17 +3324,9 @@ impl App {
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),
-                (
-                    if pairing_protocol == Some(crate::devices::pairing::PairingProtocol::Modern) {
-                        "Pairing new devices"
-                    } else {
-                        "Pairing changes"
-                    },
-                    Feature::Pairing,
-                ),
+                ("Pairing changes", Feature::Pairing),
             ] {
-                if (f == Feature::Pairing
-                    && pairing_protocol == Some(crate::devices::pairing::PairingProtocol::Legacy))
+                if (f == Feature::Pairing && pairing_protocol.is_some())
                     || (f == Feature::Firmware && crate::devices::firmware::updates::supported(d))
                 {
                     continue;
@@ -4736,6 +4868,7 @@ mod tests {
                 epoch,
                 approval: uuid::Uuid::new_v4(),
                 slot,
+                target: None,
             });
             app.automatic_reads(&ctx);
             assert!(
@@ -4750,6 +4883,7 @@ mod tests {
             job_id: uuid::Uuid::new_v4(),
             device_id: receiver.id.clone(),
             phase: crate::protocol::PairingPhase::Open,
+            target: None,
         });
         app.automatic_reads(&ctx);
         assert!(
@@ -4778,6 +4912,7 @@ mod tests {
             device_id: receiver.id.clone(),
             connection_epoch: epoch,
             approval: uuid::Uuid::new_v4(),
+            target: None,
         };
         app.send(request.clone());
         assert_eq!(

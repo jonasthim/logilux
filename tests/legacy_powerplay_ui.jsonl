@@ -1,0 +1,10 @@
+{"action":"route","query":"fixture lightspeed receiver device"}
+{"action":"assert_text","contains":["No paired devices reported","Pair a device"]}
+{"action":"click_text","text":"Pair a device..."}
+{"action":"click_text","text":"G703"}
+{"action":"assert_text","contains":["Pair G703","Turn the device off, then on","15-second pairing window","Disconnect the mouse's original receiver before starting pairing","Start pairing"]}
+{"action":"capture","path":"legacy-powerplay-confirmation.png"}
+{"action":"click_text","text":"Back","region":[451,633,63,38]}
+{"action":"assert_text","contains":["Pair a device"],"absent":["Start pairing"]}
+{"action":"assert_ops","sequence":["PairingInventory"],"counts":{"PairingInventory":1,"PairingStart":0,"PairingCancel":0}}
+{"action":"quit"}

@@ -276,75 +276,18 @@ jobs:
           QA_MODE=dpi_steps LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/dpi-steps-wayland" python3 tests/native_ui.py < tests/dpi_steps_ui.jsonl
           QA_MODE=dpi_steps QA_DPI_DUAL_AXIS=1 LOGILUX_UI_OUT="$PWD/target/dpi-dual-axis-x11" python3 tests/native_ui.py < tests/dpi_dual_axis_ui.jsonl
           QA_MODE=dpi_steps QA_DPI_DUAL_AXIS=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/dpi-dual-axis-wayland" python3 tests/native_ui.py < tests/dpi_dual_axis_ui.jsonl
-      - name: Exercise partial PRO X 2 reads on both desktops
-        run: |
-          QA_MODE=headset_partial_read LOGILUX_UI_OUT="$PWD/target/headset-partial-read-x11" python3 tests/native_ui.py < tests/headset_partial_read_ui.jsonl
-          QA_MODE=headset_partial_read LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/headset-partial-read-wayland" python3 tests/native_ui.py < tests/headset_partial_read_ui.jsonl
-          QA_MODE=g522_battery LOGILUX_UI_OUT="$PWD/target/g522-battery-x11" python3 tests/native_ui.py < tests/g522_battery_ui.jsonl
-          QA_MODE=g522_battery LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-battery-wayland" python3 tests/native_ui.py < tests/g522_battery_ui.jsonl
-          QA_MODE=g522_audio_prompts LOGILUX_UI_OUT="$PWD/target/g522-audio-prompts-x11" python3 tests/native_ui.py < tests/g522_audio_prompts_ui.jsonl
-          QA_MODE=g522_audio_prompts QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-audio-prompts-wayland" python3 tests/native_ui.py < tests/g522_audio_prompts_ui.jsonl
-          QA_MODE=g522_mic_led LOGILUX_UI_OUT="$PWD/target/g522-mic-led-x11" python3 tests/native_ui.py < tests/g522_mic_led_ui.jsonl
-          QA_MODE=g522_mic_led QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-mic-led-wayland" python3 tests/native_ui.py < tests/g522_mic_led_ui.jsonl
-          QA_MODE=g522_mic_mute LOGILUX_UI_OUT="$PWD/target/g522-mic-mute-x11" python3 tests/native_ui.py < tests/g522_mic_mute_ui.jsonl
-          QA_MODE=g522_mic_mute QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-mic-mute-wayland" python3 tests/native_ui.py < tests/g522_mic_mute_ui.jsonl
-          QA_MODE=g522_battery_saver LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-x11" python3 tests/native_ui.py < tests/g522_battery_saver_ui.jsonl
-          QA_MODE=g522_battery_saver QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-wayland" python3 tests/native_ui.py < tests/g522_battery_saver_ui.jsonl
-          QA_MODE=g522_battery_saver QA_G522_BATTERY_SAVER_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-missing-x11" python3 tests/native_ui.py < tests/g522_battery_saver_missing_ui.jsonl
-          QA_MODE=g522_sidetone LOGILUX_UI_OUT="$PWD/target/g522-sidetone-x11" python3 tests/native_ui.py < tests/g522_sidetone_ui.jsonl
-          QA_MODE=g522_sidetone LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-sidetone-wayland" python3 tests/native_ui.py < tests/g522_sidetone_ui.jsonl
-          QA_MODE=g522_sleep LOGILUX_UI_OUT="$PWD/target/g522-sleep-x11" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
-          QA_MODE=g522_sleep LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-sleep-wayland" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
-          QA_MODE=g522_sleep_only LOGILUX_UI_OUT="$PWD/target/g522-sleep-only-x11" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
-          QA_MODE=g522_sleep_only LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-sleep-only-wayland" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
-          QA_MODE=g522_parametric LOGILUX_UI_OUT="$PWD/target/g522-parametric-x11" python3 tests/native_ui.py < tests/g522_parametric_ui.jsonl
-          QA_MODE=g522_parametric LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-parametric-wayland" python3 tests/native_ui.py < tests/g522_parametric_ui.jsonl
-          QA_MODE=g522_presets LOGILUX_UI_OUT="$PWD/target/g522-presets-x11" python3 tests/native_ui.py < tests/g522_presets_ui.jsonl
-          QA_MODE=g522_presets LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-presets-wayland" python3 tests/native_ui.py < tests/g522_presets_ui.jsonl
-          QA_MODE=g522_presets QA_G522_FACTORY_BANDS_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-presets-partial-x11" python3 tests/native_ui.py < tests/g522_presets_partial_ui.jsonl
-          QA_MODE=g522_presets QA_G522_FACTORY_BANDS_MISSING=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-presets-partial-wayland" python3 tests/native_ui.py < tests/g522_presets_partial_ui.jsonl
-          QA_MODE=g522_presets QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-wired-x11" python3 tests/native_ui.py < tests/g522_wired_ui.jsonl
-          QA_MODE=g522_presets QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-wired-wayland" python3 tests/native_ui.py < tests/g522_wired_ui.jsonl
-          QA_MODE=g522_lighting LOGILUX_UI_OUT="$PWD/target/g522-lighting-x11" python3 tests/native_ui.py < tests/g522_lighting_ui.jsonl
-          QA_MODE=g522_lighting QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-lighting-wired-wayland" python3 tests/native_ui.py < tests/g522_lighting_ui.jsonl
-          QA_MODE=g522_animated_lighting LOGILUX_UI_OUT="$PWD/target/g522-animated-lighting-x11" python3 tests/native_ui.py < tests/g522_animated_lighting_ui.jsonl
-          QA_MODE=g522_animated_lighting QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-animated-lighting-wired-wayland" python3 tests/native_ui.py < tests/g522_animated_lighting_ui.jsonl
-          QA_MODE=g522_signature_lighting LOGILUX_UI_OUT="$PWD/target/g522-signature-lighting-x11" python3 tests/native_ui.py < tests/g522_signature_lighting_ui.jsonl
-          QA_MODE=g522_signature_lighting QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-signature-lighting-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_lighting_ui.jsonl
-          QA_MODE=g522_signature_lighting QA_G522_LIGHTING_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-signature-missing-x11" python3 tests/native_ui.py < tests/g522_signature_lighting_missing_ui.jsonl
-          QA_MODE=g522_signature_lighting QA_G522_LIGHTING_MISSING=1 QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-signature-missing-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_lighting_missing_ui.jsonl
-          QA_MODE=g522_signature_states LOGILUX_UI_OUT="$PWD/target/g522-signature-states-x11" python3 tests/native_ui.py < tests/g522_signature_states_ui.jsonl
-          QA_MODE=g522_signature_states QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-signature-states-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_states_ui.jsonl
-          QA_MODE=g522_stored_custom LOGILUX_UI_OUT="$PWD/target/g522-stored-custom-x11" python3 tests/native_ui.py < tests/g522_stored_custom_ui.jsonl
-          QA_MODE=g522_stored_custom QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-stored-custom-wired-wayland" python3 tests/native_ui.py < tests/g522_stored_custom_ui.jsonl
       - name: Exercise firmware version reads and refresh recovery
         run: |
           QA_MODE=firmware_versions LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
           QA_MODE=firmware_versions LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+          QA_MODE=mx_brio_firmware LOGILUX_UI_OUT="$PWD/target/mx-brio-firmware-x11" python3 tests/native_ui.py < tests/mx_brio_firmware_ui.jsonl
+          QA_MODE=mx_brio_firmware LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/mx-brio-firmware-wayland" python3 tests/native_ui.py < tests/mx_brio_firmware_ui.jsonl
           QA_MODE=g522_firmware LOGILUX_UI_OUT="$PWD/target/g522-firmware-x11" python3 tests/native_ui.py < tests/g522_firmware_ui.jsonl
           QA_MODE=g522_firmware QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-firmware-wayland" python3 tests/native_ui.py < tests/g522_wired_firmware_ui.jsonl
           QA_MODE=wheel_firmware LOGILUX_UI_OUT="$PWD/target/wheel-firmware-x11" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
           QA_MODE=wheel_firmware LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-firmware-wayland" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
           QA_MODE=firmware_updates LOGILUX_UI_OUT="$PWD/target/firmware-updates-x11" python3 tests/native_ui.py < tests/firmware_updates_ui.jsonl
           QA_MODE=firmware_updates LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-updates-wayland" python3 tests/native_ui.py < tests/firmware_updates_ui.jsonl
-      - name: Exercise receiver inventory, pairing and removal on both desktops
-        run: |
-          QA_MODE=modern_receiver LOGILUX_UI_OUT="$PWD/target/modern-receiver-x11" python3 tests/native_ui.py < tests/modern_receiver_ui.jsonl
-          QA_MODE=modern_receiver LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-wayland" python3 tests/native_ui.py < tests/modern_receiver_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_EXTENDED=1 LOGILUX_UI_OUT="$PWD/target/modern-extended-x11" python3 tests/native_ui.py < tests/modern_receiver_extended_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_EXTENDED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-extended-wayland" python3 tests/native_ui.py < tests/modern_receiver_extended_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-remove-x11" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-remove-wayland" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-inventory-change-x11" python3 tests/native_ui.py < tests/modern_receiver_inventory_change_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-inventory-change-wayland" python3 tests/native_ui.py < tests/modern_receiver_inventory_change_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 QA_MODERN_OVERLAP=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-overlap-x11" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
-          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 QA_MODERN_OVERLAP=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/modern-receiver-overlap-wayland" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
-          QA_MODE=pairing_inventory LOGILUX_UI_OUT="$PWD/target/pairing-inventory-x11" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
-          QA_MODE=pairing_inventory LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-inventory-wayland" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
-          QA_MODE=pairing_session LOGILUX_UI_OUT="$PWD/target/pairing-session-x11" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
-          QA_MODE=pairing_session LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-session-wayland" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
-          QA_MODE=unpair_session LOGILUX_UI_OUT="$PWD/target/unpair-session-x11" python3 tests/native_ui.py < tests/unpair_session_ui.jsonl
-          QA_MODE=unpair_session LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/unpair-session-wayland" python3 tests/native_ui.py < tests/unpair_session_ui.jsonl
       - name: Exercise foreground camera editing and restoration
         run: |
           QA_MODE=camera_profile LOGILUX_UI_OUT="$PWD/target/camera-profile-x11" python3 tests/native_ui.py < tests/camera_profile_ui.jsonl
@@ -469,46 +412,6 @@ jobs:
       - *clear_native_qa_download
       - *retry_native_qa_download
       - *verify_native_qa
-      - name: Exercise Linux wheel readback presentation
-        run: |
-          QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-x11" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
-          QA_MODE=wheel_readback LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-wayland" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
-          QA_MODE=wheel_driver_coverage LOGILUX_UI_OUT="$PWD/target/wheel-driver-x11" python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
-          QA_MODE=wheel_driver_coverage LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-driver-wayland" python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
-          QA_MODE=wheel_range LOGILUX_UI_OUT="$PWD/target/wheel-range-x11" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
-          QA_MODE=wheel_range LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-range-wayland" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
-          QA_MODE=wheel_range_profile LOGILUX_UI_OUT="$PWD/target/wheel-range-profile-x11" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
-          QA_MODE=wheel_range_profile LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-range-profile-wayland" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
-          QA_MODE=wheel_pedals LOGILUX_UI_OUT="$PWD/target/wheel-pedals-x11" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
-          QA_MODE=wheel_pedals LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-pedals-wayland" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
-          QA_MODE=wheel_inputs LOGILUX_UI_OUT="$PWD/target/wheel-inputs-x11" python3 tests/native_ui.py < tests/wheel_inputs_ui.jsonl
-          QA_MODE=wheel_inputs LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-inputs-wayland" python3 tests/native_ui.py < tests/wheel_inputs_ui.jsonl
-          QA_MODE=wheel_centering LOGILUX_UI_OUT="$PWD/target/wheel-centering-x11" python3 tests/native_ui.py < tests/wheel_centering_ui.jsonl
-          QA_MODE=wheel_centering LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-centering-wayland" python3 tests/native_ui.py < tests/wheel_centering_ui.jsonl
-          QA_MODE=wheel_tuning LOGILUX_UI_OUT="$PWD/target/wheel-tuning-x11" python3 tests/native_ui.py < tests/wheel_tuning_ui.jsonl
-          QA_MODE=wheel_tuning LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-tuning-wayland" python3 tests/native_ui.py < tests/wheel_tuning_ui.jsonl
-          QA_MODE=wheel_filter LOGILUX_UI_OUT="$PWD/target/wheel-filter-x11" python3 tests/native_ui.py < tests/wheel_filter_ui.jsonl
-          QA_MODE=wheel_filter LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-filter-wayland" python3 tests/native_ui.py < tests/wheel_filter_ui.jsonl
-          QA_MODE=wheel_profiles LOGILUX_UI_OUT="$PWD/target/wheel-profiles-x11" python3 tests/native_ui.py < tests/wheel_profiles_ui.jsonl
-          QA_MODE=wheel_profiles LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-profiles-wayland" python3 tests/native_ui.py < tests/wheel_profiles_ui.jsonl
-          QA_MODE=wheel_profile_rename LOGILUX_UI_OUT="$PWD/target/wheel-profile-rename-x11" python3 tests/native_ui.py < tests/wheel_profile_rename_ui.jsonl
-          QA_MODE=wheel_profile_rename LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-profile-rename-wayland" python3 tests/native_ui.py < tests/wheel_profile_rename_ui.jsonl
-          QA_MODE=wheel_brake_force LOGILUX_UI_OUT="$PWD/target/wheel-brake-force-x11" python3 tests/native_ui.py < tests/wheel_brake_force_ui.jsonl
-          QA_MODE=wheel_brake_force LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-brake-force-wayland" python3 tests/native_ui.py < tests/wheel_brake_force_ui.jsonl
-          QA_MODE=wheel_onboard_tuning LOGILUX_UI_OUT="$PWD/target/wheel-onboard-tuning-x11" python3 tests/native_ui.py < tests/wheel_onboard_tuning_ui.jsonl
-          QA_MODE=wheel_onboard_tuning LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-onboard-tuning-wayland" python3 tests/native_ui.py < tests/wheel_onboard_tuning_ui.jsonl
-          QA_MODE=wheel_calibration LOGILUX_UI_OUT="$PWD/target/wheel-calibration-x11" python3 tests/native_ui.py < tests/wheel_calibration_ui.jsonl
-          QA_MODE=wheel_calibration LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-calibration-wayland" python3 tests/native_ui.py < tests/wheel_calibration_ui.jsonl
-          QA_MODE=wheel_combined_pedals LOGILUX_UI_OUT="$PWD/target/wheel-combined-pedals-x11" python3 tests/native_ui.py < tests/wheel_combined_pedals_ui.jsonl
-          QA_MODE=wheel_combined_pedals LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-combined-pedals-wayland" python3 tests/native_ui.py < tests/wheel_combined_pedals_ui.jsonl
-          QA_MODE=wheel_lighting LOGILUX_UI_OUT="$PWD/target/wheel-lighting-x11" python3 tests/native_ui.py < tests/wheel_lighting_ui.jsonl
-          QA_MODE=wheel_lighting LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-lighting-wayland" python3 tests/native_ui.py < tests/wheel_lighting_ui.jsonl
-          QA_MODE=wheel_rgb_slot LOGILUX_UI_OUT="$PWD/target/wheel-rgb-slot-x11" python3 tests/native_ui.py < tests/wheel_rgb_slot_ui.jsonl
-          QA_MODE=wheel_rgb_slot LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-rgb-slot-wayland" python3 tests/native_ui.py < tests/wheel_rgb_slot_ui.jsonl
-          QA_MODE=wheel_pedal_curve LOGILUX_UI_OUT="$PWD/target/wheel-pedal-curve-x11" python3 tests/native_ui.py < tests/wheel_pedal_curve_ui.jsonl
-          QA_MODE=wheel_pedal_curve LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-pedal-curve-wayland" python3 tests/native_ui.py < tests/wheel_pedal_curve_ui.jsonl
-          QA_MODE=wheel_accessory LOGILUX_UI_OUT="$PWD/target/wheel-accessory-x11" python3 tests/native_ui.py < tests/wheel_accessory_ui.jsonl
-          QA_MODE=wheel_accessory LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-accessory-wayland" python3 tests/native_ui.py < tests/wheel_accessory_ui.jsonl
       - name: Exercise GNOME profile setup on a private display
         run: |
           QA_MODE=gnome_setup LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/gnome-setup" python3 tests/native_ui.py < tests/gnome_setup_ui.jsonl
@@ -533,6 +436,8 @@ jobs:
           LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/catalogue-keyboard-wayland" python3 tests/native_ui.py < tests/catalogue_keyboard_ui.jsonl
           QA_MODE=modern_receiver QA_RECEIVER_CATALOGUE=1 LOGILUX_UI_OUT="$PWD/target/receiver-catalogue-x11" python3 tests/native_ui.py < tests/receiver_catalogue_ui.jsonl
           QA_MODE=modern_receiver QA_RECEIVER_CATALOGUE=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/receiver-catalogue-wayland" python3 tests/native_ui.py < tests/receiver_catalogue_ui.jsonl
+          LOGILUX_UI_OUT="$PWD/target/pairing-target-catalogue-x11" python3 tests/native_ui.py < tests/pairing_target_catalogue_ui.jsonl
+          LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/pairing-target-catalogue-wayland" python3 tests/native_ui.py < tests/pairing_target_catalogue_ui.jsonl
           QA_MODE=shared_usb_identity LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-x11" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
           QA_MODE=shared_usb_identity LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/shared-usb-identity-wayland" python3 tests/native_ui.py < tests/shared_usb_identity_ui.jsonl
       - name: Exercise application profile selection on a private X11 desktop
@@ -551,6 +456,121 @@ jobs:
           QA_MODE=steam_library LOGILUX_UI_OUT="$PWD/target/steam-library-ui-x11" python3 tests/native_ui.py < tests/steam_library_ui.jsonl
           QA_MODE=steam_library LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/steam-library-ui-wayland" python3 tests/native_ui.py < tests/steam_library_ui.jsonl
       - *desktop_diagnostics
+
+  hardware:
+    name: Hardware workflows (${{ matrix.suite }}, ${{ matrix.backend }})
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [racing, headsets, receivers]
+        backend: [x11, wayland]
+    env:
+      LOGILUX_UI_BACKEND: ${{ matrix.backend }}
+    steps:
+      - *checkout
+      - *linux_dependencies
+      - *download_native_qa
+      - *clear_native_qa_download
+      - *retry_native_qa_download
+      - *verify_native_qa
+      - name: Exercise Linux wheel readback and controls
+        if: matrix.suite == 'racing'
+        run: |
+          QA_MODE=wheel_readback LOGILUX_UI_OUT="$PWD/target/wheel-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_readback_ui.jsonl
+          QA_MODE=wheel_driver_coverage LOGILUX_UI_OUT="$PWD/target/wheel-driver-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_driver_coverage_ui.jsonl
+          QA_MODE=wheel_range LOGILUX_UI_OUT="$PWD/target/wheel-range-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_range_ui.jsonl
+          QA_MODE=wheel_range_profile LOGILUX_UI_OUT="$PWD/target/wheel-range-profile-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_range_profile_ui.jsonl
+          QA_MODE=wheel_pedals LOGILUX_UI_OUT="$PWD/target/wheel-pedals-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_pedals_ui.jsonl
+          QA_MODE=wheel_inputs LOGILUX_UI_OUT="$PWD/target/wheel-inputs-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_inputs_ui.jsonl
+          QA_MODE=wheel_centering LOGILUX_UI_OUT="$PWD/target/wheel-centering-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_centering_ui.jsonl
+          QA_MODE=wheel_tuning LOGILUX_UI_OUT="$PWD/target/wheel-tuning-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_tuning_ui.jsonl
+          QA_MODE=wheel_filter LOGILUX_UI_OUT="$PWD/target/wheel-filter-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_filter_ui.jsonl
+          QA_MODE=wheel_profiles LOGILUX_UI_OUT="$PWD/target/wheel-profiles-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_profiles_ui.jsonl
+          QA_MODE=wheel_profile_rename LOGILUX_UI_OUT="$PWD/target/wheel-profile-rename-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_profile_rename_ui.jsonl
+          QA_MODE=wheel_brake_force LOGILUX_UI_OUT="$PWD/target/wheel-brake-force-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_brake_force_ui.jsonl
+          QA_MODE=wheel_onboard_tuning LOGILUX_UI_OUT="$PWD/target/wheel-onboard-tuning-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_onboard_tuning_ui.jsonl
+          QA_MODE=wheel_calibration LOGILUX_UI_OUT="$PWD/target/wheel-calibration-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_calibration_ui.jsonl
+          QA_MODE=wheel_combined_pedals LOGILUX_UI_OUT="$PWD/target/wheel-combined-pedals-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_combined_pedals_ui.jsonl
+          QA_MODE=wheel_lighting LOGILUX_UI_OUT="$PWD/target/wheel-lighting-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_lighting_ui.jsonl
+          QA_MODE=wheel_rgb_slot LOGILUX_UI_OUT="$PWD/target/wheel-rgb-slot-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_rgb_slot_ui.jsonl
+          QA_MODE=wheel_pedal_curve LOGILUX_UI_OUT="$PWD/target/wheel-pedal-curve-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_pedal_curve_ui.jsonl
+          QA_MODE=wheel_accessory LOGILUX_UI_OUT="$PWD/target/wheel-accessory-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/wheel_accessory_ui.jsonl
+      - name: Exercise headset controls on X11
+        if: matrix.suite == 'headsets' && matrix.backend == 'x11'
+        run: |
+          QA_MODE=headset_partial_read LOGILUX_UI_OUT="$PWD/target/headset-partial-read-x11" python3 tests/native_ui.py < tests/headset_partial_read_ui.jsonl
+          QA_MODE=g522_battery LOGILUX_UI_OUT="$PWD/target/g522-battery-x11" python3 tests/native_ui.py < tests/g522_battery_ui.jsonl
+          QA_MODE=g522_audio_prompts LOGILUX_UI_OUT="$PWD/target/g522-audio-prompts-x11" python3 tests/native_ui.py < tests/g522_audio_prompts_ui.jsonl
+          QA_MODE=g522_mic_led LOGILUX_UI_OUT="$PWD/target/g522-mic-led-x11" python3 tests/native_ui.py < tests/g522_mic_led_ui.jsonl
+          QA_MODE=g522_mic_mute LOGILUX_UI_OUT="$PWD/target/g522-mic-mute-x11" python3 tests/native_ui.py < tests/g522_mic_mute_ui.jsonl
+          QA_MODE=g522_battery_saver LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-x11" python3 tests/native_ui.py < tests/g522_battery_saver_ui.jsonl
+          QA_MODE=g522_battery_saver QA_G522_BATTERY_SAVER_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-missing-x11" python3 tests/native_ui.py < tests/g522_battery_saver_missing_ui.jsonl
+          QA_MODE=g522_sidetone LOGILUX_UI_OUT="$PWD/target/g522-sidetone-x11" python3 tests/native_ui.py < tests/g522_sidetone_ui.jsonl
+          QA_MODE=g522_sleep LOGILUX_UI_OUT="$PWD/target/g522-sleep-x11" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
+          QA_MODE=g522_sleep_only LOGILUX_UI_OUT="$PWD/target/g522-sleep-only-x11" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
+          QA_MODE=g522_parametric LOGILUX_UI_OUT="$PWD/target/g522-parametric-x11" python3 tests/native_ui.py < tests/g522_parametric_ui.jsonl
+          QA_MODE=g522_presets LOGILUX_UI_OUT="$PWD/target/g522-presets-x11" python3 tests/native_ui.py < tests/g522_presets_ui.jsonl
+          QA_MODE=g522_presets QA_G522_FACTORY_BANDS_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-presets-partial-x11" python3 tests/native_ui.py < tests/g522_presets_partial_ui.jsonl
+          QA_MODE=g522_presets QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-wired-x11" python3 tests/native_ui.py < tests/g522_wired_ui.jsonl
+          QA_MODE=g522_lighting LOGILUX_UI_OUT="$PWD/target/g522-lighting-x11" python3 tests/native_ui.py < tests/g522_lighting_ui.jsonl
+          QA_MODE=g522_animated_lighting LOGILUX_UI_OUT="$PWD/target/g522-animated-lighting-x11" python3 tests/native_ui.py < tests/g522_animated_lighting_ui.jsonl
+          QA_MODE=g522_signature_lighting LOGILUX_UI_OUT="$PWD/target/g522-signature-lighting-x11" python3 tests/native_ui.py < tests/g522_signature_lighting_ui.jsonl
+          QA_MODE=g522_signature_lighting QA_G522_LIGHTING_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-signature-missing-x11" python3 tests/native_ui.py < tests/g522_signature_lighting_missing_ui.jsonl
+          QA_MODE=g522_signature_states LOGILUX_UI_OUT="$PWD/target/g522-signature-states-x11" python3 tests/native_ui.py < tests/g522_signature_states_ui.jsonl
+          QA_MODE=g522_stored_custom LOGILUX_UI_OUT="$PWD/target/g522-stored-custom-x11" python3 tests/native_ui.py < tests/g522_stored_custom_ui.jsonl
+      - name: Exercise headset controls on Wayland
+        if: matrix.suite == 'headsets' && matrix.backend == 'wayland'
+        run: |
+          QA_MODE=headset_partial_read LOGILUX_UI_OUT="$PWD/target/headset-partial-read-wayland" python3 tests/native_ui.py < tests/headset_partial_read_ui.jsonl
+          QA_MODE=g522_battery LOGILUX_UI_OUT="$PWD/target/g522-battery-wayland" python3 tests/native_ui.py < tests/g522_battery_ui.jsonl
+          QA_MODE=g522_audio_prompts QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-audio-prompts-wayland" python3 tests/native_ui.py < tests/g522_audio_prompts_ui.jsonl
+          QA_MODE=g522_mic_led QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-mic-led-wayland" python3 tests/native_ui.py < tests/g522_mic_led_ui.jsonl
+          QA_MODE=g522_mic_mute QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-mic-mute-wayland" python3 tests/native_ui.py < tests/g522_mic_mute_ui.jsonl
+          QA_MODE=g522_battery_saver QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-battery-saver-wayland" python3 tests/native_ui.py < tests/g522_battery_saver_ui.jsonl
+          QA_MODE=g522_sidetone LOGILUX_UI_OUT="$PWD/target/g522-sidetone-wayland" python3 tests/native_ui.py < tests/g522_sidetone_ui.jsonl
+          QA_MODE=g522_sleep LOGILUX_UI_OUT="$PWD/target/g522-sleep-wayland" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
+          QA_MODE=g522_sleep_only LOGILUX_UI_OUT="$PWD/target/g522-sleep-only-wayland" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
+          QA_MODE=g522_parametric LOGILUX_UI_OUT="$PWD/target/g522-parametric-wayland" python3 tests/native_ui.py < tests/g522_parametric_ui.jsonl
+          QA_MODE=g522_presets LOGILUX_UI_OUT="$PWD/target/g522-presets-wayland" python3 tests/native_ui.py < tests/g522_presets_ui.jsonl
+          QA_MODE=g522_presets QA_G522_FACTORY_BANDS_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-presets-partial-wayland" python3 tests/native_ui.py < tests/g522_presets_partial_ui.jsonl
+          QA_MODE=g522_presets QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-wired-wayland" python3 tests/native_ui.py < tests/g522_wired_ui.jsonl
+          QA_MODE=g522_lighting QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-lighting-wired-wayland" python3 tests/native_ui.py < tests/g522_lighting_ui.jsonl
+          QA_MODE=g522_animated_lighting QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-animated-lighting-wired-wayland" python3 tests/native_ui.py < tests/g522_animated_lighting_ui.jsonl
+          QA_MODE=g522_signature_lighting QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-signature-lighting-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_lighting_ui.jsonl
+          QA_MODE=g522_signature_lighting QA_G522_LIGHTING_MISSING=1 QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-signature-missing-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_lighting_missing_ui.jsonl
+          QA_MODE=g522_signature_states QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-signature-states-wired-wayland" python3 tests/native_ui.py < tests/g522_signature_states_ui.jsonl
+          QA_MODE=g522_stored_custom QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-stored-custom-wired-wayland" python3 tests/native_ui.py < tests/g522_stored_custom_ui.jsonl
+      - name: Exercise receiver inventory, pairing and removal
+        if: matrix.suite == 'receivers'
+        run: |
+          QA_MODE=modern_receiver LOGILUX_UI_OUT="$PWD/target/modern-receiver-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_receiver_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_EXTENDED=1 LOGILUX_UI_OUT="$PWD/target/modern-extended-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_receiver_extended_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-remove-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_PAIR=1 LOGILUX_UI_OUT="$PWD/target/modern-pair-window-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_pairing_window_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 LOGILUX_UI_OUT="$PWD/target/modern-pair-standard-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_HIGH_RATE=1 LOGILUX_UI_OUT="$PWD/target/modern-pair-compatibility-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_pairing_compatibility_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_POWERPLAY=1 LOGILUX_UI_OUT="$PWD/target/modern-pair-powerplay-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_pairing_powerplay_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-inventory-change-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_receiver_inventory_change_ui.jsonl
+          QA_MODE=modern_receiver QA_MODERN_REMOVE=1 QA_MODERN_OVERLAP=1 LOGILUX_UI_OUT="$PWD/target/modern-receiver-overlap-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/modern_receiver_remove_ui.jsonl
+          QA_MODE=pairing_inventory LOGILUX_UI_OUT="$PWD/target/pairing-inventory-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
+          QA_MODE=pairing_session LOGILUX_UI_OUT="$PWD/target/pairing-session-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
+          QA_MODE=pairing_session QA_LEGACY_TARGET=1 LOGILUX_UI_OUT="$PWD/target/legacy-target-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/legacy_pairing_target_ui.jsonl
+          QA_MODE=pairing_session QA_LEGACY_POWERPLAY=1 LOGILUX_UI_OUT="$PWD/target/legacy-powerplay-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/legacy_powerplay_ui.jsonl
+          QA_MODE=unpair_session LOGILUX_UI_OUT="$PWD/target/unpair-session-$LOGILUX_UI_BACKEND" python3 tests/native_ui.py < tests/unpair_session_ui.jsonl
+      - name: Retain native hardware diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-hardware-${{ matrix.suite }}-${{ matrix.backend }}-diagnostics
+          path: |
+            target/*/*.png
+            target/*/*.log
+            target/*/*.json
+            target/*/*.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
 
   camera:
     name: Camera workflows (${{ matrix.backend }})
@@ -605,7 +625,7 @@ jobs:
           retention-days: 7
 
   linux:
-    needs: [build, desktop, devices, audio_and_profiles, settings_and_applications, camera]
+    needs: [build, desktop, devices, audio_and_profiles, settings_and_applications, hardware, camera]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -616,13 +636,15 @@ jobs:
           DEVICES_RESULT: ${{ needs.devices.result }}
           AUDIO_AND_PROFILES_RESULT: ${{ needs.audio_and_profiles.result }}
           SETTINGS_AND_APPLICATIONS_RESULT: ${{ needs.settings_and_applications.result }}
+          HARDWARE_RESULT: ${{ needs.hardware.result }}
           CAMERA_RESULT: ${{ needs.camera.result }}
         run: |
-          printf 'Build %s\nDesktop %s\nDevices %s\nAudio and profile editing %s\nDevice settings and applications %s\nCamera %s\n' \
-            "$BUILD_RESULT" "$DESKTOP_RESULT" "$DEVICES_RESULT" "$AUDIO_AND_PROFILES_RESULT" "$SETTINGS_AND_APPLICATIONS_RESULT" "$CAMERA_RESULT"
+          printf 'Build %s\nDesktop %s\nDevices %s\nAudio and profile editing %s\nDevice settings and applications %s\nHardware %s\nCamera %s\n' \
+            "$BUILD_RESULT" "$DESKTOP_RESULT" "$DEVICES_RESULT" "$AUDIO_AND_PROFILES_RESULT" "$SETTINGS_AND_APPLICATIONS_RESULT" "$HARDWARE_RESULT" "$CAMERA_RESULT"
           test "$BUILD_RESULT" = success
           test "$DESKTOP_RESULT" = success
           test "$DEVICES_RESULT" = success
           test "$AUDIO_AND_PROFILES_RESULT" = success
           test "$SETTINGS_AND_APPLICATIONS_RESULT" = success
+          test "$HARDWARE_RESULT" = success
           test "$CAMERA_RESULT" = success

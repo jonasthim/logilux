@@ -282,3 +282,55 @@ supplies a version 6 feature with two indexed firmware entries, a duplicate
 that terminates enumeration, and valid and incomplete revision replies.
 The latter preserves both reported firmware entries with a separate issue.
 Physical G522 firmware reporting and update delivery remain open.
+
+## MX Brio application firmware
+
+The independent MX Brio (`046d:0944`) physical capture identifies the Device
+Information extension's selector 1 as a readable, four-byte firmware value.
+Its snapshot records `01 01 8a 01` for version 1.1.394, with the read permission
+set and no write permission. The unit is advertised in the active video-control
+configuration of that camera.
+[Register measurements](https://github.com/petrochen/brioctl/blob/1641d4aa6a45b577d1153049f73ded556767f703/docs/registers.md#device-info-unit-8) ·
+[Measured snapshot](https://github.com/petrochen/brioctl/blob/1641d4aa6a45b577d1153049f73ded556767f703/tests/mxbrio-1.1.394.snap).
+
+REA/Ghidra replayed nine instructions from the previously identified native
+four-byte firmware getter at `0x1425a4960`. It extracts byte 1 before byte 0,
+and combines bytes 2 and 3 into the 16-bit build with the third byte least
+significant. These instructions confirm the existing application's decoder
+order. The snapshot pins the camera-specific selector and value. The binary
+SHA-256 is `fee879d9c091fd0d585e68dbb1b044ec9c35d3805b7e82978eda33cfa4bac9fc`.
+The snapshot SHA-256 is `b8c19bd72b5b52f79d4daa49e42ae654f64e42c7b4d4bb3657d547e6466c0a9e`.
+
+| Getter operation | REA evidence ID |
+| --- | --- |
+| Read byte 1 at `0x1425a49c2` | `ev_889442a98937d4eece5fc76fcfe8cf516f441b17f89703885d1f956e0ec50872` |
+| Read byte 0 at `0x1425a49c9` | `ev_b2284394804109c7859016549c4d3e6faf627abb56f2d6df10d4da3422e1f13b` |
+| Combine build bytes at `0x1425a49dd` | `ev_24c5982c51d0535ba705984a38541cfe9401cae5e441965efc0ab1a71fe93c66` |
+
+The development build reuses the bounded camera helper for the exact MX Brio
+USB ID and the existing StreamCam ID. Firmware discovery selects the active
+USB configuration and selected video-control interface, verifies the extension
+GUID, selector bit, read permission and four-byte length. The service verifies
+the connection after reading. The report uses the ordinary application version
+entry in Device and the `logilux firmware DEVICE_ID` command. No firmware write
+is part of this operation. Other camera product IDs remain outside this
+particular firmware getter until their wire layout is verified.
+
+On disposable CachyOS 7.3.9-2 and 6.18.68-1 guests, generated USB camera
+fixtures exercised the real kernel UVC query and unprivileged CLI/daemon.
+The MX Brio returned 1.1.394 before preview, during preview and after closing
+it. A separate generated payload returned 2.7.605 on the newer kernel, so
+symmetric version bytes cannot hide a byte-order error. Invalid length and
+absent read permission were rejected without issuing Get Current. Both the
+measured-value and invalid-length MX Brio cases repeated on the LTS kernel.
+The original StreamCam read also returned its expected synthetic 2.7.605
+on the newer kernel. All seven guest runs retained the preview during the
+firmware check, exited successfully and performed no control writes. Physical
+MX Brio access in Logilux and firmware installation remain open.
+
+The new Device-page fixture showed the application version automatically,
+cleared it after an injected permission failure and restored it after Refresh
+versions. Both X11 and Weston Wayland exercised the sequence. A separate X11
+regression repeated the existing receiver and StreamCam refresh flows. All
+three fixtures completed 53 commands and 33 requests, with no errors, physical
+writes or retained private state. [Synthetic MX Brio Device page](../images/firmware-inventory/mx-brio-firmware.png).

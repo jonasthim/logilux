@@ -1,17 +1,21 @@
 use logilux::{
     camera::control_helper::ControlHelpers,
     client::{Client, ensure_service},
-    devices::Device,
+    devices::{
+        Device,
+        pairing::{PairingProtocol, PairingSlot},
+    },
     error::{Error, Result},
-    protocol::{BUILD_VERSION, Request, Response, VERSION},
+    protocol::{BUILD_VERSION, PairingPhase, PairingProgress, Request, Response, VERSION},
 };
 use serde_json::json;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 fn main() {
     if let Err(error) = run() {
@@ -53,6 +57,160 @@ fn cancellation_signals() {
         libc::signal(libc::SIGINT, terminate as *const () as libc::sighandler_t);
     }
 }
+fn start_pairing(state: &Path, receiver_id: &str, model_id: Option<&str>) -> Result<PairingSlot> {
+    ensure_service(state)?;
+    let client = Client::new(state);
+    let Response::PairingInventory {
+        device_id,
+        protocol,
+        slots,
+        approval,
+        pairing_choices,
+        ..
+    } = client.request(Request::PairingInventory {
+        device_id: receiver_id.to_owned(),
+        connection_epoch: 0,
+    })?
+    else {
+        return Err(Error::Protocol(
+            "Unexpected pairing inventory response".into(),
+        ));
+    };
+    if device_id != receiver_id {
+        return Err(Error::Protocol(
+            "Pairing inventory belongs to another receiver".into(),
+        ));
+    }
+    if protocol == PairingProtocol::Legacy && !slots.is_empty() {
+        return Err(Error::Unavailable(
+            "Legacy pairing requires an empty receiver".into(),
+        ));
+    }
+    let target = model_id.and_then(|model_id| {
+        pairing_choices
+            .iter()
+            .find(|choice| choice.model_id == model_id)
+            .cloned()
+    });
+    if target.is_none()
+        && (model_id.is_some()
+            || !pairing_choices.is_empty()
+            || protocol == PairingProtocol::Modern)
+    {
+        let choices = pairing_choices
+            .iter()
+            .map(|choice| format!("{} ({})", choice.model_id, choice.name))
+            .collect::<Vec<_>>();
+        return Err(Error::Unavailable(if choices.is_empty() {
+            "No pairing target is available for this receiver and observed inventory.".into()
+        } else {
+            format!(
+                "Choose an available model ID for pairing: {}",
+                choices.join(", ")
+            )
+        }));
+    }
+    let approval = approval.ok_or_else(|| {
+        Error::Unavailable("Refresh the receiver inventory before pairing".into())
+    })?;
+    if logilux::service::TERMINATE.load(Ordering::Relaxed) {
+        return Err(Error::Unavailable("Pairing cancelled".into()));
+    }
+    let Response::PairingProgress(progress) = client.request(Request::PairingStart {
+        device_id: receiver_id.to_owned(),
+        connection_epoch: 0,
+        approval,
+        target: target.clone(),
+    })?
+    else {
+        return Err(Error::Protocol("Unexpected pairing start response".into()));
+    };
+    if progress.device_id != receiver_id || progress.target != target {
+        return Err(Error::Protocol(
+            "Pairing progress belongs to another receiver or model".into(),
+        ));
+    }
+    wait_for_pairing(&client, progress, protocol)
+}
+
+fn wait_for_pairing(
+    client: &Client,
+    mut progress: PairingProgress,
+    protocol: PairingProtocol,
+) -> Result<PairingSlot> {
+    let job_id = progress.job_id;
+    let device_id = progress.device_id.clone();
+    let target = progress.target.clone();
+    let mut prompted = false;
+    let mut cancel_requested = false;
+    loop {
+        match &progress.phase {
+            PairingPhase::Paired(slot) if protocol == PairingProtocol::Legacy => {
+                return Ok(slot.clone());
+            }
+            PairingPhase::ModernPairingObserved(slot) if protocol == PairingProtocol::Modern => {
+                eprintln!("Selected device observed after pairing.");
+                return Ok(slot.clone());
+            }
+            PairingPhase::Cancelled => return Err(Error::Unavailable("Pairing cancelled".into())),
+            PairingPhase::Failed(message) => return Err(Error::Unavailable(message.clone())),
+            PairingPhase::Open if !prompted => {
+                if let Some(choice) = &target {
+                    eprintln!(
+                        "Pairing window open for {}. {}.",
+                        choice.name,
+                        choice.activation.instruction()
+                    );
+                } else {
+                    eprintln!(
+                        "Pairing window open. Put the device into LIGHTSPEED pairing mode now."
+                    );
+                }
+                prompted = true;
+            }
+            PairingPhase::Preparing
+            | PairingPhase::Open
+            | PairingPhase::Cancelling
+            | PairingPhase::Verifying => {}
+            _ => return Err(Error::Protocol("Unexpected pairing operation state".into())),
+        }
+        let request = if !cancel_requested
+            && progress.phase.cancellable()
+            && logilux::service::TERMINATE.load(Ordering::Relaxed)
+        {
+            cancel_requested = true;
+            Request::PairingCancel { job_id }
+        } else {
+            std::thread::sleep(Duration::from_millis(100));
+            Request::PairingStatus { job_id }
+        };
+        let response = client.request(request);
+        match response {
+            Ok(Response::PairingProgress(next))
+                if next.job_id == job_id
+                    && next.device_id == device_id
+                    && next.target == target =>
+            {
+                progress = next
+            }
+            other => {
+                // The exact session is known, so ask the service to close it if
+                // status becomes unavailable. The receiver window also has its own timeout.
+                if !cancel_requested {
+                    let _ = client.request(Request::PairingCancel { job_id });
+                }
+                let reason = other.err().map_or_else(
+                    || "response did not match the started session".into(),
+                    |error| error.to_string(),
+                );
+                return Err(Error::Unavailable(format!(
+                    "Pairing status could not be verified: {reason}. Refresh the receiver inventory before retrying."
+                )));
+            }
+        }
+    }
+}
+
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--version") {
@@ -124,7 +282,7 @@ fn run() -> Result<()> {
             .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
     {
         println!(
-            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|firmware-install|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nprobe [DEVICE_ID]: read headset or HID++ controls, selecting by ID when several endpoints are present\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nfirmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm: install the offered firmware through fwupd\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID --confirm: pair one device to a supported empty LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop | authorize-text | text-status | revoke-text\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
+            "Logilux\n\nUsage: logilux [gui|daemon|devices|probe|firmware|firmware-updates|firmware-install|onboard-profiles|pairing-receiver|pairing-slot|pairing-slots|pairing-start|camera|doctor|profiles|macros|stop|device-access|audio-setup] [--state-dir DIR]\n       logilux --version\n\nprofiles: list | create NAME | select UUID | persistent UUID/none | status | duplicate UUID NAME | export UUID | import FILE | delete UUID\nprobe [DEVICE_ID]: read headset or HID++ controls, selecting by ID when several endpoints are present\nfirmware-updates DEVICE_ID: check system firmware availability for a direct Logitech USB device\nfirmware-install DEVICE_ID INSTALLED_VERSION TARGET_VERSION --confirm: install the offered firmware through fwupd\nonboard-profiles DEVICE_ID: export verified user profile sectors as JSON\npairing-receiver RECEIVER_ID: read capabilities and information on a USB receiver advertising HID++ 0x1894\npairing-slot RECEIVER_ID SLOT: read one slot on a USB receiver advertising HID++ 0x1894\npairing-slots RECEIVER_ID: list paired slots on a supported register-based LIGHTSPEED receiver\npairing-start RECEIVER_ID [MODEL_ID] --confirm: pair a compatible model to a LIGHTSPEED receiver\ncamera [DEVICE_ID]: read camera controls as JSON; select an ID if multiple cameras are detected\nmacros: list | run UUID | arm UUID DEVICE_ID CONTROL_HEX | stop | authorize-text | text-status | revoke-text\ndevice-access: status | setup (administrator authentication)\naudio-setup: status | install | remove (AppImage, your user account)\nThe GUI starts a private user-session service. Device discovery/probe/doctor do not change hardware settings."
         );
         return Ok(());
     }
@@ -396,25 +554,27 @@ fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
         "pairing-start" => {
-            let usage =
-                || Error::Protocol("Usage: logilux pairing-start RECEIVER_ID --confirm".into());
-            let [_, receiver_id, confirm] = args.as_slice() else {
-                return Err(usage());
+            let usage = || {
+                Error::Protocol(
+                    "Usage: logilux pairing-start RECEIVER_ID [MODEL_ID] --confirm".into(),
+                )
             };
-            if receiver_id.is_empty() || receiver_id.len() > 4096 || confirm != "--confirm" {
+            let (receiver_id, model_id) = match args.as_slice() {
+                [_, receiver_id, confirm] if confirm == "--confirm" => (receiver_id, None),
+                [_, receiver_id, model_id, confirm]
+                    if confirm == "--confirm"
+                        && !model_id.is_empty()
+                        && !model_id.starts_with("--") =>
+                {
+                    (receiver_id, Some(model_id.as_str()))
+                }
+                _ => return Err(usage()),
+            };
+            if receiver_id.is_empty() || receiver_id.len() > 4096 {
                 return Err(usage());
             }
             cancellation_signals();
-            let paired = logilux::devices::pairing::pair_empty(
-                std::path::Path::new("/sys"),
-                receiver_id,
-                &logilux::service::TERMINATE,
-                || {
-                    eprintln!(
-                        "Pairing window open. Put the device into LIGHTSPEED pairing mode now."
-                    )
-                },
-            )?;
+            let paired = start_pairing(&state, receiver_id, model_id)?;
             println!("{}", serde_json::to_string_pretty(&paired)?);
         }
         "doctor" => {
