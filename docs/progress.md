@@ -1,3 +1,12 @@
+## Extend stored profile writes to wired G502 models
+
+Independent format-2 captures establish different three-slot and five-slot
+geometries for the direct-connect G502 and G502 HERO. Both use a 256-byte
+sector and eleven button slots. The existing guarded name, G-SHIFT and
+directory workflows now accept those exact identities and headers, with the
+sector length and button bound derived from the verified geometry.
+[Layout and verification](research/2026-12-21-onboard-g502-format2.md).
+
 ## Enable or disable a verified stored user profile
 
 The G HUB native enable and disable paths share a routine that updates the third

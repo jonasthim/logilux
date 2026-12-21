@@ -459,18 +459,34 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
   onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],selected_slot=2)
   fixture_onboard_approval=None
   fixture_onboard_write_pending=False
+ g502_format2=os.environ.get('QA_ONBOARD_G502')
+ if g502_format2:
+  from binascii import crc_hqx
+  assert g502_format2 in ('core','hero') and os.environ.get('QA_SHIFT_WRITE')=='1'
+  model,product,name=('g502_core','046d:c07d','G502') if g502_format2=='core' else ('g502_hero','046d:c08b','G502 HERO')
+  mouse.update(name=name,model_id=model,usb_id=product)
+  onboard_backup.update(model_id=model,usb_id=product,sector_size=256,profile_format=2)
+  raw=bytearray(b'\xff'*256);raw[:12]=bytes([0,4,0,0,0,1,1,0,0xff,0xff,0,0])
+  raw[-2:]=crc_hqx(raw[:-2],0xffff).to_bytes(2,'big');onboard_backup['directory_hex']=raw.hex()
+  for profile in onboard_backup['profiles']:
+   data=bytearray(range(254))+bytearray(2)
+   data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=data.hex()
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
-  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (5,7)
+  profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (2,5,7)
   onboard_backup['profile_format']=profile_format
-  normal,alternate=(0x20,0x60) if profile_format==5 else (0x30,0x70)
+  normal,alternate=(0x20,0x60) if profile_format<=5 else (0x30,0x70)
   for profile in onboard_backup['profiles']:
    data=bytearray.fromhex(profile['data_hex'])
    triggers=[2] if profile['slot']==1 else []
    actions=[[0x80,2,1,4],[0x80,3,0,0xcd],[0x92,0xee,0xaa,0xbb]] if triggers else [[0x80,1,0,1],[0x80,0,0xff,0xff],[0x91,7,0xff,0]]
    data[normal:normal+12]=bytes([0xff]*12)
    if triggers:data[normal:normal+12]=bytes([0x80,1,0,8,0x90,0x0b,0,0,0x80,1,0,4])
-   data[alternate:alternate+12]=bytes(byte for action in actions for byte in action)
+   if profile_format==2:
+    actions.extend([[0x80,1,0,1] for _ in range(8)])
+    data[normal+12:normal+44]=b'\xff'*32
+    data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
+   data[alternate:alternate+4*len(actions)]=bytes(byte for action in actions for byte in action)
    if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
     assert profile_format==7
     data[:0x1d]=bytes([3,2,0,1,0x20,0x03,0x20,0x03,1,0xb0,0x04,0xb0,0x04,2]+[0]*15)
@@ -726,7 +742,9 @@ def serve():
      assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']
      assert target['connection_epoch']>0 and fixture_onboard_approval and target['approval']==fixture_onboard_approval
      assert target['slot']==1
-     if os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
+     if os.environ.get('QA_ONBOARD_G502'):
+      assert target['edits']==[{'layer':'alternate','button':11,'action':[0x80,1,0,2]}] and target.get('sensitivity') is None and target['name']=='Ranked',target
+     elif os.environ.get('QA_ONBOARD_SENSITIVITY')=='1':
       assert target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
       expected_bunny={'bunny_hopping':{'timeout_ms':100}} if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1' else {}
       assert target['sensitivity']=={**expected_bunny,'wireless_hz':8000,'wired_hz':250,'default_stage':1,'shift_stage':1,'stages':[{'x':1600,'y':800,'lift_off':1},{'x':1200,'y':1200,'lift_off':2},None,None,None]},target
@@ -1848,7 +1866,7 @@ try:
    from binascii import crc_hqx
    expected=copy.deepcopy(onboard_backup)
    profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
-   normal,alternate=(0x20,0x60) if expected['profile_format']==5 else (0x30,0x70)
+   normal,alternate=(0x20,0x60) if expected['profile_format']<=5 else (0x30,0x70)
    sector=bytearray.fromhex(profile['data_hex']);shift=profile['g_shift']
    for edit in command['edits']:
     index=edit['button']-1;record=bytes.fromhex(edit['record'])
@@ -1857,9 +1875,10 @@ try:
     if edit['layer']=='alternate':shift['alternate_actions'][index]=list(record)
    shift['trigger_slots']=[i+1 for i in range(len(shift['alternate_actions']))
                             if sector[normal+4*i]>>4==9 and sector[normal+4*i+1]==0x0b]
+   if 'name' in command:sector[0xa0:0xd0]=command['name'].encode('utf-16le').ljust(48,b'\0')
    sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big')
    profile['data_hex']=sector.hex()
-   assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected actions and checksum'
+   assert json.loads(clipboard_text())==expected, 'The draft changed bytes outside the selected actions, name and checksum'
    continue
   if action=='assert_headset_microphone':
    observed=usb_mic_levels[command.get('device_id',headset['id'])]
@@ -1934,7 +1953,8 @@ try:
     offset_x,offset_y,width,height=map(int,command['region']);assert min(offset_x,offset_y)>=0 and min(width,height)>0
     crop=['-crop',f'{width}x{height}+{offset_x}+{offset_y}','+repage']
    subprocess.run([shutil.which('magick') or 'convert',str(qa/'click-target.png'),*crop,'-colorspace','Gray','-negate','-resize','200%',str(image_path)],check=True)
-   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout',*(['--psm','7'] if crop else []),'-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
+   region_psm=str(command.get('region_psm',7));assert region_psm in ('6','7','11')
+   tsv=subprocess.check_output(['tesseract',str(image_path),'stdout',*(['--psm',region_psm] if crop else []),'-c','tessedit_create_tsv=1','-c','tessedit_create_txt=0'],stderr=subprocess.DEVNULL,text=True)
    rows=[r for r in csv.DictReader(io.StringIO(tsv),delimiter='\t') if r['text'].strip()];found=find_text(rows,command['text'],ignore_case=command.get('ignore_case',False))
    if command.get('accent'):found=None
    if not found and not crop and not command.get('accent'):

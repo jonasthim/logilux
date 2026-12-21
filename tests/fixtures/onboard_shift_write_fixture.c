@@ -52,7 +52,15 @@ static void exact(int fd, void *data, size_t count, int writing) {
     }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    uint16_t product = 0xc09b;
+    if (argc == 2 && strcmp(argv[1], "c07d") == 0) {
+        product = 0xc07d;
+    } else if (argc == 2 && strcmp(argv[1], "c08b") == 0) {
+        product = 0xc08b;
+    } else if (argc != 1) {
+        return 1;
+    }
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     int listener = socket(AF_UNIX, SOCK_STREAM, 0);
     struct sockaddr_un socket_path = { .sun_family = AF_UNIX, .sun_path = "/tmp/logilux-flash-qa.sock" };
@@ -67,7 +75,7 @@ int main(void) {
     memcpy(create.u.create2.uniq, "logilux-flash-qa-only", sizeof("logilux-flash-qa-only"));
     create.u.create2.bus = BUS_VIRTUAL;
     create.u.create2.vendor = 0x046d;
-    create.u.create2.product = 0xc09b;
+    create.u.create2.product = product;
     create.u.create2.rd_size = sizeof(descriptor);
     memcpy(create.u.create2.rd_data, descriptor, sizeof(descriptor));
     send_uhid(fd, &create);

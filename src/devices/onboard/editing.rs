@@ -47,8 +47,8 @@ pub struct ShiftEdit {
     pub action: GShiftAction,
 }
 
-pub(super) fn validate_write_edits(edits: Vec<ShiftEdit>) -> Result<GShiftEdits> {
-    if edits.len() > 10 {
+pub(super) fn validate_write_edits(edits: Vec<ShiftEdit>, count: u8) -> Result<GShiftEdits> {
+    if edits.len() > 2 * usize::from(count) {
         return Err(invalid());
     }
     let mut validated = GShiftEdits::new();
@@ -58,7 +58,7 @@ pub(super) fn validate_write_edits(edits: Vec<ShiftEdit>) -> Result<GShiftEdits>
                 .iter()
                 .any(|(_, action)| *action == edit.action);
         if !known_action
-            || !(1..=5).contains(&edit.button)
+            || !(1..=count).contains(&edit.button)
             || validated
                 .insert((edit.layer, edit.button), edit.action)
                 .is_some()

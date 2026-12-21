@@ -418,14 +418,13 @@ impl WriteObservation {
         let address = device.hidpp.as_ref()?;
         let connection = connections.observed_hid(device)?;
         let usb = connection.usb_instance()?;
-        if device.model_id != writing::MODEL
-            || device.usb_id != writing::USB
+        if device.model_id != backup.model_id
+            || device.usb_id != backup.usb_id
             || address.index != 0xff
             || address.parent_id.is_some()
             || address.bluetooth
             || !address.reports.long
-            || backup.profile_format != writing::FORMAT_7[1]
-            || usize::from(backup.sector_size) != writing::SECTOR_SIZE
+            || writing::layout_for(backup).is_none()
             || !backup.profiles.iter().any(|profile| {
                 profile.flag == 0
                     && profile.g_shift.is_some()
@@ -499,7 +498,8 @@ impl WriteObservation {
                 sensitivity,
                 name,
             } => {
-                let buttons = editing::validate_write_edits(buttons)?;
+                let layout = writing::layout_for(&self.backup).ok_or_else(stale)?;
+                let buttons = editing::validate_write_edits(buttons, layout[5])?;
                 writing::write_profile(
                     &mut client,
                     &self.backup,
@@ -554,7 +554,11 @@ fn read_hidpp<T: Transport>(
     let backup = read_profiles(&geometry, model_id, usb_id, |params| {
         client.request(feature.index, READ_MEMORY, &params)
     })?;
-    Ok((backup, feature.index, writing::known_geometry(&header)))
+    Ok((
+        backup,
+        feature.index,
+        writing::known_geometry(model_id, usb_id, &header),
+    ))
 }
 
 fn current_profile<T: Transport>(client: &mut Hidpp<T>, feature: u8) -> Result<u16> {

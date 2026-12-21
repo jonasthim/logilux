@@ -1,4 +1,4 @@
-//! Verified sector replacement for wired PRO X Superlight 2 onboard profiles.
+//! Verified sector replacement for explicitly supported wired onboard profiles.
 use super::{
     Backup, DIRECTORY, Geometry, Hidpp, READ_MEMORY, READ_SIZE, WRITE_FINISH, check_crc, crc,
     current_profile,
@@ -13,6 +13,8 @@ use crate::{
 };
 
 pub(super) const FORMAT_7: [u8; 11] = [1, 7, 1, 5, 1, 5, 16, 0, 255, 0x0a, 4];
+pub(super) const FORMAT_2_CORE: [u8; 11] = [1, 2, 1, 3, 3, 11, 16, 1, 0, 0x0a, 1];
+pub(super) const FORMAT_2_HERO: [u8; 11] = [1, 2, 1, 5, 5, 11, 16, 1, 0, 0x0a, 1];
 pub(super) const SECTOR_SIZE: usize = 255;
 const BEGIN_SECTOR_WRITE: u8 = 6;
 const WRITE_CHUNK: u8 = 7;
@@ -27,8 +29,27 @@ pub enum WriteOutcome {
     Verified,
 }
 
-pub(super) fn known_geometry(header: &[u8]) -> bool {
-    header.get(..10) == Some(&FORMAT_7[..10])
+fn write_header(model_id: &str, usb_id: &str) -> Option<&'static [u8; 11]> {
+    match (model_id, usb_id) {
+        (MODEL, USB) => Some(&FORMAT_7),
+        ("g502_core", "046d:c07d") => Some(&FORMAT_2_CORE),
+        ("g502_hero", "046d:c08b") => Some(&FORMAT_2_HERO),
+        _ => None,
+    }
+}
+
+pub(super) fn layout_for(backup: &Backup) -> Option<&'static [u8; 11]> {
+    let header = write_header(&backup.model_id, &backup.usb_id)?;
+    (backup.schema_version == 1
+        && backup.memory_model == header[0]
+        && backup.profile_format == header[1]
+        && backup.macro_format == header[2]
+        && backup.sector_size == u16::from_be_bytes([header[7], header[8]]))
+    .then_some(header)
+}
+
+pub(super) fn known_geometry(model_id: &str, usb_id: &str, header: &[u8]) -> bool {
+    write_header(model_id, usb_id).is_some_and(|expected| header.get(..10) == Some(&expected[..10]))
 }
 
 pub(super) fn reserve_flash_window<T: Transport>(
@@ -85,14 +106,18 @@ pub(super) fn write_profile<T: Transport>(
     mut verify_connection: impl FnMut(&mut Hidpp<T>) -> Result<()>,
     reserve: impl FnOnce(&mut Hidpp<T>) -> Result<()>,
 ) -> Result<WriteOutcome> {
-    let unsupported = || Error::Unavailable("Expected a wired format-7 PRO X Superlight 2.".into());
+    let unsupported = || {
+        Error::Unavailable(
+            "The wired mouse and onboard geometry are not verified for writes.".into(),
+        )
+    };
     let stale =
         || Error::Unavailable("Onboard memory has changed. Read the profiles again.".into());
-    if !supported(client, backup) {
-        return Err(unsupported());
-    }
+    let layout = layout_for(backup)
+        .filter(|_| direct_connection(client))
+        .ok_or_else(unsupported)?;
     if (changes.buttons.is_empty() && changes.sensitivity.is_none() && changes.name.is_none())
-        || changes.buttons.len() > 2 * usize::from(FORMAT_7[5])
+        || changes.buttons.len() > 2 * usize::from(layout[5])
     {
         return Err(Error::Protocol("Invalid onboard settings draft".into()));
     }
@@ -107,15 +132,16 @@ pub(super) fn write_profile<T: Transport>(
         .iter()
         .find(|sector| sector.slot == slot)
         .ok_or_else(stale)?;
-    let directory = decode_sector(&backup.directory_hex, SECTOR_SIZE).ok_or_else(stale)?;
-    let original = decode_sector(&stored.data_hex, SECTOR_SIZE).ok_or_else(stale)?;
-    let edited = decode_sector(&updated.data_hex, SECTOR_SIZE).ok_or_else(stale)?;
+    let size = usize::from(backup.sector_size);
+    let directory = decode_sector(&backup.directory_hex, size).ok_or_else(stale)?;
+    let original = decode_sector(&stored.data_hex, size).ok_or_else(stale)?;
+    let edited = decode_sector(&updated.data_hex, size).ok_or_else(stale)?;
     let sector = stored.address;
 
     let feature = client.feature(0x8100)?.ok_or_else(unsupported)?;
     let header = client.request(feature.index, 0, &[])?;
     let geometry = Geometry::parse(&header)?;
-    if !known_geometry(&header) {
+    if !known_geometry(&backup.model_id, &backup.usb_id, &header) {
         return Err(unsupported());
     }
     if geometry.shifted_buttons(&original).as_ref() != stored.g_shift.as_ref() {
@@ -157,14 +183,8 @@ pub(super) fn write_profile<T: Transport>(
     Ok(WriteOutcome::Verified)
 }
 
-fn supported<T: Transport>(client: &Hidpp<T>, backup: &Backup) -> bool {
-    backup.model_id == MODEL
-        && backup.usb_id == USB
-        && backup.profile_format == FORMAT_7[1]
-        && usize::from(backup.sector_size) == SECTOR_SIZE
-        && client.device == 0xff
-        && !client.bluetooth
-        && client.reports.long
+fn direct_connection<T: Transport>(client: &Hidpp<T>) -> bool {
+    client.device == 0xff && !client.bluetooth && client.reports.long
 }
 
 fn uncertain(error: Error) -> Error {
@@ -183,7 +203,9 @@ fn flash_sector<T: Transport>(
     // Once Begin may have reached the device, a missing reply cannot prove
     // the sector is untouched. Never send another write on that assumption.
     let [high, low] = sector.to_be_bytes();
-    let [size_high, size_low] = (SECTOR_SIZE as u16).to_be_bytes();
+    let size = u16::try_from(edited.len())
+        .map_err(|_| Error::Protocol("Invalid onboard sector size".into()))?;
+    let [size_high, size_low] = size.to_be_bytes();
     reserve(client)?;
     client
         .request(
@@ -213,13 +235,17 @@ pub(super) fn write_profile_enabled<T: Transport>(
     mut verify_connection: impl FnMut(&mut Hidpp<T>) -> Result<()>,
     reserve: impl FnOnce(&mut Hidpp<T>) -> Result<()>,
 ) -> Result<WriteOutcome> {
-    let unsupported = || Error::Unavailable("Expected a wired format-7 PRO X Superlight 2.".into());
+    let unsupported = || {
+        Error::Unavailable(
+            "The wired mouse and onboard geometry are not verified for writes.".into(),
+        )
+    };
     let stale = || {
         Error::Unavailable(
             "Onboard memory or current profile has changed. Read the profiles again.".into(),
         )
     };
-    if !supported(client, backup) {
+    if layout_for(backup).is_none() || !direct_connection(client) {
         return Err(unsupported());
     }
     if backup.profile_enable_change(slot) != Some(enabled) {
@@ -235,11 +261,12 @@ pub(super) fn write_profile_enabled<T: Transport>(
         .find(|profile| Some(profile.slot) == backup.selected_slot)
         .ok_or_else(stale)?
         .address;
-    let directory = decode_sector(&backup.directory_hex, SECTOR_SIZE).ok_or_else(stale)?;
+    let directory =
+        decode_sector(&backup.directory_hex, usize::from(backup.sector_size)).ok_or_else(stale)?;
     let feature = client.feature(0x8100)?.ok_or_else(unsupported)?;
     let header = client.request(feature.index, 0, &[])?;
     let geometry = Geometry::parse(&header)?;
-    if !known_geometry(&header) {
+    if !known_geometry(&backup.model_id, &backup.usb_id, &header) {
         return Err(unsupported());
     }
     let entries = geometry.entries(&directory)?;

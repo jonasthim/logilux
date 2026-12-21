@@ -64,3 +64,6 @@ and eligible selections after success.
   Strict workspace Clippy, native build and headless test build passed.
 
 Physical acceptance of Logilux's directory write remains open.
+
+The subsequent development build extends the directory operation to the captured
+wired format-2 G502 geometries. [Format-2 verification](2026-12-21-onboard-g502-format2.md).

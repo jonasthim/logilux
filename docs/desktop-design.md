@@ -373,7 +373,8 @@ device** action enables onboard control.
 
 ![Synthetic verified onboard profile selection](images/onboard-profile-selection.png)
 
-On the wired format-7 PRO X Superlight 2, **Enabled onboard profiles** lists
+On the verified wired format-7 PRO X Superlight 2 and format-2 G502/G502 HERO,
+**Enabled onboard profiles** lists
 selected, enabled and disabled slots from the verified directory. Enable or
 disable an inactive slot, then confirm the change. The service verifies the
 new directory and preserves the selected slot. A fresh read offers selection
@@ -403,6 +404,12 @@ format-7 connection and a disabled, unselected user slot.
 ![Generated combined bunny-hopping draft](images/onboard-bunny-hopping.png)
 
 ![Generated stored name draft](images/onboard-profile-name.png)
+
+The stored name and G-SHIFT layers are also editable for the verified
+wired format-2 G502 and G502 HERO. Their layout provides eleven button slots
+and a 256-byte sector; stored scalar DPI/rate editing is still open.
+
+![Synthetic G502 HERO onboard profile draft](images/onboard-g502-format2.png)
 
 A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
 verified result. It lists the onboard trigger slots and the alternate action

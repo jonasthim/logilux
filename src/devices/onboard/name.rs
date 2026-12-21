@@ -1,4 +1,4 @@
-//! Stored format-7 profile names, independently recovered at offset 0xa0.
+//! Stored profile names, independently recovered at offset 0xa0.
 use super::{Backup, crc, encode_hex, writing};
 use crate::error::{Error, Result};
 
@@ -47,12 +47,7 @@ fn decode(region: &[u8]) -> Option<String> {
 
 impl Backup {
     pub(crate) fn profile_name(&self, slot: u8) -> Option<String> {
-        if self.model_id != writing::MODEL
-            || self.profile_format != 7
-            || usize::from(self.sector_size) != writing::SECTOR_SIZE
-        {
-            return None;
-        }
+        writing::layout_for(self)?;
         let (_, bytes) = self.verified_profile_sector(slot).ok()?;
         decode(bytes.get(REGION)?)
     }
