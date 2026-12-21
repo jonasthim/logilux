@@ -6293,3 +6293,16 @@ defaults and live private audio servers. The installed package gate now checks
 playing, idle and suspended playback separately with a single CPU. Final
 hosted and public package verification follow the corrected candidate.
 [Recovery evidence](research/2026-12-21-wireplumber-recovery-readback.md).
+
+### 2026-12-21 — Cover the private audio gate with the test stimulus
+
+The live noise branch's hosted Arch graph-recovery check completed its
+functional assertions, then the 60-second synthetic file ended during
+teardown. Extend the file-backed fixture to 240 seconds so it covers the
+180-second harness deadline without weakening the live-player assertion.
+The released-candidate helper and policy passed the private graph test,
+and a separate 75-second session verified the player remained alive beyond
+the former EOF. The exact previously failing hosted package also passed
+in an isolated Arch session using the corrected fixture, with unchanged
+default devices and no physical hardware.
+[Evidence](research/2026-12-21-wireplumber-recovery-readback.md#keep-the-recovery-test-stimulus-alive-for-its-deadline).
