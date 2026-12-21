@@ -489,7 +489,9 @@ write. **Cancel write** returns to the
 same draft. After verified readback, the app clears the draft and prompts you
 to read onboard profiles again. A verified change to the selected profile
 also triggers a fresh read of the device’s controls. An unconfirmed current-slot
-write clears previous live values and triggers the same read-only refresh. If
+write clears previous live values and triggers the same read-only refresh. The
+cached backup and **Read onboard profiles** remain available if that refresh
+fails or returns no onboard mode. If
 confirmation of the write is lost, the
 app asks you to reconnect the mouse before another write. You can still copy
 a verified backup when the firmware returns valid sectors.
@@ -1172,13 +1174,18 @@ The development build can start 5.1 and 7.1 on the regular headset before
 an application starts. **Use Logilux Headphones** under **Output** selects
 the multichannel export before Start. That option is specific to the selected
 headset and only appears for a surround format while stopped. Both routes
-use the same format, profile, Update and Stop controls. The **5.1 surround**
+use the same format, profile, Update and Stop controls. The regular output
+requires installed and loaded audio components that match the renderer.
+Automatic selection falls back to the multichannel export when the previous
+policy is still loaded. The **5.1 surround**
 selection accepts streams with side or rear surround channels.
 
 ![Surround output choice with a synthetic headset](images/spatial-playback/headphones-surround-output.png)
 
 The **Room preset** menu selects Gaming, Entertainment or Sports while a
-surround format is selected. Gaming is the default. Entertainment and Sports
+surround format is selected. Gaming is the default. Its independent baseline
+uses measured broad speaker voicing while retaining the public directional
+filters. Entertainment and Sports
 apply the measured relative channel balances. Room and independent speaker
 levels share the saved playback revision and Update control.
 

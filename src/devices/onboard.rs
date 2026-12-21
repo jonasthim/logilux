@@ -420,6 +420,7 @@ pub(crate) struct WriteObservation {
     connection: super::observation::Hid,
     address: registry::HidppAddress,
     usb: super::video::UsbInstance,
+    product: u16,
     backup: Backup,
 }
 
@@ -428,7 +429,9 @@ impl WriteObservation {
         let address = device.hidpp.as_ref()?;
         let connection = connections.observed_hid(device)?;
         let usb = connection.usb_instance()?;
-        if device.model_id != backup.model_id
+        let product = u16::from_str_radix(device.usb_id.strip_prefix("046d:")?, 16).ok()?;
+        if !connection.matches_usb(0x046d, product)
+            || device.model_id != backup.model_id
             || device.usb_id != backup.usb_id
             || address.index != 0xff
             || address.parent_id.is_some()
@@ -447,6 +450,7 @@ impl WriteObservation {
             connection: connection.clone(),
             address: address.clone(),
             usb,
+            product,
             backup: backup.clone(),
         })
     }
@@ -454,6 +458,7 @@ impl WriteObservation {
     pub(crate) fn matches(&self, connections: &Connections, device: &Device) -> bool {
         connections.observed_hid(device) == Some(&self.connection)
             && device.hidpp.as_ref() == Some(&self.address)
+            && self.connection.matches_usb(0x046d, self.product)
     }
 
     pub(crate) fn usb_instance(&self) -> super::video::UsbInstance {
@@ -476,9 +481,11 @@ impl WriteObservation {
         let stale =
             || Error::Unavailable("Read onboard profiles again before applying this draft.".into());
         let same_usb = || {
-            self.connection
-                .usb_instance()
-                .is_some_and(|usb| usb.same_enumeration(self.usb))
+            self.connection.matches_usb(0x046d, self.product)
+                && self
+                    .connection
+                    .usb_instance()
+                    .is_some_and(|usb| usb.same_enumeration(self.usb))
         };
         if !self.matches(connections, device) || !connections.owns_hid(sysfs, device) || !same_usb()
         {

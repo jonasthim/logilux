@@ -272,6 +272,12 @@ jobs:
                     cat "$result_dir/tests.log"
                   done
                   if [[ "$audio_status" == 0 ]]; then
+                    result_dir=/results/surround-old-policy
+                    LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out "$result_dir" --wireplumber-eq-leases --legacy-surround-policy -- python3 tests/compiled_audio.py --in-place --playback-recovery surround-old-policy --artifacts /qa/compiled.jsonl --build-root /qa/build --receipt "$result_dir/compiled-inputs.json" --compare-receipt /qa/results/compiled-inputs.json
+                    audio_status=$?
+                    cat "$result_dir/tests.log"
+                  fi
+                  if [[ "$audio_status" == 0 ]]; then
                     LADSPA_PATH=/source/target/release python3 tests/private_audio.py --out /results/microphone-endpoint --timeout 85 --wireplumber-eq-leases -- python3 tests/microphone_endpoint_recovery.py /qa/build/debug/logilux /qa/build/debug/logilux-audio
                     audio_status=$?
                     cat /results/microphone-endpoint/tests.log

@@ -1665,6 +1665,38 @@ fn saved_surround_formats_use_existing_multichannel_streams_and_update_live() {
 }
 
 #[test]
+#[ignore = "requires tests/private_audio.py --wireplumber-eq-leases --legacy-surround-policy"]
+fn automatic_surround_exports_when_only_previous_policy_is_loaded() {
+    assert_private_audio();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let result = std::process::Command::new("pw-metadata")
+            .arg("-l")
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let metadata = String::from_utf8_lossy(&result.stdout);
+        let count = |marker: &str| {
+            let prefix = format!("Found \"{marker}\" metadata ");
+            metadata
+                .lines()
+                .filter(|line| line.starts_with(&prefix))
+                .count()
+        };
+        assert_eq!(count("logilux-in-place-surround-v5"), 0);
+        if count("logilux-in-place-surround-v4") == 1 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Previous surround policy did not load"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    verify_surround_formats(SurroundStart::PreviousPolicy);
+}
+
+#[test]
 #[ignore = "requires tests/private_audio.py; owned synthetic output only"]
 fn saved_surround_formats_fall_back_after_the_late_helper_releases() {
     verify_surround_formats(SurroundStart::LateHelper);
@@ -1820,6 +1852,7 @@ fn direct_surround_71_recovers_the_last_applied_curve_after_policy_restart() {
 
 enum SurroundStart {
     Export,
+    PreviousPolicy,
     Direct,
     BeforeStream,
     ClockChanges,
@@ -2027,7 +2060,10 @@ exec "$folder/real-helper" "$@"
             continue;
         }
         settings.playback_layout = layout;
-        let test_levels = matches!(mode, SurroundStart::Direct | SurroundStart::Export);
+        let test_levels = matches!(
+            mode,
+            SurroundStart::Direct | SurroundStart::Export | SurroundStart::PreviousPolicy
+        );
         let test_center = test_levels || restart.is_some() || clock.is_some();
         let port = positions.split(',').count() - 1;
         settings.surround_levels = Default::default();
@@ -2131,7 +2167,7 @@ exec "$folder/real-helper" "$@"
             SurroundStart::ClockChanges => 22,
             SurroundStart::PolicyRestart(_) => 20,
             SurroundStart::Direct => 16,
-            SurroundStart::Export => 30,
+            SurroundStart::Export | SurroundStart::PreviousPolicy => 30,
             SurroundStart::BeforeStream | SurroundStart::SideChannels => 12,
             _ => 4,
         };
@@ -2231,14 +2267,14 @@ exec "$folder/real-helper" "$@"
             assert_eq!(active.surround_activity, None);
         }
 
-        let measure_window = |steady: &[[u8; 8]]| {
+        let measure_window = |steady: &[[u8; 8]], rate: u32| {
             let level = |ear: usize, frequency: f64| {
                 let mut real = 0.0;
                 let mut imag = 0.0;
                 for (i, frame) in steady.iter().enumerate() {
                     let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
                     assert!(sample.is_finite() && sample.abs() <= 1.0);
-                    let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
+                    let phase = std::f64::consts::TAU * i as f64 * frequency / f64::from(rate);
                     real += f64::from(sample) * phase.cos();
                     imag += f64::from(sample) * phase.sin();
                 }
@@ -2271,10 +2307,12 @@ exec "$folder/real-helper" "$@"
                     let captured = fs::read(&capture).unwrap();
                     let frames = captured.as_chunks::<8>().0;
                     if frames.len() >= after + 24000 {
-                        let (prior_levels, prior_center, prior_lfe) =
-                            measure_window(&frames[frames.len() - 24000..frames.len() - 12000]);
+                        let (prior_levels, prior_center, prior_lfe) = measure_window(
+                            &frames[frames.len() - 24000..frames.len() - 12000],
+                            48000,
+                        );
                         (last_levels, last_center, last_lfe) =
-                            measure_window(&frames[frames.len() - 12000..]);
+                            measure_window(&frames[frames.len() - 12000..], 48000);
                         let valid =
                             |levels: &[(f64, f64, f64)], center: f64, lfe: Option<[f64; 4]>| {
                                 levels.iter().enumerate().all(|(port, &(_, near, far))| {
@@ -2336,19 +2374,19 @@ exec "$folder/real-helper" "$@"
                     std::thread::sleep(Duration::from_millis(20));
                 }
             };
-        // A fallback capture can have short gaps or startup audio even when
-        // successive spectral windows look stable. Calibrate its initial
-        // reference against steady output from the offline renderer using
-        // the identical multichannel PCM and saved settings. The live room
-        // changes below still have to meet their independent gain ratios.
-        let reference = if !direct && test_levels {
-            let mut renderer = logilux::playback::SurroundStream::for_layout(layout).unwrap();
+        // A capture can have startup audio even when successive spectral
+        // windows look stable. Compare both routes with the steady independent
+        // renderer at the original stream rate and saved mix. This also checks
+        // that the direct graph has loaded the current speaker voicing.
+        let reference = if test_levels {
+            let mut renderer =
+                logilux::playback::SurroundStream::at_rate(layout, source_rate).unwrap();
             renderer
                 .set_mix(settings.surround_levels, settings.surround_room)
                 .unwrap();
             let rendered: Vec<[u8; 8]> = frames
                 .chunks_exact(count * 4)
-                .take(24000)
+                .take((source_rate / 2) as usize)
                 .map(|frame| {
                     let mut channels = [0.; 8];
                     for (sample, word) in channels.iter_mut().zip(frame.as_chunks::<4>().0) {
@@ -2361,7 +2399,8 @@ exec "$folder/real-helper" "$@"
                     stereo
                 })
                 .collect();
-            let (levels, center, _) = measure_window(&rendered[12000..]);
+            let (levels, center, _) =
+                measure_window(&rendered[(source_rate / 4) as usize..], source_rate);
             Some((levels[0].1, center))
         } else {
             None
@@ -2526,7 +2565,7 @@ exec "$folder/real-helper" "$@"
                         let props = object
                             .get("props")
                             .or_else(|| object["info"].get("props"))?;
-                        (props["metadata.name"] == "logilux-in-place-surround-v4")
+                        (props["metadata.name"] == "logilux-in-place-surround-v5")
                             .then(|| props["object.serial"].clone())
                             .filter(|serial| !serial.is_null())
                     })
@@ -2599,7 +2638,7 @@ exec "$folder/real-helper" "$@"
                 let prefix = format!("value:'{state}:");
                 loop {
                     let result = Command::new("pw-metadata")
-                        .args(["-n", "logilux-in-place-surround-v4"])
+                        .args(["-n", "logilux-in-place-surround-v5"])
                         .output()
                         .unwrap();
                     assert!(result.status.success(), "{result:?}");

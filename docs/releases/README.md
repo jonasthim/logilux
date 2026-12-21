@@ -550,8 +550,10 @@ private camera fixtures verify actual request payloads and capture-session
 cleanup. All nine public downloads were independently byte-verified.
 [0.74.0 release acceptance](../research/2026-12-21-0.74.0-release-acceptance.md).
 
-The 0.75.0 candidate includes generated onboard profile selection, directory
-changes and stored settings workflows. Its kernel fixtures exercise the exact
+The public 0.75.0 release includes generated onboard profile selection, directory
+changes and stored settings workflows. All six package checks and the nine
+public download comparisons passed. Four public AppImage desktop checks
+completed. [0.75.0 release acceptance](../research/2026-12-21-0.75.0-release-acceptance.md). Its kernel fixtures exercise the exact
 wired format-7 PRO X Superlight 2 and format-2 G502/G502 HERO sectors, and its
 private desktop tests check settings export and confirmed writes on X11 and
 Wayland. [Onboard review acceptance](../research/2026-12-21-onboard-review.md).
@@ -563,3 +565,8 @@ four input-ownership guards and actual disabled-slot write restoration in
 addition to the earlier profiles. Native desktop cases verify an automatic
 read after an unconfirmed active-slot write while retaining the reconnect
 requirement. [Review evidence](../research/2026-12-21-onboard-active-write-review.md).
+
+The private release audio suite also verifies automatic surround fallback
+with the previous renderer policy marker and label requests still present. The
+compiled application must use the exported renderer for 5.1 and 7.1 without
+changing defaults or claiming direct surround.

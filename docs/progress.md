@@ -7989,6 +7989,13 @@ approval and that disabled-slot writes still complete and restore.
 [Evidence](research/2026-12-21-onboard-active-write-review.md).
 
 
+### Integrated onboard identity and recovery review (2026-12-21)
+
+The direct wired flash approval now checks the actual USB parent vendor and
+product in addition to the HID identity and exact advertised layout. The
+current-slot recovery page retains the connection-bound read/copy controls if
+automatic device refresh fails or returns no onboard mode.
+
 ### Measured surround LFE response (2026-12-21)
 
 Repeated isolated native tone measurements established a strong low-bass
@@ -7998,3 +8005,29 @@ biquads fitted to aggregate amplitudes. Both 5.1 and 7.1 share the response and
 speaker levels continue to apply before rendering. An updated direct policy
 marker and LADSPA labels identify the new renderer on upgrade.
 [Evidence](research/2026-12-21-surround-lfe-response.md).
+
+
+### 0.75.0 public release acceptance (2026-12-21)
+
+Published the exact tested source and independently verified all nine public
+files and the public tag. The extracted AppImage completed four private
+onboard-memory desktop workflows with 109 commands and 73 service requests.
+[Evidence](research/2026-12-21-0.75.0-release-acceptance.md).
+
+
+### Measured surround speaker voicing (2026-12-21)
+
+Three isolated native tone matrices measure the five non-LFE speaker groups.
+Two broad standard peaking filters and one broadband gain per group improve
+aggregate energy agreement while preserving the original public ear responses.
+Separate validation tones confirm improvement on all five groups. Existing
+room multipliers and independent speaker levels remain in the same mix.
+[Evidence](research/2026-12-21-surround-speaker-voicing.md).
+
+### Surround renderer policy compatibility (2026-12-21)
+
+Give the calibrated speaker renderer its own in-place policy marker and
+LADSPA labels. An older loaded policy cannot claim the new renderer. Cover
+previous-policy automatic fallback as a private service case in the release
+audio workflow.
+[Voicing verification](research/2026-12-21-surround-speaker-voicing.md).
