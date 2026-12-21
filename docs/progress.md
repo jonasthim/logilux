@@ -7375,3 +7375,15 @@ The direct Lua and combined mouse-button regressions also passed on CachyOS.
 Six native editor workflows completed 124 commands and 75 requests with
 no errors, physical writes or retained fixture state. Updated screenshots
 show the M-key bank support in the Lua editor.
+
+### 2026-12-21 — Verify the filtered receiver count in native UI CI
+
+Hosted CI on the guarded onboard G-SHIFT candidate misread the Catalogue
+heading as `19 models` while the selected category and rendered entries
+showed ten receivers. The receiver fixture now uses the same bounded
+heading region as the existing Catalogue scroll fixture for exact count
+OCR, retains the original full-page assertions, and captures the category
+count separately. The captured heading read `10 MODELS` before searching
+and `1 MODEL` after searching on both X11 and Wayland. Both updated native
+flows completed 16 commands and nine requests without errors, retained
+state or physical writes.

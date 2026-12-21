@@ -7,10 +7,10 @@
 {"action":"move","x":170,"y":680}
 {"action":"scroll","count":12}
 {"action":"click_text","text":"Receiver","region":[98,660,116,33],"ignore_case":true}
-{"action":"assert_text","contains":["10 models","LIGHTSPEED Mouse receiver"]}
+{"action":"assert_text","path":"receiver-category-count.png","contains":["10 models","LIGHTSPEED Mouse receiver"],"fallback_regions":[[302,197,105,24]]}
 {"action":"click","x":465,"y":164}
 {"action":"text","text":"046d:c54f"}
-{"action":"assert_text","contains":["1 model","PRO LIGHTSPEED receiver","RECEIVER FAMILY","LSX","046d:c54f"]}
+{"action":"assert_text","contains":["1 model","PRO LIGHTSPEED receiver","RECEIVER FAMILY","LSX","046d:c54f"],"fallback_regions":[[302,197,105,24]]}
 {"action":"capture","path":"receiver-catalogue.png"}
 {"action":"assert_ops","sequence":["AutomaticReadDevice"],"counts":{"ApplyDevice":0,"SaveProfile":0,"PairingStart":0,"PairingRemove":0}}
 {"action":"quit"}
