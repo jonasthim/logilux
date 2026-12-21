@@ -397,8 +397,11 @@ available under **Microphone** when Linux exposes them. [Device page during an a
 
 The G522 LIGHTSPEED, connected through its wireless receiver or directly by
 USB, shows the last read battery percentage and charging status in Gear. The Headphones inspector shows the reported
-battery, sidetone and auto-sleep. **Refresh headset** repeats the read.
+battery, sidetone, auto-sleep and battery saver. **Refresh headset** repeats the read.
 Verified sidetone and auto-sleep values enable their saved-profile sliders.
+The observed battery-saver state is shown in the same inspector. Enable
+**Include battery saver**, choose the state, save the profile and select
+**Apply hardware**. The device state is refreshed after the write. If the feature later becomes unavailable, **Remove saved battery saver** clears the profile choice without a device write.
 The wired device has the same controls when its direct Centurion features
 report the expected values. Receiver-only connection recovery applies to
 wireless mode. The **Lighting** page reads the all-device cluster and
@@ -449,6 +452,8 @@ Onboard EQ supports a successfully read active custom slot from the G522’s ten
 ![Synthetic active custom slot after selection](images/g522-custom-preset.png)
 
 ![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
+
+![Synthetic G522 battery-saver profile applied](images/g522-battery-saver.png)
 
 When a headset omits one of these features, its slider remains disabled and
 the other verified controls remain applicable. A verified battery alone does

@@ -7020,3 +7020,34 @@ receiver inventory (X11, 22 commands), and corrected wheel accessory flow
 (X11 and Wayland, 59 commands each). All five desktop fixtures completed
 without errors or retained state, and used no physical writes. Physical
 G522, modern receiver and vendor audio acceptance remain outstanding.
+
+With the same integrated source and optimized DSP module, three private
+PipeWire 1.6.12/WirePlumber 0.5.21 sessions passed. The microphone contract
+exercised 22 graph/source-rate and channel combinations on the original
+input, plus unsupported-clock fallback (81.00 seconds). Its live noise,
+EQ, high-pass, limiter, gate/compressor and band-cleanup assertions passed.
+Direct directional surround (17.52 seconds) and fallback rendering
+(9.34 seconds) verified saved profiles and measured PCM. All three sessions
+preserved the audio defaults and kept their servers alive, with no physical
+hardware in their inventories. This establishes integrated synthetic audio
+behavior; physical and complete vendor fidelity remain outstanding.
+
+
+### 2026-12-21 — G522 battery saver mode
+
+The reference's dedicated Centurion feature `0x0618` provides the native
+one-byte Eco-mode state. Logilux reads the reported state, stores an optional
+profile choice, and applies only an included setting. It rediscovers the
+same feature and matches the state after a changed write. The G522 Headphones
+inspector shows the current mode and the saved controls. Synthetic protocol
+checks cover both directions, unchanged state, absent or invalid reports,
+wrong readback and changed feature version, and exact wired and addressed
+wireless request frames. The 1,313 workspace tests (73 ignored contracts),
+strict Clippy and native build passed. Isolated X11 wireless and Wayland
+wired desktop workflows completed 13 commands each, showing the mode after
+Save and Apply. A separate X11 eight-command missing-feature flow cleared a
+saved mode with one profile save and zero Apply requests. Existing sleep
+and sidetone desktop regressions also completed their 16 commands. All used
+synthetic device state. The separate custom-pattern persistence investigation
+identified an onboard profile-card association path; its transfer protocol
+is still open. [Evidence](research/2026-12-21-g522-centurion.md#battery-saver--eco-mode).

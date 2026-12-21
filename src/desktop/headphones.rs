@@ -507,6 +507,50 @@ impl App {
                 );
             },
         );
+        if d.is_g522() {
+            ui.separator();
+            ui.label(label("BATTERY SAVER"));
+            let live = self
+                .readings
+                .headsets
+                .get(&d.id)
+                .and_then(|state| state.battery_saver);
+            if let Some(live) = live {
+                widgets::badge(ui, presentation::Support::VerifiedRead);
+                let mut included = s.headset.battery_saver.is_some();
+                if widgets::toggle(ui, &mut included, "Include battery saver").changed() {
+                    s.headset.battery_saver = included.then_some(live);
+                    *changed = true;
+                }
+                let mut enabled = s.headset.battery_saver.unwrap_or(live);
+                if ui
+                    .add_enabled_ui(included, |ui| {
+                        widgets::toggle(ui, &mut enabled, "Battery saver enabled")
+                    })
+                    .inner
+                    .changed()
+                {
+                    s.headset.battery_saver = Some(enabled);
+                    *changed = true;
+                }
+                ui.label(mono(
+                    format!("Device: {}", if live { "On" } else { "Off" }),
+                    11.5,
+                ));
+            } else {
+                ui.label(
+                    RichText::new("Battery saver unavailable")
+                        .small()
+                        .color(MUTED),
+                );
+                if s.headset.battery_saver.is_some()
+                    && ui.button("Remove saved battery saver").clicked()
+                {
+                    s.headset.battery_saver = None;
+                    *changed = true;
+                }
+            }
+        }
         ui.separator();
         ui.label(label(format!(
             "LAST READ · {}",

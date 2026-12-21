@@ -251,6 +251,9 @@ impl Readings {
                 if state.sleep_minutes.is_some() {
                     f.insert(Feature::Sleep);
                 }
+                if state.battery_saver.is_some() {
+                    f.insert(Feature::BatterySaver);
+                }
                 if state.onboard_eq.is_some()
                     || state.onboard_parametric_eq.is_some()
                     || state.onboard_parametric_slots.is_some()

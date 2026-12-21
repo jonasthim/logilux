@@ -42,10 +42,12 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
  headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
  if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
+if os.environ.get('QA_MODE')=='g522_battery_saver' and os.environ.get('QA_G522_BATTERY_SAVER_MISSING')!='1':
+ headset_state['battery_saver']=False
 if os.environ.get('QA_MODE') in ('g522_parametric','g522_presets'):
  headset_state['onboard_parametric_slots']={'active':0,'factory_per_context':int(os.environ.get('QA_MODE')=='g522_presets'),'custom_per_context':1,'contexts':1}
  headset_state['onboard_parametric_eq']={'slot':0,'bands':[{'frequency_hz':f,'gain_steps':20 if i==1 else 0,'q_steps':22} for i,f in enumerate((20,50,125,250,500,1000,2500,5000,10000,20000))]}
@@ -93,6 +95,8 @@ if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
  exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
+if os.environ.get('QA_MODE')=='g522_battery_saver' and os.environ.get('QA_G522_BATTERY_SAVER_MISSING')=='1':
+ profile['devices'][headset['id']]['headset']['battery_saver']=True
 if os.environ.get('QA_MODE')=='g522_signature_lighting' and os.environ.get('QA_G522_LIGHTING_MISSING')=='1':
  profile['devices'][headset['id']]=dict(settings,lighting_zones={'0':{'location':4660,'lighting':dict(settings['lighting'],effect='Signature',color=[0,184,252],secondary_color=[255,0,171])}})
 if os.environ.get('QA_MODE')=='g522_presets':
@@ -777,6 +781,8 @@ def serve():
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
      if os.environ.get('QA_G522_FACTORY_BANDS_MISSING')=='1':
       assert profile['devices'][headset['id']].get('onboard_parametric_eq') is None
+     if os.environ.get('QA_G522_BATTERY_SAVER_MISSING')=='1':
+      assert 'battery_saver' not in profile['devices'][headset['id']]['headset']
      exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
      snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
      if os.environ.get('QA_MODE') in ('profile_script','profile_gaming_keys','profile_mouse_buttons'):
@@ -853,6 +859,11 @@ def serve():
       assert effects=={'Startup':{'enabled':False,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':60},'Passive':{'enabled':False,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':50}},effects
       for kind,settings in effects.items():headset_state['signature_lighting'][kind]['settings']=settings
       applied='Signature lighting (readback verified)'
+     if os.environ.get('QA_MODE')=='g522_battery_saver':
+      assert data['device_id']==headset['id']
+      assert saved['devices'][headset['id']]['headset']['battery_saver'] is True
+      headset_state['battery_saver']=True
+      applied='Battery saver (readback verified)'
      if os.environ.get('QA_MODE')=='g522_sidetone':
       assert data['device_id']==headset['id']
       saved_sidetone=saved['devices'][headset['id']]['headset']['sidetone']

@@ -569,6 +569,8 @@ impl OnboardParametricEq {
 pub struct HeadsetSettings {
     pub sidetone: u8,
     pub sleep_minutes: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_saver: Option<bool>,
     pub volume: u8,
     pub microphone_gain: u8,
     pub microphone_muted: bool,
@@ -578,6 +580,7 @@ impl Default for HeadsetSettings {
         Self {
             sidetone: 0,
             sleep_minutes: 30,
+            battery_saver: None,
             volume: 70,
             microphone_gain: 70,
             microphone_muted: false,

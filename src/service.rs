@@ -2705,6 +2705,16 @@ impl Service {
                                     .push("Sleep timer (readback verified)".into()),
                                 Err(e) => report.errors.push(format!("Sleep timer: {e}")),
                             }
+                            if let Some(enabled) = settings.headset.battery_saver {
+                                match headset.set_battery_saver(enabled) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Battery saver (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Battery saver: {error}"))
+                                    }
+                                }
+                            }
                             if device.has_pro_x2_hid()
                                 && let Some(gains) = settings.onboard_eq
                             {
@@ -6631,6 +6641,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
             charging: true,
             sidetone: Some(40),
             sleep_minutes: None,
+            battery_saver: None,
             diagnostics: Vec::new(),
             onboard_eq: None,
             onboard_parametric_eq: None,

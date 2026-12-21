@@ -312,6 +312,8 @@ pub struct HeadsetState {
     pub charging: bool,
     pub sidetone: Option<u8>,
     pub sleep_minutes: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_saver: Option<bool>,
     pub diagnostics: Vec<String>,
     pub onboard_eq: Option<[EqBand; 5]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -991,6 +993,37 @@ impl<T: Transport> Centurion<T> {
         let (_, data, index) = self.sleep_timer_raw()?;
         Ok(u16::from(data[index]))
     }
+    fn battery_saver_raw(&mut self) -> Result<(Feature, bool)> {
+        if !self.framing.is_g522() {
+            return Err(Error::Unavailable(
+                "Battery saver is not supported on this headset".into(),
+            ));
+        }
+        let feature = self.feature(0x0618)?;
+        let reply = self.request(feature.index, 0, &[])?;
+        match reply.as_slice() {
+            [0] => Ok((feature, false)),
+            [1] => Ok((feature, true)),
+            _ => Err(protocol("Invalid headset battery saver state")),
+        }
+    }
+
+    pub fn set_battery_saver(&mut self, enabled: bool) -> Result<()> {
+        let (feature, current) = self.battery_saver_raw()?;
+        if current == enabled {
+            return Ok(());
+        }
+        self.request(feature.index, 1, &[u8::from(enabled)])?;
+        let (returned, state) = self.battery_saver_raw()?;
+        if returned.index != feature.index
+            || returned.version != feature.version
+            || state != enabled
+        {
+            return Err(protocol("Battery saver readback did not match"));
+        }
+        Ok(())
+    }
+
     fn battery(&mut self) -> Result<(u8, bool)> {
         let feature = self.feature(0x0104)?;
         let reply = self.request(feature.index, 0, &[])?;
@@ -1085,11 +1118,24 @@ impl<T: Transport> Centurion<T> {
         } else {
             BTreeMap::new()
         };
+        let battery_saver = if self.framing.is_g522() {
+            match self.battery_saver_raw() {
+                Ok((_, enabled)) => Some(enabled),
+                Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                Err(error) => {
+                    diagnostics.push(format!("Battery saver: {error}"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
             Err(error) => {
                 if sidetone.is_none()
                     && sleep_minutes.is_none()
+                    && battery_saver.is_none()
                     && onboard_eq.is_none()
                     && onboard_parametric_eq.is_none()
                     && onboard_parametric_slots.is_none()
@@ -1107,6 +1153,7 @@ impl<T: Transport> Centurion<T> {
             charging,
             sidetone,
             sleep_minutes,
+            battery_saver,
             diagnostics,
             onboard_eq,
             onboard_parametric_eq,
@@ -2038,6 +2085,101 @@ mod tests {
     }
 
     #[test]
+    fn g522_battery_saver_reads_and_verifies_native_state() {
+        let swid = SOFTWARE_ID;
+        let feature = |index, version| {
+            (
+                vec![0x50, 2, 5, 0, 0, swid, 6, 0x18],
+                vec![vec![0x50, 2, 6, 0, 0, swid, index, 0, version]],
+            )
+        };
+        let read = |index, state| {
+            (
+                vec![0x50, 2, 3, 0, index, swid],
+                vec![vec![0x50, 2, 4, 0, index, swid, state]],
+            )
+        };
+        for (before, requested, after, readback_version, accepted) in [
+            (0, true, 1, 1, true),
+            (1, false, 0, 1, true),
+            (0, true, 0, 1, false),
+            (0, true, 1, 2, false),
+        ] {
+            let value = u8::from(requested);
+            let write = (
+                vec![0x50, 2, 4, 0, 8, 0x10 | swid, value],
+                vec![vec![0x50, 2, 3, 0, 8, 0x10 | swid]],
+            );
+            let mut client = wired_lighting_fixture(vec![
+                feature(8, 1),
+                read(8, before),
+                write,
+                feature(8, readback_version),
+                read(8, after),
+            ]);
+            assert_eq!(client.set_battery_saver(requested).is_ok(), accepted);
+            assert!(client.transport.exchanges.is_empty());
+        }
+        let mut unchanged = wired_lighting_fixture(vec![feature(8, 1), read(8, 1)]);
+        unchanged.set_battery_saver(true).unwrap();
+        assert!(unchanged.transport.exchanges.is_empty());
+        for state in [2, 255] {
+            let mut invalid = wired_lighting_fixture(vec![feature(8, 1), read(8, state)]);
+            assert!(invalid.set_battery_saver(true).is_err());
+            assert!(invalid.transport.exchanges.is_empty());
+        }
+        let mut absent = wired_lighting_fixture(vec![feature(0, 0)]);
+        assert!(absent.set_battery_saver(true).is_err());
+        assert!(absent.transport.exchanges.is_empty());
+    }
+
+    #[test]
+    fn g522_battery_saver_uses_addressed_receiver_frames() {
+        let swid = SOFTWARE_ID;
+        let feature = vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 6, 0x18];
+        let feature_reply = vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 8, 0, 1];
+        let read = vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 8, swid];
+        let read_reply = |state| vec![0x50, 0x23, 9, 0, 3, 0x10, 0, 4, 0, 8, swid, state];
+        for (before, after) in [(0, 1), (1, 0)] {
+            let transport = AddressedReceiver {
+                requests: VecDeque::from([
+                    vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
+                    feature.clone(),
+                    read.clone(),
+                    vec![
+                        0x50,
+                        0x23,
+                        9,
+                        0,
+                        3,
+                        0x10 | swid,
+                        0,
+                        4,
+                        0,
+                        8,
+                        0x10 | swid,
+                        after,
+                    ],
+                    feature.clone(),
+                    read.clone(),
+                ]),
+                replies: VecDeque::from([
+                    vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
+                    feature_reply.clone(),
+                    read_reply(before),
+                    vec![0x50, 0x23, 8, 0, 3, 0x10, 0, 3, 0, 8, 0x10 | swid],
+                    feature_reply.clone(),
+                    read_reply(after),
+                ]),
+            };
+            let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+            client.set_battery_saver(after == 1).unwrap();
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+    }
+
+    #[test]
     fn g522_lighting_only_read_keeps_verified_state() {
         let swid = SOFTWARE_ID;
         let mut exchanges: Vec<_> = [[1, 4], [6, 4], [1, 8], [2, 0x0d]]
@@ -2052,6 +2194,10 @@ mod tests {
         exchanges.extend(lighting_exchanges([0; 10], 1));
         exchanges.push((
             vec![0x50, 2, 5, 0, 0, swid, 6, 0x22],
+            vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+        ));
+        exchanges.push((
+            vec![0x50, 2, 5, 0, 0, swid, 6, 0x18],
             vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
         ));
         let mut client = wired_lighting_fixture(exchanges);
@@ -2308,6 +2454,24 @@ mod tests {
                 swid,
                 6,
                 0x22,
+            ]);
+            transport
+                .replies
+                .push_back(vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 0, 0, 0]);
+            transport.requests.push_back(vec![
+                0x50,
+                0x23,
+                10,
+                0,
+                3,
+                0x10 | swid,
+                0,
+                5,
+                0,
+                0,
+                swid,
+                6,
+                0x18,
             ]);
             transport
                 .replies

@@ -260,6 +260,9 @@ impl App {
                                     .verified(device_id, presentation::Feature::Sleep)
                                 || self
                                     .readings
+                                    .verified(device_id, presentation::Feature::BatterySaver)
+                                || self
+                                    .readings
                                     .verified(device_id, presentation::Feature::OnboardEq)
                                 || self.readings.headsets.get(device_id).is_some_and(|state| {
                                     !state.signature_lighting.is_empty()
