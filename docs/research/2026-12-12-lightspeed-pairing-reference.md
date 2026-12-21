@@ -71,8 +71,9 @@ The caller's success checks establish acknowledgements. Choosing the open
 mode for each receiver, interpreting the remaining parameters, and establishing
 that a removed slot is now empty still require evidence. The arrival
 notification's disconnect type 2 can indicate a link departure and cannot
-serve by itself as a removal confirmation. Modern pairing writes remain
-unimplemented while these conditions are unresolved.
+serve by itself as a removal confirmation. The matching slot acknowledgement
+supports the guarded removal operation described in the
+[modern receiver implementation](2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).
 
 ### Paired-device record requests
 
@@ -298,7 +299,7 @@ sent exactly one Disconnect. A separate CachyOS run with an unchanged peer
 identity confirmed removal. These tests use kernel hidraw and an emulated
 receiver.
 
-Physical receiver validation and pairing changes for HID++ feature `0x1894` remain open.
+Physical receiver validation, complete slot-removal verification and pairing-window changes for HID++ feature `0x1894` remain open.
 [Synthetic removal confirmation](../images/unpair-slot.png).
 
 ## Pairing confirmation during automatic device reads

@@ -40,6 +40,7 @@ pub enum ScriptOutput {
     ClearLog,
     PlayMacro(String),
     AbortMacro,
+    SetKeyboardBank(u8),
     Activated,
     EventFinished,
     Deactivated,
@@ -133,12 +134,38 @@ impl Budget {
     }
 }
 
+struct MKeyState {
+    keyboard: Cell<u8>,
+    mouse: Cell<u8>,
+}
+
+impl Default for MKeyState {
+    fn default() -> Self {
+        Self {
+            keyboard: Cell::new(1),
+            mouse: Cell::new(1),
+        }
+    }
+}
+
+impl MKeyState {
+    fn bank(&self, family: Option<&str>) -> mlua::Result<&Cell<u8>> {
+        match family.unwrap_or("kb") {
+            "kb" => Ok(&self.keyboard),
+            "mouse" => Ok(&self.mouse),
+            _ => Err(mlua::Error::runtime("Invalid M-key device family")),
+        }
+    }
+}
+
 struct Interpreter {
     lua: Lua,
     budget: Rc<Budget>,
     input: Rc<RefCell<direct_input::DirectInput>>,
     primary_enabled: Rc<Cell<bool>>,
     primary_reported: Cell<bool>,
+    m_keys: Rc<MKeyState>,
+    emit: Rc<dyn Fn(ScriptOutput) -> mlua::Result<()>>,
 }
 impl Interpreter {
     fn new(
@@ -202,7 +229,7 @@ impl Interpreter {
                 Ok(VmState::Continue)
             },
         )?;
-        let emit = Rc::new(emit);
+        let emit: Rc<dyn Fn(ScriptOutput) -> mlua::Result<()>> = Rc::new(emit);
         let log_budget = budget.clone();
         let log_emit = emit.clone();
         let log = lua.create_function(move |_, args: MultiValue| {
@@ -243,11 +270,44 @@ impl Interpreter {
             })?,
         )?;
         let abort_budget = budget.clone();
+        let abort_emit = emit.clone();
         globals.set(
             "AbortMacro",
             lua.create_function(move |_, ()| {
                 abort_budget.output()?;
-                emit(ScriptOutput::AbortMacro)
+                abort_emit(ScriptOutput::AbortMacro)
+            })?,
+        )?;
+        let m_keys = Rc::new(MKeyState::default());
+        let query_keys = m_keys.clone();
+        let query_budget = budget.clone();
+        globals.set(
+            "GetMKeyState",
+            lua.create_function(move |_, family: Option<String>| {
+                query_budget.check()?;
+                Ok(query_keys.bank(family.as_deref())?.get())
+            })?,
+        )?;
+        let set_keys = m_keys.clone();
+        let set_budget = budget.clone();
+        let set_emit = emit.clone();
+        globals.set(
+            "SetMKeyState",
+            lua.create_function(move |_, (bank, family): (u8, Option<String>)| {
+                if !(1..=3).contains(&bank) {
+                    return Err(mlua::Error::runtime("Invalid M-key bank"));
+                }
+                set_budget.output()?;
+                if !set_budget.event_running.get() || set_budget.deactivating.get() {
+                    return Err(mlua::Error::runtime(
+                        "Select M-key banks from an active profile event",
+                    ));
+                }
+                set_keys.bank(family.as_deref())?.set(bank);
+                if family.as_deref().unwrap_or("kb") == "kb" {
+                    set_emit(ScriptOutput::SetKeyboardBank(bank))?;
+                }
+                Ok(())
             })?,
         )?;
         let sleep_budget = budget.clone();
@@ -310,6 +370,8 @@ impl Interpreter {
             input,
             primary_enabled,
             primary_reported: Cell::new(false),
+            m_keys,
+            emit,
         })
     }
 
@@ -370,6 +432,11 @@ impl Interpreter {
             }
         };
         self.budget.callback(false);
+        if name == "M_PRESSED" {
+            self.m_keys.keyboard.set(number);
+            self.budget.output()?;
+            (self.emit)(ScriptOutput::SetKeyboardBank(number))?;
+        }
         self.lua
             .globals()
             .get::<Function>("OnEvent")?
@@ -560,6 +627,66 @@ mod tests {
                 ScriptOutput::AbortMacro
             ]
         );
+    }
+
+    #[test]
+    fn m_key_state_tracks_independent_families_and_physical_mode_presses() {
+        use crate::devices::gaming_keys::GamingKeyEvent;
+        let outputs = Rc::new(RefCell::new(Vec::new()));
+        let observed = outputs.clone();
+        let lua = Interpreter::new(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicU16::new(0)),
+            move |output| {
+                observed.borrow_mut().push(output);
+                Ok(())
+            },
+        )
+        .unwrap();
+        lua.load(
+            r#"
+            function OnEvent(event, arg, family)
+                if event == 'PROFILE_ACTIVATED' then
+                    assert(GetMKeyState() == 1 and GetMKeyState('mouse') == 1)
+                    SetMKeyState(3)
+                    SetMKeyState(2, 'mouse')
+                    assert(GetMKeyState('kb') == 3 and GetMKeyState('mouse') == 2)
+                elseif event == 'M_PRESSED' or event == 'M_RELEASED' then
+                    assert(family == 'kb' and GetMKeyState() == arg)
+                    assert(GetMKeyState('mouse') == 2)
+                end
+            end
+        "#,
+        )
+        .unwrap();
+        lua.event("PROFILE_ACTIVATED", false).unwrap();
+        for pressed in [true, false] {
+            lua.input_event(ScriptInputEvent::Keyboard(GamingKeyEvent {
+                key: GamingKey::M(2),
+                pressed,
+            }))
+            .unwrap();
+        }
+        assert_eq!(
+            *outputs.borrow(),
+            [
+                ScriptOutput::SetKeyboardBank(3),
+                ScriptOutput::SetKeyboardBank(2)
+            ]
+        );
+        for script in [
+            "SetMKeyState(0)",
+            "SetMKeyState(4)",
+            "SetMKeyState(1.5)",
+            "SetMKeyState(2, 'other')",
+            "GetMKeyState('other')",
+        ] {
+            lua.load(&format!("function OnEvent() {script} end"))
+                .unwrap();
+            assert!(lua.event("PROFILE_ACTIVATED", false).is_err(), "{script}");
+        }
+        lua.load("function OnEvent() SetMKeyState(1) end").unwrap();
+        assert!(lua.event("PROFILE_DEACTIVATED", true).is_err());
     }
 
     #[test]
@@ -1008,7 +1135,9 @@ impl Controller {
                 status.phase = ScriptPhase::Failed;
                 status.error = Some(message);
             }
-            command @ (ScriptOutput::PlayMacro(_) | ScriptOutput::AbortMacro) => {
+            command @ (ScriptOutput::PlayMacro(_)
+            | ScriptOutput::AbortMacro
+            | ScriptOutput::SetKeyboardBank(_)) => {
                 return Some(command);
             }
         }
@@ -1033,6 +1162,10 @@ impl Controller {
         {
             return None;
         }
+        self.configured_input_device(kind)
+    }
+
+    pub(crate) fn configured_input_device(&self, kind: ScriptInputKind) -> Option<&str> {
         let script = &self.desired.as_ref()?.1;
         match kind {
             ScriptInputKind::Keyboard => script.gaming_keyboard.as_deref(),

@@ -92,6 +92,11 @@ if os.environ.get('QA_CAMERA_PROCESSING')=='1':
   dict(id=0x009a0924,name='HDR sensor mode',kind=3,minimum=0,maximum=3,step=1,default=0,current=0,flags=0,
        menu={0:'Sensor default',3:'Multi-exposure'}),
  ]
+if os.environ.get('QA_CAMERA_HDR')=='1':
+ brightness=next(c for c in controls if c['id']==9963776)
+ hdr=next(c for c in controls if c['id']==0x0098091c)
+ hdr.update(name='HDR',kind=2)
+ controls=[brightness,hdr]
 if os.environ.get('QA_CAMERA_STABILIZATION')=='1':
  zoom=next(c for c in controls if c['id']==0x009a090d)
  brightness=next(c for c in controls if c['id']==9963776)
@@ -116,19 +121,37 @@ snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':("G522 LIGHTSPEED input (fixture)" if os.environ.get('QA_MODE')=='g522_mic_mute' else "PRO X 2 LIGHTSPEED input (fixture)"),'monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 microphone_poll_peak=None
-receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
+receiver=dict(device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver'),model_id='fixture')
 pairing_session=os.environ.get('QA_MODE')=='pairing_session'
 unpair_session=os.environ.get('QA_MODE')=='unpair_session'
+modern_unpair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_REMOVE')=='1'
 pairing_approval=None
 paired_fixture_mouse={'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}
 paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fixture Keyboard'}
 pairing_slots=[paired_fixture_mouse,paired_fixture_other] if unpair_session else []
 if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_session:
  snapshot.update(devices=[headset,receiver])
+modern_extended=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_EXTENDED')=='1'
 if os.environ.get('QA_MODE')=='modern_receiver':
  receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
+ if os.environ.get('QA_MODERN_OVERLAP')=='1':
+  receiver.update(usb_id='046d:c541',model_id='receiver_c541')
+ if os.environ.get('QA_RECEIVER_CATALOGUE')=='1':
+  receiver.update(usb_id='046d:c54f',model_id='receiver_c54f',name='PRO LIGHTSPEED receiver')
  snapshot.update(devices=[headset,receiver])
- modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}]}
+ modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Extended Keys' if modern_extended else 'Sleeping Keys'}]}
+ if modern_extended:
+  extended_identity='01020307040506070809'
+  extended_child=dict(receiver,id=f"{receiver['id']}:hidpp:7:{extended_identity}",model_id='',name='Extended Keys · receiver slot 7',kind='KEYBOARD',capabilities=[])
+  extended_child['hidpp']=dict(receiver['hidpp'],index=7,parent_id=receiver['id'],identity=extended_identity)
+  extended_state={'kind':'KEYBOARD','name':'Extended Keys','identity':extended_identity,'battery':{'percent':73,'charging':False,'level':None}}
+  def extended_probe(target):
+   if target['id']==extended_child['id']:
+    return [{'device':extended_child,'state':extended_state}]
+   assert target['id']==receiver['id'], target
+   if not any(row['id']==extended_child['id'] for row in snapshot['devices']):
+    snapshot['devices']=[*snapshot['devices'],extended_child]
+   return [{'device':receiver,'state':modern_pairing},{'device':extended_child,'state':extended_state}]
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
@@ -353,6 +376,11 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
    {'slot':2,'address':1,'flag':1,'data_hex':bytes(reversed(range(253))).hex()+'91c1'},
   ],
  }
+ if os.environ.get('QA_SHIFT_WRITE')=='1':
+  mouse.update(name='PRO X SUPERLIGHT 2',model_id='pro_x_2_wireless_mouse',usb_id='046d:c09b')
+  onboard_backup.update(model_id=mouse['model_id'],usb_id=mouse['usb_id'],selected_slot=2)
+  fixture_onboard_approval=None
+  fixture_onboard_write_pending=False
  if os.environ.get('QA_SHIFT_LAYOUT')=='1':
   from binascii import crc_hqx
   profile_format=int(os.environ.get('QA_SHIFT_FORMAT','5'));assert profile_format in (5,7)
@@ -373,7 +401,7 @@ VOICE_STAGE_FLAGS=(('high_pass_filter','enabled'),('multi_band_eq','enabled'),('
                    ('de_popper','enabled'),('de_esser','enabled'),('hard_limiter','enabled'))
 
 def serve():
- global pairing_approval,firmware_approval
+ global pairing_approval,firmware_approval,fixture_onboard_approval,fixture_onboard_write_pending
  global service_build,camera_writes,camera_editing,restart_reply_input,voice_baseline
  global microphone_poll_peak
  while not stop.is_set():
@@ -437,13 +465,19 @@ def serve():
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
-      if os.environ.get('QA_MODE')=='modern_receiver':state=modern_pairing
-      result={'HidppStates':[{'device':target,'state':state}]}
+      if os.environ.get('QA_MODE')=='modern_receiver':
+       # The overlapping ID starts without a full HID++ read. Its explicit inventory must identify the protocol.
+       if os.environ.get('QA_MODERN_OVERLAP')!='1' or 'ProbeDevice' in requests:state=modern_pairing
+      result={'HidppStates':extended_probe(target) if modern_extended else [{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
      if os.environ.get('QA_MODE')=='modern_receiver':
-      assert req['request']['data']['device_id']==receiver['id']
-      result={'HidppStates':[{'device':receiver,'state':modern_pairing}]}
+      if modern_extended:
+       target=next(row for row in snapshot['devices'] if row['id']==req['request']['data']['device_id'])
+       result={'HidppStates':extended_probe(target)}
+      else:
+       assert req['request']['data']['device_id']==receiver['id']
+       result={'HidppStates':[{'device':receiver,'state':modern_pairing}]}
      elif os.environ.get('QA_MODE')=='lighting_zones':
       assert req['request']['data']['device_id']==mouse['id']
       result={'HidppStates':[{'device':mouse,'state':lighting_state}]}
@@ -474,8 +508,8 @@ def serve():
       base='U1 65.03.B0038' if target['device_id']==g29['id'] else 'U2 10.02.B0009'
       motor=({'component':'WheelMotor','entities':[{'kind':0,'name':'','version':'SC 02.01.B0042'}],'issue':None} if target['device_id']==g29['id'] else {'component':'WheelMotor','entities':[],'issue':'The driver did not report this version.'})
       result={'FirmwareVersions':{'device_id':target['device_id'],'versions':[{'component':'WheelBase','entities':[{'kind':0,'name':'','version':base}],'issue':None},motor]}}
-     elif os.environ.get('QA_MODE')=='modern_receiver' and target['device_id']==receiver['id']:
-      result={'FirmwareVersions':{'device_id':receiver['id'],'versions':[]}}
+     elif os.environ.get('QA_MODE')=='modern_receiver' and (target['device_id']==receiver['id'] or (modern_extended and target['device_id']==extended_child['id'])):
+      result={'FirmwareVersions':{'device_id':target['device_id'],'versions':[]}}
      elif os.environ.get('QA_MODE')=='onboard_profiles':
       assert target['device_id']==mouse['id']
       result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}
@@ -494,16 +528,19 @@ def serve():
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
      if os.environ.get('QA_MODE')=='modern_receiver':
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}],'approval':None}}
+      slots=modern_pairing['pairing_inventory']
+      removable=[2] if modern_unpair and paired_fixture_mouse in slots else []
+      pairing_approval=str(uuid.uuid4()) if removable else None
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'modern','slots':slots,'approval':pairing_approval,'removable_slots':removable}}
      elif unpair_session:
       removable=[2] if paired_fixture_mouse in pairing_slots else []
       pairing_approval=str(uuid.uuid4()) if removable else None
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
      elif pairing_session:
       pairing_approval=str(uuid.uuid4()) if not pairing_slots else None
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval}}
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':pairing_slots,'approval':pairing_approval}}
      else:
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':[
+      result={'PairingInventory':{'device_id':receiver['id'],'protocol':'legacy','slots':[
        {'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'},
        {'slot':7,'wireless_pid':'4028','device_type':1,'name':None}]}}
     elif op=='PairingStart':
@@ -516,7 +553,7 @@ def serve():
      result={'PairingProgress':snapshot['pairing']}
     elif op=='PairingRemove':
      target=req['request']['data']
-     assert unpair_session and target['device_id']==receiver['id'] and target['connection_epoch']>0
+     assert (unpair_session or modern_unpair) and target['device_id']==receiver['id'] and target['connection_epoch']>0
      assert pairing_approval and target['approval']==pairing_approval and target['slot']==2
      pairing_approval=None
      snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'removing'}
@@ -528,7 +565,7 @@ def serve():
      result={'PairingProgress':snapshot['pairing']}
     elif op=='PairingStatus':
      target=req['request']['data']
-     assert (pairing_session or unpair_session) and target['job_id']==snapshot['pairing']['job_id']
+     assert (pairing_session or unpair_session or modern_unpair) and target['job_id']==snapshot['pairing']['job_id']
      result={'PairingProgress':snapshot['pairing']}
     elif op=='FirmwareUpdates':
      target=req['request']['data'];assert target['device_id'] in (headset['id'],camera['id']) and target['connection_epoch']>0
@@ -546,7 +583,23 @@ def serve():
      result={'FirmwareInstall':snapshot['firmware_install']}
     elif op=='OnboardProfiles':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
-     result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+     if os.environ.get('QA_SHIFT_WRITE')=='1':
+      fixture_onboard_approval=None if fixture_onboard_write_pending else str(uuid.uuid4())
+      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup,'approval':fixture_onboard_approval,'write_pending':fixture_onboard_write_pending}}
+     else:
+      result={'OnboardProfiles':{'device_id':mouse['id'],'backup':onboard_backup}}
+    elif op=='ApplyOnboardGShift':
+     target=req['request']['data']
+     assert os.environ.get('QA_SHIFT_WRITE')=='1' and target['device_id']==mouse['id']
+     assert target['connection_epoch']>0 and fixture_onboard_approval and target['approval']==fixture_onboard_approval
+     assert target['slot']==1 and target['edits']==[{'layer':'alternate','button':1,'action':[0x80,1,0,2]}]
+     fixture_onboard_approval=None
+     if os.environ.get('QA_SHIFT_WRITE_FAIL')=='1':
+      fixture_onboard_write_pending=True
+      error={'kind':'Unavailable','message':'Onboard profile write outcome is unconfirmed. Reconnect the mouse before writing again.'}
+      reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
+      c.sendall(json.dumps(reply).encode()+b'\n');continue
+     result={'OnboardGShiftApplied':{'device_id':mouse['id'],'slot':1,'outcome':'verified'}}
     elif op=='AssignmentControls':
      target=req['request']['data'];assert target['device_id']==mouse['id'] and target['connection_epoch']>0
      result={'AssignmentControls':{'device_id':mouse['id'],'inventory':{'feature_version':2,'controls':[
@@ -1179,7 +1232,7 @@ try:
  w.set_input_focus(X.RevertToParent,X.CurrentTime);xc.sync();time.sleep(.4);capture('native-home.png')
  initial=read_text(qa/'native-home.png')
  initial_expected={'empty':'connect your gear','service_upgrade':'service upgrade required','automatic':'4 devices detected','application_focus':'3 devices detected','profile_gaming_keys':'3 devices detected','profile_mouse_buttons':'4 devices detected','audio_overview':'3 devices detected','usb_mic_levels':'3 devices detected','onboard_profiles':'1 device detected','assignment_controls':'1 device detected','assignment_remap':'1 device detected','saved_button_mappings':'1 device detected','button_macro':'1 device detected','lighting_effects':'1 device detected','lighting_zones':'1 device detected','dpi_steps':'1 device detected'}.get(os.environ.get('QA_MODE'),'2 devices detected')
- assert initial_expected in initial,initial
+ assert initial_expected in initial or (modern_extended and '3 devices detected' in initial),initial
  last_text_target=None;closed_expected=False
  saved_text_targets={}
  for line in sys.stdin:
@@ -1265,6 +1318,10 @@ try:
    else:
     assert '.set_minimized(' in (qa/'ui-fixture.log').read_text(),'No native Wayland minimize request'
     capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
+   continue
+  if action=='modern_receiver_slot_change':
+   assert modern_unpair
+   modern_pairing['pairing_inventory'][1]['name']='Changed Keys'
    continue
   if action=='connect_fixture_camera':
    device_id=command.get('id','qa-background-camera')
@@ -1596,9 +1653,9 @@ try:
      sparse=subprocess.check_output(['tesseract',str(qa/path),'stdout','--psm','11'],stderr=subprocess.DEVNULL,text=True)
      actual+=' '+' '.join(sparse.casefold().split())
     if command.get('region') is None and missing_text(actual):
-     actual+=' '+' '.join(read_text(qa/path,region) for region in accent_regions(qa/path))
+     actual+=' '+' '.join(' '.join(read_text(qa/path,region) for region in accent_regions(qa/path)).split())
     if missing_text(actual):
-     actual+=' '+' '.join(read_text(qa/path,region) for region in command.get('fallback_regions',[]))
+     actual+=' '+' '.join(' '.join(read_text(qa/path,region) for region in command.get('fallback_regions',[])).split())
     missing=missing_text(actual)
     unexpected=[absent for absent in command.get('absent',[]) if contains_text(actual, absent)]
     if not missing and not unexpected:break
@@ -1739,11 +1796,15 @@ try:
    assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
   elif action=='pairing_phase':
-   assert (pairing_session or unpair_session) and snapshot.get('pairing')
+   assert (pairing_session or unpair_session or modern_unpair) and snapshot.get('pairing')
    phase=command['phase']
    if phase=='paired':
     pairing_slots[:]=[paired_fixture_mouse]
     snapshot['pairing']['phase']={'paired':pairing_slots[0]}
+   elif phase=='removal_acknowledged':
+    assert modern_unpair
+    modern_pairing['pairing_inventory'].remove(paired_fixture_mouse)
+    snapshot['pairing']['phase']={'removal_acknowledged':{'slot':2,'observed':modern_pairing['pairing_inventory'],'status':'The receiver rejected the follow-up slot read.'}}
    elif phase=='removed':
     pairing_slots.remove(paired_fixture_mouse)
     snapshot['pairing']['phase']={'removed':{'slot':2,'remaining':pairing_slots}}

@@ -341,6 +341,7 @@ fn run() -> Result<()> {
                 Response::OnboardProfiles {
                     device_id: returned,
                     backup,
+                    ..
                 } if returned == *device_id => {
                     println!("{}", serde_json::to_string_pretty(&backup)?);
                 }

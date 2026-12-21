@@ -1,12 +1,12 @@
 {"action":"route","query":"catalogue"}
 {"action":"resize","width":1280,"height":960}
-{"action":"assert_text","contains":["150 model definitions","Charging pad","Racing wheel","C920"]}
+{"action":"assert_text","contains":["160 model definitions","Charging pad","Racing wheel","C920"]}
 {"action":"capture","path":"catalogue-tall.png"}
 {"action":"resize","width":940,"height":640}
-{"action":"assert_text","contains":["All devices","BRIO 4K STREAM","150 model definitions"]}
+{"action":"assert_text","contains":["All devices","BRIO 4K STREAM","160 model definitions"]}
 {"action":"move","x":790,"y":540}
 {"action":"scroll","count":15}
-{"action":"assert_text","contains":["Report this device","150 model definitions"]}
+{"action":"assert_text","contains":["Report this device","160 model definitions"]}
 {"action":"capture","path":"catalogue-compact.png"}
 {"action":"click_text","text":"All devices"}
 {"action":"click_text","text":"Camera","region":[104,314,140,31]}

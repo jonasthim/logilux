@@ -284,7 +284,9 @@ impl<T: Transport> Hidpp<T> {
         if !(1..=15).contains(&software_id) {
             return Err((malformed("Invalid HID++ software ID"), false));
         }
-        if device != 0xff && !(1..=6).contains(&device) {
+        // Modern receiver announcements identify the child address as a full
+        // byte. The legacy discovery scan still uses addresses 1 through 6.
+        if device == 0 {
             return Err((malformed("Invalid HID++ endpoint"), false));
         }
         let mut client = Self {

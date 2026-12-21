@@ -2,7 +2,7 @@
 """Exercise reversible camera controls on private native displays and generated frames."""
 import argparse,json,os,subprocess,sys
 from pathlib import Path
-CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain']
+CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr']
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--backend',choices=['x11','wayland'],required=True)
 p.add_argument('--out-root',type=Path)
@@ -14,6 +14,7 @@ for case in a.cases:
  env=os.environ.copy();env.update(QA_MODE='camera_live',LOGILUX_UI_OUT=str(folder),LOGILUX_UI_BACKEND=a.backend,QA_CAMERA_MANUAL='1' if case=='mode-baseline' else '0')
  env['QA_CAMERA_PROCESSING']='1' if case in ('processing','mode-uncertain') else '0'
  env['QA_CAMERA_STABILIZATION']='1' if case=='stabilization' else '0'
+ env['QA_CAMERA_HDR']='1' if case=='hdr' else '0'
  print(f'Running camera live {case} on {a.backend}',flush=True)
  with (folder/'commands.jsonl').open() as commands,(folder/'run.log').open('w') as log:
   result=subprocess.run([sys.executable,str(root/'tests/native_ui.py')],stdin=commands,stdout=log,stderr=log,env=env,cwd=root)

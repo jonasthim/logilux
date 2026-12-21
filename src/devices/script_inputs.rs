@@ -3,6 +3,7 @@ use super::{
     Connections, Device, HidConnection,
     assignment_controls::{original_button_interface_present, verify_before_write},
     gaming_keys::GamingKeyEvent,
+    hidpp_controls::LightingSoftwareIds,
     mouse_buttons::MouseButtonEvent,
     registry,
 };
@@ -67,6 +68,38 @@ impl ScriptInputRoute {
 
     pub(crate) fn original_interface_present(&self, sysfs: &Path) -> Result<bool> {
         original_button_interface_present(sysfs, &self.device, &self.connection)
+    }
+
+    pub(crate) fn set_mkey_bank(
+        &self,
+        sysfs: &Path,
+        connections: &Connections,
+        bank: u8,
+        deadline: Instant,
+        software_id: u8,
+        software_ids: &mut LightingSoftwareIds,
+    ) -> Result<()> {
+        if connections.observed_hid(&self.device) != Some(&self.connection) {
+            return Err(Error::HidDeviceChanged(
+                "Script keyboard connection changed",
+            ));
+        }
+        let mut client = registry::open_lighting_verified(
+            sysfs,
+            connections,
+            &self.device,
+            deadline,
+            software_id,
+            software_ids,
+            true,
+        )?;
+        let result = client.set_mkey_bank(bank, |client| {
+            verify_before_write(sysfs, connections, &self.device, client)
+        });
+        if !client.is_healthy() {
+            software_ids.retire(software_id);
+        }
+        result
     }
 
     pub(crate) fn set(

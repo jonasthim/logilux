@@ -425,6 +425,7 @@ fn run_worker<M: DeviceMonitor>(
                         change: Some(_),
                         ..
                     }
+                    | Request::ApplyOnboardGShift { .. }
                     | Request::ApplyDevice { .. }
                     | Request::SetHostControl { .. }
                     | Request::ArmButtonMacro { .. }

@@ -1,9 +1,11 @@
 use super::{BUTTON_RECORD_SIZE, Backup, ButtonTables, DIRECTORY, check_crc, crc, encode_hex};
 use crate::error::{Error, Result};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum ButtonLayer {
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonLayer {
     Normal,
     Alternate,
 }
@@ -12,8 +14,9 @@ pub(crate) type GShiftEdits = BTreeMap<(ButtonLayer, u8), GShiftAction>;
 
 pub(crate) const G_SHIFT_TRIGGER: GShiftAction = GShiftAction([0x90, 0x0b, 0xff, 0x00]);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct GShiftAction([u8; BUTTON_RECORD_SIZE]);
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct GShiftAction([u8; BUTTON_RECORD_SIZE]);
 
 pub(crate) const G_SHIFT_ACTIONS: &[(&str, GShiftAction)] = &[
     ("No action", GShiftAction([0x80, 0x00, 0xff, 0xff])),
@@ -35,6 +38,37 @@ impl GShiftAction {
     pub(crate) fn matches_record(self, record: [u8; BUTTON_RECORD_SIZE]) -> bool {
         self.0 == record
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ShiftEdit {
+    pub layer: ButtonLayer,
+    pub button: u8,
+    pub action: GShiftAction,
+}
+
+pub(super) fn validate_write_edits(edits: Vec<ShiftEdit>) -> Result<GShiftEdits> {
+    if edits.is_empty() || edits.len() > 10 {
+        return Err(invalid());
+    }
+    let mut validated = GShiftEdits::new();
+    for edit in edits {
+        let known_action = edit.action == G_SHIFT_TRIGGER
+            || G_SHIFT_ACTIONS
+                .iter()
+                .any(|(_, action)| *action == edit.action);
+        if !known_action
+            || !(1..=5).contains(&edit.button)
+            || validated
+                .insert((edit.layer, edit.button), edit.action)
+                .is_some()
+        {
+            return Err(Error::Protocol(
+                "Invalid G-SHIFT action or duplicate button edit".into(),
+            ));
+        }
+    }
+    Ok(validated)
 }
 
 struct VerifiedSector {

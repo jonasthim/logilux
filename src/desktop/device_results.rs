@@ -40,6 +40,11 @@ pub(super) fn validate_device_response(
             return false;
         };
         let parent = address.parent_id.as_deref().unwrap_or(&source.id);
+        let announced = entries.iter().find(|entry| {
+            entry.device.id == parent
+                && entry.state.kind.as_deref() == Some("RECEIVER")
+                && entry.state.pairing.is_some()
+        });
         let mut ids = BTreeSet::new();
         let mut slots = BTreeSet::new();
         entries.iter().all(|entry| {
@@ -49,7 +54,19 @@ pub(super) fn validate_device_response(
             let canonical = if returned.parent_id.is_none() && returned.index == 255 {
                 entry.device.id == parent
             } else {
-                (1..=6).contains(&returned.index)
+                let extended = (7..=0xfe).contains(&returned.index)
+                    && !address.bluetooth
+                    && returned.identity.is_some()
+                    && (address.parent_id.is_some()
+                        || announced.is_some_and(|root| {
+                            root.state
+                                .pairing_inventory
+                                .as_ref()
+                                .is_some_and(|inventory| {
+                                    inventory.iter().any(|slot| slot.slot == returned.index)
+                                })
+                        }));
+                ((1..=6).contains(&returned.index) || extended)
                     && returned.parent_id.as_deref() == Some(parent)
                     && entry.device.id
                         == format!(

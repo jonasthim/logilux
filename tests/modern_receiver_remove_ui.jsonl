@@ -1,0 +1,22 @@
+{"action":"route","query":"fixture modern receiver device"}
+{"action":"assert_text","contains":["Observed paired devices","Fixture Mouse","Unpair"],"absent":["Pair a device"],"timeout_seconds":8}
+{"action":"click_text","text":"Read live settings","expect_read":"ProbeDevice"}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Fixture Mouse","Sleeping Keys","Unpair"],"timeout_seconds":8}
+{"action":"click_text","text":"Unpair..."}
+{"action":"assert_text","contains":["Fixture Mouse will disconnect","Confirm unpair"]}
+{"action":"assert_ops","sequence":["PairingInventory"],"counts":{"PairingInventory":1,"PairingRemove":0}}
+{"action":"click_text","text":"Back"}
+{"action":"assert_text","contains":["Fixture Mouse","Sleeping Keys","Unpair"],"absent":["Confirm unpair"]}
+{"action":"click_text","text":"Unpair..."}
+{"action":"capture","path":"modern-receiver-confirm.png"}
+{"action":"click_text","text":"Confirm unpair","hold_before_release":0.12}
+{"action":"assert_text","contains":["Removing pairing"],"absent":["Cancel pairing"]}
+{"action":"pairing_phase","phase":"removal_acknowledged"}
+{"action":"assert_text","contains":["Receiver acknowledged removal from slot 2","receiver rejected the follow-up slot read","Sleeping Keys"],"absent":["Fixture Mouse","Pairing removed"],"timeout_seconds":8}
+{"action":"capture","path":"modern-receiver-removal.png"}
+{"action":"click_text","text":"Refresh pairings","expect_read":"PairingInventory"}
+{"action":"assert_text","contains":["Sleeping Keys"],"absent":["Fixture Mouse","Unpair","Pair a device"]}
+{"action":"assert_ops","sequence":["PairingInventory","PairingRemove","PairingInventory"],"counts":{"PairingInventory":2,"ProbeDevice":1,"PairingRemove":1,"PairingStart":0,"ApplyDevice":0,"SaveProfile":0}}
+{"action":"quit"}

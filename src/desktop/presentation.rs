@@ -130,6 +130,8 @@ pub(super) struct CatalogueModel {
     pub kind: String,
     pub usb_ids: Vec<String>,
     pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub receiver_family: Option<String>,
 }
 pub(super) fn catalogue() -> Vec<CatalogueModel> {
     #[derive(Deserialize)]
@@ -154,6 +156,7 @@ pub(super) fn catalogue_kind_label(kind: &str) -> &str {
         "MICROPHONE" => "Microphone",
         "MOUSE" => "Mouse",
         "PEDALS" => "Pedals",
+        "RECEIVER" => "Receiver",
         "RS_SHIFTER_HANDBRAKE" => "RS shifter / handbrake",
         "SPEAKER" => "Speaker",
         "STEERING_WHEEL" => "Racing wheel",
@@ -174,13 +177,14 @@ pub(super) fn filter_catalogue<'a>(
                 return true;
             }
             let hay = format!(
-                "{} {} {} {} {} {}",
+                "{} {} {} {} {} {} {}",
                 m.name,
                 m.model_id,
                 m.kind,
                 catalogue_kind_label(&m.kind),
                 m.aliases.join(" "),
-                m.usb_ids.join(" ")
+                m.usb_ids.join(" "),
+                m.receiver_family.as_deref().unwrap_or("")
             )
             .to_lowercase();
             words.iter().all(|w| hay.contains(w))
@@ -600,7 +604,15 @@ mod tests {
     #[test]
     fn catalogue_search_includes_usb_identity_without_inventing_adapters() {
         let c = catalogue();
-        assert_eq!(c.len(), 150);
+        assert_eq!(c.len(), 160);
+        assert_eq!(filter_catalogue(&c, "receiver", Some("RECEIVER")).len(), 10);
+        let receiver = filter_catalogue(&c, "046d:c54f", Some("RECEIVER"));
+        assert_eq!(receiver.len(), 1);
+        assert_eq!(receiver[0].receiver_family.as_deref(), Some("LSX"));
+        assert_eq!(
+            filter_catalogue(&c, "receiver LSX", Some("RECEIVER")).len(),
+            1
+        );
         let found = filter_catalogue(&c, "046d:0af7", None);
         assert_eq!(found.len(), 1);
         assert!(found[0].name.contains("PRO X 2"));

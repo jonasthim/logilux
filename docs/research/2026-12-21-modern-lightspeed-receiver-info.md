@@ -173,3 +173,210 @@ arriving on both sides of the acknowledgement. It rejected the subsequent
 incorrect slot echo. The X11 and Wayland fixtures each processed 22 commands, preserved the
 prior rows while both manual read requests were held, displayed the
 additional sleeping slot after reconnection and issued no mutation.
+
+## Receiver model identities and pairing families
+
+The pinned G HUB core package includes a separate receiver manifest under
+`data/receivers.json`. All five indexed files were available: one plaintext
+definition and four public-key capsules whose decoded SHA-256 values matched
+their headers. They identify ten physical USB receiver products:
+
+| USB product IDs | Receiver family |
+|---|---|
+| c539, c53d, c53f | LS1 |
+| c53a | LS_HYBRID |
+| c541, c543, c545, c547, c54d | LS2 |
+| c54f | LSX |
+
+The c547 definition has several extended-model variants under the same USB
+ID, so Logilux uses a generic receiver name. Additional DEVIO and HIDIO
+interface IDs appear in the definitions. Only the ten physical USB product
+IDs above are included in the receiver catalogue.
+
+The receiver definition plaintext SHA-256 values are:
+
+| Definition | SHA-256 |
+|---|---|
+| 0001 | `268ff0af92c98b238766f1634c87ba76d34be1b5ba4c70eecce9c22734890e84` |
+| 0002 | `1f11d23bdbad743a4aab3ca48e622ea3e419043b7f7432a65b11c5a1f36f5c3b` |
+| 0003 | `b5699eea7c59896afdb7d2818c51858d3381e6d2c9e803be9455aa82f62ea346` |
+| 0004 | `4c176105474bfbdcf91a194e325fe41358d51860d4b25f6d232c3fc55b702c6d` |
+| 0005 | `e58624879b1c24aba28aad4d23043bb803ed902d49ce606bfec274da16330042` |
+
+
+The reference pairing service checks a model-specific pairing value before
+accepting the LS2 compatibility request. REA/Ghidra assembled two bounded
+slices at native VAs 0x14174ec30–0x14174f7c1 and
+0x14174fc00–0x14175091d, and decoded the eight selected instructions.
+The tests at 0x14174f026–0x14174f036 and 0x1417500c0–0x1417500c8
+lead to the explicit unsupported-model error when the requested mode is
+3 and the model value differs from 1. This corroborates the existence of
+model-specific eligibility; it does not establish a general pair/remove
+transaction or a receiver's complete compatible-device set.
+
+Logilux normalizes those physical receiver identities and pairing families.
+Discovery requires a matching observed physical USB parent. The receiver
+remains selectable alongside linked children. A paired child retains its own
+reported name, kind and connection identity. A receiver root which exposes
+a peripheral endpoint uses the reported peripheral type.
+The Receiver category and Device page show the recorded family. Live pairing
+capacity, inventory and control eligibility continue to derive from the
+existing runtime protocol path. Receiver models alone cannot authorize a
+pairing change. Physical acceptance of c543 and c54f and opening modern pairing windows remain open.
+
+
+## Selected slot removal
+
+The pinned native AccessoryBus removal caller dispatches one slot byte through
+feature `0x1894` function 4 at RVA `0x21367a2` and checks the same slot byte in
+the acknowledgement at `0x21367d4–0x21367e8`. This is the traced operation in
+[the pairing reference](2026-12-12-lightspeed-pairing-reference.md#pairing-change-request-evidence).
+Logilux first reads the observed inventory and the three slot records from
+functions 5, 6 and 7. Only records whose summary matches the observed slot are
+eligible for an explicit, one-use approval. The service binds the approval
+to the connection's HID directory identity and USB parent when present,
+the feature index and version, and the complete parsed name and information
+records. It repeats these reads on the selected root before sending function 4
+once. Connection changes and mismatched records prevent the write. A missing
+or mismatched acknowledgement ends the operation and requires refresh.
+The service reserves the command software ID in the existing connection-bound
+HID++ journal before opening the command handle. A missing matching reply
+retires that ID, and a fresh approval uses a distinct available ID even after
+a daemon restart. A wrong slot echo is ignored while waiting for the matching
+reply. Exhausting the available IDs requires reconnecting the receiver.
+
+The follow-up function 6 read distinguishes the previous information record,
+a different record, a receiver rejection and an unavailable or malformed
+response. Logilux then attempts a fresh observed inventory and presents the
+acknowledgement separately from these observations. No assumption is made
+about whether a rejected read establishes an empty stored slot. Modern
+pairing-window operations, complete stored inventory and physical acceptance
+remain open.
+
+Three generated transport tests verify the exact function 4 request, slot
+echo, absent acknowledgement without retry, all three changed slot records,
+feature index and version changes, and a rejected connection check. A
+kernel-level fixture exercised the ordinary user-session daemon on CachyOS
+7.3.9-2, Debian 6.12.117, Ubuntu 24.04 6.8.0-155 and Ubuntu 22.04 5.15.0-208.
+It checks the exact request sequence including the final inventory, rejects
+an invalidated approval before the write and a used approval afterward, and
+observes the other two slots after a simulated removal.
+The 0.72.0 review follow-up holds back the first removal acknowledgement,
+restarts the daemon, and delivers only that stale same-slot reply during the
+second request. The old implementation falsely reported an acknowledgement.
+The corrected build rejects both uncertain attempts, then accepts the actual
+third reply with a distinct ID. All four guest kernels verify the three
+separate command IDs, the preserved records until the third operation, and
+the two retained slots afterward on the uncatalogued and overlapping modern
+receiver fixtures.
+
+The native X11 and Wayland removal scenarios each processed 22 commands,
+with 17 and 18 requests respectively. They confirm that an independent
+HID++ read preserves the current removal approval, Back dismisses the
+confirmation, one removal request is issued, and the acknowledgement and
+remaining observed slot are displayed. A subsequent refresh retires the
+old approval. Eight additional modern and legacy receiver scenarios completed
+222 commands and 157 requests. All ten workflows removed their temporary
+state, reported no errors and accessed no physical hardware.
+
+
+## Live pairing protocol selection
+
+A USB ID in the register-based receiver list can also expose the modern
+pairing feature. Logilux now queries `0x1894` on the observed root before
+selecting the route for these IDs, including on a cold daemon. An advertised
+feature takes the modern inventory and removal path. Older receivers can
+reject the HID++2 ping; the fallback still requires a positively verified
+register inventory on the supported physical interface. The service remembers positive modern discovery against the observed physical
+USB connection, including when a cold daemon receives an explicit inventory
+request before any full probe. If the next feature query fails on that same
+connection, it reports the error without silently switching protocols. A successful modern discovery
+retires a previously issued legacy approval. The inventory response carries
+the verified protocol so the desktop presents the appropriate controls.
+The legacy CLI pairing-window command refuses a live modern feature.
+
+Further REA/Ghidra analysis assembled two byte-identical slices of the pinned
+executable and decoded eleven selected instructions. The native
+`AccessoryBus::paired_devices` routine at RVA `0x2132ad0–0x2132da8`
+invokes the hub device's interface entry at `+0xb0` at `0x2132b58–0x2132b8f`.
+The returned vector's size is calculated at `0x2132bd3–0x2132bdb` and the
+log at `0x41b8048` distinguishes the returned device count from the bus's
+known device count. That query is evidence for an observed-device collection,
+not a complete stored-slot report. The `0x1895` connection-state parser at
+RVA `0x1f50980` requires two bytes at `0x1f50a4e`, reads both at
+`0x1f50a58–0x1f50a5b`, and packs the second into the high byte at
+`0x1f50a99–0x1f50a9d`. The field semantics and a guarantee of an empty
+stored slot still need corroboration. Modern pairing-window changes remain
+open.
+
+The disposable kernel fixture now tests the uncatalogued `046d:eeee` endpoint
+and an overlapping register-based ID `046d:c541` with an emulated modern
+feature. Both are detected before the daemon's first full HID++ read, and
+both use the same guarded removal transaction. The overlapping fixture
+also verifies that the ordinary receiver probe supplies the observed inventory
+and that legacy CLI pairing-window access is rejected. A separate register-based
+`046d:c539` guest fixture rejects the HID++2 root ping, reports its stored
+pairings using the existing registers, rejects a changed device identity,
+and verifies one selected-slot removal and the other retained device.
+All three receiver scenarios passed on CachyOS 7.3.9-2, Debian 6.12.117,
+Ubuntu 24.04 6.8.0-155 and Ubuntu 22.04 5.15.0-208 kernels. These are emulated
+USB HID transactions through real guest hidraw devices. No physical overlapping
+receiver was available for acceptance.
+
+Fourteen native X11 and Wayland receiver/catalogue workflows processed 342
+commands and 242 requests with no fixture errors, physical writes or retained
+state. In the two overlapping-ID workflows, the automatic read initially
+omits the feature and the explicit inventory response selects modern pairing.
+A later independent HID++ read retains the same eligible approval. The existing
+legacy inventory, pair and remove workflows still pass.
+
+The overlapping-ID guest now rejects a feature query immediately after the
+first cold inventory. The daemon reports that modern query failure and does
+not send legacy register commands. This passed alongside the legacy fallback
+on all four kernels with IPC 58. A focused registry test also preserves the
+positive observation through a child HID interface rebind on the same USB
+parent and retires it when the physical parent changes. Six additional
+native desktop flows cover the cold overlap, changed confirmation and legacy
+removal on X11 and Wayland (130 commands, 92 requests, no fixture errors,
+physical writes or retained state).
+
+
+## Discover additional announced endpoints
+
+The existing native `AccessoryDevice::pairing_info` and `AccessoryDevice::write`
+traces associate the announced slot with the HID++ packet address. Logilux
+now follows that address for an additional slot after the notification and
+stored pairing record agree. The normal 1–6 scan remains available, and the
+reported capacity is still a count rather than the largest slot address.
+
+The receiver probe attempts additional observed addresses within its existing
+read deadline, after the inventory has been assembled. An extra Gear endpoint
+needs a successful HID++ ping and stable unit identity, both before and after
+reading settings. The receiver connection is checked throughout. An unavailable
+or unidentifiable endpoint is kept in the observed pairing inventory, and the
+receiver remains selectable. The desktop accepts an additional child in a root
+reply only when that reply also contains the matching modern inventory.
+Direct reads and saved per-device settings continue to verify the exact unit
+identity when addressing the child. Physical modern receiver acceptance remains
+open.
+
+The emulated uncatalogued receiver exposes an awake keyboard at slot 7.
+The ordinary daemon returns a Gear endpoint with its independently read
+20-character hexadecimal unit identity. A direct read of that endpoint succeeds through
+the actual unprivileged HID++ ownership listener, and another read rejects
+a changed unit identity. The overlapping `046d:c541` receiver announces
+its sleeping slot 7 without yielding a new Gear endpoint. Both modern cases,
+including guarded slot removal, and the separate legacy receiver fixture
+passed on CachyOS 7.3.9-2, Debian 6.12.117, Ubuntu 24.04 6.8.0-155 and
+Ubuntu 22.04 5.15.0-208. The shared claim-listener helper passed the existing
+HID++ assignment guest, including its listener restart and account-change
+cases, on CachyOS. All 1,331 workspace tests (73 ignored integration
+contracts), strict Clippy, native build and workflow validation passed.
+
+The new X11 and Wayland fixture navigates the announced child in Gear,
+reads it explicitly and returns to the receiver's pairing inventory. Six
+additional native regressions cover the modern and legacy inventories and
+removal. All eight flows processed 172 commands and 126 requests without
+fixture errors, physical writes or retained state.
+[Synthetic Gear list](../images/announced-endpoint-gear.png) ·
+[Synthetic child Device page](../images/announced-endpoint-device.png).

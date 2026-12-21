@@ -79,20 +79,42 @@ impl Hid {
         self.usb.as_ref().map(|u| u.path.as_path())
     }
 
+    pub(crate) fn usb_instance(&self) -> Option<super::video::UsbInstance> {
+        let parent = self.usb.as_ref()?;
+        let instance = super::video::UsbInstance::read(parent.path()).ok()?;
+        (Directory::read(parent.path.clone()).as_ref() == Some(parent)).then_some(instance)
+    }
+
+    pub(crate) fn same_physical_connection(&self, other: &Self) -> bool {
+        match (&self.usb, &other.usb) {
+            (Some(left), Some(right)) => left == right,
+            _ => self == other,
+        }
+    }
+
     pub(super) fn usb_identity(&self) -> Option<[u64; 4]> {
         let usb = self.usb.as_ref()?;
         Some([self.directory.dev, self.directory.ino, usb.dev, usb.ino])
     }
 
-    pub fn usb_product(&self, vid: u16, pid: u16) -> Option<String> {
-        let usb = self.usb.as_ref()?;
+    pub(super) fn matches_usb(&self, vid: u16, pid: u16) -> bool {
+        let Some(usb) = self.usb.as_ref() else {
+            return false;
+        };
         let read_id = |file| {
             let value = fs::read_to_string(usb.path.join(file)).ok()?;
             u16::from_str_radix(value.trim(), 16).ok()
         };
-        if read_id("idVendor")? != vid || read_id("idProduct")? != pid {
+        read_id("idVendor") == Some(vid)
+            && read_id("idProduct") == Some(pid)
+            && Directory::read(usb.path.clone()).as_ref() == Some(usb)
+    }
+
+    pub fn usb_product(&self, vid: u16, pid: u16) -> Option<String> {
+        if !self.matches_usb(vid, pid) {
             return None;
         }
+        let usb = self.usb.as_ref()?;
         let product = fs::read_to_string(usb.path.join("product")).ok()?;
         if Directory::read(usb.path.clone()).as_ref() != Some(usb) {
             return None;

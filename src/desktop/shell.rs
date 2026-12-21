@@ -67,6 +67,7 @@ impl App {
             pairing_cancel_pending: None,
             onboard: Default::default(),
             onboard_shift_draft: None,
+            onboard_confirmation: None,
             assignment_inventory: Default::default(),
             assignment_reporting: Default::default(),
             button_macro_picker: Default::default(),
@@ -226,6 +227,7 @@ impl App {
         self.wheel_combined_pedals_read_at = None;
         self.wheel_pedal_curves = Default::default();
         self.wheel_accessory = Default::default();
+        self.onboard_confirmation = None;
         self.cancel_macro_recording();
         self.assignment_key_capture = None;
         match destination {
@@ -2840,6 +2842,70 @@ mod tests {
         assert!(a.readings.hidpp.is_empty());
         assert!(a.notice.as_ref().unwrap().1);
     }
+    #[test]
+    fn extended_receiver_endpoint_requires_matching_modern_inventory() {
+        use crate::devices::{
+            hidpp_controls::HidppState,
+            registry::{ProbedDevice, endpoint_device},
+        };
+        let source = review_hidpp_source("receiver");
+        let child_state = HidppState {
+            identity: Some("0102030405060708090a".into()),
+            kind: Some("KEYBOARD".into()),
+            ..Default::default()
+        };
+        let child = ProbedDevice {
+            device: endpoint_device(&source, 7, &child_state),
+            state: child_state,
+        };
+        let root_state: HidppState = serde_json::from_value(serde_json::json!({
+            "kind":"RECEIVER",
+            "pairing":{"feature_version":2,"capability_byte":160,"information_bytes":[18,52,2,0,0,0,1],"pairing_slots":2},
+            "pairing_inventory":[{"slot":7,"wireless_pid":"4029","device_type":1,"name":"Extended Keys"}]
+        })).unwrap();
+        let root = ProbedDevice {
+            device: source.clone(),
+            state: root_state,
+        };
+        let (mut a, _, _, _t) = app();
+        a.editor.snapshot.devices = vec![source.clone()];
+        let request = Request::ProbeDevice {
+            device_id: source.id.clone(),
+        };
+        let accepts = |entries| {
+            crate::desktop::device_results::validate_device_response(
+                Some(&request),
+                &Response::HidppStates(entries),
+                &a.editor.snapshot,
+            )
+            .is_ok()
+        };
+        assert!(accepts(vec![root.clone(), child.clone()]));
+        assert!(!accepts(vec![child.clone()]));
+        let mut unrelated = root.clone();
+        unrelated.state.pairing_inventory.as_mut().unwrap()[0].slot = 8;
+        assert!(!accepts(vec![unrelated, child.clone()]));
+        let mut legacy = root.clone();
+        legacy.state.pairing = None;
+        assert!(!accepts(vec![legacy, child.clone()]));
+        let mut anonymous = child.clone();
+        anonymous.device.id = "receiver:hidpp:7:unidentified".into();
+        anonymous.device.hidpp.as_mut().unwrap().identity = None;
+        anonymous.state.identity = None;
+        assert!(!accepts(vec![root, anonymous]));
+        a.editor.snapshot.devices = vec![child.device.clone()];
+        assert!(
+            crate::desktop::device_results::validate_device_response(
+                Some(&Request::ProbeDevice {
+                    device_id: child.device.id.clone()
+                }),
+                &Response::HidppStates(vec![child]),
+                &a.editor.snapshot
+            )
+            .is_ok()
+        );
+    }
+
     #[test]
     fn review_probe_replies_must_match_the_known_adapter_family() {
         let mut mouse = review_hidpp_source("mouse");

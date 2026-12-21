@@ -98,6 +98,10 @@ int main(void) {
         exact(relay, event.u.output.data, count, 1);
         uint8_t report[20];
         exact(relay, &count, 1, 0);
+        if (count == 0) {
+            /* The fixture deliberately withholds the device acknowledgement. */
+            continue;
+        }
         if (count != 7 && count != 20) {
             return 1;
         }

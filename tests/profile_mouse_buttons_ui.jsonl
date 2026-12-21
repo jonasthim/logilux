@@ -2,7 +2,7 @@
 {"action":"click_text","text":"Add Lua script","hold_before_release":0.08}
 {"action":"assert_text","contains":["Lua script","Gaming-key events","Mouse-button events","No mouse selected"],"timeout_seconds":4}
 {"action":"click_text","text":"Keyboard handles G/M keys","hold_before_release":0.08}
-{"action":"click_text","text":"G915","hold_before_release":0.08}
+{"action":"click_text","text":"G915","hold_before_release":0.08,"region":[550,519,90,38]}
 {"action":"click_text","text":"No mouse selected","hold_before_release":0.08}
 {"action":"click_text","text":"G502 HERO","hold_before_release":0.08}
 {"action":"click_text","text":"Run script when this profile is active","hold_before_release":0.08}
