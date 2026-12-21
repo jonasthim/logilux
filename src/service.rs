@@ -3114,14 +3114,23 @@ impl Service {
                         );
                     }
                     let removable_slots = targets.iter().map(|target| target.slot).collect();
-                    let approval = if targets.is_empty() {
+                    let pairing = receiver
+                        .pairing_targets(&slots, &targets)
+                        .unwrap_or_default();
+                    let pairing_choices = pairing
+                        .iter()
+                        .map(|target| target.candidate.choice.clone())
+                        .collect();
+                    let approval = if targets.is_empty() && pairing.is_empty() {
                         self.pairing.invalidate_approval(&device_id);
                         None
                     } else {
-                        Some(
-                            self.pairing
-                                .approve_modern(device_id.clone(), receiver, targets),
-                        )
+                        Some(self.pairing.approve_modern(
+                            device_id.clone(),
+                            receiver,
+                            targets,
+                            pairing,
+                        ))
                     };
                     return Ok(Response::PairingInventory {
                         device_id,
@@ -3129,6 +3138,7 @@ impl Service {
                         slots,
                         approval,
                         removable_slots,
+                        pairing_choices,
                     });
                 }
                 let (receiver, slots, targets) = receiver_pairing::ReceiverConnection::observe(
@@ -3142,8 +3152,14 @@ impl Service {
                 })
                 .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                 let removable_slots = targets.iter().map(|target| target.slot).collect();
+                let mut pairing_choices = Vec::new();
                 let scope = if slots.is_empty() {
-                    Some(pairing::ApprovalScope::Pair)
+                    let pairing = receiver_pairing::candidate_targets(
+                        &device.usb_id,
+                        receiver_pairing::PairingMethod::Standard,
+                    );
+                    pairing_choices = pairing.iter().map(|target| target.choice.clone()).collect();
+                    Some(pairing::ApprovalScope::Pair(pairing))
                 } else if targets.is_empty() {
                     None
                 } else {
@@ -3161,11 +3177,13 @@ impl Service {
                     slots,
                     approval,
                     removable_slots,
+                    pairing_choices,
                 });
             }
             Request::PairingStart {
                 device_id,
                 approval,
+                target,
                 ..
             } => {
                 if self.script_input_route_matches(|device| {
@@ -3181,7 +3199,7 @@ impl Service {
                     ));
                 }
                 return Ok(Response::PairingProgress(
-                    self.pairing.start(device_id, approval)?,
+                    self.pairing.start(device_id, approval, target)?,
                 ));
             }
             Request::PairingRemove {
@@ -4026,6 +4044,13 @@ impl Service {
                     deadline,
                 ) {
                     Ok(slots) => {
+                        // All previously responding slots were considered by the
+                        // inventory. Only an explicit removal notice can exclude one.
+                        let removed = responding
+                            .iter()
+                            .copied()
+                            .filter(|index| !slots.iter().any(|slot| slot.slot == *index))
+                            .collect::<Vec<_>>();
                         // A stored pairing can be asleep. Only report an extra
                         // Gear endpoint after its own identity-bound read succeeds.
                         for slot in slots.iter().filter(|slot| (7..=0xfe).contains(&slot.slot)) {
@@ -4043,6 +4068,12 @@ impl Service {
                             }
                         }
                         entries[index].state.pairing_inventory = Some(slots);
+                        entries.retain(|entry| {
+                            !entry.device.hidpp.as_ref().is_some_and(|address| {
+                                address.parent_id.as_ref() == Some(&device.id)
+                                    && removed.contains(&address.index)
+                            })
+                        });
                     }
                     Err(error) => entries[index]
                         .state

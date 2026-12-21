@@ -1,3 +1,235 @@
+## Keep virtual playback running through repeated slow server inventories
+
+The 0.73.0 Ubuntu 26 package preview exposed a false playback stop during
+the saved 7.1 surround test. A controlled responsive 650 ms inventory delay
+reproduced the timeout on the old virtual monitor. The fix separates its
+500 ms polling interval from a one-second full inventory deadline, retaining
+the consecutive timeout, target identity and cleanup checks. All nine route
+and eleven service tests passed with optimized local clients on an isolated
+Ubuntu 26.04 stack, including both saved surround cases and the five-second
+startup ownership deadline.
+[Failure and recovery evidence](research/2026-12-21-0.73.0-playback-monitor-recovery.md).
+
+## Integrate the 0.73.0 candidate
+
+Integrated the selected-model receiver pairing and removal-event handling,
+hardware CI parallelization, camera control coverage and microphone startup
+verification on the stable 0.72.0 source. The candidate uses service protocol
+61. The integrated workspace passed 1,343 tests (73 ignored integration
+contracts), strict Clippy and the native build. Four disposable kernel runs
+verified modern and legacy pairing through the unprivileged service and CLI
+on CachyOS and Ubuntu 22.04. Four desktop workflows completed 104 commands
+and 91 requests without physical writes or retained private state.
+[Candidate acceptance](research/2026-12-21-0.73.0-candidate-acceptance.md).
+Hosted review, Rust CI and package verification still need to complete.
+
+## Publish and verify 0.72.0
+
+All six release package targets, staging, publication and hosted public-download
+verification passed. Independently downloaded all nine assets and validated the
+eight checksum payloads, byte-compared all nine public downloads and verified
+the tag source commit. The public product page resolves all four package links
+to the new stable version. The released AppImage completed four isolated
+native desktop flows covering receiver removal, G-SHIFT, Catalogue and HDR,
+with 82 commands and 53 requests. Physical acceptance remains open.
+[Public release acceptance](research/2026-12-21-0.72.0-release-acceptance.md).
+
+## Extend camera firmware inventory to MX Brio
+
+REA confirmed the four-byte native getter's field order, while a measured
+MX Brio snapshot identifies the Device Information selector and length. The
+ordinary camera firmware helper now serves MX Brio and StreamCam. Seven
+private UVC guests on two CachyOS kernels verified valid firmware versions,
+non-symmetric version fields, preview continuity and rejection of unreadable
+or incompatible values. No control writes were observed in the guest checks.
+The MX Brio X11 and Wayland Device pages and the existing receiver/StreamCam
+regression completed 53 commands and 33 requests. The workspace passed 1,343
+tests (73 ignored integration contracts), strict Clippy and both native and
+headless builds.
+[Camera firmware evidence](research/2026-12-11-firmware-inventory.md#mx-brio-application-firmware).
+
+## Complete MX Brio image sliders with measured protocol evidence
+
+REA confirmed eight native registered-control wrappers for tint, exposure
+compensation, vibrance and white balance compensation. The independent
+physical register snapshot supplies each selector, one-byte layout and range.
+The MX Brio helper now discovers and verifies all four controls alongside the
+field-of-view menu. The extension descriptor parser checks the full selector
+bitmap; missing or incompatible controls cannot fall through to a standard
+V4L2 write. Both disposable CachyOS kernels verified all eight image writes
+and restoration while preview remained active, including stale-value and
+out-of-range rejection; incompatible-layout cases made zero image writes.
+X11 and Wayland flows verified all four sliders, Save and Discard in 70
+commands and 68 requests. All 1,342 workspace tests (73 ignored integration
+contracts), strict Clippy and both builds passed.
+[Reference and verification](research/2026-12-21-mx-brio-image-controls.md).
+
+## Extend existing HDR and BRIO framing controls
+
+Recovered G HUB camera definitions and independently reported model mappings
+identify HDR on BRIO 4K Stream Edition, BRIO, Brio 501 and 505, MX Brio 705
+and Reach, and field-of-view options on the MX Brio 705. The camera helper
+uses the same binary standard HDR and validated extension pathways as the
+existing models. Nine disposable kernel runs verified the additional HDR
+models, C920 backlight label, stale writes and live preview. MX Brio 705
+also verified both extension writes and restoration through UVC. The four
+X11 and Wayland BRIO/StreamCam HDR scenarios completed 96 commands and 62
+requests. The full workspace passed 1,340 tests (73 ignored integration
+contracts), strict Clippy and both native and headless builds. No physical
+camera was attached. [Camera coverage](research/2026-12-12-camera-image-processing.md#additional-brio-and-reach-model-coverage).
+
+## Verify steady-noise differences and speech after startup
+
+Replayed the earlier guarded stereo room-noise stimulus with Warm and Vintage
+and AM, holding all factory parameters except maximum noise attenuation at
+0 dB. The native reference completed 2,880 guarded calls. With zero attenuation,
+the aligned Rust plugin matched all four preset/channel results within 0.025%
+RMS. With the original attenuation, Logilux suppresses those backgrounds more
+strongly. The startup regression now covers six digital-silence lengths up to
+three seconds before generated fan noise and soft speech, requiring background
+attenuation and sufficient onset projection. No processing parameters changed.
+[Noise isolation evidence](research/2026-12-21-noise-preroll-isolation.md).
+
+## Parallelize the native hardware verification
+
+A hosted 0.72 candidate recorded 38 wheel workflows in one sequential block
+from 11:34:55 to 11:53:42 UTC. Its later application-profile check failed while
+locating a visible keyboard option. The pipeline now verifies racing, headset
+and receiver scenarios on six independent suite/backend jobs, using the same
+pinned executable and source-revision receipt as the other desktop jobs.
+All 105 previously scheduled native commands retain their exact fixture files,
+output identities and mode flags, including the X11-only missing battery-saver
+case and the wired G522 variants. The matrix keeps both backend results when
+a case fails, retains separate failure diagnostics, and is required by the
+existing `linux` aggregate check. The remaining job steps preserve their
+previous commands. Twelve representative invocations across every matrix
+combination passed 311 UI commands and 196 requests on the built executable
+with clean receipts.
+The aggregate check also rejected simulated hardware failure, cancellation and
+skipped results. The integration branch includes the current 0.72 candidate's
+Catalogue readability, focused G-SHIFT text and G915 selector verification fixes.
+The combined tree passed 1,339 workspace tests (73 ignored), strict Clippy and
+the native build. Ten focused X11 and Wayland flows completed 226 commands and
+119 requests, including the corrected Catalogue, G-SHIFT and Lua selectors.
+[Hosted Rust CI](https://github.com/jonasthim/logilux/actions/runs/50804229798)
+passed all six hardware jobs and the aggregate `linux` check. The racing
+fixture steps took 606 seconds on X11 and 547 seconds on Wayland, compared
+with the earlier sequential wheel block of 1,127 seconds. The X11 racing
+job also spent 837 seconds installing dependencies, so the complete job
+elapsed time was longer. [Hosted package checks](https://github.com/jonasthim/logilux/actions/runs/50804229654)
+also passed.
+
+## Keep sleeping receiver pairings and retire explicit removals
+
+REA decoded the native receiver event branch that calls the accessory
+removal handler for disconnection type 2. The current inventory keeps an
+ordinary departure eligible for stored identity reads and lets a later
+explicit removal supersede a previous ping or arrival. A new arrival on
+that slot can establish its observed identity again. Automatic receiver
+reads also retire the explicitly removed Gear child. The workspace passed
+1,339 tests (73 ignored), strict Clippy and the native build. Four native
+X11 and Wayland receiver inventory/removal flows passed 76 commands and
+58 requests with clean receipts and no physical writes. The UHID fixture
+models a slot removed during discovery, a sleeping device announced
+before an ordinary disconnection, and a newly paired G305 that stops
+responding to child pings. The exact modern fixture passed on CachyOS 7.3,
+Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15. Complete stored enumeration and
+physical receiver acceptance remain open.
+[Disconnection evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#distinguish-accessory-removal-from-disconnection).
+
+## Share the receiver pairing service with the terminal
+
+The existing `pairing-start` command now obtains a model-bound approval
+through the user-session service and follows the exact pairing job. Both
+modern and legacy receivers use the existing capability selection, connection
+checks and independent result verification. The terminal prints the available
+model IDs before a required selection, displays its activation instruction
+when the window opens, and waits for cancellation or the verified result.
+It returns the new slot JSON after success and an error after wrong-device
+or uncertain results. The direct register mutation entry point was removed.
+The workspace passed 1,339 tests (73 ignored), strict Clippy and the native
+build. The headless check passes without the previous unused desktop
+sleep-control warning. Both legacy and modern UHID fixtures passed on
+CachyOS 7.3, Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15. The terminal starts the
+service from an idle state, verifies signal cancellation and matching or
+wrong-device results, and rejects unavailable models and repeated attempts
+on an occupied receiver. Physical receiver acceptance remains open. Wire
+protocol 61 carries these existing service operations.
+[Pairing command evidence](research/2026-12-12-lightspeed-pairing-reference.md#pairing-command-through-the-service).
+
+## Selected-model pairing on legacy receivers
+
+The receiver device page uses the recovered model compatibility filter on
+verified empty legacy LIGHTSPEED receivers as well as modern receivers.
+The confirmation shows the selected model and activation steps, and the
+service requires the exact one-use choice before opening the window. It
+checks the stored wireless PID and device type after pairing. A mismatch
+leaves the actual stored device available through Refresh pairings.
+The restricted G305 receiver and wrong-device fixtures passed alongside
+existing guarded removal and modern pairing on CachyOS 7.3, Debian 6.12,
+Ubuntu 6.8 and Ubuntu 5.15. The workspace passed 1,339 tests (73 ignored),
+strict Clippy and the native build. The new selected-model X11 and Wayland
+flows completed 50 commands and 48 requests with clean receipts. IPC 61
+carries the extended approval semantics. Physical acceptance remains open.
+[Legacy pairing evidence](research/2026-12-12-lightspeed-pairing-reference.md#selected-model-legacy-pairing).
+
+## Complete available pairing descriptors and POWERPLAY compatibility
+
+Reading the plaintext model definitions alongside the decoded capsules adds
+16 exact pairing descriptors to the previous 21, including the original
+G915, G305, G613, G703 and PRO wireless models. The Catalogue now shows the
+required receiver USB ID and declared POWERPLAY compatibility where present.
+REA corroborates the hybrid-family, restricted receiver PID and chargepad
+capability filters. The modern pairing service offers only the G305 on c53f,
+only the G613 on c53d, fifteen matching mice on eligible LS2 keyboards and
+seventeen declared compatible models on a modern POWERPLAY receiver. The
+standard c54d 2 kHz candidate list remains six. Both modern and legacy
+POWERPLAY confirmation show the original-receiver disconnection step.
+Four disposable Linux kernel guests verified the exact candidate sets and
+rejected incompatible choices before the open command. The workspace passed
+1,338 tests (73 ignored), strict Clippy and the native build. Eight X11 and
+Wayland flows completed 170 commands and 101 requests with clean receipts.
+Physical verification and complete stored enumeration remain open.
+[Pairing descriptor evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#complete-plaintext-and-decoded-pairing-descriptors).
+
+## Recover modern receiver compatibility filtering
+
+The REA native receiver-to-model query and protobuf serialization trace show
+how the standard compatibility filter uses the receiver's 2 kHz requirement
+and the model's wireless capability. The Catalogue now records the two
+receiver requirements and seven model declarations. c54d offers six
+matching LS2 mice and c54f offers the LSX PRO X3 SUPERSTRIKE. Eligible LS2
+keyboard receivers offer thirteen matching mice using the native family and
+role checks. Four disposable kernel guests verified the exact choices and
+rejected an incompatible c54d request before opening. The emulated G305 X
+was observed after pairing. The workspace passed 1,337 tests (73 ignored),
+strict Clippy and the native build. Native X11 and Wayland flows completed 40
+commands and 35 requests with clean receipts. Physical pairing, additional
+receiver families and complete stored inventory remain open.
+[Compatibility evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#native-receiver-target-filter).
+
+## Open guarded modern LIGHTSPEED pairing windows
+
+The Device page offers candidate mouse or keyboard models on eligible LS2 and
+LSX receivers and supported second-device targets on eligible LS2 keyboards.
+It displays the exact model activation action, checks the observed receiver
+and identities, opens the corresponding native function 2 command and
+requests a confirmed close. Selected-device success requires a matching
+wireless PID and device type in the follow-up observed inventory and matching
+previously observed identities. The durable journal retires ambiguous command
+IDs and separates the cleanup close from the missing open acknowledgement.
+The workspace passed 1,337 tests (73 ignored), formatting, strict Clippy and
+the native build. Four emulated receiver kernel guests verified both methods,
+cancellation, lost acknowledgements, explicit close and wrong-target rejection.
+Four native desktop flows on X11 and Wayland completed 102 commands and 92
+requests without fixture errors or physical writes. A later guest fixture
+reproduced premature closure when a delayed closed event followed the new
+open acknowledgement but preceded the new open notification. The closed
+event now requires an observed open notification, while missing notifications
+retain the bounded wait and cancellation. The full vendor
+compatibility query, complete stored inventory and physical pairing remain
+open. [Modern pairing evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#guarded-standard-and-dual-pairing-windows).
+
 ## Improve Catalogue result-count readability
 
 The hosted native settings workflow captured all ten receiver entries and the
@@ -7514,3 +7746,25 @@ Four native X11 and Wayland removal and changed-inventory workflows completed
 78 commands and 63 requests without fixture errors, retained state or physical
 writes.
 [Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).
+
+### 2026-12-21 — Normalize modern pairing target actions
+
+The pinned reference's peripheral metadata supplies 21 exact existing
+catalogue models with LS2 or LSX pairing families and one of three physical
+pairing actions. Logilux shows the model-specific action near the top of the
+Catalogue details and on the connected Device page. Family search includes
+the target models. The Catalogue retains all 160 existing identities.
+
+The embedded pairing protocol descriptor and REA/Ghidra verify that native
+method 1 Standard selects the AccessoryBus normal open operation and method
+3 Dual selects its LS2 open operation. Eleven selected instructions in two
+bounded slices establish the dispatch and lock-change report selector. This
+supports future receiver-window operations; a model family alone does not
+establish full receiver compatibility or the stored-pairing state.
+
+The workspace passed 1,335 tests (73 ignored), strict Clippy, native build,
+formatter and workflow lint. The final two native X11 and Wayland workflows
+completed 46 commands and 16 requests without errors, retained state or
+physical writes. The initial workflow revealed that long USB identity lists
+could hide the action below the fold; the final layout places it above them.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#pairing-target-metadata-and-method-selection).

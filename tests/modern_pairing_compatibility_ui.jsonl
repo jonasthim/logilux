@@ -1,0 +1,20 @@
+{"action":"route","query":"fixture modern receiver device"}
+{"action":"assert_text","contains":["Observed paired devices","No paired devices observed"],"timeout_seconds":8}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":5}
+{"action":"click_text","text":"Pair a device..."}
+{"action":"assert_text","contains":["G305 X SUPERLIGHT","PRO 2 LIGHTSPEED","PRO X2 SUPERSTRIKE","PRO X SUPERLIGHT 2 DEX"],"absent":["G502 X LIGHTSPEED"]}
+{"action":"capture","path":"modern-high-rate-candidates.png"}
+{"action":"click_text","text":"G305 X SUPERLIGHT"}
+{"action":"assert_text","contains":["Pair G305 X SUPERLIGHT","Hold the connectivity button","Start pairing"]}
+{"action":"capture","path":"modern-high-rate-confirmation.png"}
+{"action":"click_text","text":"Start pairing"}
+{"action":"assert_text","contains":["Checking the selected device and receiver","Cancel pairing"]}
+{"action":"pairing_phase","phase":"open"}
+{"action":"assert_text","contains":["Pairing window open for G305 X SUPERLIGHT","Hold the connectivity button","Cancel pairing"],"timeout_seconds":6}
+{"action":"pairing_phase","phase":"modern_pairing_observed"}
+{"action":"assert_text","contains":["Selected device observed after pairing","G305 X SUPERLIGHT"],"timeout_seconds":6}
+{"action":"click_text","text":"Refresh pairings"}
+{"action":"assert_text","contains":["G305 X SUPERLIGHT"],"absent":["Pair a device"]}
+{"action":"assert_ops","sequence":["PairingInventory","PairingStart","PairingInventory"],"counts":{"PairingStart":1,"PairingCancel":0,"PairingInventory":2,"PairingRemove":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"quit"}

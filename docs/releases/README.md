@@ -455,6 +455,11 @@ Live camera-control development adds a second internal app mode,
 matching app and retains ownership through cleanup. Package lifetime acceptance
 must exercise this mode after the GUI client exits as well as the existing
 preview/audio helpers, using a fabricated missing-camera ID so no device opens.
+Rust CI's `linux` result also requires the racing, headset and receiver
+matrix on X11 and Wayland. Each combination verifies the same source revision
+and compiled executables, and publishes its own diagnostics on failure.
+The release candidate must pass the complete Rust CI and package checks.
+
 The preview/Discard desktop flow and its published-asset checks are release gates;
 a working backend alone is not a complete camera-preview release.
 

@@ -1011,15 +1011,8 @@ fn noise_reduction_preserves_a_soft_speech_onset_over_fan_noise() {
     let clean = captured_pcm(include_bytes!(
         "fixtures/voice-noise/fan-speech-clean.f32le"
     ));
-    let output = run(&settings, mix.clone());
     let delay = NOISE_STREAM_DELAY;
     let before = 46_080..57_600;
-    let background_gain =
-        rms(&output[before.start + delay..before.end + delay]) / rms(&mix[before]);
-    assert!(
-        (0.32..0.75).contains(&background_gain),
-        "steady fan gain {background_gain}"
-    );
     let start = 61_440;
     let end = start + 3_840;
     let projection = |signal: &[f32]| -> f64 {
@@ -1029,8 +1022,24 @@ fn noise_reduction_preserves_a_soft_speech_onset_over_fan_noise() {
             .map(|(&x, &y)| f64::from(x) * f64::from(y))
             .sum()
     };
-    let onset_gain = projection(&output[start + delay..end + delay]) / projection(&mix[start..end]);
-    assert!(onset_gain >= 0.40, "soft speech onset gain {onset_gain}");
+    for lead in [0, 12_000, 28_800, 48_000, 62_400, 144_000] {
+        let mut input = vec![0.; lead];
+        input.extend_from_slice(&mix);
+        let output = run(&settings, input);
+        let offset = lead + delay;
+        let background_gain =
+            rms(&output[before.start + offset..before.end + offset]) / rms(&mix[before.clone()]);
+        assert!(
+            (0.32..0.75).contains(&background_gain),
+            "steady fan gain {background_gain} after {lead} silent frames"
+        );
+        let onset_gain =
+            projection(&output[start + offset..end + offset]) / projection(&mix[start..end]);
+        assert!(
+            onset_gain >= 0.55 && onset_gain >= background_gain * 0.95,
+            "soft speech gain {onset_gain}, fan gain {background_gain}, after {lead} silent frames"
+        );
+    }
 }
 
 #[test]

@@ -152,10 +152,14 @@ matching result. The detail pane scrolls independently, including at the
 minimum window size. The type filter, result rows and details use names such
 as **Racing wheel** and **Charging pad**. Search accepts these names alongside
 the catalogue codes, USB IDs and recorded product names such as **BRIO 4K
-Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported.
+Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The model detail displays a required receiver USB ID when declared, and POWERPLAY compatibility when explicitly present. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported. For peripheral models with a recorded pairing descriptor, Catalogue and Device show the physical activation action and pairing family. The Catalogue family search includes those peripherals. These details help identify the target before selecting a receiver; actual receiver compatibility is determined separately.
 [Ten receiver results](images/receiver-catalogue-count.png) ·
 [Synthetic receiver catalogue](images/receiver-catalogue.png) ·
-[Synthetic receiver identity](images/receiver-identity.png).
+[Synthetic receiver identity](images/receiver-identity.png) ·
+[Restricted G305 receiver](images/pairing-target-restricted.png) ·
+[POWERPLAY-compatible G703](images/pairing-target-powerplay.png).
+[Pairing target catalogue details](images/pairing-target-catalogue.png) ·
+[Pairing target Device details](images/pairing-target-device.png).
 
 ![Keyboard focus on BRIO 505 before opening its details](images/catalogue-keyboard-focus.png)
 
@@ -804,8 +808,8 @@ output identity.
 
 ## Camera preview (0.10.0 development)
 
-For a BRIO that reports the field-of-view extension, **Image → Framing and
-power** shows a menu with 65°, 78°, and 90°. The app uses the current camera
+For a BRIO, including MX Brio 705, that reports the field-of-view extension,
+**Image → Framing and power** shows a menu with 65°, 78°, and 90°. The app uses the current camera
 angle on first read. Choosing an angle uses live adjustment and readback.
 Discard restores the previous angle. Use defaults skips the setting if the
 camera provides no default.
@@ -823,16 +827,26 @@ control row. The HDR menu uses options provided by the driver. On a StreamCam
 with the supported extension, the same section shows **Image stabilization**.
 When the camera reports a change to zoom after toggling stabilization,
 Discard restores zoom after restoring the previous mode.
-StreamCam, MX Brio and Brio 500 show a binary **HDR** switch when the camera
-reports the matching backlight compensation control and no separate standard
-HDR or wide dynamic range control. The ordinary backlight setting is retained
-for other devices and ranges.
+StreamCam, Reach, BRIO, BRIO 4K Stream Edition, Brio 500, 501 and 505,
+MX Brio and MX Brio 705 show a binary **HDR** switch when the camera reports
+the matching backlight compensation control and no separate standard HDR or
+wide dynamic range control. The ordinary backlight setting is retained for
+other devices and ranges.
+
+The MX Brio also shows Tint and Vibrance under **Image**,
+Exposure compensation under **Exposure**, and White balance warmth under
+**White balance and focus** when their measured extension controls are present.
+
 
 ![Driver-advertised image processing controls with a synthetic camera](images/camera-processing.png)
 
 ![Live stabilization and zoom readback with a synthetic StreamCam](images/streamcam-stabilization.png)
 
 ![Live HDR control with a synthetic StreamCam](images/streamcam-hdr.png)
+
+![Live HDR control with a synthetic BRIO 4K Stream Edition](images/brio-hdr.png)
+
+![MX Brio extension sliders with generated video](images/mx-brio-image-controls.png)
 
 [Wrapped StreamCam control names with generated video](images/camera-control-labels.png)
 
@@ -962,6 +976,10 @@ and gains. Late startup replies cannot clear a pending Stop. The header offers
 Stop EQ across navigation, failures and pending startup; both microphone and EQ
 Stop controls fit at940px. The profile chooser narrows and busy feedback stays
 beside the logo to preserve their space.
+When the virtual playback route is active, a slow successful server inventory
+keeps its running status and output. The monitor allows one second for each
+check and retries a timeout; a consecutive timeout appears in the existing
+error status while the owned route is cleaned up.
 
 The sticky footer keeps Save and Start/Update available while the body scrolls.
 Ten numeric controls fit one row at1280px and two rows below the graph at940px.
@@ -1114,6 +1132,7 @@ process exits. Physical firmware installation and recovery remain open.
 [Synthetic lost reply](images/firmware-inventory/camera-firmware-waiting.png) ·
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
 [Synthetic StreamCam version](images/firmware-inventory/streamcam.png) ·
+[Synthetic MX Brio version](images/firmware-inventory/mx-brio-firmware.png) ·
 [Synthetic G522 receiver and headset](images/firmware-inventory/g522-firmware.png) ·
 [Synthetic wired G522 headset](images/firmware-inventory/g522-wired-firmware.png) ·
 [Synthetic lookup in progress](images/firmware-inventory/checking.png) ·
@@ -1134,7 +1153,10 @@ The normal receiver read fills this inventory. An announced slot beyond
 address 6 is also queried as a separate child device. If its identity and
 live settings can be read on the same connection, Gear presents the child
 with its own name, type and settings. Sleeping or unavailable children remain
-in the receiver's observed-pairing list. For receivers with a USB ID
+in the receiver's observed-pairing list when their stored record can be read.
+Ordinary disconnection notices retain an announced pairing for stored-record
+verification. Explicit removal notices retire the earlier slot and the corresponding Gear endpoint
+from the current receiver read. For receivers with a USB ID
 associated with both protocols, the Device page follows the protocol confirmed
 by the inventory response and uses the live HID++ feature when advertised.
 Existing rows remain visible during a refresh. **Refresh pairings** performs a new receiver scan with child
@@ -1146,11 +1168,36 @@ Logilux closes the outdated confirmation, refreshes the eligible records, and
 resumes automatic device reads.
 The page shows removal progress, the receiver's slot-specific acknowledgement,
 the outcome of the follow-up slot read and any observed remaining devices.
-**Refresh pairings** obtains a fresh inventory and confirmation. Complete
-stored-slot enumeration and opening a modern pairing window remain open.
+**Refresh pairings** obtains a fresh inventory and confirmation.
+
+When the observed slots and capacity admit a target, **Pair a device** or
+**Pair a second device** opens a model chooser. The standard list follows the
+receiver family, device role, declared receiver USB restriction and 2 kHz
+compatibility requirement. POWERPLAY offers declared compatible LS1 and LS2
+mouse models when it advertises the modern pairing feature. The scrollable
+model chooser can display longer candidate lists. The dual list on eligible
+LS2 keyboard receivers contains LS2 mice. Selecting a model presents its
+activation action and asks the user to confirm receiver compatibility. The
+POWERPLAY confirmation also asks the user to disconnect the mouse's original
+receiver.
+It also explains that an unobserved sleeping pairing may be replaced.
+**Back** dismisses the selection. **Start pairing** revalidates the receiver,
+and the progress state repeats the selected model's action once the window
+is open. **Cancel pairing** or the title-bar **Stop pairing** closes the
+window. After confirmed closure and a fresh identity read, the page shows
+the selected device if it was observed. An uncertain result requires a
+refresh. Complete stored-slot enumeration and physical acceptance remain
+open.
 [Synthetic receiver capacity and observed inventory](images/modern-receiver-capacity.png) ·
 [Modern slot confirmation](images/modern-receiver-confirm.png) ·
 [Modern removal acknowledgement](images/modern-receiver-removal.png) ·
+[Modern target confirmation](images/modern-pair-confirmation.png) ·
+[2 kHz receiver model choices](images/modern-high-rate-candidates.png) ·
+[Model-specific activation](images/modern-high-rate-confirmation.png) ·
+[POWERPLAY model choices](images/powerplay-candidates.png) ·
+[POWERPLAY confirmation](images/powerplay-confirmation.png) ·
+[Modern pairing window](images/modern-pair-window.png) ·
+[Selected device observed](images/modern-pair-observed.png) ·
 [Modern protocol on an overlapping receiver ID](images/modern-receiver-overlap.png) ·
 [Announced slot 7 in Gear](images/announced-endpoint-gear.png) ·
 [Announced keyboard's Device page](images/announced-endpoint-device.png).
@@ -1166,9 +1213,12 @@ available while an automatic read finishes. The Device page shows the
 queued action until the service responds. New automatic reads wait while
 the confirmation is visible or a pairing operation is active.
 
-An empty legacy receiver offers **Pair a device**. **Start pairing** confirms
-opening the 15-second window. Put the device into LIGHTSPEED pairing mode when
-the page reports that the window is open. **Cancel pairing** on the Device page
+An empty legacy receiver offers **Pair a device**. Where compatible model
+descriptors are available, select the model from the menu. The confirmation
+shows its activation action. **Start pairing** confirms opening the 15-second
+window. Follow the displayed activation instruction when the page reports
+that the window is open. If the receiver saves a different wireless PID or
+device type, the page reports the mismatch and offers a fresh inventory. **Cancel pairing** on the Device page
 or **Stop pairing** in the title bar closes the window. The Device page shows
 when the service is closing the window and verifying the saved slot. It shows the
 stored device after the service verifies the slot. If the receiver reports a
@@ -1189,6 +1239,9 @@ or turn off automatic button mappings as prompted, then retry.
 
 [Synthetic pairing inventory](images/pairing-inventory.png) ·
 [Pairing at 940×640](images/pairing-window.png) ·
+[Legacy model confirmation](images/legacy-target-confirmation.png) ·
+[Legacy selected model verified](images/legacy-target-verified.png) ·
+[Legacy POWERPLAY confirmation](images/legacy-powerplay-confirmation.png) ·
 [Confirming slot removal at 940×640](images/unpair-slot.png) ·
 [Supported receivers](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
 

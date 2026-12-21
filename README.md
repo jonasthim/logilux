@@ -30,9 +30,9 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - A failed HID++ software control change tries to restore the previous onboard mode and lighting ownership on the same connection. If Logilux asks for a reconnect, reconnect the USB receiver for paired gear or reconnect the directly connected device. If automatic reads pause, the device page keeps the last successful read. Use **Read live settings** to read the device manually. After switching Linux accounts, reconnect the receiver or directly connected device before changing software lighting control.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md) Logilux reports active charging only while the receiver reports an active charge. When the battery reply is unreadable, Gear and Headphones keep other headset settings that the receiver can still verify. [Battery verification](docs/research/2026-12-16-pro-x2-battery-state.md) · [Partial headset reads](docs/research/2026-12-16-pro-x2-partial-read.md).
 - G522 LIGHTSPEED battery, charging status, battery saver, microphone LED, headset mute state, audio prompts, single-microphone sidetone, auto-sleep and ten-band onboard parametric EQ, over wireless receiver (USB `046d:0b18`) or wired USB (USB `046d:0b19`). Logilux selects the addressed Centurion control interface and discovers the feature indexes. Wired mode uses direct feature requests after learning the device address. Controls are enabled when the device reports the expected feature and settings. Apply skips absent G522 sidetone or sleep features after fresh discovery; failed device writes remain visible. The Headphones inspector can include the reported battery-saver setting in a profile. Save and Apply hardware to update it and read the actual device state. The Microphone LED menu in the Headphones inspector can follow the device or save an explicit enabled or disabled indicator setting. The Microphone page displays the last verified physical headset mute state, independently of the USB capture mixer, and includes Refresh headset. Audio prompts can follow the device or save a prompt frequency and any sound type reported by the headset. **Refresh headset** and `logilux probe DEVICE_ID` use the automatic getter. After a successful control read, edit the saved profile and use **Apply hardware**. Sidetone uses the device's gain steps. Auto-sleep accepts 0–90 minutes, with 0 keeping the headset on. The write preserves the two existing lighting inactivity timers and verifies all three values. A confirmed disconnect clears the previous live reading and keeps polling every 30 seconds while the receiver stays attached. In **Headphones → Onboard EQ**, a successful read of the active custom slot enables frequency, gain and Q editing. Drag the graph or edit the numeric fields, include the EQ in the saved profile and apply it to the device. The app reads the available factory and custom slots, including advertised host contexts. Choose a slot, save and apply it to the device to read its curve. Factory preset bands are read-only; active custom bands can be edited. The slot list displays device-reported preset names when available, with numbered factory/custom labels retained for identification. Names refresh automatically and with Refresh headset. In **Lighting**, the device reports its current settings and advertised effects. Enable **Include when applying**, choose Off, Static, Breathing, Cycle, Wave or Signature where supported, and save and apply. The selected effect exposes color, brightness, period, saturation and the device's supported wave directions as applicable. Signature includes two colors and brightness. A Wave setting without a saved direction defaults to the first direction advertised by the headset. Logilux rereads all parameters for the selected effect. The development build also reads the independent Startup, Shutdown and Passive effects. Include each effect to save its enabled state, colors and brightness when the headset reports the necessary capabilities, then apply to verify the settings. When the headset advertises Custom, the effect selector can activate the current stored pattern and displays its reported name when available. Creating or uploading a new custom pattern remains open. Physical G522 acceptance in both modes remains open. [Protocol evidence](docs/research/2026-12-21-g522-centurion.md).
-- Installed firmware versions under **Gear → device → Device**, for StreamCam, both PRO X 2 LIGHTSPEED and G522 LIGHTSPEED receiver and headset, HID++ devices that report firmware entities, and compatible direct-drive RS50 and G PRO wheel drivers. The wheel page shows the base and motor versions separately from the driver’s startup cache. Firmware discovery checks all currently bound interfaces, including interfaces without a steering-range control, and clears cached versions if the attribute identity changes or becomes ambiguous. A missing component shows its own availability message. Use **Refresh versions** after reconnecting a component. If Logilux is reading device settings automatically, it queues the refresh. The receiver can report its bootloader version and hardware revision code while the headset is off. Some PRO X 2 components report only the bootloader firmware version. G522 wired USB shows only the headset component; wireless USB shows the receiver and headset separately. Physical G522 version acceptance remains open.
-- On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
-- On compatible modern LIGHTSPEED receivers, the development build selects the live HID++ pairing protocol, including for receiver USB IDs also associated with register-based pairing. The Device page shows observed pairings and offers **Unpair** after reading the selected slot identity. An announced device outside the legacy 1–6 address range appears in Gear after its own verified HID++ read; sleeping devices remain visible in the receiver's pairing inventory. **Confirm unpair** sends one guarded request and displays its acknowledgement and follow-up observations. A missing acknowledgement retires that command ID on the receiver connection, including across service restarts. Refresh before explicitly retrying; reconnect if the available IDs are exhausted. [Modern receiver evidence](docs/research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).
+- Installed firmware versions under **Gear → device → Device**, for StreamCam, MX Brio, both PRO X 2 LIGHTSPEED and G522 LIGHTSPEED receiver and headset, HID++ devices that report firmware entities, and compatible direct-drive RS50 and G PRO wheel drivers. The wheel page shows the base and motor versions separately from the driver’s startup cache. Firmware discovery checks all currently bound interfaces, including interfaces without a steering-range control, and clears cached versions if the attribute identity changes or becomes ambiguous. A missing component shows its own availability message. Use **Refresh versions** after reconnecting a component. If Logilux is reading device settings automatically, it queues the refresh. The receiver can report its bootloader version and hardware revision code while the headset is off. Some PRO X 2 components report only the bootloader firmware version. G522 wired USB shows only the headset component; wireless USB shows the receiver and headset separately. Physical G522 version acceptance remains open.
+- On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. Where compatible model descriptors are available, choose the exact model and follow its activation instruction. Logilux verifies the saved wireless PID and device type against your selection. If a different device is saved, refresh the inventory to inspect it. The terminal `pairing-start RECEIVER_ID MODEL_ID --confirm` command uses the same service and model-specific verification. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
+- On compatible modern LIGHTSPEED receivers, the development build selects the live HID++ pairing protocol, including for receiver USB IDs also associated with register-based pairing. The Device page shows observed pairings and offers **Unpair** after reading the selected slot identity. An announced device outside the legacy 1–6 address range appears in Gear after its own verified HID++ read; sleeping devices remain visible in the receiver's pairing inventory when their stored identity is reported. During a receiver read, ordinary disconnection notices retain the observed slot and explicit removal supersedes earlier observations. **Confirm unpair** sends one guarded request and displays its acknowledgement and follow-up observations. A missing acknowledgement retires that command ID on the receiver connection, including across service restarts. Refresh before explicitly retrying; reconnect if the available IDs are exhausted. [Modern receiver evidence](docs/research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal). The development Device page also offers target-specific **Pair a device** or **Pair a second device** on eligible receivers. It shows the required activation action and checks that the selected model was observed after pairing. Modern pairing has synthetic acceptance and still needs physical receiver testing.
 - Verified onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. The loaded backup remains editable during a background device read. For the wired format-7 PRO X Superlight 2, the development editor offers a guarded write to a disabled, unselected onboard profile. Confirm the named mouse and slot before writing. It verifies the complete sector and original directory afterward, and requires a reconnect after an unconfirmed write. This path has emulated hardware acceptance; a physical mouse write is still unverified.
 - Live microphone processing with all 12 recovered PRO X 2 Blue VO!CE preset configurations: high-pass, three-band parametric EQ, stationary noise reduction, gate, compressor, de-esser, de-popper and limiter, including advanced controls.
@@ -66,7 +66,7 @@ intervals with trace PCM residue, reducing the background surge on unmute.
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Regression tests compare the full cleanup chain for all 12 factory presets against generated 48 kHz mono reference recordings. Physical speech and complete Blue VO!CE equivalence remain open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) · [Factory preset tests](tests/fixtures/native-cleanup-presets/README.md).
 
-Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 peripheral identities and ten USB receiver identities. The Receiver category shows the documented pairing family; a receiver’s live feature inventory determines its available controls. The support matrix lists configurable devices and available controls.
+Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 peripheral identities and ten USB receiver identities. The Receiver category shows the documented pairing family; a receiver’s live feature inventory determines its available controls. The Catalogue and Device details also show model-specific pairing families and activation actions for 37 mice and keyboards with recorded pairing descriptors. Models that declare a required receiver also show its USB ID. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -161,7 +161,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.71.0 download verification](docs/research/2026-12-21-0.71.0-release-acceptance.md)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.72.0 download verification](docs/research/2026-12-21-0.72.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -597,9 +597,10 @@ that the selected output is still the one shown when you clicked.
 **Start EQ** and **Update EQ** can queue while a background device read
 or inventory snapshot finishes, including a refresh queued during a service
 restart. Save the profile first and wait for any pending profile writes.
-When using **Logilux Headphones**, EQ keeps processing during one slow output
-check and retries the check. If two checks time out in a row, EQ stops and
-reports the timeout. After the route closes, use **Start EQ** to try again.
+When using **Logilux Headphones**, EQ keeps processing while the output
+check queries the server. Each check allows up to one second for its inventory
+queries. If two checks time out in a row, EQ stops and reports the timeout.
+After the route closes, use **Start EQ** to try again.
 If cleanup still needs attention, use **Stop EQ** to retry it. When a direct
 output is suspended, Logilux temporarily wakes it with silence so it can
 verify that the previous EQ graph has been removed.
@@ -744,8 +745,8 @@ after the mode is restored, Discard completes. If a value still differs or the
 original values could not be verified, Logilux keeps the draft and reports the
 incomplete restoration.
 
-Supported BRIO webcams that report the expected Logitech extension show
-**Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
+Supported BRIO webcams, including MX Brio 705, that report the expected
+Logitech extension show **Field of view** under **Image → Framing and power**. Choose 65°, 78°, or 90°.
 The setting follows the same live edit and Discard workflow as other camera
 controls. Physical verification of this control is pending.
 
@@ -754,11 +755,17 @@ sensor HDR modes when the camera exposes those controls through V4L2. Use the
 reported switches and menu options with the usual live edit, Save and Discard
 workflow. Switches show **On** or **Off**, and long control names wrap at
 narrow widths. Availability depends on the camera and its Linux driver.
-On StreamCam, MX Brio and Brio 500, a reported binary backlight compensation
-control appears as **HDR** in the same section. Its existing setting ID is
-preserved, and live edits and Discard use the camera's readback. This mapping
-uses independent camera measurements and reports; Logilux's physical HDR
-comparison is still pending.
+On StreamCam, Reach, BRIO, BRIO 4K Stream Edition, Brio 500, 501 and 505,
+MX Brio and MX Brio 705, a reported binary backlight compensation control
+appears as **HDR** in the same section when no separate HDR or wide dynamic
+range control exists. Its existing setting ID is preserved. Live edits and
+Discard use the camera's readback. The mapping uses recovered product
+definitions and independent camera measurements or reports. Physical HDR
+comparison in Logilux remains pending.
+
+MX Brio (`046d:0944`) also offers tint, vibrance, exposure compensation and
+white balance warmth when the expected Video Pipe controls are present.
+These sliders use the ordinary live preview, Save and Discard workflow.
 Starting in 0.58.0, **Image stabilization** is available for a StreamCam
 with the matching Logitech extension. Discard restores the switch and any
 zoom change the camera reported during the edit. A physical StreamCam
@@ -1064,7 +1071,7 @@ SQLite revisions protect against stale saves. The saved-data limit is 8 MiB
 total, with 1 MiB per macro and 1 MiB plus one schema byte per profile. Rejected
 saves preserve previous data.
 
-The current development source uses database and profile schema 18 and service protocol 59. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse and schema 16 stores independent surround speaker levels and schema 17 stores the selected surround room and schema 18 stores stereo presentation. Protocol 58 identifies the live receiver pairing mode, and protocol 59 adds the guarded onboard G-SHIFT write request and response. Protocol 57 includes live stereo presentation, live surround room selection and speaker levels, as well as driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–18. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
+The current development source uses database and profile schema 18 and service protocol 61. Schema 12 stores independent RGB zone settings, schema 13 stores optional profile Lua scripts, schema 14 stores the selected gaming keyboard and schema 15 stores the selected mouse and schema 16 stores independent surround speaker levels and schema 17 stores the selected surround room and schema 18 stores stereo presentation. Protocol 60 adds model-specific modern receiver pairing choices and progress. Protocol 61 extends selected-model approvals and verification to legacy receivers. Protocol 58 identifies the live receiver pairing mode, and protocol 59 adds the guarded onboard G-SHIFT write request and response. Protocol 57 includes live stereo presentation, live surround room selection and speaker levels, as well as driver-reported wheel base and motor firmware versions, racing accessory mode and actuation, direct-drive pedal response curves, driver-supported RS50 custom RGB slot editing, wheel lighting brightness and effects, direct-drive combined pedal mode and centre calibration, the native RS50 paired onboard filter, range and tuning, brake force, direct-drive wheel profile renaming and selection, and both hardware callback statuses. Reopen Logilux after upgrading to replace the older service. Normal requests and replies identify the package version. Profile writes require matching builds. Read-only service inspection and idle shutdown use a separate bootstrap boundary. The app can read and import profile schemas 1–18. Imported scripts start disabled. Back up the entire stopped state directory before upgrading if you need to return to an earlier build. Export profiles from earlier prototypes and import them into Logilux. An earlier prototype service can be stopped explicitly with `logilux stop --state-dir /path/to/its/state`.
 
 ```sh
 logilux --help
@@ -1078,7 +1085,7 @@ logilux onboard-profiles DEVICE_ID > onboard-backup.json
 logilux pairing-receiver RECEIVER_ID
 logilux pairing-slot RECEIVER_ID SLOT
 logilux pairing-slots RECEIVER_ID
-logilux pairing-start RECEIVER_ID --confirm
+logilux pairing-start RECEIVER_ID MODEL_ID --confirm
 logilux camera DEVICE_ID
 logilux profiles create Desktop
 logilux profiles list
@@ -1116,8 +1123,33 @@ records for the observed slots. Eligible slots offer **Unpair** and require
 **Confirm unpair**. Logilux rereads the identity on the same connection
 before sending a single slot-specific command. It reports the receiver's
 acknowledgement and the available follow-up observations. Refresh before
-retrying an uncertain removal. Complete stored-slot enumeration, opening
-modern pairing windows and physical modern removal acceptance remain open.
+retrying an uncertain removal.
+
+For the modern protocol, when the observed inventory is empty and the receiver
+reports a capacity, **Pair a device** offers candidate models using the
+receiver family, device role and declared receiver restrictions. The G305
+and G613 have model-specific receiver USB IDs. Receivers whose descriptors
+require the 2 kHz wireless capability offer only candidates declaring that
+capability. POWERPLAY's embedded receiver accepts eligible LS1 and LS2 mice
+whose definitions explicitly declare charging-pad compatibility. For that
+receiver, disconnect the mouse's original receiver before starting pairing,
+as described in the [POWERPLAY pairing instructions](https://support.logi.com/hc/en-001/articles/360023352113-Pairing-POWERPLAY-charging-system-with-a-compatible-gaming-mouse).
+Confirm
+that the receiver is compatible with the selected model. A sleeping,
+unobserved device may already occupy the receiver and can be replaced. On
+eligible LS2 keyboard receivers with one observed keyboard and capacity for
+two devices, **Pair a second device** offers the known LS2 mouse candidates
+using the recovered native family and role checks.
+[Compatibility evidence](docs/research/2026-12-21-modern-lightspeed-receiver-info.md#complete-plaintext-and-decoded-pairing-descriptors).
+Choose the model, select **Start pairing**, and perform the displayed physical
+action when the pairing window opens. Logilux waits up to 20 seconds, or use
+**Cancel pairing** to close the window earlier. The service requests a
+confirmed close and reads the observed inventory again. It reports success
+when the selected model's wireless PID and device type appear in a new slot
+and the previously observed identities agree. Refresh after an uncertain
+operation. The desktop and terminal use the same pairing service. Physical
+acceptance, the complete compatibility matrix and stored-slot enumeration
+remain open.
 Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
 name, wireless product ID, reported device type and raw information records
 for one paired slot. Both commands work without the
@@ -1126,14 +1158,19 @@ background service. For a supported register-based LIGHTSPEED receiver,
 product IDs, device types and available names. Use the same `logilux devices`
 lookup for its ID.
 
-For an empty replacement receiver with a verified register-based pairing interface, Logilux 0.33.0
-supports `logilux pairing-start RECEIVER_ID --confirm`. Wait for the prompt,
-then put the intended device in LIGHTSPEED pairing mode. The receiver opens
-a 15-second window. The command refuses a live modern pairing feature. Press **Ctrl+C** to cancel. Success returns the new slot
-as JSON after the receiver closes the window and confirms the stored pairing.
-The development build shows a rejection reason in the CLI and on the Device
-page when the receiver reports one and its stored inventory is still empty.
-Read the inventory again if the receiver could not confirm the result.
+Use `logilux pairing-start RECEIVER_ID MODEL_ID --confirm` to pair a
+compatible model through the background service. An omitted or unavailable model
+ID displays the offered model IDs and names. The verified empty legacy receiver
+flow also accepts `logilux pairing-start RECEIVER_ID --confirm` when its
+catalogue has no matching model descriptors. For POWERPLAY, disconnect the
+mouse's original receiver before starting pairing. Wait for the open-window
+prompt and follow its activation instruction. Press **Ctrl+C** to cancel and
+wait for the service to close the window. Success returns the new slot as JSON
+after the service independently verifies the pairing result. Modern pairing
+reports a newly observed matching slot. Legacy pairing verifies the stored
+slot of an initially empty receiver. The terminal prints the service's failure
+reason and exits unsuccessfully if the selected device could not be verified.
+Refresh the receiver inventory after an uncertain result.
 The same flow is available under **Device → Pair a device** after the slots
 have loaded.
 Choose **Start pairing**, wait for the open-window message, then put the device
@@ -1146,8 +1183,7 @@ wait during confirmation and active pairing.
 Logilux shows the remaining slots after it verifies the result, including
 any extended identities it read before removal. If verification fails, use
 **Refresh pairings** to see the receiver’s current state. Slots without a
-usable device identity are read-only. Adding a device to an occupied receiver
-and testing both changes on physical receivers remain open.
+usable device identity are read-only. Adding a device to an occupied legacy receiver and physical receiver acceptance remain open.
 [LIGHTSPEED pairing reference](docs/research/2026-12-12-lightspeed-pairing-reference.md)
 
 Use the camera ID from `logilux devices` to read that camera's controls.

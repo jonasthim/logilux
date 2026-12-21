@@ -338,6 +338,22 @@ impl<T: Transport> Hidpp<T> {
         )
     }
 
+    pub(super) fn request_echo_observing(
+        &mut self,
+        feature: u8,
+        function: u8,
+        params: &[u8],
+        observe: impl FnMut(&[u8]),
+    ) -> Result<Vec<u8>> {
+        self.transaction(
+            feature,
+            function,
+            params,
+            |data| data.starts_with(params),
+            observe,
+        )
+    }
+
     /// Observe notifications arriving before and shortly after a successful request.
     /// A quiet receive or the observation deadline ends collection without failing the session.
     pub(super) fn observe_request(

@@ -2,12 +2,13 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr']
+CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr','brio-hdr','mx-brio-image']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
 args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-query='camera fixture image' if args.case in ('processing','mode-uncertain') else 'streamcam image'
+query={'processing':'camera fixture image','mode-uncertain':'camera fixture image',
+       'brio-hdr':'brio image','mx-brio-image':'mx brio image'}.get(args.case,'streamcam image')
 start=[{'action':'route','query':query},{'action':'click_text','text':'Start preview'},{'action':'assert_preview','minimum':{'frames':3}}]
 drag={'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[100,0]}
 hardware={'action':'assert_camera_hardware','id':9963776,'minimum':150}
@@ -211,14 +212,14 @@ elif args.case=='stabilization':
   {'action':'assert_camera_hardware','id':0x009a090d,'value':350},
   {'action':'assert_camera_writes','count':3},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
-elif args.case=='hdr':
+elif args.case in ('hdr','brio-hdr'):
  hdr_id=0x0098091c
  toggle={'action':'click_text','text':'HDR','offset':[108,0]}
  commands += [
   {'action':'assert_text','contains':['IMAGE PROCESSING','HDR','Stop preview'],'absent':['Backlight Compensation']},
   {'action':'assert_camera_hardware','id':hdr_id,'value':0},
   toggle,{'action':'assert_camera_hardware','id':hdr_id,'value':1},
-  {'action':'capture','path':'streamcam-hdr.png'},
+  {'action':'capture','path':'brio-hdr.png' if args.case=='brio-hdr' else 'streamcam-hdr.png'},
   discard,{'action':'assert_camera_hardware','id':hdr_id,'value':0},
   toggle,{'action':'assert_camera_hardware','id':hdr_id,'value':1},
   {'action':'click_text','text':'Save profile','region':[300,700,980,100]},
@@ -229,5 +230,26 @@ elif args.case=='hdr':
   {'action':'assert_preview','counts':{'active':1}},
   {'action':'assert_ops','sequence':['SetCameraControl','SetCameraControl','SetCameraControl','SaveProfile','SetCameraControl','SetCameraControl'],
    'counts':{'SetCameraControl':5,'SaveProfile':1,'ApplyDevice':0}},*stop]
+elif args.case=='mx-brio-image':
+ controls=[('Tint',0x10000002,50),('Vibrance',0x10000004,128),
+           ('Exposure compensation',0x10000003,128),('White balance warmth',0x10000005,62)]
+ commands += [{'action':'assert_text','contains':['Tint','Vibrance','Exposure compensation','White balance warmth','Stop preview']}]
+ for label,control_id,baseline in controls:
+  commands += [{'action':'assert_camera_hardware','id':control_id,'value':baseline},
+   {'action':'drag_from_text','text':label,'offset':[120,0],'drag_by':[100,0]},
+   {'action':'assert_camera_hardware','id':control_id,'minimum':baseline+1}]
+ commands += [{'action':'capture','path':'mx-brio-image-controls.png'},discard]
+ for _,control_id,baseline in controls:
+  commands += [{'action':'assert_camera_hardware','id':control_id,'value':baseline}]
+ commands += [
+  {'action':'drag_from_text','text':'Tint','offset':[120,0],'drag_by':[100,0]},
+  {'action':'assert_camera_hardware','id':0x10000002,'minimum':51},
+  {'action':'click_text','text':'Save profile','region':[300,700,980,100]},
+  {'action':'assert_camera_value','id':str(0x10000002),'minimum':51,'maximum':100},
+  {'action':'drag_from_text','text':'Tint','offset':[200,0],'drag_by':[-100,0]},
+  {'action':'assert_camera_hardware','id':0x10000002,'maximum':50},discard,
+  {'action':'assert_camera_hardware','id':0x10000002,'minimum':51},
+  {'action':'assert_preview','counts':{'active':1}},
+  {'action':'assert_ops','sequence':['SetCameraControl','SaveProfile','SetCameraControl'],'counts':{'SaveProfile':1,'ApplyDevice':0}},*stop]
 commands += [{'action':'quit'}]
 (args.out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))

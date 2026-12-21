@@ -48,6 +48,7 @@ impl Device {
         self.has_pro_x2_hid() || (self.is_g522() && self.hid_path.is_some())
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn headset_sleep_limit(&self) -> u16 {
         if self.is_g522() { 90 } else { 60 }
     }
@@ -63,9 +64,23 @@ struct CatalogModel {
     kind: String,
     usb_ids: Vec<String>,
     capabilities: Vec<String>,
+    receiver_family: Option<String>,
+    receiver_kind: Option<String>,
+    #[serde(default)]
+    receiver_restricted_pairing: bool,
+    #[serde(default)]
+    receiver_is_chargepad: bool,
+    #[serde(default)]
+    pairing_supports_2khz: bool,
+    receiver_pairing: Option<pairing::PairingTargetMetadata>,
 }
 
 impl Catalog {
+    fn load() -> Self {
+        serde_json::from_str(include_str!("../../data/device-catalog.json"))
+            .expect("built-in catalogue must parse")
+    }
+
     fn by_usb_id<'a>(&'a self, usb_id: &str) -> impl Iterator<Item = &'a CatalogModel> {
         self.models
             .iter()
@@ -107,8 +122,7 @@ fn discover_observed(
     Connections,
 ) {
     use std::{collections::BTreeMap, fs};
-    let catalog: Catalog = serde_json::from_str(include_str!("../../data/device-catalog.json"))
-        .expect("built-in catalogue must parse");
+    let catalog = Catalog::load();
     let mut connections = Connections::default();
     let entries = fs::read_dir(sysfs.join("class/hidraw"));
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();

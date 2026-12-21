@@ -299,7 +299,7 @@ sent exactly one Disconnect. A separate CachyOS run with an unchanged peer
 identity confirmed removal. These tests use kernel hidraw and an emulated
 receiver.
 
-Physical receiver validation, complete slot-removal verification and pairing-window changes for HID++ feature `0x1894` remain open.
+Physical receiver validation and complete stored-slot enumeration remain open. The later [modern receiver implementation](2026-12-21-modern-lightspeed-receiver-info.md#guarded-standard-and-dual-pairing-windows) adds guarded standard and dual pairing windows, with synthetic slot readback.
 [Synthetic removal confirmation](../images/unpair-slot.png).
 
 ## Pairing confirmation during automatic device reads
@@ -337,3 +337,52 @@ final simulated receiver results. Both private X11 and Weston Wayland
 passed the revised cases with the same delay injection armed. Pair ran 40
 commands and Unpair ran 26 on each backend. These scenarios use simulated
 receivers and send no physical pairing commands.
+
+## Selected-model legacy pairing
+
+The development service reuses the candidate compatibility fields recovered
+from the vendor model definitions and native pairing filter. The legacy
+receiver still follows the independently verified register protocol above.
+A positive empty inventory and the receiver USB ID determine the standard
+candidate list. When candidates exist, the one-use approval requires an
+exact offered choice, and the pairing window displays that model's physical
+activation action. The verified newly stored slot must match both a declared
+wireless PID and device type. If the receiver saved another device, the
+service reports failure and refresh reveals the actual saved slot. It does
+not send a removal command. The legacy CLI also offers the generic selection when no model descriptor is available.
+IPC 61 extends selected-model approval to this legacy route.
+
+A disposable UHID G305 receiver (`046d:c53f`) verified that an omitted model,
+a forged G703 choice and a used approval are rejected. Cancellation closes
+the first window; a fresh approval opens a second. The matching-device
+fixture reports G305 slot 2 (`4074`), and the wrong-device fixture retains a
+G703 slot (`4070`) and reports the mismatch. Both fixtures record exactly two
+open and two close commands. The existing guarded removal fixture also passed
+on CachyOS 7.3, Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15. Physical receiver
+acceptance remains open.
+
+## Pairing command through the service
+
+The terminal command now opens an ordinary service session with
+`pairing-start RECEIVER_ID MODEL_ID --confirm`. It obtains the same approved
+choices as the desktop and starts only the exact offered model. A generic
+empty legacy receiver with no compatible descriptors still accepts the
+shorter `pairing-start RECEIVER_ID --confirm` form. Model IDs are available
+in the error when a required selection is missing or incompatible. The
+command follows the service's job identifier and receiver selection, reports
+the selected model's action once the window opens, requests cancellation on
+SIGINT or SIGTERM, and returns only the independently verified slot as JSON.
+The direct register-based mutation wrapper was removed, so the terminal uses
+the service's existing live protocol routing and connection-bound approval.
+The direct inventory and raw information reads remain available.
+
+The disposable kernel guests used the shipped terminal command as the
+ordinary guest user. A restricted G305 receiver exercised a cold CLI daemon
+launch, required-model and incompatible-model errors, SIGINT cancellation,
+verified success, wrong-model failure and denial of a second attempt on an
+occupied receiver. Modern fixtures exercised standard and dual targets,
+including a high-rate receiver's activation prompt and SIGTERM cancellation,
+then matching or wrong-device results through the CLI. All command traces
+retained the expected open/close counts and distinct acknowledgement IDs.
+Both suites passed on CachyOS 7.3, Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15.
+Physical receiver acceptance remains open.

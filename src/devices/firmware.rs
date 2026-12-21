@@ -218,11 +218,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn streamcam_application_version_uses_the_little_endian_build_number() {
-        let version = camera_version([7, 2, 0x5d, 0x02]);
-        assert_eq!(version.component, Component::Device);
-        assert_eq!(version.entities[0].label(), "Application");
-        assert_eq!(version.entities[0].version, "2.7.605");
+    fn camera_application_version_uses_minor_major_and_little_endian_build_number() {
+        for (payload, reported) in [
+            ([7, 2, 0x5d, 0x02], "2.7.605"),
+            ([1, 1, 0x8a, 0x01], "1.1.394"),
+        ] {
+            let version = camera_version(payload);
+            assert_eq!(version.component, Component::Device);
+            assert_eq!(version.entities[0].label(), "Application");
+            assert_eq!(version.entities[0].version, reported);
+        }
     }
 
     #[test]

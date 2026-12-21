@@ -410,14 +410,16 @@ The release workflow reports each distro and the AppImage administrator test
 as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
 job installs the compiler, CMake, NASM and development headers. The desktop,
-device, audio, settings and camera jobs install the runtime libraries and
-fixture tools, then verify the source revision and both executable checksums
+device, audio, settings, hardware and camera jobs install the runtime
+libraries and fixture tools, then verify the source revision and both executable checksums
 after downloading the build artifact. Hosted APT setup has a 15-minute step
 limit, 30-second HTTP/HTTPS acquisition timeouts and bounded retries. Failed
 downloads refresh the signed Ubuntu indexes before retrying. Package
-installation itself runs once after successful acquisition. Audio and profile editing run in
-parallel with device settings and application profiles. The `linux` check
-requires both jobs to pass.
+installation itself runs once after successful acquisition. Audio and profile
+editing, device settings and application profiles, and the hardware groups
+run in parallel. The hardware matrix isolates racing,
+headset and receiver fixtures on X11 and Wayland. The `linux` check requires
+every job and matrix combination to pass.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
 If a device disappears while an automatic read is queued, the fixture returns
@@ -752,7 +754,12 @@ python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
 
 The fixture checks the CLI and normal daemon request path, including a
 sparse set of responding endpoints, a responding and a sleeping slot beyond
-address 6 reported by arrival notifications, and an incorrect slot echo.
+address 6 reported by arrival notifications, an ordinary departure of an
+announced slot, an explicit removal after the initial ping, and an incorrect
+slot echo. It verifies the removed child is absent from both observed
+pairings and the refreshed Gear inventory. The G305 modern pairing window
+also reports a sleeping newly paired device through an arrival and ordinary
+disconnection notification, without a responding child ping.
 The responding extra child is read directly through the ordinary HID++ claim
 listener, and a later unit-identity change rejects the read. The guest starts
 its own unprivileged listener using the same fixture as HID++ assignment QA.
@@ -1166,12 +1173,15 @@ Ubuntu 22 cache to preserve its glibc 2.35 baseline. Tests and actual native flo
 still run for each revision; cache reuse does not skip acceptance.
 
 After the Rust checks, the build job uploads the desktop and audio helper
-executables with their checksums and source revision. The desktop, device
-and assignment, audio and application, and X11 and Wayland camera jobs run in
-parallel using those exact files. Each job checks its checkout and both
-executables against the build receipt. The `linux` check requires all of
+executables with their checksums and source revision. The desktop, device and
+assignment, audio and profile editing, device settings and application profiles,
+racing, headset, receiver, and X11 and Wayland camera jobs run in parallel using
+those exact files. The racing, headset and receiver checks use a suite/backend
+matrix with 105 native invocations and their specific device-mode flags. Each
+job checks its checkout and both executables against the build receipt. The `linux` check requires all of
 these jobs to pass. If a job fails, its diagnostic artifact groups the
-screenshots, logs and fixture results for that job.
+screenshots, logs and fixture results for that job or hardware matrix
+combination.
 
 The microphone restart retry/Stop fixture is separate from the character selection
 flow, using only private synthetic IPC:
@@ -1387,8 +1397,10 @@ exits.
 ```sh
 cargo test --locked --lib devices::firmware
 cargo build --locked --bin logilux
-LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
-LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+QA_MODE=firmware_versions LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+QA_MODE=firmware_versions LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+QA_MODE=mx_brio_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/mx-brio-firmware-x11" python3 tests/native_ui.py < tests/mx_brio_firmware_ui.jsonl
+QA_MODE=mx_brio_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/mx-brio-firmware-wayland" python3 tests/native_ui.py < tests/mx_brio_firmware_ui.jsonl
 QA_MODE=wheel_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/wheel-firmware-x11" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
 QA_MODE=wheel_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-firmware-wayland" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
 ```
@@ -1404,8 +1416,10 @@ Run `cargo test --locked --lib devices::pairing` for inventory and pairing
 regressions. The pairing tests check the open and close commands, empty-slot
 preflight, timeout, cancellation during polling and missing acknowledgements
 with a synthetic receiver.
-The writable CLI requires `--confirm`. Use an emulated receiver for automatic
-tests. Record any physical pairing separately.
+The writable CLI requires `--confirm` and one of the model IDs offered by
+its service inventory when choices exist. The kernel fixtures verify this
+shared service path, including a CLI cancellation with SIGINT. Use an
+emulated receiver for automatic tests. Record any physical pairing separately.
 
 The desktop fixtures cover reading, permission-error recovery, reconnect,
 confirmation, cancellation and verified pairing at 940×640.
@@ -1414,7 +1428,32 @@ Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 ```bash
 QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
 QA_MODE=pairing_session python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
+QA_MODE=pairing_session QA_LEGACY_TARGET=1 python3 tests/native_ui.py < tests/legacy_pairing_target_ui.jsonl
+QA_MODE=pairing_session QA_LEGACY_POWERPLAY=1 python3 tests/native_ui.py < tests/legacy_powerplay_ui.jsonl
 ```
+
+The legacy selected-model desktop fixture exercises exact choice, cancellation,
+verified slot identity and refreshed inventory. The `--legacy-pairing` kernel
+fixture checks a restricted G305 receiver, rejection of an unapproved target,
+one-use approval, CLI cancellation by Ctrl+C, matching and mismatched stored-device results.
+
+The modern desktop fixtures exercise standard and dual model selection,
+confirmation, cancellation, observed identity and refresh. Run both on X11
+and Wayland. The kernel fixture exercises the real service with a generated
+UHID receiver, including lost open acknowledgements, explicit closure,
+wrong-target rejection and retained slot identities. Its final window starts
+through `pairing-start` and verifies the returned matching slot or failure.
+
+```bash
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/modern_pairing_window_ui.jsonl
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_HIGH_RATE=1 python3 tests/native_ui.py < tests/modern_pairing_compatibility_ui.jsonl
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_POWERPLAY=1 python3 tests/native_ui.py < tests/modern_pairing_powerplay_ui.jsonl
+python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.73.0 --ipc 61 --modern-pairing
+```
+
+Set `LOGILUX_UI_BACKEND=wayland` for the four desktop commands. Use the same
+built binary and its matching version and IPC for the kernel fixture.
 
 ### Foreground camera controls
 

@@ -3,7 +3,6 @@ use super::{
     BACKLIGHT_COMPENSATION, CameraControl, HDR_BACKLIGHT_NAME, HDR_SENSOR_MODE,
     IMAGE_STABILIZATION, WIDE_DYNAMIC_RANGE, ioctl,
 };
-use crate::devices::Device;
 use std::{
     fs::{self, File},
     io::{self, Read},
@@ -12,13 +11,17 @@ use std::{
 
 // Logilux profile ID outside the V4L2 control ID mask.
 pub(crate) const FIELD_OF_VIEW: u32 = 0x1000_0001;
+const TINT: u32 = 0x1000_0002;
+const EXPOSURE_COMPENSATION: u32 = 0x1000_0003;
+const VIBRANCE: u32 = 0x1000_0004;
+const WHITE_BALANCE_WARMTH: u32 = 0x1000_0005;
 const VIDEO_PIPE_GUID: [u8; 16] = [
     0x15, 0x02, 0xe4, 0x49, 0x34, 0xf4, 0xfe, 0x47, 0xb1, 0x58, 0x0e, 0x88, 0x50, 0x23, 0xe5, 0x1b,
 ];
 const DEVICE_INFO_GUID: [u8; 16] = [
     0xe4, 0x8e, 0x67, 0x69, 0x0f, 0x41, 0xdb, 0x40, 0xa8, 0x50, 0x74, 0x20, 0xd7, 0xd8, 0x24, 0x0e,
 ];
-const STREAMCAM_FIRMWARE_SELECTOR: u8 = 1;
+const APPLICATION_FIRMWARE_SELECTOR: u8 = 1;
 const GET_CUR: u8 = 0x81;
 const GET_MIN: u8 = 0x82;
 const GET_MAX: u8 = 0x83;
@@ -29,11 +32,22 @@ const GET_DEF: u8 = 0x87;
 const SET_CUR: u8 = 0x01;
 const MAX_DESCRIPTOR_BYTES: u64 = 65_536;
 
-// These exact models have independently observed HDR behavior through the
-// standard UVC backlight compensation property. Preserve its V4L2 ID so
-// saved profiles, live writes and readback use the existing control.
+// These models declare HDR in the recovered device definitions and are
+// identified by the independent camera-control reference. Preserve the
+// standard V4L2 ID for saved profiles, live edits and readback.
 pub(super) fn uses_backlight_hdr(usb_id: &str) -> bool {
-    matches!(usb_id, "046d:0893" | "046d:0944" | "046d:0943")
+    matches!(
+        usb_id,
+        "046d:085e"
+            | "046d:086b"
+            | "046d:0893"
+            | "046d:0919"
+            | "046d:091d"
+            | "046d:0943"
+            | "046d:0944"
+            | "046d:0946"
+            | "046d:0948"
+    )
 }
 
 pub(super) fn describe_backlight_hdr(controls: &mut [CameraControl]) {
@@ -69,20 +83,33 @@ const QUERY_CONTROL: libc::c_ulong = (3 << 30)
     | (b'u' as libc::c_ulong) << 8
     | 0x21;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum VideoPipeControl {
     FieldOfView,
     Stabilization,
+    Tint,
+    ExposureCompensation,
+    Vibrance,
+    WhiteBalanceWarmth,
 }
 
+const FIELD_OF_VIEW_ANGLES: [i32; 3] = [90, 78, 65];
+
 impl VideoPipeControl {
-    pub(super) fn for_device(device: &Device) -> Option<Self> {
-        match device.usb_id.as_str() {
-            "046d:085e" | "046d:086b" | "046d:0943" | "046d:0946" | "046d:0919" | "046d:0944" => {
-                Some(Self::FieldOfView)
+    pub(super) fn for_usb_id(usb_id: &str) -> &'static [Self] {
+        match usb_id {
+            "046d:0944" => &[
+                Self::FieldOfView,
+                Self::Tint,
+                Self::ExposureCompensation,
+                Self::Vibrance,
+                Self::WhiteBalanceWarmth,
+            ],
+            "046d:085e" | "046d:086b" | "046d:0943" | "046d:0946" | "046d:0919" | "046d:091d" => {
+                &[Self::FieldOfView]
             }
-            "046d:0893" => Some(Self::Stabilization),
-            _ => None,
+            "046d:0893" => &[Self::Stabilization],
+            _ => &[],
         }
     }
 
@@ -90,13 +117,28 @@ impl VideoPipeControl {
         match self {
             Self::FieldOfView => FIELD_OF_VIEW,
             Self::Stabilization => IMAGE_STABILIZATION,
+            Self::Tint => TINT,
+            Self::ExposureCompensation => EXPOSURE_COMPENSATION,
+            Self::Vibrance => VIBRANCE,
+            Self::WhiteBalanceWarmth => WHITE_BALANCE_WARMTH,
         }
+    }
+
+    pub(super) fn is_extension_only_id(id: u32) -> bool {
+        matches!(
+            id,
+            FIELD_OF_VIEW | TINT | EXPOSURE_COMPENSATION | VIBRANCE | WHITE_BALANCE_WARMTH
+        )
     }
 
     fn selector(self) -> u8 {
         match self {
             Self::FieldOfView => 5,
             Self::Stabilization => 7,
+            Self::Tint => 18,
+            Self::ExposureCompensation => 19,
+            Self::Vibrance => 20,
+            Self::WhiteBalanceWarmth => 21,
         }
     }
 
@@ -104,13 +146,19 @@ impl VideoPipeControl {
         match self {
             Self::FieldOfView => "Field of view",
             Self::Stabilization => "Image stabilization",
+            Self::Tint => "Tint",
+            Self::ExposureCompensation => "Exposure compensation",
+            Self::Vibrance => "Vibrance",
+            Self::WhiteBalanceWarmth => "White balance warmth",
         }
     }
 
-    fn values(self) -> &'static [i32] {
+    fn numeric_max(self) -> Option<u8> {
         match self {
-            Self::FieldOfView => &[90, 78, 65],
-            Self::Stabilization => &[0, 1],
+            Self::FieldOfView => None,
+            Self::Stabilization => Some(1),
+            Self::Tint | Self::WhiteBalanceWarmth => Some(100),
+            Self::ExposureCompensation | Self::Vibrance => Some(255),
         }
     }
 
@@ -119,19 +167,34 @@ impl VideoPipeControl {
             unit: find_unit(path, &VIDEO_PIPE_GUID, self.selector())?,
             kind: self,
         };
-        let mut bytes = [0; 2];
-        control.query(file, GET_LEN, &mut bytes).ok()?;
-        if u16::from_le_bytes(bytes) != 1 {
-            return None;
-        }
-        if self == Self::Stabilization
-            && (control.read(file, GET_MIN).ok()? != 0
-                || control.read(file, GET_MAX).ok()? != 1
-                || control.read(file, GET_RES).ok()? != 1)
+        if !self
+            .compatible_layout(|request, data| control.query(file, request, data))
+            .ok()?
         {
             return None;
         }
         Some(control)
+    }
+
+    fn compatible_layout(
+        self,
+        mut query: impl FnMut(u8, &mut [u8]) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let mut length = [0; 2];
+        query(GET_LEN, &mut length)?;
+        if u16::from_le_bytes(length) != 1 {
+            return Ok(false);
+        }
+        if let Some(maximum) = self.numeric_max() {
+            for (request, expected) in [(GET_MIN, 0), (GET_MAX, maximum), (GET_RES, 1)] {
+                let mut value = [0];
+                query(request, &mut value)?;
+                if value[0] != expected {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -198,13 +261,13 @@ fn query(file: &File, unit: u8, selector: u8, request: u8, data: &mut [u8]) -> i
     ioctl(file, QUERY_CONTROL, &mut query)
 }
 
-pub(super) fn read_streamcam_firmware(file: &File, path: &Path) -> io::Result<[u8; 4]> {
+pub(super) fn read_application_firmware(file: &File, path: &Path) -> io::Result<[u8; 4]> {
     let unit =
-        find_unit(path, &DEVICE_INFO_GUID, STREAMCAM_FIRMWARE_SELECTOR).ok_or_else(|| {
+        find_unit(path, &DEVICE_INFO_GUID, APPLICATION_FIRMWARE_SELECTOR).ok_or_else(|| {
             io::Error::other("Camera does not advertise its firmware version control")
         })?;
     read_firmware_payload(|request, data| {
-        query(file, unit, STREAMCAM_FIRMWARE_SELECTOR, request, data)
+        query(file, unit, APPLICATION_FIRMWARE_SELECTOR, request, data)
     })
 }
 
@@ -230,7 +293,11 @@ fn read_firmware_payload(
 }
 
 fn decode(kind: VideoPipeControl, value: u8) -> io::Result<i32> {
-    kind.values().get(value as usize).copied().ok_or_else(|| {
+    let decoded = match kind.numeric_max() {
+        Some(maximum) => (value <= maximum).then_some(i32::from(value)),
+        None => FIELD_OF_VIEW_ANGLES.get(usize::from(value)).copied(),
+    };
+    decoded.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!("Unknown {} value", kind.name()),
@@ -245,16 +312,19 @@ fn encode(kind: VideoPipeControl, value: i32, info: u8) -> io::Result<u8> {
             kind.name()
         )));
     }
-    kind.values()
-        .iter()
-        .position(|&choice| choice == value)
-        .map(|code| code as u8)
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("Unsupported {} value", kind.name()),
-            )
-        })
+    let encoded = match kind.numeric_max() {
+        Some(maximum) => u8::try_from(value).ok().filter(|&value| value <= maximum),
+        None => FIELD_OF_VIEW_ANGLES
+            .iter()
+            .position(|&choice| choice == value)
+            .map(|code| code as u8),
+    };
+    encoded.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Unsupported {} value", kind.name()),
+        )
+    })
 }
 
 fn control_metadata(
@@ -282,12 +352,18 @@ fn control_metadata(
             3,
             65,
             90,
-            kind.values()
+            FIELD_OF_VIEW_ANGLES
                 .iter()
                 .map(|&angle| (angle, format!("{angle}°")))
                 .collect(),
         ),
         VideoPipeControl::Stabilization => (2, 0, 1, Default::default()),
+        VideoPipeControl::Tint | VideoPipeControl::WhiteBalanceWarmth => {
+            (1, 0, 100, Default::default())
+        }
+        VideoPipeControl::ExposureCompensation | VideoPipeControl::Vibrance => {
+            (1, 0, 255, Default::default())
+        }
     };
     Ok(CameraControl {
         id: kind.id(),
@@ -310,6 +386,7 @@ fn extension_unit(
     guid: &[u8; 16],
     selector: u8,
 ) -> Option<u8> {
+    let selector_bit = usize::from(selector.checked_sub(1)?);
     let mut active_config = false;
     let mut video_control = false;
     let mut result = None;
@@ -340,8 +417,8 @@ fn extension_unit(
                 let bitmap = selector_map.get(1..=size)?;
                 if *unit == 0
                     || !bitmap
-                        .first()
-                        .is_some_and(|byte| byte & (1 << (selector - 1)) != 0)
+                        .get(selector_bit / 8)
+                        .is_some_and(|byte| byte & (1 << (selector_bit % 8)) != 0)
                 {
                     return None;
                 }
@@ -361,10 +438,27 @@ mod tests {
 
     #[test]
     fn backlight_hdr_uses_exact_model_and_binary_control_metadata() {
-        for usb_id in ["046d:0893", "046d:0944", "046d:0943"] {
+        for usb_id in [
+            "046d:085e",
+            "046d:086b",
+            "046d:0893",
+            "046d:0919",
+            "046d:091d",
+            "046d:0943",
+            "046d:0944",
+            "046d:0946",
+            "046d:0948",
+        ] {
             assert!(uses_backlight_hdr(usb_id));
         }
-        for usb_id in ["046d:086b", "046d:0946", "046d:0825", "1234:0893"] {
+        for usb_id in [
+            "046d:082d",
+            "046d:0894",
+            "046d:091c",
+            "046d:091b",
+            "046d:0825",
+            "1234:0893",
+        ] {
             assert!(!uses_backlight_hdr(usb_id));
         }
         let original = CameraControl {
@@ -439,10 +533,102 @@ mod tests {
     }
 
     fn extension(unit: u8, selectors: u8) -> Vec<u8> {
-        let mut bytes = vec![26, 0x24, 6, unit];
+        extension_with_bitmap(unit, &[selectors])
+    }
+
+    fn extension_with_bitmap(unit: u8, bitmap: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![25 + bitmap.len() as u8, 0x24, 6, unit];
         bytes.extend(VIDEO_PIPE_GUID);
-        bytes.extend([1, 1, 3, 1, selectors, 0]);
+        bytes.extend([1, 1, 3, bitmap.len() as u8]);
+        bytes.extend_from_slice(bitmap);
+        bytes.push(0);
         bytes
+    }
+
+    #[test]
+    fn extension_selectors_above_eight_require_the_correct_bitmap_byte() {
+        let config = [9, 2, 0, 0, 1, 1, 0, 0, 0, 9, 4, 0, 0, 0, 0x0e, 1, 0, 0];
+        let full = [
+            config.as_slice(),
+            &extension_with_bitmap(10, &[0x10, 0, 0x1e]),
+        ]
+        .concat();
+        for selector in [5, 18, 19, 20, 21] {
+            assert_eq!(
+                extension_unit(&full, 1, 0, &VIDEO_PIPE_GUID, selector),
+                Some(10)
+            );
+        }
+        for selector in [0, 2, 7, 17, 22] {
+            assert_eq!(
+                extension_unit(&full, 1, 0, &VIDEO_PIPE_GUID, selector),
+                None
+            );
+        }
+        let short = [config.as_slice(), &extension_with_bitmap(10, &[0x10, 0x1e])].concat();
+        for selector in [18, 19, 20, 21] {
+            assert_eq!(
+                extension_unit(&short, 1, 0, &VIDEO_PIPE_GUID, selector),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn mx_brio_numeric_controls_confirm_layout_permissions_and_values() {
+        for (kind, selector, maximum, default) in [
+            (VideoPipeControl::Tint, 18, 100, 50),
+            (VideoPipeControl::ExposureCompensation, 19, 255, 128),
+            (VideoPipeControl::Vibrance, 20, 255, 128),
+            (VideoPipeControl::WhiteBalanceWarmth, 21, 100, 50),
+        ] {
+            assert_eq!(kind.selector(), selector);
+            let layout = |length: u16, minimum: u8, maximum: u8, step: u8| {
+                kind.compatible_layout(|request, data| {
+                    match request {
+                        GET_LEN => data.copy_from_slice(&length.to_le_bytes()),
+                        GET_MIN => data[0] = minimum,
+                        GET_MAX => data[0] = maximum,
+                        GET_RES => data[0] = step,
+                        _ => panic!("Unexpected layout request {request}"),
+                    }
+                    Ok(())
+                })
+                .unwrap()
+            };
+            assert!(layout(1, 0, maximum, 1));
+            assert!(!layout(2, 0, maximum, 1));
+            assert!(!layout(1, 1, maximum, 1));
+            assert!(!layout(1, 0, maximum - 1, 1));
+            assert!(!layout(1, 0, maximum, 2));
+            let metadata = |info| {
+                control_metadata(kind, |request| match request {
+                    GET_INFO => Ok(info),
+                    GET_CUR => Ok(maximum),
+                    GET_DEF => Ok(default),
+                    _ => panic!("Unexpected control request {request}"),
+                })
+            };
+            let control = metadata(3).unwrap();
+            assert_eq!(
+                (control.kind, control.minimum, control.maximum, control.step),
+                (1, 0, i32::from(maximum), 1)
+            );
+            assert_eq!(control.default, i32::from(default));
+            assert_eq!(control.current, Some(i32::from(maximum)));
+            assert!(control.writable());
+            assert!(!metadata(1).unwrap().writable());
+            assert!(!metadata(7).unwrap().writable());
+            assert!(metadata(2).is_err());
+            for value in [0, default, maximum] {
+                assert_eq!(decode(kind, value).unwrap(), i32::from(value));
+                assert_eq!(encode(kind, i32::from(value), 3).unwrap(), value);
+            }
+            assert!(encode(kind, -1, 3).is_err());
+            assert!(encode(kind, i32::from(maximum) + 1, 3).is_err());
+            assert!(encode(kind, i32::from(default), 1).is_err());
+            assert!(encode(kind, i32::from(default), 7).is_err());
+        }
     }
 
     #[test]
@@ -519,6 +705,40 @@ mod tests {
         assert!(!fixture(7).unwrap().writable());
         assert!(fixture(2).is_err());
         assert!(decode(kind, 3).is_err());
+    }
+
+    #[test]
+    fn video_pipe_uses_field_of_view_only_for_the_documented_brio_models() {
+        for usb_id in [
+            "046d:085e",
+            "046d:086b",
+            "046d:0919",
+            "046d:091d",
+            "046d:0943",
+            "046d:0946",
+        ] {
+            assert_eq!(
+                VideoPipeControl::for_usb_id(usb_id),
+                &[VideoPipeControl::FieldOfView]
+            );
+        }
+        assert_eq!(
+            VideoPipeControl::for_usb_id("046d:0944"),
+            &[
+                VideoPipeControl::FieldOfView,
+                VideoPipeControl::Tint,
+                VideoPipeControl::ExposureCompensation,
+                VideoPipeControl::Vibrance,
+                VideoPipeControl::WhiteBalanceWarmth,
+            ]
+        );
+        assert_eq!(
+            VideoPipeControl::for_usb_id("046d:0893"),
+            &[VideoPipeControl::Stabilization]
+        );
+        for usb_id in ["046d:0948", "046d:082d", "1234:091d"] {
+            assert!(VideoPipeControl::for_usb_id(usb_id).is_empty());
+        }
     }
 
     #[test]

@@ -143,7 +143,8 @@ wireless product ID at `0x1f47baf..0x1f47bbb`. The diagnostic string at
 the inverse of bit 6 of the info byte at `0x1f47d05..0x1f47d0c`. Event 0
 requires two bytes at `0x1f47f28`, copies the slot and disconnection type at
 `0x1f47f5f..0x1f47f6d`, and treats type 2 specially at `0x1f47fa4`.
-The full set of disconnection types still needs evidence.
+The handling of the explicit removal type is established below; the other
+type values remain unnamed.
 
 The native `fakeDeviceArrival` method begins at `0x1f48ef0`. Its empty
 payload is built at `0x1f49030` and function 2 is passed at `0x1f49034`
@@ -156,8 +157,9 @@ and for up to 350 ms after the acknowledgement. The collection bound is a
 Logilux implementation choice; the native response does not establish a
 complete snapshot. It merges announced slot indexes with responding HID++
 addresses and checks each stored `0x1894` wireless PID against the announcement
-if available. A departure invalidates an earlier announcement in the same
-window. A receiver rejection of the arrival request retains the original
+if available. An explicit type-2 departure invalidates an earlier slot
+observation in the same window. Other departures retain eligibility for a
+verified stored record. A receiver rejection of the arrival request retains the original
 responding-slot inventory. A transport failure or inconsistent stored record
 returns an error. The request neither opens a pairing window nor modifies
 a saved pairing. The UI now labels the result **Observed paired devices**.
@@ -380,3 +382,269 @@ removal. All eight flows processed 172 commands and 126 requests without
 fixture errors, physical writes or retained state.
 [Synthetic Gear list](../images/announced-endpoint-gear.png) ·
 [Synthetic child Device page](../images/announced-endpoint-device.png).
+
+## Pairing target metadata and method selection
+
+The earlier pass over decoded capsule files contained `capabilities.receiverPairing`
+records for 21 exact mice or keyboards among the 160 existing Catalogue
+entries. Twenty declare `LS2` and one declares `LSX`. The later pass below
+also covers the plaintext device manifests and adds 16 records.
+Their activation action describes either a power cycle, a held connectivity
+button or a held LIGHTSPEED button. Four additional variant model IDs in the
+reference definitions do not have standalone Logilux catalogue entries; their
+records have not been attributed to unrelated identities. No new model
+identities were added. The native application separately queries compatibility
+between a receiver and the selected target, in agreement with the
+[official pairing workflow](https://support.logi.com/hc/en-gb/articles/4410826049303-Using-the-Device-Pairing-Tool-in-G-HUB).
+
+The pinned executable's embedded pairing protocol descriptor at file offset
+`0x44f46ef` names method value 1 Standard, value 2 Unifying and value 3 Dual.
+The receiver interface method at VA `0x141879000` compares the method with 1
+at `0x141879074` and calls the bus vtable slot `+0x40` at `0x141879084`.
+It compares with 3 at `0x14187908b` and calls slot `+0x48` at `0x14187909f`.
+The AccessoryBus vtable at VA `0x1441b7b40` maps those slots to the previously
+traced normal and LS2 open methods. This links the two high-level pairing
+methods directly to the respective `0x1894` function 2 payloads `01 00 00`
+and `07 00 00`. The receiver interface also passes `20000` to another
+method after dispatch at `0x1418791ef`; that call's timer ownership requires
+further confirmation before treating it as the hardware window duration.
+
+The `0x1894` notification handler at VA `0x141f3e0f0` accepts event selector
+zero, requires three payload bytes, and reads lock state, error and the third
+byte. Lock state is true on byte value 1. This establishes the wire selector
+and the event boundary. It does not establish that a closed event proves a
+particular device was stored. Firmware-specific acceptance, complete
+compatibility and the observed-versus-stored inventory boundary remain open.
+
+The Catalogue now shows the normalized pairing family and physical activation
+instruction for the matching model. Connected Device details reuse the same
+model record. The family code is searchable without treating it as a complete
+compatibility matrix. The existing receiver controls still require live feature
+and connection evidence.
+
+REA/Ghidra assembled the two bounded native slices and decoded the eleven
+selected dispatch and lock-event instructions. The workspace passed 1,335
+tests (73 ignored integration contracts), strict Clippy and the native build.
+The two generated native X11 and Wayland workflows each completed 23 commands
+and eight requests. They showed the three different activation actions,
+searched the LSX model, confirmed no invented pairing entry on the StreamCam,
+and displayed the matching G502 X Device details. No physical writes,
+pairing mutations, fixture errors or retained temporary state were reported.
+
+
+## Guarded standard and dual pairing windows
+
+The service uses the native method mapping established above. For standard
+pairing, it sends feature function 2 with exactly `01 00 00`; the dual form uses
+`07 00 00`. Both require the matching payload echo. A selector-zero closed lock
+notification may end the local 20-second observation window only after an
+open notification has been observed. The matching command acknowledgement
+alone does not authorize an unsolicited closed event. Missing open
+notifications use the existing bounded wait or cancellation. Every
+acknowledged open must also receive a function 3 close acknowledgement. An
+uncertain open or observation failure retires the command ID and uses a
+distinct available ID to request close on the original verified connection.
+The existing durable command-ID journal covers the operation across service
+restarts. An uncertain close is reported and the service does not silently
+retry the open.
+
+The ten receiver records now include their declared mouse or keyboard role.
+Standard candidate selection requires the LS2 or LSX family, the receiver
+role, a reported capacity, and an empty observed inventory. Dual selection
+requires an eligible LS2 keyboard receiver, a single observed keyboard, and
+capacity for two devices. The candidate mouse list is intersected with the
+[vendor dual-device list](https://support.logi.com/hc/en-001/articles/7707694960663-Connect-two-LIGHTSPEED-devices-to-one-receiver-using-the-Device-Pairing-Tool).
+The catalogue's wireless product IDs and declared device kind determine the
+expected follow-up identity. These candidates do not reconstruct the complete
+native compatibility query, and an empty observed inventory can omit a sleeping
+device. Confirmation explicitly covers that possibility.
+
+IPC 60 carries the selected model, activation action, method and one-use
+approval. Before opening, the service rereads the receiver feature, capacity,
+connection and previously observed identities. After confirmed closure, it
+checks those identities again and requires one new observed slot with a
+matching wireless PID and device type. A different target or changed previous
+record fails the operation. Status describes the observed selected device;
+complete stored-slot enumeration and physical acceptance remain open.
+
+The workspace passed 1,337 tests (73 ignored integration contracts), strict
+Clippy, the native build and formatting. Emulated receivers in disposable
+CachyOS 7.3.9, Debian 6.12.117, Ubuntu 24.04 6.8.0 and Ubuntu 22.04 5.15.0
+guests exercised the unprivileged service through kernel hidraw. All four
+verified standard and dual windows, cancellation, lost-open acknowledgement
+cleanup, stale pre-open closed events, explicit close, selected target
+observation, wrong-target rejection and distinct command IDs. They also
+passed the previous modern sparse-slot and selected removal cases. A CachyOS
+legacy receiver regression passed. Four native X11 and Wayland model-selection
+flows completed 102 commands and 92 requests without fixture errors, physical
+writes or retained temporary state. The existing legacy pairing and modern
+removal workflows passed a further 124 commands and 94 requests on both
+desktops, with the same clean receipts.
+
+The later review fixture sends the new command acknowledgement, a delayed
+closed notification from the earlier window, and then the genuine open
+notification after a 400 ms observation delay. The previous binary sent a
+close command during that delay, which the emulated receiver detected and
+rejected. The corrected service ignores the stale closed notification until
+an open notification has been seen. The first fixture attempt also omits its
+open notification and verifies cancellation still closes the window. The
+combined compatibility candidate passed all four disposable kernel guests
+with this ordering, including dual, standard, wrong-target and missing-open
+cancellation paths. The 1,337-test workspace (73 ignored integration
+contracts), strict Clippy and native build passed.
+[Synthetic dual confirmation](../images/modern-pair-confirmation.png) ·
+[Synthetic open window](../images/modern-pair-window.png) ·
+[Synthetic selected device](../images/modern-pair-observed.png).
+
+
+## Native receiver target filter
+
+The embedded pairing protocol and the reference desktop request confirm
+that `/receivers/compatible_devices` takes a receiver ID and pairing method.
+The response contains the compatible model details, pairing info and wireless
+capabilities. The native method at VA `0x14174fc00` implements the receiver-to-
+model query. At `0x1417502bd` it skips definitions lacking the pairing record.
+The copies at `0x1417502e5` and `0x141750316` use the RTTI-identified
+`Capabilities_ReceiverPairing` and `wireless::Capabilities` records. The
+protobuf descriptors map receiver family values LS2 to 3 and LSX to 5,
+and the device type values keyboard to 1 and mouse to 2.
+
+The `Receiver_Metadata` serializer at `0x14138d430` writes offsets 0x10,
+0x11 and 0x12 as fields 1, 2 and 3. The matching descriptor identifies them
+as restricted devices, chargepad and 2 kHz support. The `wireless::Capabilities`
+serializer at `0x141461c70` writes offset 0x10 as field 1, which the descriptor
+identifies as 2 kHz support. Its copy operation at `0x1415f2b30` copies this
+field into the local wireless record. At `0x14175034f` and `0x141750355`, the
+compatibility query uses the receiver's 2 kHz flag and candidate's 2 kHz flag;
+for ordinary non-chargepad receivers the failed requirement excludes a
+standard candidate at `0x1417503e3`. The family comparison at `0x14175039d`
+requires the declared receiver family unless a hybrid-receiver case applies.
+The dual path requires a keyboard receiver at `0x1417500c5` and a mouse model
+at `0x1417503f0`. It shares the family check. Restricted receivers and the
+other receiver-specific cases require additional predicates and are outside
+the current LS2/LSX pairing window scope.
+
+The hash-verified receiver definitions mark c54d (LS2) and c54f (LSX) with the
+2 kHz requirement. Seven normalized model definitions with pairing descriptors
+also declare `wirelessSupport.supports2khz`. Logilux records the boolean for
+both sides of the comparison. The c54d standard candidate set now excludes
+ordinary LS2 mice that lack the flag, including the G502 X. It includes six
+models, while the LSX c54f retains the PRO X3 SUPERSTRIKE. The LS2 keyboard
+receiver candidate rule uses the recovered family and mouse-type conditions
+and all thirteen known matching mice, replacing the first implementation's
+nine-model published-list subset. The exact observed receiver inventory,
+positive capacity and one-use approval remain required. These predicates
+cover the known unrestricted receiver definitions in this development path.
+Physical firmware acceptance, complete stored inventory and other receiver
+families remain open.
+
+REA/Ghidra opened and assembled the four focused native slices and inspected
+22 selected filter, serialization and copy instructions. The workspace passed
+1,337 tests (73 ignored integration contracts), strict Clippy and the native
+build. Four disposable Linux kernel guests verified the exact c54d candidate
+set and rejected an explicit unapproved G502 X choice before opening, then
+paired the emulated G305 X SUPERLIGHT. They also verified the thirteen LS2
+mouse candidates on c541, both previous pairing methods, stale acknowledgement
+cleanup, cancellation and wrong-target rejection. Two X11 and Wayland native
+model-selection workflows completed 40 commands and 35 requests with clean
+fixture receipts. [2 kHz candidate list](../images/modern-high-rate-candidates.png)
+· [G305 X activation](../images/modern-high-rate-confirmation.png).
+
+
+## Complete plaintext and decoded pairing descriptors
+
+The previous normalization read the decoded capsule output directory, which
+omitted the already-plaintext source files. Reading both forms from the same
+pinned core package gives 37 exact catalogue model descriptors. Sixteen come
+from the plaintext files `devices_0001.json`, `devices_0002.json` and
+`devices_0007.json`. The complete available set includes 12 LS1, 24 LS2 and one
+LSX model. No standalone catalogue identity is added. G305 and G613 declare
+receiver PIDs 50495 (`046d:c53f`) and 50493 (`046d:c53d`) respectively. Those
+receivers' metadata declares restricted devices. The POWERPLAY embedded
+receiver `046d:c53a` declares the hybrid family and `isChargepad`. The source
+records distinguish true charging-pad compatibility from the explicit false
+flags on G305 X and PRO X3 SUPERSTRIKE.
+
+The native receiver-to-model filter at `0x141750115` detects the hybrid family
+(value 4), and `0x141750322` calculates the candidate's LS1/LS2 family range.
+The branch at `0x1417503a5–0x1417503b1` permits the hybrid case when the
+candidate is within that range. Receiver metadata byte 0x11 is the chargepad
+flag, as established by its serializer and descriptor. The filter at
+`0x1417503d1` requires candidate capabilities byte 0x19e when that flag is set.
+The capabilities serializer at `0x141453b23–0x141453b28` emits that byte as
+field 42 (`chargepad_compatible`). The pairing descriptor serializer at
+`0x14143ff02–0x14143ff07` emits offset 0x14 as field 2 (`receiver_pid`). The
+`Receiver_Info_Basic` copy at `0x14179936e–0x141799374` transfers the receiver
+PID to offset 0x28, and its serializer at `0x1414467f9–0x1414467ff` emits that
+field as field 5. The native restriction at `0x14175040f–0x141750419` compares
+the target receiver PID with the receiver's actual PID whenever the receiver
+is restricted or the model declares a PID. REA/Ghidra assembled five focused
+slices and inspected twenty selected instructions. These predicates extend
+the normal model chooser to the known LS1 and hybrid roles when the live
+receiver advertises `0x1894`.
+
+The standard model chooser now offers the G305 only on c53f and G613 only on
+c53d. The ordinary LS1 mouse receiver c539 has ten candidate models. The
+eligible dual LS2 list grows to fifteen mouse models, including G303 SHROUD
+EDITION and the original PRO X SUPERLIGHT. The POWERPLAY modern receiver
+has seventeen eligible LS1/LS2 models, with explicitly incompatible or
+missing charging-pad flags excluded. The known c54d 2 kHz filter is unchanged.
+The receiver must still report capacity and an appropriate observed inventory
+before an approval is created. Both legacy and modern POWERPLAY confirmation
+include the physical receiver disconnection step described in the
+[official POWERPLAY pairing workflow](https://support.logi.com/hc/en-001/articles/360023352113-Pairing-POWERPLAY-charging-system-with-a-compatible-gaming-mouse).
+Physical receiver acceptance, complete stored inventory, models in unavailable
+source capsules and additional receiver-specific workflows remain open.
+
+The workspace passed 1,338 tests (73 ignored integration contracts), strict
+Clippy and the native build. Four disposable kernel guests verified the exact
+POWERPLAY and G305 receiver candidate sets, rejected an incompatible target
+before opening, observed the selected G703 and G305 after confirmed closure,
+and passed the previous LS2/LSX, dual, cancellation and lost-acknowledgement
+scenarios. Eight native X11 and Wayland fixtures exercise the model details, long model
+chooser, 2 kHz filter and both POWERPLAY confirmation paths. They completed
+170 commands and 101 requests with no fixture errors, physical writes or
+retained temporary state. The synthetic screenshots
+show the [G305 receiver restriction](../images/pairing-target-restricted.png),
+[G703 chargepad compatibility](../images/pairing-target-powerplay.png),
+[POWERPLAY choices](../images/powerplay-candidates.png),
+[modern confirmation](../images/powerplay-confirmation.png) and
+[legacy confirmation](../images/legacy-powerplay-confirmation.png).
+
+## Distinguish accessory removal from disconnection
+
+The native event-zero receiver notification handler reads its second payload
+byte into `r15b` at VA `0x141f47f68`. At `0x141f47fa4` it compares that byte
+with 2 and branches past the accessory-removal block at `0x141f47fa8` for
+other values. On the removal branch the observed slot is passed in `r9d`
+at `0x141f48141`; the call at `0x141f481be` targets `0x142132db0`. The
+callee's logging instructions at `0x142132def`, `0x142132df6` and
+`0x142132e62` resolve to strings identifying `AccessoryBus::perform_removal`
+and unplugging a known slot. The common event publication path resumes at
+`0x141f48276`. REA/Ghidra decoded eleven selected instructions in the two
+byte-identical native slices (`0x141f47b00..0x141f48390` and
+`0x142132db0..0x14213304a`, end exclusive) of the pinned Windows executable.
+
+Logilux now retains a previously announced slot when it receives any other
+disconnection type, and still verifies its stored record independently. Type 2
+excludes the slot even when it responded to a ping earlier in the same
+inventory. A later arrival replaces that removal observation. The automatic
+receiver read also excludes the retired child from its refreshed Gear
+inventory. This keeps reported sleeping pairings eligible for readback and
+retires removal eligibility for a slot explicitly reported as removed.
+Complete stored enumeration and physical modern receiver acceptance
+remain open.
+
+The UHID receiver fixture announces a sleeping slot, sends a non-removal
+disconnection, and verifies the stored name and wireless PID. A separate
+endpoint answers the initial ping and is removed by a type-2 notice; the
+daemon must omit it from the stored inventory and from the refreshed Gear
+snapshot. The modern G305 pairing-window fixture also exercises a newly
+paired device that no longer responds to child pings. Its arrival and
+ordinary departure leave the verified new slot available to the terminal.
+The transport checks additionally exercise a new arrival replacing a prior
+removal and reject a mismatched reported identity.
+The modern UHID suite with these cases passed on CachyOS 7.3, Debian 6.12,
+Ubuntu 6.8 and Ubuntu 5.15. Workspace tests, strict Clippy and the native
+build passed. The X11 and Wayland extended-receiver and removal flows
+completed 76 commands and 58 requests with clean receipts.

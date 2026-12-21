@@ -701,11 +701,13 @@ impl App {
                             slots,
                             approval,
                             removable_slots,
+                            pairing_choices,
                         }) if returned == device_id => Ok(device_controls::PairingInventory {
                             protocol: *protocol,
                             slots: slots.clone(),
                             approval: *approval,
                             removable_slots: removable_slots.clone(),
+                            pairing_choices: pairing_choices.clone(),
                         }),
                         Ok(_) => Err("The pairing response did not match this receiver".into()),
                         Err(error) => Err(error.message.clone()),
@@ -2009,6 +2011,7 @@ impl App {
                                             slots: slots.clone(),
                                             approval: None,
                                             removable_slots: Vec::new(),
+                                            pairing_choices: Vec::new(),
                                         }),
                                     );
                                 }
