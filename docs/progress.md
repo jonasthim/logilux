@@ -7987,3 +7987,11 @@ diversion recovery, script routing and pending native mapping recovery with
 real service requests, checking that blocked enabled/active writes retain the
 approval and that disabled-slot writes still complete and restore.
 [Evidence](research/2026-12-21-onboard-active-write-review.md).
+
+
+### Integrated onboard identity and recovery review (2026-12-21)
+
+The direct wired flash approval now checks the actual USB parent vendor and
+product in addition to the HID identity and exact advertised layout. The
+current-slot recovery page retains the connection-bound read/copy controls if
+automatic device refresh fails or returns no onboard mode.
