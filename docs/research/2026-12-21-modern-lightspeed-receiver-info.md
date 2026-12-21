@@ -222,5 +222,46 @@ a peripheral endpoint uses the reported peripheral type.
 The Receiver category and Device page show the recorded family. Live pairing
 capacity, inventory and control eligibility continue to derive from the
 existing runtime protocol path. Receiver models alone cannot authorize a
-pairing change. Physical acceptance of c543 and c54f and modern pairing
-mutations remain open.
+pairing change. Physical acceptance of c543 and c54f and opening modern pairing windows remain open.
+
+
+## Selected slot removal
+
+The pinned native AccessoryBus removal caller dispatches one slot byte through
+feature `0x1894` function 4 at RVA `0x21367a2` and checks the same slot byte in
+the acknowledgement at `0x21367d4–0x21367e8`. This is the traced operation in
+[the pairing reference](2026-12-12-lightspeed-pairing-reference.md#pairing-change-request-evidence).
+Logilux first reads the observed inventory and the three slot records from
+functions 5, 6 and 7. Only records whose summary matches the observed slot are
+eligible for an explicit, one-use approval. The service binds the approval
+to the connection's HID directory identity and USB parent when present,
+the feature index and version, and the complete parsed name and information
+records. It repeats these reads on the selected root before sending function 4
+once. Connection changes and mismatched records prevent the write. A missing
+or mismatched acknowledgement ends the operation and requires refresh.
+
+The follow-up function 6 read distinguishes the previous information record,
+a different record, a receiver rejection and an unavailable or malformed
+response. Logilux then attempts a fresh observed inventory and presents the
+acknowledgement separately from these observations. No assumption is made
+about whether a rejected read establishes an empty stored slot. Modern
+pairing-window operations, complete stored inventory and physical acceptance
+remain open.
+
+Three generated transport tests verify the exact function 4 request, slot
+echo, absent acknowledgement without retry, all three changed slot records,
+feature index and version changes, and a rejected connection check. A
+kernel-level fixture exercised the ordinary user-session daemon on CachyOS
+7.3.9-2, Debian 6.12.117, Ubuntu 24.04 6.8.0-155 and Ubuntu 22.04 5.15.0-208.
+It checks the exact request sequence including the final inventory, rejects
+an invalidated approval before the write and a used approval afterward, and
+observes the other two slots after a simulated removal.
+
+The native X11 and Wayland removal scenarios each processed 22 commands,
+with 17 and 18 requests respectively. They confirm that an independent
+HID++ read preserves the current removal approval, Back dismisses the
+confirmation, one removal request is issued, and the acknowledgement and
+remaining observed slot are displayed. A subsequent refresh retires the
+old approval. Eight additional modern and legacy receiver scenarios completed
+222 commands and 157 requests. All ten workflows removed their temporary
+state, reported no errors and accessed no physical hardware.

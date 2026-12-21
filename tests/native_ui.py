@@ -119,6 +119,7 @@ microphone_poll_peak=None
 receiver=dict(device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver'),model_id='fixture')
 pairing_session=os.environ.get('QA_MODE')=='pairing_session'
 unpair_session=os.environ.get('QA_MODE')=='unpair_session'
+modern_unpair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_REMOVE')=='1'
 pairing_approval=None
 paired_fixture_mouse={'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}
 paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fixture Keyboard'}
@@ -496,7 +497,10 @@ def serve():
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
      if os.environ.get('QA_MODE')=='modern_receiver':
-      result={'PairingInventory':{'device_id':receiver['id'],'slots':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}],'approval':None}}
+      slots=modern_pairing['pairing_inventory']
+      removable=[2] if modern_unpair and paired_fixture_mouse in slots else []
+      pairing_approval=str(uuid.uuid4()) if removable else None
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':slots,'approval':pairing_approval,'removable_slots':removable}}
      elif unpair_session:
       removable=[2] if paired_fixture_mouse in pairing_slots else []
       pairing_approval=str(uuid.uuid4()) if removable else None
@@ -518,7 +522,7 @@ def serve():
      result={'PairingProgress':snapshot['pairing']}
     elif op=='PairingRemove':
      target=req['request']['data']
-     assert unpair_session and target['device_id']==receiver['id'] and target['connection_epoch']>0
+     assert (unpair_session or modern_unpair) and target['device_id']==receiver['id'] and target['connection_epoch']>0
      assert pairing_approval and target['approval']==pairing_approval and target['slot']==2
      pairing_approval=None
      snapshot['pairing']={'job_id':str(uuid.uuid4()),'device_id':receiver['id'],'phase':'removing'}
@@ -530,7 +534,7 @@ def serve():
      result={'PairingProgress':snapshot['pairing']}
     elif op=='PairingStatus':
      target=req['request']['data']
-     assert (pairing_session or unpair_session) and target['job_id']==snapshot['pairing']['job_id']
+     assert (pairing_session or unpair_session or modern_unpair) and target['job_id']==snapshot['pairing']['job_id']
      result={'PairingProgress':snapshot['pairing']}
     elif op=='FirmwareUpdates':
      target=req['request']['data'];assert target['device_id'] in (headset['id'],camera['id']) and target['connection_epoch']>0
@@ -1741,11 +1745,15 @@ try:
    assert max((step.get('Delay',0) for step in steps),default=0)>=command.get('minimum_gap',0),steps
 
   elif action=='pairing_phase':
-   assert (pairing_session or unpair_session) and snapshot.get('pairing')
+   assert (pairing_session or unpair_session or modern_unpair) and snapshot.get('pairing')
    phase=command['phase']
    if phase=='paired':
     pairing_slots[:]=[paired_fixture_mouse]
     snapshot['pairing']['phase']={'paired':pairing_slots[0]}
+   elif phase=='removal_acknowledged':
+    assert modern_unpair
+    modern_pairing['pairing_inventory'].remove(paired_fixture_mouse)
+    snapshot['pairing']['phase']={'removal_acknowledged':{'slot':2,'observed':modern_pairing['pairing_inventory'],'status':'The receiver rejected the follow-up slot read.'}}
    elif phase=='removed':
     pairing_slots.remove(paired_fixture_mouse)
     snapshot['pairing']['phase']={'removed':{'slot':2,'remaining':pairing_slots}}

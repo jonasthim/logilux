@@ -7202,3 +7202,27 @@ requests, five catalogue layout/search/keyboard workflows completed
 completed 45 commands and 32 requests. All nine completed without errors
 or retained fixture state, and physical devices were untouched.
 [Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#receiver-model-identities-and-pairing-families).
+
+### 2026-12-21 — Guarded modern LIGHTSPEED slot removal
+
+The Device page requests complete slot records on entry, reconnect and
+refresh and offers Unpair for eligible observed records. Approval is bound
+to the receiver connection, feature and slot identity. Confirm unpair repeats
+these checks and issues one native `0x1894` function 4 request. It reports
+its matching slot acknowledgement and the available follow-up slot read
+and observed inventory separately. Opening modern pairing windows and
+complete stored-slot verification remain open.
+
+The ordinary-user daemon passed the generated kernel-hidraw removal
+transaction on CachyOS, Debian and Ubuntu 22.04 and 24.04 kernels. The
+fixtures verify stale approval rejection, the one-command write boundary,
+retained observed slots and consumed approval rejection. Three generated
+transport tests check changed slot records, changed feature index and
+version, changed connection, absent and incorrect acknowledgements, and
+follow-up observations. All 1,328 workspace tests (73 ignored integration
+contracts), strict Clippy and the native build passed. Ten X11/Wayland
+receiver workflows completed 266
+commands and 192 requests with no errors, no physical writes and all
+fixture state removed. Both desktop removal scenarios confirm that another
+read preserves the current approval. Physical acceptance remains open.
+[Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).

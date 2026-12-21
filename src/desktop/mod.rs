@@ -1910,6 +1910,22 @@ impl App {
                                     && (self.editor.selected_device.as_ref() == Some(id)
                                         || self.pairing_inventory.result(id, epoch).is_some())
                                 {
+                                    let existing = self.pairing_inventory.result(id, epoch);
+                                    let action_pending = self
+                                        .pairing_action_pending
+                                        .as_ref()
+                                        .is_some_and(|pending| pending.device_id == *id);
+                                    let job_blocks =
+                                        self.editor.snapshot.pairing.as_ref().is_some_and(|job| {
+                                            job.device_id == *id
+                                                && (job.phase.active() || existing.is_none())
+                                        });
+                                    let unchanged_approval = existing.is_some_and(|result| {
+                                        matches!(result, Ok(inventory) if inventory.approval.is_some() && &inventory.slots == slots)
+                                    });
+                                    if action_pending || job_blocks || unchanged_approval {
+                                        continue;
+                                    }
                                     self.pairing_inventory.complete(
                                         id,
                                         epoch,

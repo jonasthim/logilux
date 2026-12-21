@@ -125,6 +125,11 @@ pub enum PairingPhase {
         slot: u8,
         remaining: Vec<crate::devices::pairing::PairingSlot>,
     },
+    RemovalAcknowledged {
+        slot: u8,
+        observed: Option<Vec<crate::devices::pairing::PairingSlot>>,
+        status: String,
+    },
     Paired(crate::devices::pairing::PairingSlot),
     Cancelled,
     Failed(String),

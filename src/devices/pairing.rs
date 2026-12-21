@@ -1,5 +1,6 @@
 //! Read pairing information from supported USB receivers.
 mod legacy;
+mod modern;
 use super::{
     Device,
     hidpp::{Feature, Hidpp, malformed},
@@ -9,6 +10,7 @@ use super::{
 };
 use crate::error::{Error, Result};
 pub(crate) use legacy::{PairingWindow, ReceiverConnection, RemovalTarget};
+pub(crate) use modern::{ModernReceiverConnection, ModernRemovalTarget};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,7 +32,7 @@ pub struct PairingSlot {
 
 pub type LegacyPairedSlot = PairingSlot;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PairedSlot {
     pub slot: u8,
     pub feature_version: u8,
@@ -117,12 +119,12 @@ pub(crate) fn read_observed_slots(
     })
 }
 
-pub(crate) fn read_receiver_inventory(
+fn read_receiver_inventory_until(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
+    deadline: Instant,
 ) -> Result<Vec<PairingSlot>> {
-    let deadline = Instant::now() + Duration::from_secs(5);
     // Feature discovery identifies even uncatalogued USB receiver roots.
     read_current(sysfs, connections, device, deadline, |client| {
         pairing_feature(client).map(|_| ())
@@ -209,6 +211,14 @@ fn read_receiver_feature<T: Transport>(
 
 fn read_slot_records<T: Transport>(client: &mut Hidpp<T>, slot: u8) -> Result<PairedSlot> {
     let feature = pairing_feature(client)?;
+    read_slot_with_feature(client, feature, slot)
+}
+
+fn read_slot_with_feature<T: Transport>(
+    client: &mut Hidpp<T>,
+    feature: Feature,
+    slot: u8,
+) -> Result<PairedSlot> {
     let (summary, name_bytes, information) = read_slot_summary(client, feature, slot)?;
     let extended_information = slot_bytes(&client.request(feature.index, 7, &[slot])?, slot)?;
     Ok(PairedSlot {
@@ -357,6 +367,7 @@ mod tests {
             let (feature, function, params, payload) = self.replies.pop_front().unwrap();
             assert_eq!(frame[1..3], [0xff, feature]);
             assert_eq!(frame[3] >> 4, function);
+            let drop_removal_ack = feature == 9 && function == 4 && payload.is_empty();
             let short = feature != 0 && function == 1 && payload.len() <= 3;
             let response_id = if short { 0x10 } else { 0x11 };
             self.next_reply = vec![response_id, 0xff, feature, frame[3]];
@@ -371,6 +382,9 @@ mod tests {
             self.collecting = feature == 10 && function == 2;
             if self.collecting && self.reject_trigger {
                 self.next_reply = vec![0x10, 0xff, 0xff, feature, frame[3], 2, 0];
+            }
+            if drop_removal_ack {
+                self.next_reply.clear();
             }
             Ok(())
         }
@@ -412,6 +426,96 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    fn removal_target() -> (ModernRemovalTarget, VecDeque<Exchange>) {
+        let records = VecDeque::from([
+            (9, 5, vec![2], b"\x02Fixture Mouse\0".to_vec()),
+            (9, 6, vec![2], (2..=14).collect()),
+            (9, 7, vec![2], (2..=11).collect()),
+        ]);
+        let mut reader = client(9, records.clone());
+        let record = read_slot_records(&mut reader, 2).unwrap();
+        assert!(reader.transport.replies.is_empty());
+        (
+            ModernRemovalTarget {
+                slot: 2,
+                feature: Feature {
+                    index: 9,
+                    version: 2,
+                },
+                record,
+            },
+            records,
+        )
+    }
+
+    #[test]
+    fn modern_removal_requires_exact_ack_and_distinguishes_follow_up_records() {
+        for (post_read, expected) in [
+            ((2..=14).collect(), "previous slot record is still reported"),
+            (vec![2; 13], "different record"),
+            (vec![3; 13], "could not be verified"),
+        ] {
+            let (target, mut exchanges) = removal_target();
+            exchanges.extend([(9, 4, vec![2], vec![2]), (9, 6, vec![2], post_read)]);
+            let mut reader = client(9, exchanges);
+            let status = modern::remove_once(&mut reader, &target, || Ok(())).unwrap();
+            assert!(status.contains(expected), "{status}");
+            assert!(reader.transport.replies.is_empty());
+        }
+        let (target, mut exchanges) = removal_target();
+        exchanges.push_back((9, 4, vec![2], vec![7]));
+        let mut reader = client(9, exchanges);
+        let error = modern::remove_once(&mut reader, &target, || Ok(())).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("acknowledgement did not identify")
+        );
+        assert!(reader.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn modern_removal_does_not_retry_a_missing_acknowledgement() {
+        let (target, mut exchanges) = removal_target();
+        exchanges.push_back((9, 4, vec![2], vec![]));
+        let mut reader = client(9, exchanges);
+        let error = modern::remove_once(&mut reader, &target, || Ok(())).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Refresh pairings before retrying")
+        );
+        assert!(reader.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn modern_removal_never_sends_after_a_stale_identity_or_connection() {
+        let (target, exchanges) = removal_target();
+        let mut reader = client(10, VecDeque::new());
+        assert!(modern::remove_once(&mut reader, &target, || Ok(())).is_err());
+        assert!(reader.transport.replies.is_empty());
+        let mut changed_feature = target.clone();
+        changed_feature.feature.version += 1;
+        let mut reader = client(9, VecDeque::new());
+        assert!(modern::remove_once(&mut reader, &changed_feature, || Ok(())).is_err());
+        assert!(reader.transport.replies.is_empty());
+        for record_index in 0..3 {
+            let mut changed = exchanges.clone();
+            changed[record_index].3[1] ^= 0x01;
+            let mut reader = client(9, changed);
+            assert!(modern::remove_once(&mut reader, &target, || Ok(())).is_err());
+            assert!(reader.transport.replies.is_empty());
+        }
+        let mut reader = client(9, exchanges);
+        assert!(
+            modern::remove_once(&mut reader, &target, || Err(Error::Unavailable(
+                "USB receiver changed".into()
+            )))
+            .is_err()
+        );
+        assert!(reader.transport.replies.is_empty());
     }
 
     #[test]

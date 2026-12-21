@@ -33,25 +33,44 @@ try:
                 {'slot': 5, 'wireless_pid': '4028', 'device_type': 1, 'name': 'Fixture Keys'},
                 {'slot': 7, 'wireless_pid': '4029', 'device_type': 1, 'name': 'Sleeping Keys'}]
     actual = report['Ok']['PairingInventory']
-    assert actual['slots'] == expected and not actual.get('approval') and not actual.get('removable_slots'), report
+    assert actual['slots'] == expected and actual['approval'] and actual['removable_slots'] == [2, 5, 7], report
     probe = request('ProbeDevice', {'device_id': receiver['id']}, timeout=12)
     entries = probe['Ok']['HidppStates']
     assert [entry['device']['hidpp']['index'] for entry in entries] == [255, 2, 5], probe
     assert entries[0]['state']['pairing_inventory'] == expected, probe
     failed = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)
     assert 'Err' in failed and 'requested slot' in str(failed['Err']), failed
+    change = {'device_id': receiver['id'], 'connection_epoch': 1, 'approval': actual['approval'], 'slot': 2}
+    rejected = request('PairingRemove', change, timeout=12)
+    assert 'Err' in rejected, rejected
+    fresh = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)['Ok']['PairingInventory']
+    assert fresh['slots'] == expected and fresh['removable_slots'] == [2, 5, 7], fresh
+    change['approval'] = fresh['approval']
+    progress = request('PairingRemove', change, timeout=12)['Ok']['PairingProgress']
+    def acknowledgement():
+        response = request('PairingStatus', {'job_id': progress['job_id']}, timeout=12)['Ok']['PairingProgress']
+        return response['phase'].get('removal_acknowledged') if isinstance(response['phase'], dict) else None
+    result = until(acknowledgement, 'removal acknowledgement', timeout=12)
+    assert result == {'slot': 2, 'observed': expected[1:], 'status': 'The receiver rejected the follow-up slot read.'}, result
+    denied = request('PairingRemove', change, timeout=12)
+    assert 'Err' in denied, denied
     cli('stop')
     assert service.wait(timeout=5) == 0
     fixture.terminate()
     stdout, _ = fixture.communicate(timeout=3)
-    assert stdout.splitlines() == ['SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 7 2',
-        'ARRIVAL_REQUEST', 'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5',
-        'SLOT_READ 5 7', 'SLOT_READ 6 7',
+    summaries = [f'SLOT_READ {function} {slot}' for slot in (2, 5, 7) for function in (5, 6)]
+    identities = [f'SLOT_READ {function} {slot}' for slot in (2, 5, 7) for function in (5, 6, 7)]
+    assert stdout.splitlines() == [
+        *identities[:3],
+        'ARRIVAL_REQUEST', *summaries, *identities,
         'TYPE_READ 255', 'TYPE_READ 2', 'TYPE_READ 5',
-        'ARRIVAL_REQUEST', 'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5',
-        'SLOT_READ 5 7', 'SLOT_READ 6 7',
-        'ARRIVAL_REQUEST', 'SLOT_READ 5 2', 'SLOT_READ 6 2', 'SLOT_READ 5 5', 'SLOT_READ 6 5'], stdout
-    print(f'Unprivileged modern receiver capacity, sparse slot CLI, sleeping slot notifications and daemon inventory through kernel hidraw verified on {os.uname().release}')
+        'ARRIVAL_REQUEST', *summaries,
+        'ARRIVAL_REQUEST', *summaries[:4],
+        'ARRIVAL_REQUEST', *summaries, *identities,
+        *identities[:3], 'REMOVE 2', 'SLOT_READ 6 2',
+        'ARRIVAL_REQUEST', *summaries[2:],
+    ], stdout
+    print(f'Unprivileged modern receiver capacity, sparse slot CLI, sleeping slot notifications and one acknowledged removal with stale approval rejection through kernel hidraw verified on {os.uname().release}')
 finally:
     if service is not None and service.poll() is None:
         service.terminate()

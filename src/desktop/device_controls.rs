@@ -72,7 +72,7 @@ pub(super) struct PairingInventory {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct PairingConfirmation {
-    device_id: String,
+    pub(super) device_id: String,
     epoch: u64,
     approval: uuid::Uuid,
     slot: Option<u8>,
@@ -693,9 +693,11 @@ impl App {
             return;
         }
         let progress = self.editor.snapshot.pairing.as_ref();
+        let matching_job = progress.filter(|job| job.device_id == device.id);
         let active = self.pairing_active();
         let ready = self.connected && !self.topology_pending && self.foreground_idle() && !active;
         if !legacy
+            && matching_job.is_none()
             && self.pairing_inventory.result(&device.id, epoch).is_none()
             && let Some(slots) = self
                 .readings
@@ -714,13 +716,16 @@ impl App {
             );
         }
         let current = self.pairing_inventory.result(&device.id, epoch);
-        let needs_initial_read = (legacy || current.is_none())
+        let needs_initial_read = matching_job.is_none_or(|job| !job.phase.active())
             && self
                 .pairing_read_visit
                 .as_ref()
                 .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
-        let result = if needs_initial_read { None } else { current };
-        let matching_job = progress.filter(|job| job.device_id == device.id);
+        let result = if legacy && needs_initial_read {
+            None
+        } else {
+            current
+        };
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(if legacy {
@@ -755,6 +760,25 @@ impl App {
                     ui.colored_label(OK, format!("Pairing removed from slot {slot}"));
                     for entry in remaining {
                         pairing_slot(ui, entry);
+                    }
+                }
+                PairingPhase::RemovalAcknowledged {
+                    slot,
+                    observed,
+                    status,
+                } => {
+                    ui.label(format!("Receiver acknowledged removal from slot {slot}"));
+                    ui.label(status);
+                    if let Some(slots) = observed {
+                        ui.label("Observed paired devices after removal");
+                        if slots.is_empty() {
+                            ui.label("No paired devices observed");
+                        }
+                        for slot in slots {
+                            pairing_slot(ui, slot);
+                        }
+                    } else {
+                        ui.label("Refresh pairings to read the current inventory.");
                     }
                 }
                 PairingPhase::Paired(slot) => {
@@ -830,7 +854,7 @@ impl App {
                 for slot in &inventory.slots {
                     let confirmation = inventory
                         .approval
-                        .filter(|_| legacy && inventory.removable_slots.contains(&slot.slot))
+                        .filter(|_| inventory.removable_slots.contains(&slot.slot))
                         .map(|approval| PairingConfirmation {
                             device_id: device.id.clone(),
                             epoch,
@@ -3033,7 +3057,20 @@ impl App {
             for (name, f) in [
                 ("Device identity", Feature::Identity),
                 ("Firmware updates", Feature::Firmware),
-                ("Pairing changes", Feature::Pairing),
+                (
+                    if d.hidpp.is_some()
+                        && self
+                            .readings
+                            .hidpp
+                            .get(&d.id)
+                            .is_some_and(|state| state.pairing.is_some())
+                    {
+                        "Pairing new devices"
+                    } else {
+                        "Pairing changes"
+                    },
+                    Feature::Pairing,
+                ),
             ] {
                 if (f == Feature::Pairing && crate::devices::pairing::legacy_supported(d))
                     || (f == Feature::Firmware && crate::devices::firmware::updates::supported(d))

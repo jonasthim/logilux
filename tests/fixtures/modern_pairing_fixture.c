@@ -1,4 +1,4 @@
-/* Read-only modern pairing receiver for Logilux's disposable HID++ guest. */
+/* Modern pairing receiver for Logilux's disposable HID++ guest. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -34,11 +34,12 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
 
 static void answer(int fd, const uint8_t *request, size_t length) {
     if (length != 7 && length != 20) exit(1);
-    static unsigned second_slot_reads = 0;
+    static unsigned arrival_count = 0;
+    static int removed = 0;
     uint8_t endpoint = request[1];
     uint8_t function = request[3] >> 4;
     uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
-    if (endpoint != 0xff && endpoint != 2 && endpoint != 5) {
+    if (endpoint != 0xff && (endpoint != 2 || removed) && endpoint != 5) {
         reply[2] = 0xff;
         reply[3] = request[2];
         reply[4] = request[3];
@@ -74,20 +75,34 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         }
         const uint8_t awake[20] = {0x11, 0xff, 10, 0x10, 2, 1, 2, 0xab, 0x40};
         const uint8_t sleeping[20] = {0x11, 0xff, 10, 0x10, 7, 1, 0x41, 0x29, 0x40};
+        arrival_count++;
         puts("ARRIVAL_REQUEST");
         fflush(stdout);
-        send_report(fd, awake, sizeof(awake));
+        if (!removed) send_report(fd, awake, sizeof(awake));
         send_report(fd, reply, sizeof(reply));
         send_report(fd, sleeping, sizeof(sleeping));
         return;
+    } else if (endpoint == 0xff && request[2] == 9 && function == 4 && request[4] == 2 && !removed) {
+        for (size_t byte = 5; byte < length; byte++) {
+            if (request[byte] != 0) exit(4);
+        }
+        removed = 1;
+        reply[4] = 2;
+        puts("REMOVE 2");
+        fflush(stdout);
     } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 && (request[4] == 2 || request[4] == 5 || request[4] == 7)) {
         uint8_t slot = request[4];
         reply[4] = slot;
-        if (function == 5) {
+        if (slot == 2 && removed) {
+            reply[2] = 0xff;
+            reply[3] = request[2];
+            reply[4] = request[3];
+            reply[5] = 2;
+        } else if (function == 5) {
             const char *name = slot == 2 ? "Fixture Mouse" : slot == 5 ? "Fixture Keys" : "Sleeping Keys";
             memcpy(reply + 5, name, strlen(name));
         } else if (function == 6) {
-            if (slot == 5 && ++second_slot_reads == 3) reply[4] = 4;
+            if (slot == 5 && arrival_count == 3) reply[4] = 4;
             reply[6] = 0x40;
             reply[7] = slot == 2 ? 0xab : slot == 5 ? 0x28 : 0x29;
             reply[10] = slot == 2 ? 2 : 1;

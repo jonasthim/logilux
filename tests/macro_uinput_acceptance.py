@@ -358,7 +358,7 @@ def main():
     mode.add_argument('--hidpp-assignment-read', action='store_true',
                       help='Verify assignment reads and an independent event reader through guest hidraw')
     mode.add_argument('--modern-pairing', action='store_true',
-                      help='Verify read-only modern receiver inventory through guest hidraw')
+                      help='Verify modern receiver inventory and guarded removal through guest hidraw')
     mode.add_argument('--onboard-shift-write-binary', type=Path,
                       help='Run the format-7 G-SHIFT edit and restore through guest hidraw')
     parser.add_argument('--hidpp-macro-service', action='store_true',

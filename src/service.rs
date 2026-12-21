@@ -3042,17 +3042,32 @@ impl Service {
                     .resolve(&physical, &device_id)
                     .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                 if !receiver_pairing::legacy_supported(&device) {
-                    self.pairing.invalidate_approval(&device_id);
-                    let slots = receiver_pairing::read_receiver_inventory(
-                        &self.sysfs,
-                        &connections,
-                        &device,
-                    )?;
+                    let (receiver, slots, targets) =
+                        receiver_pairing::ModernReceiverConnection::observe(
+                            &self.sysfs,
+                            &connections,
+                            &device,
+                        )
+                        .and_then(|receiver| {
+                            let (slots, targets) = receiver.inspect_slots()?;
+                            Ok((receiver, slots, targets))
+                        })
+                        .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
+                    let removable_slots = targets.iter().map(|target| target.slot).collect();
+                    let approval = if targets.is_empty() {
+                        self.pairing.invalidate_approval(&device_id);
+                        None
+                    } else {
+                        Some(
+                            self.pairing
+                                .approve_modern(device_id.clone(), receiver, targets),
+                        )
+                    };
                     return Ok(Response::PairingInventory {
                         device_id,
                         slots,
-                        approval: None,
-                        removable_slots: Vec::new(),
+                        approval,
+                        removable_slots,
                     });
                 }
                 let (receiver, slots, targets) = receiver_pairing::ReceiverConnection::observe(
