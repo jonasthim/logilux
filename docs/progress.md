@@ -1,3 +1,27 @@
+## Integrate the 0.73.0 candidate
+
+Integrated the selected-model receiver pairing and removal-event handling,
+hardware CI parallelization, camera control coverage and microphone startup
+verification on the stable 0.72.0 source. The candidate uses service protocol
+61. The integrated workspace passed 1,343 tests (73 ignored integration
+contracts), strict Clippy and the native build. Four disposable kernel runs
+verified modern and legacy pairing through the unprivileged service and CLI
+on CachyOS and Ubuntu 22.04. Four desktop workflows completed 104 commands
+and 91 requests without physical writes or retained private state.
+[Candidate acceptance](research/2026-12-21-0.73.0-candidate-acceptance.md).
+Hosted review, Rust CI and package verification still need to complete.
+
+## Publish and verify 0.72.0
+
+All six release package targets, staging, publication and hosted public-download
+verification passed. Independently downloaded all nine assets and validated the
+eight checksum payloads, byte-compared all nine public downloads and verified
+the tag source commit. The public product page resolves all four package links
+to the new stable version. The released AppImage completed four isolated
+native desktop flows covering receiver removal, G-SHIFT, Catalogue and HDR,
+with 82 commands and 53 requests. Physical acceptance remains open.
+[Public release acceptance](research/2026-12-21-0.72.0-release-acceptance.md).
+
 ## Extend camera firmware inventory to MX Brio
 
 REA confirmed the four-byte native getter's field order, while a measured

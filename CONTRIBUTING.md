@@ -1397,8 +1397,10 @@ exits.
 ```sh
 cargo test --locked --lib devices::firmware
 cargo build --locked --bin logilux
-LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
-LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+QA_MODE=firmware_versions LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+QA_MODE=firmware_versions LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/firmware-wayland" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl
+QA_MODE=mx_brio_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/mx-brio-firmware-x11" python3 tests/native_ui.py < tests/mx_brio_firmware_ui.jsonl
+QA_MODE=mx_brio_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/mx-brio-firmware-wayland" python3 tests/native_ui.py < tests/mx_brio_firmware_ui.jsonl
 QA_MODE=wheel_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_OUT="$PWD/target/wheel-firmware-x11" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
 QA_MODE=wheel_firmware LOGILUX_UI_BINARY="$PWD/target/debug/logilux" LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/wheel-firmware-wayland" python3 tests/native_ui.py < tests/wheel_firmware_ui.jsonl
 ```
@@ -1447,7 +1449,7 @@ QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/mode
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_HIGH_RATE=1 python3 tests/native_ui.py < tests/modern_pairing_compatibility_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_POWERPLAY=1 python3 tests/native_ui.py < tests/modern_pairing_powerplay_ui.jsonl
-python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.72.0 --ipc 61 --modern-pairing
+python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.73.0 --ipc 61 --modern-pairing
 ```
 
 Set `LOGILUX_UI_BACKEND=wayland` for the four desktop commands. Use the same
