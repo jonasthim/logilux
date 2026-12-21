@@ -26,7 +26,12 @@ const STARTUP: Duration = Duration::from_secs(5);
 const LIVE_FRAME: Duration = Duration::from_secs(3);
 const WRITE: Duration = Duration::from_millis(200);
 
-pub fn run(device_id: &str, session: Uuid, connection: Option<&str>) -> Result<()> {
+pub fn run(
+    device_id: &str,
+    session: Uuid,
+    connection: Option<&str>,
+    resolution: Option<super::native::PreviewResolution>,
+) -> Result<()> {
     let control = duplicate(0)?;
     let output = duplicate(1)?;
     run_with_factory(
@@ -43,7 +48,7 @@ pub fn run(device_id: &str, session: Uuid, connection: Option<&str>) -> Result<(
                         .into(),
                 )
             })?;
-            NativeStreamIo::open(&device, connection)
+            NativeStreamIo::open(&device, connection)?.with_resolution(resolution)
         },
         session,
         control,

@@ -588,6 +588,9 @@ impl super::App {
         message: &str,
     ) {
         match request {
+            Some(crate::protocol::Request::CameraPreviewResolutions { device_id }) => {
+                self.preview.resolution_read_failed(device_id, message);
+            }
             Some(crate::protocol::Request::SetCameraControl(command)) => {
                 self.camera_live.failed(command, message);
             }

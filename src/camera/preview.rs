@@ -50,21 +50,47 @@ pub struct SessionDescriptor {
 /// A factory transfers exclusive ownership of a child with stdin/stdout pipes.
 /// It runs on the retained session thread, never the ordinary request thread.
 pub trait PreviewSourceFactory: Send + Sync {
-    fn spawn(&self, device: &Device, session: Uuid, connection: Option<&str>) -> Result<Child>;
+    fn spawn(
+        &self,
+        device: &Device,
+        session: Uuid,
+        connection: Option<&str>,
+        resolution: Option<super::native::PreviewResolution>,
+    ) -> Result<Child>;
 }
 impl<F: Fn(&Device, Uuid) -> Result<Child> + Send + Sync> PreviewSourceFactory for F {
-    fn spawn(&self, device: &Device, session: Uuid, _: Option<&str>) -> Result<Child> {
+    fn spawn(
+        &self,
+        device: &Device,
+        session: Uuid,
+        _: Option<&str>,
+        _: Option<super::native::PreviewResolution>,
+    ) -> Result<Child> {
         self(device, session)
     }
 }
 struct NativeFactory(File);
 impl PreviewSourceFactory for NativeFactory {
-    fn spawn(&self, device: &Device, session: Uuid, connection: Option<&str>) -> Result<Child> {
+    fn spawn(
+        &self,
+        device: &Device,
+        session: Uuid,
+        connection: Option<&str>,
+        resolution: Option<super::native::PreviewResolution>,
+    ) -> Result<Child> {
         // Resolve the pinned descriptor before CLOEXEC closes it in the new ELF
         // process. A package upgrade may already have replaced its former path.
         let mut command = Command::new(format!("/proc/self/fd/{}", self.0.as_raw_fd()));
         command.args(["camera-preview-helper", &device.id, &session.to_string()]);
         command.args(connection);
+        if let Some(resolution) = resolution {
+            if connection.is_none() {
+                return Err(Error::Unavailable(
+                    "Camera connection could not be verified".into(),
+                ));
+            }
+            command.arg(serde_json::to_string(&resolution)?);
+        }
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -151,6 +177,17 @@ impl PreviewSessions {
         }
     }
     pub fn start(&mut self, device: Device, session: Uuid) -> Result<SessionDescriptor> {
+        self.start_with_resolution(device, session, None)
+    }
+    pub fn start_with_resolution(
+        &mut self,
+        device: Device,
+        session: Uuid,
+        resolution: Option<super::native::PreviewResolution>,
+    ) -> Result<SessionDescriptor> {
+        if let Some(resolution) = resolution {
+            resolution.validate()?;
+        }
         self.reap();
         if device.kind != "CAMERA"
             || device.id.is_empty()
@@ -212,7 +249,15 @@ impl PreviewSessions {
                         let _ = terminal(&mut consumer, PreviewPacket::Stopped(session));
                         return;
                     }
-                    serve(&mut consumer, device, session, factory, binding, flag);
+                    serve(
+                        &mut consumer,
+                        device,
+                        session,
+                        factory,
+                        binding,
+                        flag,
+                        resolution,
+                    );
                 }
             })?;
         self.sessions.insert(
@@ -396,6 +441,7 @@ fn serve(
     factory: Arc<dyn PreviewSourceFactory>,
     binding: Option<UsbBinding>,
     cancel: Arc<AtomicBool>,
+    resolution: Option<super::native::PreviewResolution>,
 ) {
     let startup = Instant::now() + STARTUP;
     let mut control = match consumer
@@ -415,7 +461,7 @@ fn serve(
         return;
     }
     let connection = binding.as_ref().map(|binding| binding.instance.to_string());
-    let child = match factory.spawn(&device, session, connection.as_deref()) {
+    let child = match factory.spawn(&device, session, connection.as_deref(), resolution) {
         Ok(child) => child,
         Err(error) => {
             let _ = control.finish();

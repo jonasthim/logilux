@@ -477,7 +477,9 @@ impl Controller {
         let device = match &operation {
             ControlOperation::Apply(command) => command.device_id.clone(),
             ControlOperation::Read(command) => command.device_id.clone(),
-            ControlOperation::Adjust(_) | ControlOperation::Firmware(_) => {
+            ControlOperation::Adjust(_)
+            | ControlOperation::Firmware(_)
+            | ControlOperation::PreviewResolutions(_) => {
                 unreachable!("profile controls are read or applied")
             }
         };

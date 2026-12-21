@@ -33,9 +33,9 @@ class PreviewFixture:
             assert len(self.sessions)<4
             self.sessions[session]=device;self.stats['leases']+=1
         name='logilux-preview-qa-'+uuid.uuid4().hex;listener=socket.socket(socket.AF_UNIX);listener.bind('\0'+name);listener.listen(1);listener.settimeout(.05)
-        mode=self.mode;job=threading.Thread(target=self.serve,args=(listener,session,mode),daemon=True);self.jobs.append(job);job.start()
+        mode=self.mode;resolution=data.get('resolution');job=threading.Thread(target=self.serve,args=(listener,session,mode,resolution),daemon=True);self.jobs.append(job);job.start()
         return dict(device_id=device,session_id=session,socket_name=name)
-    def serve(self,listener,session,mode):
+    def serve(self,listener,session,mode,resolution):
         opened=False
         try:
             deadline=time.monotonic()+3
@@ -65,7 +65,7 @@ class PreviewFixture:
                     if mode == 'disconnected' and sequence == 3:
                         stream.sendall(packet(5, session, payload=b'Camera disconnected. Reconnect it and start preview again.'))
                         return
-                    sequence+=1;width,height=480,270;x=(sequence*19)%(width-24)
+                    sequence+=1;width,height=(resolution['width'],resolution['height']) if resolution else (480,270);x=(sequence*19)%(width-24)
                     # Two flat blue shades and a moving lime bar identify actual
                     # texture pixels independently of labels or frame counters.
                     shade=bytes([self.control_value(),70,140]) if self.control_value else b'\x31\x78\xa5'

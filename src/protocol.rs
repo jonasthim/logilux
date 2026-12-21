@@ -7,7 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-pub const VERSION: u32 = 61;
+pub const VERSION: u32 = 62;
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 pub const HOST_CONTROL_FORWARD_BUDGET: Duration = Duration::from_secs(6);
@@ -356,6 +356,9 @@ pub enum Request {
     CameraControls {
         device_id: String,
     },
+    CameraPreviewResolutions {
+        device_id: String,
+    },
     SetCameraControl(crate::camera::control_helper::ControlCommand),
     CameraEditing {
         session: Uuid,
@@ -364,6 +367,8 @@ pub enum Request {
     StartCameraPreview {
         device_id: String,
         session_id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolution: Option<crate::camera::native::PreviewResolution>,
     },
     CancelMacro,
     StartMicrophone {
@@ -560,6 +565,11 @@ pub enum Response {
         device_id: String,
         connection: String,
         controls: Vec<crate::camera::CameraControl>,
+    },
+    CameraPreviewResolutions {
+        device_id: String,
+        connection: String,
+        resolutions: Vec<crate::camera::native::PreviewResolution>,
     },
     CameraPreviewSession(crate::camera::preview::SessionDescriptor),
     CameraControl(crate::camera::control_helper::ControlReply),

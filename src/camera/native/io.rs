@@ -1,4 +1,7 @@
-use super::{Mode, abi::*, interval::Interval, pixel_format, ranked_modes, stepped, unavailable};
+use super::{
+    Mode, PreviewResolution, SizeSelection, abi::*, interval::Interval, pixel_format, ranked_modes,
+    stepped, supported_mode, unavailable,
+};
 use crate::{
     camera::{
         capture::{Dequeued, StreamIo, preview_start_error},
@@ -35,6 +38,7 @@ pub struct NativeStreamIo {
     #[cfg(test)]
     script: Option<IoctlScript>,
     extended: bool,
+    resolution: Option<PreviewResolution>,
     original: Option<Original>,
     restore_format: bool,
     mappings: BTreeMap<u32, Mapping>,
@@ -42,9 +46,58 @@ pub struct NativeStreamIo {
     requested: bool,
     queued: bool,
 }
+fn ranged_sizes(size: &FrameSize, selection: SizeSelection) -> Result<Vec<(u32, u32)>> {
+    let (min_w, max_w, min_h, max_h) = (size.data[0], size.data[1], size.data[3], size.data[4]);
+    let (step_w, step_h) = if size.kind == 2 {
+        (1, 1)
+    } else {
+        (size.data[2], size.data[5])
+    };
+    let automatic = (
+        stepped(1280, min_w, max_w, step_w)?,
+        stepped(720, min_h, max_h, step_h)?,
+    );
+    let valid = |width: u32, height: u32| {
+        (min_w..=max_w).contains(&width)
+            && (min_h..=max_h).contains(&height)
+            && (width - min_w).is_multiple_of(step_w)
+            && (height - min_h).is_multiple_of(step_h)
+    };
+    Ok(match selection {
+        SizeSelection::Automatic => vec![automatic],
+        SizeSelection::Exact(resolution) => valid(resolution.width, resolution.height)
+            .then_some((resolution.width, resolution.height))
+            .into_iter()
+            .collect(),
+        SizeSelection::Inventory => [
+            (min_w, min_h),
+            (max_w, max_h),
+            automatic,
+            (640, 360),
+            (640, 480),
+            (960, 540),
+            (1280, 720),
+            (1920, 1080),
+            (2560, 1440),
+            (3840, 2160),
+        ]
+        .into_iter()
+        .filter(|&(w, h)| valid(w, h))
+        .collect(),
+    })
+}
 impl NativeStreamIo {
     pub fn open(device: &Device, connection: &str) -> Result<Self> {
-        let file = crate::camera::open_capture(device, connection)?;
+        Self::from_file(crate::camera::open_capture(device, connection)?)
+    }
+    pub(crate) fn with_resolution(mut self, resolution: Option<PreviewResolution>) -> Result<Self> {
+        if let Some(resolution) = resolution {
+            resolution.validate()?;
+        }
+        self.resolution = resolution;
+        Ok(self)
+    }
+    fn from_file(file: File) -> Result<Self> {
         // SAFETY: integer/byte-array ABI structure, queried on the pinned FD.
         let mut cap: crate::camera::Capability = unsafe { std::mem::zeroed() };
         crate::camera::ioctl(&file, crate::camera::QUERY_CAP, &mut cap)?;
@@ -58,6 +111,7 @@ impl NativeStreamIo {
             #[cfg(test)]
             script: None,
             extended: caps & EXT_PIX_FORMAT != 0,
+            resolution: None,
             original: None,
             restore_format: false,
             mappings: BTreeMap::new(),
@@ -106,7 +160,7 @@ impl NativeStreamIo {
     fn optional_unsupported(error: &std::io::Error) -> bool {
         matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOTTY))
     }
-    fn modes(&self) -> Result<Vec<Mode>> {
+    fn modes(&self, selection: SizeSelection) -> Result<Vec<Mode>> {
         let mut modes = vec![];
         for index in 0..64 {
             // SAFETY: all ABI fields are plain integers or zero-valid unions.
@@ -135,23 +189,23 @@ impl NativeStreamIo {
                     Err(e) => return Err(e.into()),
                     Ok(()) => {}
                 }
-                let (width, height) = match size.kind {
-                    1 => (size.data[0], size.data[1]),
-                    2 | 3 => {
-                        let sx = if size.kind == 2 { 1 } else { size.data[2] };
-                        let sy = if size.kind == 2 { 1 } else { size.data[5] };
-                        (
-                            stepped(1280, size.data[0], size.data[1], sx)?,
-                            stepped(720, size.data[3], size.data[4], sy)?,
-                        )
-                    }
+                let dimensions = match size.kind {
+                    1 => vec![(size.data[0], size.data[1])],
+                    2 | 3 => ranged_sizes(&size, selection)?,
                     _ => return Err(unavailable("Camera returned an unknown frame-size layout")),
                 };
-                modes.push(Mode {
-                    width,
-                    height,
-                    fourcc: description.pixel_format,
-                });
+                for (width, height) in dimensions {
+                    if let SizeSelection::Exact(resolution) = selection
+                        && (width, height) != (resolution.width, resolution.height)
+                    {
+                        continue;
+                    }
+                    modes.push(Mode {
+                        width,
+                        height,
+                        fourcc: description.pixel_format,
+                    });
+                }
                 if size.kind != 1 {
                     found = true;
                     break;
@@ -161,7 +215,9 @@ impl NativeStreamIo {
                 return Err(unavailable("Camera mode enumeration exceeded its limit"));
             }
             // Drivers without ENUM_FRAMESIZES still negotiate the bounded preference.
-            if !modes.iter().any(|m| m.fourcc == description.pixel_format) {
+            if matches!(selection, SizeSelection::Automatic)
+                && !modes.iter().any(|m| m.fourcc == description.pixel_format)
+            {
                 modes.push(Mode {
                     width: 1280,
                     height: 720,
@@ -170,6 +226,40 @@ impl NativeStreamIo {
             }
         }
         Err(unavailable("Camera format enumeration exceeded its limit"))
+    }
+    pub(crate) fn read_preview_resolutions(
+        device: &Device,
+    ) -> Result<(String, Vec<PreviewResolution>)> {
+        let (path, file) = crate::camera::open_capture_node(device, false, None)?;
+        let sysfs = std::path::Path::new("/sys");
+        let connection = crate::camera::connection_in(&file, &path, sysfs)?;
+        let camera = Self::from_file(file)?;
+        let resolutions = camera.preview_resolutions()?;
+        if crate::camera::connection_in(&camera.file, &path, sysfs)? != connection {
+            return Err(unavailable(
+                "Camera connection changed while reading preview resolutions",
+            ));
+        }
+        Ok((connection, resolutions))
+    }
+    fn preview_resolutions(&self) -> Result<Vec<PreviewResolution>> {
+        let resolutions: Vec<_> = self
+            .modes(SizeSelection::Inventory)?
+            .into_iter()
+            .filter(|mode| supported_mode(*mode))
+            .map(|mode| PreviewResolution {
+                width: mode.width,
+                height: mode.height,
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if resolutions.len() > super::MAX_PREVIEW_RESOLUTIONS {
+            return Err(unavailable(
+                "Camera preview resolution inventory exceeded its limit",
+            ));
+        }
+        Ok(resolutions)
     }
     fn preferred_interval(&self, mode: Mode) -> Result<Option<Interval>> {
         const MAX_INTERVALS: u32 = 128;
@@ -350,6 +440,13 @@ impl NativeStreamIo {
         // SAFETY: single-planar VIDIOC_S_FMT fills this union variant.
         let actual = unsafe { raw.data.pixels };
         let format = pixel_format(actual, self.extended)?;
+        if let Some(resolution) = self.resolution
+            && (actual.width, actual.height) != (resolution.width, resolution.height)
+        {
+            return Err(unavailable(
+                "Camera did not accept the selected preview resolution",
+            ));
+        }
         self.rate(Mode {
             width: actual.width,
             height: actual.height,
@@ -368,7 +465,17 @@ impl NativeStreamIo {
 }
 impl StreamIo for NativeStreamIo {
     fn negotiate(&mut self) -> Result<VideoFormat> {
-        let modes = ranked_modes(&self.modes()?)?;
+        let selection = self
+            .resolution
+            .map(SizeSelection::Exact)
+            .unwrap_or(SizeSelection::Automatic);
+        let modes = self.modes(selection)?;
+        if self.resolution.is_some() && !modes.iter().any(|mode| supported_mode(*mode)) {
+            return Err(unavailable(
+                "Selected preview resolution is no longer available",
+            ));
+        }
+        let modes = ranked_modes(&modes)?;
         // SAFETY: union is zero-valid; pixels is the selected single-planar variant.
         let mut raw: Format = unsafe { std::mem::zeroed() };
         raw.kind = 1;
@@ -622,6 +729,7 @@ mod tests {
             #[cfg(test)]
             script: None,
             extended: false,
+            resolution: None,
             original: None,
             restore_format: false,
             mappings: BTreeMap::new(),

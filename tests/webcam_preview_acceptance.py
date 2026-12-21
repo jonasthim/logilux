@@ -6,7 +6,7 @@ from pathlib import Path
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--backend',choices=['x11','wayland'],required=True)
 parser.add_argument('--out-root',type=Path,help='Separate artifact root for packaged/downloaded binary checks')
-cases=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','appearance']
+cases=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','appearance','resolution']
 parser.add_argument('--cases',nargs='+',choices=[*cases,'redraw-timeout'])
 args=parser.parse_args()
 if args.cases is None:

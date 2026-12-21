@@ -7805,3 +7805,14 @@ completed 46 commands and 16 requests without errors, retained state or
 physical writes. The initial workflow revealed that long USB identity lists
 could hide the action below the fold; the final layout places it above them.
 [Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#pairing-target-metadata-and-method-selection).
+
+### Preview resolution selection (2026-12-21)
+
+Added the camera-advertised resolution menu, read-only inventory through IPC 62,
+exact native negotiation and per-camera selection. A live size change releases
+its previous capture and starts a fresh owned session. Two isolated UVC kernel
+guests verified both advertised sizes, rejection of an unavailable size and
+restoration of the original format and rate. Native generated video verified
+that the picture follows the explicit selection. Physical resolution and
+user-selected frame-rate acceptance remain open.
+[Evidence](research/2026-12-21-camera-preview-resolution.md).

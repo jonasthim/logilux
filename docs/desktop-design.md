@@ -872,7 +872,13 @@ before or during capture and store per-camera interface preferences. Mirror
 flips the displayed texture horizontally. Grid draws two vertical and two
 horizontal guides within the fitted image, including a letterboxed compact
 preview. Neither control requires starting a new camera session or saving a
-hardware profile.
+hardware profile. The resolution menu defaults to **Auto resolution**. An
+explicit choice uses the selected advertised size, restarts an active preview
+after releasing its previous lease, and is remembered independently for each
+camera. An unavailable remembered choice can be replaced with Auto or an
+available resolution. The control pane remains independently scrollable.
+
+![Generated preview at an explicit 640 × 360 resolution](images/camera-preview-resolution.png)
 
 ![Mirrored generated preview with framing guides](images/camera-preview-mirror-grid.png)
 

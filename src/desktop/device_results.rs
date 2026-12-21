@@ -124,6 +124,24 @@ pub(super) fn validate_device_response(
                 && known(device_id).is_some_and(|d| d.kind == "CAMERA")
         }
         (
+            Some(Request::CameraPreviewResolutions { device_id }),
+            Response::CameraPreviewResolutions {
+                device_id: returned,
+                connection,
+                resolutions,
+            },
+        ) => {
+            device_id == returned
+                && !connection.is_empty()
+                && connection.len() <= 1024
+                && known(device_id).is_some_and(|d| d.kind == "CAMERA")
+                && resolutions.len() <= crate::camera::native::MAX_PREVIEW_RESOLUTIONS
+                && resolutions
+                    .iter()
+                    .all(|resolution| resolution.validate().is_ok())
+                && resolutions.windows(2).all(|pair| pair[0] < pair[1])
+        }
+        (
             Some(Request::ProbeDevice { device_id }),
             Response::HeadsetState {
                 device_id: returned,
@@ -181,6 +199,7 @@ pub(super) fn validate_device_response(
         (
             Some(
                 Request::CameraControls { .. }
+                | Request::CameraPreviewResolutions { .. }
                 | Request::ProbeDevice { .. }
                 | Request::SetHostControl { .. }
                 | Request::ApplyDevice { .. }
@@ -192,6 +211,7 @@ pub(super) fn validate_device_response(
         (
             _,
             Response::CameraControls { .. }
+            | Response::CameraPreviewResolutions { .. }
             | Response::HeadsetState { .. }
             | Response::HidppStates(_)
             | Response::AutomaticHidppReadPaused { .. }

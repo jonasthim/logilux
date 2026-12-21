@@ -1,11 +1,21 @@
 use super::presentation::PreviewAppearance;
 use super::*;
-use crate::camera::preview_client::{Phase, PreviewClient};
+use crate::camera::{
+    native::PreviewResolution,
+    preview_client::{Phase, PreviewClient},
+};
 use std::time::{Duration, Instant};
 
 // Wayland may stop providing redraws without reporting that the window is hidden.
 // Allow a temporary rendering delay before cancelling the preview.
 const REDRAW_GRACE: Duration = Duration::from_secs(3);
+
+struct ResolutionInventory {
+    device: String,
+    epoch: u64,
+    resolutions: Option<Vec<PreviewResolution>>,
+    error: Option<String>,
+}
 
 pub(super) struct State {
     pub client: PreviewClient,
@@ -15,6 +25,9 @@ pub(super) struct State {
     // The controls observation can distinguish instances that share a Gear ID.
     connection: Option<String>,
     local_error: Option<String>,
+    resolution_inventory: Option<ResolutionInventory>,
+    restart: Option<(String, u64, Option<PreviewResolution>)>,
+    selected_epoch: Option<u64>,
 }
 impl State {
     pub fn new(root: &std::path::Path) -> Self {
@@ -25,6 +38,9 @@ impl State {
             last_draw: None,
             connection: None,
             local_error: None,
+            resolution_inventory: None,
+            restart: None,
+            selected_epoch: None,
         }
     }
     fn clear_image(&mut self) {
@@ -32,6 +48,7 @@ impl State {
         self.dimensions = None;
     }
     pub fn stop(&mut self) {
+        self.restart = None;
         self.client.stop();
         self.clear_image();
     }
@@ -70,7 +87,65 @@ impl State {
             ctx.request_repaint_after(Duration::from_millis(20));
         }
     }
-    fn heading(&mut self, ui: &mut egui::Ui, d: &crate::devices::Device, eligible: bool) {
+    fn start_preview(
+        &mut self,
+        device: &str,
+        resolution: Option<PreviewResolution>,
+        ctx: &egui::Context,
+    ) {
+        self.clear_image();
+        self.connection = None;
+        let ctx = ctx.clone();
+        self.local_error = self
+            .client
+            .start_with_resolution(device, resolution, move || ctx.request_repaint())
+            .err()
+            .map(|error| error.to_string());
+    }
+    fn resolutions(&self, device: &str) -> Option<&[PreviewResolution]> {
+        self.resolution_inventory
+            .as_ref()
+            .filter(|entry| entry.device == device)
+            .and_then(|entry| entry.resolutions.as_deref())
+    }
+    fn resolution_available(&self, device: &str, resolution: Option<PreviewResolution>) -> bool {
+        resolution.is_none_or(|resolution| {
+            self.resolutions(device)
+                .is_some_and(|choices| choices.contains(&resolution))
+        })
+    }
+    pub(super) fn resolution_read_failed(&mut self, device: &str, message: &str) {
+        if let Some(entry) = self
+            .resolution_inventory
+            .as_mut()
+            .filter(|entry| entry.device == device)
+        {
+            entry.resolutions = None;
+            entry.error = Some(message.into());
+        }
+    }
+    pub(super) fn resolution_read(
+        &mut self,
+        device: &str,
+        epoch: Option<u64>,
+        resolutions: Vec<PreviewResolution>,
+    ) {
+        if let Some(entry) = self
+            .resolution_inventory
+            .as_mut()
+            .filter(|entry| entry.device == device && Some(entry.epoch) == epoch)
+        {
+            entry.resolutions = Some(resolutions);
+            entry.error = None;
+        }
+    }
+    fn heading(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &crate::devices::Device,
+        eligible: bool,
+        resolution: Option<PreviewResolution>,
+    ) {
         ui.horizontal_wrapped(|ui| {
             ui.label(title("Camera preview", 16.));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -84,7 +159,10 @@ impl State {
                         } else {
                             "Start preview"
                         };
-                        (eligible, widgets::primary(text))
+                        (
+                            eligible && self.resolution_available(&d.id, resolution),
+                            widgets::primary(text),
+                        )
                     }
                 };
                 let action = ui.add_enabled(enabled, button);
@@ -95,16 +173,7 @@ impl State {
                 action.request_focus();
                 match phase {
                     Phase::Starting | Phase::Live => self.stop(),
-                    Phase::Off | Phase::Error => {
-                        self.clear_image();
-                        self.connection = None;
-                        let ctx = ui.ctx().clone();
-                        self.local_error = self
-                            .client
-                            .start(&d.id, move || ctx.request_repaint())
-                            .err()
-                            .map(|error| error.to_string());
-                    }
+                    Phase::Off | Phase::Error => self.start_preview(&d.id, resolution, ui.ctx()),
                     Phase::Stopping => {}
                 }
             });
@@ -121,11 +190,62 @@ impl State {
             ui.colored_label(color, text);
         });
     }
-    fn appearance_controls(ui: &mut egui::Ui, appearance: &mut PreviewAppearance) {
+    fn appearance_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &str,
+        appearance: &mut PreviewAppearance,
+    ) {
+        let previous = appearance.resolution;
         ui.horizontal_wrapped(|ui| {
             widgets::toggle(ui, &mut appearance.mirror, "Mirror");
             widgets::toggle(ui, &mut appearance.grid, "Grid");
+            let description = |mode: PreviewResolution| format!("{} × {}", mode.width, mode.height);
+            let selected = match previous {
+                Some(resolution) if self.resolution_available(device, previous) => {
+                    description(resolution)
+                }
+                Some(resolution) => format!("{} unavailable", description(resolution)),
+                None => "Auto resolution".into(),
+            };
+            egui::ComboBox::from_id_salt("preview-resolution")
+                .width(100.)
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut appearance.resolution, None, "Auto resolution");
+                    if let Some(choices) = self.resolutions(device) {
+                        for &resolution in choices {
+                            ui.selectable_value(
+                                &mut appearance.resolution,
+                                Some(resolution),
+                                description(resolution),
+                            );
+                        }
+                    }
+                });
         });
+        if let Some(error) = self
+            .resolution_inventory
+            .as_ref()
+            .filter(|entry| entry.device == device)
+            .and_then(|entry| entry.error.as_deref())
+            && ui
+                .button("Retry resolutions")
+                .on_hover_text(error)
+                .clicked()
+        {
+            self.resolution_inventory = None;
+        }
+        if previous != appearance.resolution
+            && self.client.device_id() == Some(device)
+            && (matches!(self.client.phase(), Phase::Starting | Phase::Live)
+                || (self.client.phase() == Phase::Stopping && self.restart.is_some()))
+            && let Some(epoch) = self.selected_epoch
+        {
+            self.client.stop();
+            self.clear_image();
+            self.restart = Some((device.into(), epoch, appearance.resolution));
+        }
     }
     fn image(&self, ui: &mut egui::Ui, height: f32, appearance: PreviewAppearance) {
         let width = ui.available_width();
@@ -201,16 +321,16 @@ impl State {
             ui.set_width(ui.available_width());
             if compact {
                 ui.columns(2, |columns| {
-                    self.heading(&mut columns[0], d, eligible);
+                    self.heading(&mut columns[0], d, eligible, appearance.resolution);
                     self.notes(&mut columns[0]);
                     self.image(&mut columns[1], 128., *appearance);
-                    Self::appearance_controls(&mut columns[1], appearance);
+                    self.appearance_controls(&mut columns[1], &d.id, appearance);
                 });
             } else {
-                self.heading(ui, d, eligible);
+                self.heading(ui, d, eligible, appearance.resolution);
                 ui.add_space(8.);
                 self.image(ui, (ui.available_width() * 9. / 16.).min(300.), *appearance);
-                Self::appearance_controls(ui, appearance);
+                self.appearance_controls(ui, &d.id, appearance);
                 self.notes(ui);
             }
         });
@@ -251,6 +371,52 @@ impl App {
     }
     pub(super) fn reconcile_camera_preview(&mut self, ctx: &egui::Context) {
         let selected = self.camera_preview_device(ctx);
+        let selected_epoch = selected
+            .as_ref()
+            .and_then(|id| self.readings.connection_epoch(id));
+        self.preview.selected_epoch = selected_epoch;
+        if self
+            .preview
+            .resolution_inventory
+            .as_ref()
+            .is_some_and(|entry| self.readings.connection_epoch(&entry.device) != Some(entry.epoch))
+        {
+            self.preview.resolution_inventory = None;
+        }
+        if self
+            .preview
+            .restart
+            .as_ref()
+            .is_some_and(|(device, epoch, _)| {
+                selected.as_deref() != Some(device) || selected_epoch != Some(*epoch)
+            })
+        {
+            self.preview.restart = None;
+        }
+        if self.pending == 0
+            && !self.topology_pending
+            && !self.camera_live.busy()
+            && let (Some(device), Some(epoch)) = (&selected, selected_epoch)
+            && !self
+                .preview
+                .resolution_inventory
+                .as_ref()
+                .is_some_and(|entry| entry.device == *device && entry.epoch == epoch)
+        {
+            self.preview.resolution_inventory = Some(ResolutionInventory {
+                device: device.clone(),
+                epoch,
+                resolutions: None,
+                error: None,
+            });
+            self.send(Request::CameraPreviewResolutions {
+                device_id: device.clone(),
+            });
+            if self.pending == 0 {
+                self.preview
+                    .resolution_read_failed(device, "Device service worker stopped");
+            }
+        }
         let current_connection = selected
             .as_ref()
             .and_then(|id| self.readings.camera_connections.get(id));
@@ -268,6 +434,7 @@ impl App {
                 .is_some_and(|(previous, current)| previous != current)
         {
             self.preview.client.reconcile(None, false);
+            self.preview.restart = None;
             self.preview.connection = None;
             self.preview.clear_image();
             self.preview.local_error = Some("Camera reconnected. Start preview again.".into());
@@ -280,11 +447,23 @@ impl App {
             }
         }
         if selected.is_none() || camera_changed {
+            self.preview.restart = None;
             self.preview.clear_image();
             self.preview.connection = None;
             self.preview.local_error = None;
         }
         self.preview.poll(ctx);
+        if self.preview.client.phase() == Phase::Error {
+            self.preview.restart = None;
+        }
+        if self.preview.client.phase() == Phase::Off
+            && let Some((device, epoch, resolution)) = self.preview.restart.take()
+            && selected.as_deref() == Some(&device)
+            && selected_epoch == Some(epoch)
+            && self.preview.resolution_available(&device, resolution)
+        {
+            self.preview.start_preview(&device, resolution, ctx);
+        }
     }
 }
 

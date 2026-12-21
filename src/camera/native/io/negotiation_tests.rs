@@ -14,6 +14,7 @@ struct Kernel {
     busy_fallback: bool,
     busy_on: Option<libc::c_ulong>,
     invalid_preferred: bool,
+    substituted_size: Option<(u32, u32)>,
     fail_buffers: bool,
     fail_restore: bool,
     disconnect_on: Option<libc::c_ulong>,
@@ -130,6 +131,9 @@ fn kernel_call(k: &mut Kernel, request: libc::c_ulong, data: &mut dyn Any) -> st
             if !restoring && p.pixel_format == YUYV && k.busy_fallback {
                 return error(libc::EBUSY);
             }
+            if !restoring && let Some(size) = k.substituted_size {
+                (p.width, p.height) = size;
+            }
             // S_FMT is permitted to change the frame interval.
             k.interval = (1, 15);
             p.stride = if p.pixel_format == YUYV {
@@ -191,6 +195,7 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
         busy_fallback: false,
         busy_on: None,
         invalid_preferred: false,
+        substituted_size: None,
         fail_buffers: false,
         fail_restore: false,
         disconnect_on: None,
@@ -200,6 +205,7 @@ fn fixture() -> (NativeStreamIo, Rc<RefCell<Kernel>>) {
     let io = NativeStreamIo {
         file: tempfile::tempfile().unwrap(),
         extended: true,
+        resolution: None,
         original: None,
         restore_format: false,
         script: Some(Box::new(move |request, data| {
@@ -224,6 +230,121 @@ fn assert_original(k: &Kernel) {
         "interval must be captured before S_FMT changes it"
     );
 }
+#[test]
+fn advertised_resolutions_are_read_without_negotiation_and_explicit_choice_restores() {
+    let (mut io, kernel) = fixture();
+    let resolutions = io.preview_resolutions().unwrap();
+    assert_eq!(
+        resolutions,
+        [
+            PreviewResolution {
+                width: 640,
+                height: 480
+            },
+            PreviewResolution {
+                width: 1280,
+                height: 720
+            }
+        ]
+    );
+    assert!(kernel.borrow().events.is_empty());
+    io.resolution = Some(resolutions[0]);
+    let format = io.negotiate().unwrap();
+    assert_eq!(
+        (format.width, format.height, format.pixel_format),
+        (640, 480, crate::camera::decode::PixelFormat::Yuyv)
+    );
+    io.restore().unwrap();
+    assert_original(&kernel.borrow());
+}
+
+#[test]
+fn unsupported_explicit_resolution_does_not_change_the_driver() {
+    let (mut io, kernel) = fixture();
+    io.resolution = Some(PreviewResolution {
+        width: 1920,
+        height: 1080,
+    });
+    assert!(
+        io.negotiate()
+            .unwrap_err()
+            .to_string()
+            .contains("no longer available")
+    );
+    assert!(kernel.borrow().events.is_empty());
+    assert_original(&kernel.borrow());
+}
+
+#[test]
+fn explicit_resolution_never_falls_back_to_a_different_camera_mode() {
+    let (mut io, kernel) = fixture();
+    io.resolution = Some(PreviewResolution {
+        width: 1280,
+        height: 720,
+    });
+    kernel.borrow_mut().reject_preferred = Some(libc::EINVAL);
+    assert!(io.negotiate().is_err());
+    io.restore().unwrap();
+    assert_original(&kernel.borrow());
+    assert_eq!(
+        kernel
+            .borrow()
+            .events
+            .iter()
+            .filter(|event| *event == "set-format")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn driver_adjusted_explicit_size_is_rejected_and_restored() {
+    let (mut io, kernel) = fixture();
+    io.resolution = Some(PreviewResolution {
+        width: 1280,
+        height: 720,
+    });
+    kernel.borrow_mut().substituted_size = Some((640, 480));
+    assert!(
+        io.negotiate()
+            .unwrap_err()
+            .to_string()
+            .contains("did not accept")
+    );
+    io.restore().unwrap();
+    assert_original(&kernel.borrow());
+}
+
+#[test]
+fn ranged_resolution_choices_obey_driver_steps_and_reject_invalid_exact_sizes() {
+    let size = FrameSize {
+        index: 0,
+        pixel_format: MJPG,
+        kind: 3,
+        data: [320, 1920, 160, 240, 1080, 120],
+        reserved: [0; 2],
+    };
+    let choices = ranged_sizes(&size, SizeSelection::Inventory).unwrap();
+    assert!(choices.contains(&(640, 480)));
+    assert!(choices.contains(&(1920, 1080)));
+    assert!(
+        choices
+            .iter()
+            .all(|&(w, h)| (w - 320).is_multiple_of(160) && (h - 240).is_multiple_of(120))
+    );
+    assert!(
+        ranged_sizes(
+            &size,
+            SizeSelection::Exact(PreviewResolution {
+                width: 641,
+                height: 480
+            })
+        )
+        .unwrap()
+        .is_empty()
+    );
+}
+
 #[test]
 fn original_format_and_interval_are_restored_after_releasing_owned_buffers() {
     let (mut io, k) = fixture();

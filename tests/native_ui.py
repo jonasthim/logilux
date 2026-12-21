@@ -507,6 +507,10 @@ def serve():
      # Keep the entire fixture synthetic; the spawned candidate sees this valid
      # current peer and never binds or inventories physical devices.
      service_build=build_version;snapshot['voice']['phase']='Stopped';result={'Message':'Fixture service restarted'}
+    elif op=='CameraPreviewResolutions':
+     target=req['request']['data']['device_id']
+     assert any(d['id']==target and d['kind']=='CAMERA' for d in snapshot['devices']),target
+     result={'CameraPreviewResolutions':{'device_id':target,'connection':camera_connection(),'resolutions':[{'width':320,'height':240},{'width':640,'height':360}]}}
     elif op=='StartCameraPreview':result={'CameraPreviewSession':preview.start(req['request']['data'],snapshot['devices'])}
     elif op=='Snapshot':result={'Snapshot':snapshot}
     elif op=='MicrophoneStatus':
@@ -1456,6 +1460,10 @@ try:
    assert prefs.get(device_id,dict(mirror=False,grid=False))==expected,prefs
    if not any(expected.values()):assert device_id not in prefs,prefs
    continue
+  if action=='assert_preview_resolutions':
+   actual=[r['data'].get('resolution') for r in request_details if r['op']=='StartCameraPreview']
+   assert actual==command['resolutions'],(actual,command)
+   continue
   if action=='assert_preview_appearance':
    path=qa/command['path'];capture(command['path'])
    convert=shutil.which('magick') or shutil.which('convert')
@@ -1471,6 +1479,8 @@ try:
    x0=min(x for x,y in points);x1=max(x for x,y in points)
    y0=min(y for x,y in points);y1=max(y for x,y in points)
    assert x1-x0>100 and y1-y0>60,(x0,y0,x1,y1)
+   if 'aspect' in command:
+    assert abs((x1-x0+1)/(y1-y0+1)-command['aspect'])<.035,((x0,y0,x1,y1),command)
    def x(f):return round(x0+(x1-x0)*f)
    def y(f):return round(y0+(y1-y0)*f)
    assert pixel(x(.25),y(.5))==left and pixel(x(.75),y(.5))==right,(pixel(x(.25),y(.5)),pixel(x(.75),y(.5)),command)

@@ -790,7 +790,12 @@ flip your preview horizontally or **Grid** for a rule-of-thirds framing guide. B
 each camera, apply immediately to the displayed image, and leave the capture
 stream and hardware settings unchanged. Preview works independently
 of profiles and control reads, including when a camera returns no controls.
-Preview chooses an advertised rate near 30 fps for the negotiated format.
+**Auto resolution** chooses the camera format automatically. Choose an advertised
+resolution from the same menu to use that exact size. Changing it during
+preview releases and reopens capture. Each camera remembers its selection;
+choose Auto again if a remembered resolution is unavailable. Capture above
+1920×1080 is downscaled for display while preserving aspect ratio. Preview chooses
+an advertised rate near 30 fps for the negotiated format.
 When the driver provides no rate list, preview uses its default for that format.
 Camera controls scroll independently, keeping the image and Stop visible at
 the minimum window size. With a profile, the save bar stays in place during edits.

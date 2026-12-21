@@ -10,6 +10,30 @@ use crate::{
 use abi::{MJPG, PixFormat, YUYV};
 pub use io::NativeStreamIo;
 
+pub(crate) const MAX_PREVIEW_RESOLUTIONS: usize = 512;
+
+/// A capture resolution advertised by the selected V4L2 camera.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewResolution {
+    pub width: u32,
+    pub height: u32,
+}
+impl PreviewResolution {
+    pub fn validate(self) -> Result<()> {
+        preview_dimensions(self.width, self.height).map(|_| ())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SizeSelection {
+    Automatic,
+    Exact(PreviewResolution),
+    Inventory,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Mode {
     width: u32,
@@ -19,14 +43,15 @@ struct Mode {
 fn unavailable(s: &str) -> Error {
     Error::Unavailable(s.into())
 }
+fn supported_mode(mode: Mode) -> bool {
+    preview_dimensions(mode.width, mode.height).is_ok()
+        && (mode.fourcc == MJPG || (mode.fourcc == YUYV && mode.width.is_multiple_of(2)))
+}
 fn ranked_modes(modes: &[Mode]) -> Result<Vec<Mode>> {
     let mut ranked: Vec<_> = modes
         .iter()
         .copied()
-        .filter(|m| {
-            preview_dimensions(m.width, m.height).is_ok()
-                && (m.fourcc == MJPG || (m.fourcc == YUYV && m.width.is_multiple_of(2)))
-        })
+        .filter(|m| supported_mode(*m))
         .collect();
     ranked.sort_by_key(|m| {
         (

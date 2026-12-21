@@ -174,7 +174,8 @@ fn preview_activity_is_not_idle_and_ipc_nine_cannot_accept_new_requests() {
     assert!(matches!(
         Client::new(t.path()).request(Request::StartCameraPreview {
             device_id: "generated-camera".into(),
-            session_id: uuid::Uuid::new_v4()
+            session_id: uuid::Uuid::new_v4(),
+            resolution: None,
         }),
         Err(logilux::error::Error::ServiceBuild { .. })
     ));

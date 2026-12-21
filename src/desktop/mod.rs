@@ -2048,6 +2048,26 @@ impl App {
                                 self.notice = Some(("Camera controls read".into(), false));
                             }
                         }
+                        Response::CameraPreviewResolutions {
+                            device_id,
+                            connection,
+                            resolutions,
+                        } => {
+                            let epoch = self.readings.connection_epoch(&device_id);
+                            if self
+                                .readings
+                                .camera_connections
+                                .get(&device_id)
+                                .is_some_and(|observed| observed != &connection)
+                            {
+                                self.preview.resolution_read_failed(
+                                    &device_id,
+                                    "Camera connection changed. Refresh controls and resolutions.",
+                                );
+                            } else {
+                                self.preview.resolution_read(&device_id, epoch, resolutions);
+                            }
+                        }
                         // Only the dedicated preview controller may subscribe.
                         // An unexpected ordinary-queue descriptor expires unused.
                         Response::CameraPreviewSession(_) => {}

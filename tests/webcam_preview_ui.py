@@ -2,7 +2,7 @@
 """Generate private native preview flows; all pixels, devices and profiles are synthetic."""
 import argparse,json
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','redraw-timeout','appearance'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('--case',choices=['core','compact-controls','recovery','reconnect','late','late-navigation','late-close','no-profile','unread','visibility','redraw-timeout','appearance','resolution'],default='core');parser.add_argument('--out',type=Path);args=parser.parse_args()
 commands=[{'action':'route','query':'streamcam image'},{'action':'assert_text','contains':['Camera preview','Start preview']}]
 if args.case=='core':
  commands += [
@@ -199,7 +199,9 @@ elif args.case=='unread':
   # Keep automatic reads failing, so clearing the manual fault cannot race one.
   {'action':'assert_auto_reads','counts':{'qa-camera':3,'qa-headset':3},'timeout':12},
   {'action':'assert_text','contains':['Camera controls unavailable','Stop preview']},
-  {'action':'assert_text','region':[342,417,552,32],
+  {'action':'move','x':550,'y':490},
+  {'action':'scroll','count':8},
+  {'action':'assert_text','region':[342,449,300,31], 'fallback_regions':[[342,417,300,32]],
    'contains':['permission denied reading this device']},
   {'action':'capture','path':'preview-unread.png'},
   {'action':'fail','ops':['AutomaticReadDevice']},
@@ -259,6 +261,35 @@ elif args.case=='appearance':
   {'action':'click_text','text':'Stop preview'},
   {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'stopped':3,'active':0}},
   {'action':'assert_ops','sequence':['StartCameraPreview']*3,'counts':{'StartCameraPreview':3,'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
+ ]
+elif args.case=='resolution':
+ small={'width':320,'height':240};wide={'width':640,'height':360}
+ def image(path,aspect):
+  return {'action':'assert_preview_appearance','path':path,'mirror':False,'grid':False,'aspect':aspect}
+ commands += [
+  {'action':'preview_fixture','mode':'appearance'},
+  {'action':'click_text','text':'Auto resolution'},
+  {'action':'assert_text','contains':['320','240','640','360'],'timeout_seconds':5},
+  {'action':'click_text','text':'320','region':[523,565,115,35]},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':1,'active':1},'minimum':{'frames':3}},
+  image('preview-320x240.png',4/3),
+  {'action':'assert_preview_resolutions','resolutions':[small]},
+  {'action':'click_text','text':'320x240','region':[516,485,135,33]},
+  {'action':'click_text','text':'640','region':[523,606,115,35]},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':1,'stopped':1,'active':1},'minimum':{'frames':8}},
+  image('preview-640x360.png',16/9),
+  {'action':'assert_preview_resolutions','resolutions':[small,wide]},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':2,'cleanups':2,'active':0}},
+  {'action':'route','query':'gear'},
+  {'action':'route','query':'streamcam image'},
+  {'action':'click_text','text':'Start preview'},
+  {'action':'assert_preview','counts':{'opens':3,'active':1},'minimum':{'frames':12}},
+  {'action':'assert_preview_resolutions','resolutions':[small,wide,wide]},
+  {'action':'click_text','text':'Stop preview'},
+  {'action':'assert_preview','counts':{'opens':3,'cleanups':3,'stopped':3,'active':0}},
+  {'action':'assert_ops','sequence':['CameraPreviewResolutions','StartCameraPreview','StartCameraPreview','StartCameraPreview'],'counts':{'StartCameraPreview':3,'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
  ]
 commands.append({'action':'quit'})
 out=args.out or Path(__file__).resolve().parents[1]/'target'/f'webcam-preview-ui-{args.case}';out.mkdir(parents=True,exist_ok=True)
