@@ -752,7 +752,12 @@ python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
 
 The fixture checks the CLI and normal daemon request path, including a
 sparse set of responding endpoints, a responding and a sleeping slot beyond
-address 6 reported by arrival notifications, and an incorrect slot echo.
+address 6 reported by arrival notifications, an ordinary departure of an
+announced slot, an explicit removal after the initial ping, and an incorrect
+slot echo. It verifies the removed child is absent from both observed
+pairings and the refreshed Gear inventory. The G305 modern pairing window
+also reports a sleeping newly paired device through an arrival and ordinary
+disconnection notification, without a responding child ping.
 The responding extra child is read directly through the ordinary HID++ claim
 listener, and a later unit-identity change rejects the read. The guest starts
 its own unprivileged listener using the same fixture as HID++ assignment QA.

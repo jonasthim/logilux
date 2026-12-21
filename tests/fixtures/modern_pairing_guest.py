@@ -47,6 +47,7 @@ def verify_receiver(product):
         entries = probe['Ok']['HidppStates']
         assert [entry['device']['hidpp']['index'] for entry in entries] == ([255, 2, 5] if product == 'c541' else [255, 2, 5, 7]), probe
         assert entries[0]['state']['pairing_inventory'] == expected, probe
+        assert all(row.get('hidpp',{}).get('index') != 4 for row in request('Snapshot',timeout=12)['Ok']['Snapshot']['devices'] if row.get('hidpp')), 'removed slot leaked into Gear'
         if product != 'c541':
             child = entries[-1]['device']
             assert child['id'] == f"{receiver['id']}:hidpp:7:01020307040506070809", child
@@ -105,7 +106,7 @@ def verify_receiver(product):
             *identities[:3],
             'ARRIVAL_REQUEST', *summaries, *identities,
             *(['FEATURE_REJECT'] if product == 'c541' else []),
-            'TYPE_READ 255', 'TYPE_READ 2', 'TYPE_READ 5',
+            'TYPE_READ 255', 'TYPE_READ 2', 'TYPE_READ 4', 'TYPE_READ 5',
             'ARRIVAL_REQUEST', *summaries,
             *(['TYPE_READ 7', 'TYPE_READ 7', 'IDENTITY_CHANGED 7'] if product != 'c541' else []),
             'ARRIVAL_REQUEST', *summaries[:4],
@@ -117,7 +118,7 @@ def verify_receiver(product):
             *identities[:3], f'REMOVE 2 {removal_ids[2]}', 'SLOT_READ 6 2',
             'ARRIVAL_REQUEST', *summaries[2:],
         ], stdout
-        print(f'Unprivileged modern receiver capacity, sparse slot CLI, announced slot read and one acknowledged removal with stale approval rejection through kernel hidraw verified for 046d:{product} on {os.uname().release}')
+        print(f'Unprivileged modern receiver capacity, sparse slot CLI, sleeping-slot retention, removal-notice retirement and one acknowledged removal with stale approval rejection through kernel hidraw verified for 046d:{product} on {os.uname().release}')
     finally:
         if service is not None and service.poll() is None:
             service.terminate()
@@ -252,6 +253,8 @@ def verify_window(product, wrong=False):
         assert all(entry[2]==('7' if dual else '1') for entry in opens),stdout
         assert [entry[1] for entry in closes]==['1','2','3'],stdout
         assert 'WINDOW_OPEN_NOTIFICATION 3' in lines,stdout
+        if product == 'c53f':
+            assert 'PAIRED_SLEEP_NOTICE' in lines, 'newly paired G305 did not exercise the sleep notification'
         assert opens[1][-1]!=closes[1][-1] and opens[1][-1]!=opens[2][-1],stdout
         print(f'Modern {choice["method"]} pairing window: cancellation, lost acknowledgement cleanup, target {"rejection" if wrong else "observation"} and separate command IDs verified on {os.uname().release}')
     finally:

@@ -272,7 +272,7 @@ fn read_slot_summaries<T: Transport>(
     slots: &[u8],
 ) -> Result<Vec<PairingSlot>> {
     let feature = pairing_feature(client)?;
-    let mut announced = BTreeMap::new();
+    let mut notices = BTreeMap::new();
     let notifications = match client.feature(RECEIVER_NOTIFICATIONS) {
         Ok(feature) => feature,
         Err(Error::HidppRejected { .. }) => None,
@@ -286,25 +286,26 @@ fn read_slot_summaries<T: Transport>(
             2,
             Duration::from_millis(350),
             |report| {
-                observe_slot_notification(report, notifications.index, &mut announced);
+                observe_slot_notification(report, notifications.index, &mut notices);
             },
         );
         match observed {
             Ok(()) => {}
-            Err(Error::HidppRejected { .. }) => announced.clear(),
+            Err(Error::HidppRejected { .. }) => notices.clear(),
             Err(error) => return Err(error),
         }
     }
     let candidates: BTreeSet<_> = slots
         .iter()
         .copied()
-        .chain(announced.keys().copied())
+        .chain(notices.keys().copied())
+        .filter(|slot| !matches!(notices.get(slot), Some(SlotNotice::Removed)))
         .collect();
     candidates
         .into_iter()
         .map(|slot| {
             let (summary, _, _) = read_slot_summary(client, feature, slot)?;
-            if let Some(wpid) = announced.get(&slot)
+            if let Some(SlotNotice::Arrived(wpid)) = notices.get(&slot)
                 && summary.wireless_pid != format!("{wpid:04x}")
             {
                 return Err(malformed(
@@ -316,7 +317,13 @@ fn read_slot_summaries<T: Transport>(
         .collect()
 }
 
-fn observe_slot_notification(report: &[u8], feature: u8, announced: &mut BTreeMap<u8, u16>) {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SlotNotice {
+    Arrived(u16),
+    Removed,
+}
+
+fn observe_slot_notification(report: &[u8], feature: u8, notices: &mut BTreeMap<u8, SlotNotice>) {
     let length = match report.first() {
         Some(0x10) => 7,
         Some(0x11) => 20,
@@ -333,11 +340,15 @@ fn observe_slot_notification(report: &[u8], feature: u8, announced: &mut BTreeMa
     match report[3] {
         // The event payload holds slot, protocol, flags and a little-endian WPID.
         0x10 if length >= 9 => {
-            announced.insert(slot, u16::from_le_bytes([report[7], report[8]]));
+            notices.insert(
+                slot,
+                SlotNotice::Arrived(u16::from_le_bytes([report[7], report[8]])),
+            );
         }
-        // A departure invalidates an earlier announcement in this observation window.
-        0x00 => {
-            announced.remove(&slot);
+        // The native receiver handler calls AccessoryBus::perform_removal only
+        // for disconnection type 2. Other disconnects leave the stored slot eligible.
+        0x00 if report[5] == 2 => {
+            notices.insert(slot, SlotNotice::Removed);
         }
         _ => {}
     }
@@ -723,8 +734,22 @@ mod tests {
                     ),
                 ]),
             );
+            client
+                .transport
+                .before_ack
+                .push_back(vec![0x10, 0xff, 10, 0, 2, 2, 0]);
             client.transport.before_ack.push_back(arrival(2, 0x40ab));
             client.transport.after_ack.push_back(arrival(7, 0x4028));
+            // A sleeping accessory remains stored even after a departure.
+            client
+                .transport
+                .after_ack
+                .push_back(vec![0x10, 0xff, 10, 0, 7, 1, 0]);
+            // A genuine removal supersedes even an earlier responding probe.
+            client
+                .transport
+                .after_ack
+                .push_back(vec![0x10, 0xff, 10, 0, 4, 2, 0]);
             let mut unrelated = arrival(8, 0x1234);
             unrelated[2] = 11;
             client.transport.after_ack.push_back(unrelated);
@@ -733,7 +758,7 @@ mod tests {
                 .transport
                 .after_ack
                 .push_back(vec![0x10, 0xff, 10, 0, 9, 2, 0]);
-            let slots = read_slot_summaries(&mut client, &[2]);
+            let slots = read_slot_summaries(&mut client, &[2, 4]);
             if matches {
                 let slots = slots.unwrap();
                 assert_eq!(

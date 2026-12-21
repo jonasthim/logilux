@@ -4044,6 +4044,13 @@ impl Service {
                     deadline,
                 ) {
                     Ok(slots) => {
+                        // All previously responding slots were considered by the
+                        // inventory. Only an explicit removal notice can exclude one.
+                        let removed = responding
+                            .iter()
+                            .copied()
+                            .filter(|index| !slots.iter().any(|slot| slot.slot == *index))
+                            .collect::<Vec<_>>();
                         // A stored pairing can be asleep. Only report an extra
                         // Gear endpoint after its own identity-bound read succeeds.
                         for slot in slots.iter().filter(|slot| (7..=0xfe).contains(&slot.slot)) {
@@ -4061,6 +4068,12 @@ impl Service {
                             }
                         }
                         entries[index].state.pairing_inventory = Some(slots);
+                        entries.retain(|entry| {
+                            !entry.device.hidpp.as_ref().is_some_and(|address| {
+                                address.parent_id.as_ref() == Some(&device.id)
+                                    && removed.contains(&address.index)
+                            })
+                        });
                     }
                     Err(error) => entries[index]
                         .state

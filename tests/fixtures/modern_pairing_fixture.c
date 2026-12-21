@@ -47,8 +47,11 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     uint8_t endpoint = request[1];
     uint8_t function = request[3] >> 4;
     uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
+    /* Slot 4 answers the initial probe, then the receiver reports its removal.
+       Repeat on the normal device poll to exercise retiring the Gear endpoint. */
+    const int departing = endpoint == 4 && arrival_count < 2;
     if (endpoint != 0xff && (endpoint != 2 || removed) && endpoint != 5 &&
-        (endpoint != 7 || overlap_receiver)) {
+        (endpoint != 7 || overlap_receiver) && !departing) {
         reply[2] = 0xff;
         reply[3] = request[2];
         reply[4] = request[3];
@@ -106,12 +109,16 @@ static void answer(int fd, const uint8_t *request, size_t length) {
         const uint8_t awake[20] = {0x11, 0xff, 10, 0x10, 2, 1, 2, 0xab, 0x40};
         const uint8_t extended[20] = {0x11, 0xff, 10, 0x10, 7, 1,
             overlap_receiver ? 0x41 : 0x01, 0x29, 0x40};
+        const uint8_t sleep[20] = {0x11, 0xff, 10, 0, 7, 1};
+        const uint8_t remove[20] = {0x11, 0xff, 10, 0, 4, 2};
         arrival_count++;
         puts("ARRIVAL_REQUEST");
         fflush(stdout);
         if (!removed) send_report(fd, awake, sizeof(awake));
         send_report(fd, reply, sizeof(reply));
         send_report(fd, extended, sizeof(extended));
+        send_report(fd, sleep, sizeof(sleep));
+        if (arrival_count <= 2) send_report(fd, remove, sizeof(remove));
         return;
     } else if (endpoint == 0xff && request[2] == 9 && function == 4 && request[4] == 2 && !removed) {
         for (size_t byte = 5; byte < length; byte++) {
@@ -197,11 +204,12 @@ static void window_arrival(int fd, uint8_t slot, uint8_t type, uint8_t pid) {
 
 static void answer_window(int fd, const uint8_t *request, size_t length) {
     const int keyboard = window_mode == 1;
+    const int sleeping = window_mode == 5;
     const uint8_t expected_pids[] = {0, 0x9f, 0xbe, 0xbb, 0x70, 0x74};
     const uint8_t mouse_pid = wrong_target ? 0xab : expected_pids[window_mode];
     const uint8_t endpoint = request[1], function = request[3] >> 4;
     uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
-    if (endpoint != 0xff && !(keyboard && endpoint == 5) && !(window_paired && endpoint == 2)) {
+    if (endpoint != 0xff && !(keyboard && endpoint == 5) && !(window_paired && endpoint == 2 && !sleeping)) {
         reply[2] = 0xff; reply[3] = request[2]; reply[4] = request[3]; reply[5] = 2;
     } else if (request[2] == 0 && function == 1) {
         reply[4] = 2; reply[6] = request[6];
@@ -246,7 +254,15 @@ static void answer_window(int fd, const uint8_t *request, size_t length) {
     } else if (endpoint == 0xff && request[2] == 10 && function == 2) {
         if (keyboard) window_arrival(fd, 5, 1, 0x28);
         send_report(fd, reply, sizeof(reply));
-        if (window_paired) window_arrival(fd, 2, 2, mouse_pid);
+        if (window_paired) {
+            window_arrival(fd, 2, sleeping ? 0x42 : 2, mouse_pid);
+            if (sleeping) {
+                const uint8_t departure[20] = {0x11, 0xff, 10, 0, 2, 1};
+                send_report(fd, departure, sizeof(departure));
+                puts("PAIRED_SLEEP_NOTICE");
+                fflush(stdout);
+            }
+        }
         return;
     } else if (endpoint == 0xff && request[2] == 9 && function >= 5 && function <= 7 &&
                ((keyboard && request[4] == 5) || (window_paired && request[4] == 2))) {

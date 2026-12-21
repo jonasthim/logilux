@@ -143,7 +143,8 @@ wireless product ID at `0x1f47baf..0x1f47bbb`. The diagnostic string at
 the inverse of bit 6 of the info byte at `0x1f47d05..0x1f47d0c`. Event 0
 requires two bytes at `0x1f47f28`, copies the slot and disconnection type at
 `0x1f47f5f..0x1f47f6d`, and treats type 2 specially at `0x1f47fa4`.
-The full set of disconnection types still needs evidence.
+The handling of the explicit removal type is established below; the other
+type values remain unnamed.
 
 The native `fakeDeviceArrival` method begins at `0x1f48ef0`. Its empty
 payload is built at `0x1f49030` and function 2 is passed at `0x1f49034`
@@ -156,8 +157,9 @@ and for up to 350 ms after the acknowledgement. The collection bound is a
 Logilux implementation choice; the native response does not establish a
 complete snapshot. It merges announced slot indexes with responding HID++
 addresses and checks each stored `0x1894` wireless PID against the announcement
-if available. A departure invalidates an earlier announcement in the same
-window. A receiver rejection of the arrival request retains the original
+if available. An explicit type-2 departure invalidates an earlier slot
+observation in the same window. Other departures retain eligibility for a
+verified stored record. A receiver rejection of the arrival request retains the original
 responding-slot inventory. A transport failure or inconsistent stored record
 returns an error. The request neither opens a pairing window nor modifies
 a saved pairing. The UI now labels the result **Observed paired devices**.
@@ -608,3 +610,41 @@ show the [G305 receiver restriction](../images/pairing-target-restricted.png),
 [POWERPLAY choices](../images/powerplay-candidates.png),
 [modern confirmation](../images/powerplay-confirmation.png) and
 [legacy confirmation](../images/legacy-powerplay-confirmation.png).
+
+## Distinguish accessory removal from disconnection
+
+The native event-zero receiver notification handler reads its second payload
+byte into `r15b` at VA `0x141f47f68`. At `0x141f47fa4` it compares that byte
+with 2 and branches past the accessory-removal block at `0x141f47fa8` for
+other values. On the removal branch the observed slot is passed in `r9d`
+at `0x141f48141`; the call at `0x141f481be` targets `0x142132db0`. The
+callee's logging instructions at `0x142132def`, `0x142132df6` and
+`0x142132e62` resolve to strings identifying `AccessoryBus::perform_removal`
+and unplugging a known slot. The common event publication path resumes at
+`0x141f48276`. REA/Ghidra decoded eleven selected instructions in the two
+byte-identical native slices (`0x141f47b00..0x141f48390` and
+`0x142132db0..0x14213304a`, end exclusive) of the pinned Windows executable.
+
+Logilux now retains a previously announced slot when it receives any other
+disconnection type, and still verifies its stored record independently. Type 2
+excludes the slot even when it responded to a ping earlier in the same
+inventory. A later arrival replaces that removal observation. The automatic
+receiver read also excludes the retired child from its refreshed Gear
+inventory. This keeps reported sleeping pairings eligible for readback and
+retires removal eligibility for a slot explicitly reported as removed.
+Complete stored enumeration and physical modern receiver acceptance
+remain open.
+
+The UHID receiver fixture announces a sleeping slot, sends a non-removal
+disconnection, and verifies the stored name and wireless PID. A separate
+endpoint answers the initial ping and is removed by a type-2 notice; the
+daemon must omit it from the stored inventory and from the refreshed Gear
+snapshot. The modern G305 pairing-window fixture also exercises a newly
+paired device that no longer responds to child pings. Its arrival and
+ordinary departure leave the verified new slot available to the terminal.
+The transport checks additionally exercise a new arrival replacing a prior
+removal and reject a mismatched reported identity.
+The modern UHID suite with these cases passed on CachyOS 7.3, Debian 6.12,
+Ubuntu 6.8 and Ubuntu 5.15. Workspace tests, strict Clippy and the native
+build passed. The X11 and Wayland extended-receiver and removal flows
+completed 76 commands and 58 requests with clean receipts.

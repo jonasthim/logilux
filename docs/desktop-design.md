@@ -1136,7 +1136,10 @@ The normal receiver read fills this inventory. An announced slot beyond
 address 6 is also queried as a separate child device. If its identity and
 live settings can be read on the same connection, Gear presents the child
 with its own name, type and settings. Sleeping or unavailable children remain
-in the receiver's observed-pairing list. For receivers with a USB ID
+in the receiver's observed-pairing list when their stored record can be read.
+Ordinary disconnection notices retain an announced pairing for stored-record
+verification. Explicit removal notices retire the earlier slot and the corresponding Gear endpoint
+from the current receiver read. For receivers with a USB ID
 associated with both protocols, the Device page follows the protocol confirmed
 by the inventory response and uses the live HID++ feature when advertised.
 Existing rows remain visible during a refresh. **Refresh pairings** performs a new receiver scan with child

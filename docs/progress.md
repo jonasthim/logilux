@@ -1,3 +1,21 @@
+## Keep sleeping receiver pairings and retire explicit removals
+
+REA decoded the native receiver event branch that calls the accessory
+removal handler for disconnection type 2. The current inventory keeps an
+ordinary departure eligible for stored identity reads and lets a later
+explicit removal supersede a previous ping or arrival. A new arrival on
+that slot can establish its observed identity again. Automatic receiver
+reads also retire the explicitly removed Gear child. The workspace passed
+1,339 tests (73 ignored), strict Clippy and the native build. Four native
+X11 and Wayland receiver inventory/removal flows passed 76 commands and
+58 requests with clean receipts and no physical writes. The UHID fixture
+models a slot removed during discovery, a sleeping device announced
+before an ordinary disconnection, and a newly paired G305 that stops
+responding to child pings. The exact modern fixture passed on CachyOS 7.3,
+Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15. Complete stored enumeration and
+physical receiver acceptance remain open.
+[Disconnection evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#distinguish-accessory-removal-from-disconnection).
+
 ## Share the receiver pairing service with the terminal
 
 The existing `pairing-start` command now obtains a model-bound approval
