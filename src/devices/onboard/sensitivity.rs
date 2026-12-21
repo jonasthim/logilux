@@ -1,5 +1,7 @@
 //! Stored format-7 PRO X Superlight 2 sensitivity and link-specific rates.
-use super::{Backup, crc, encode_hex, writing};
+#[cfg(feature = "desktop")]
+use super::ScalarLimits;
+use super::{Backup, ScalarSensitivity, crc, encode_hex, writing};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +37,29 @@ pub struct Sensitivity {
     /// An erased byte is Unset; None preserves an unrecognized original.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bunny_hopping: Option<BunnyHopping>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StoredSensitivity {
+    Advanced(Sensitivity),
+    Scalar(ScalarSensitivity),
+}
+
+impl StoredSensitivity {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn validate(&self, limits: Option<&ScalarLimits>) -> Result<()> {
+        match self {
+            Self::Advanced(value) => value.validate(),
+            Self::Scalar(value) => value.validate(limits.ok_or_else(invalid)?),
+        }
+    }
+}
+
+impl From<Sensitivity> for StoredSensitivity {
+    fn from(value: Sensitivity) -> Self {
+        Self::Advanced(value)
+    }
 }
 
 impl Sensitivity {
@@ -149,6 +174,24 @@ fn invalid() -> Error {
 }
 
 impl Backup {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn stored_sensitivity(&self, slot: u8) -> Option<StoredSensitivity> {
+        self.sensitivity(slot)
+            .map(StoredSensitivity::Advanced)
+            .or_else(|| self.scalar_sensitivity(slot).map(StoredSensitivity::Scalar))
+    }
+
+    pub(super) fn edit_stored_sensitivity(
+        &self,
+        slot: u8,
+        value: &StoredSensitivity,
+    ) -> Result<Self> {
+        match value {
+            StoredSensitivity::Advanced(value) => self.edit_sensitivity(slot, value),
+            StoredSensitivity::Scalar(value) => self.edit_scalar_sensitivity(slot, value),
+        }
+    }
+
     pub(crate) fn sensitivity(&self, slot: u8) -> Option<Sensitivity> {
         if self.model_id != writing::MODEL
             || self.profile_format != 7

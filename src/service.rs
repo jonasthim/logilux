@@ -4732,6 +4732,7 @@ mod tests {
             macro_format: 1,
             sector_size: 255,
             selected_slot: Some(1),
+            scalar_limits: None,
             directory_hex: String::new(),
             profiles: (1..=2)
                 .map(|slot| ProfileSector {

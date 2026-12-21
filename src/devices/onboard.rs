@@ -10,6 +10,7 @@ use std::{
 
 mod editing;
 mod name;
+mod scalar_sensitivity;
 mod sensitivity;
 #[cfg(test)]
 mod write_probe;
@@ -20,7 +21,8 @@ pub use editing::{ButtonLayer, GShiftAction, ShiftEdit};
 pub(crate) use editing::{G_SHIFT_ACTIONS, G_SHIFT_TRIGGER, GShiftEdits};
 #[cfg(feature = "desktop")]
 pub(crate) use name::validate_profile_name;
-pub use sensitivity::{BunnyHopping, Sensitivity};
+pub use scalar_sensitivity::{ScalarLimits, ScalarSensitivity};
+pub use sensitivity::{BunnyHopping, Sensitivity, StoredSensitivity};
 #[cfg(feature = "desktop")]
 pub(crate) use sensitivity::{DPI_STEP, DpiStage, MAX_DPI, MIN_DPI, RATES};
 pub use writing::WriteOutcome;
@@ -56,6 +58,8 @@ pub struct Backup {
     pub sector_size: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_slot: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scalar_limits: Option<ScalarLimits>,
     pub directory_hex: String,
     pub profiles: Vec<ProfileSector>,
 }
@@ -394,7 +398,7 @@ fn select_verified<T: Transport>(
 pub(crate) enum ProfileWrite {
     Settings {
         buttons: Vec<ShiftEdit>,
-        sensitivity: Option<Sensitivity>,
+        sensitivity: Option<StoredSensitivity>,
         name: Option<String>,
     },
     Enabled(bool),
@@ -538,6 +542,13 @@ fn read_verified<T: Transport>(
         verify_identity(client)?;
         backup.selected_slot = backup.slot_at_address(selected);
     }
+    if known_write_layout && backup.profile_format == 2 && client.is_healthy() {
+        // Missing optional capability reads still leave the verified raw backup available.
+        if let Ok(Some(limits)) = ScalarLimits::read(client) {
+            verify_identity(client)?;
+            backup.scalar_limits = Some(limits);
+        }
+    }
     Ok((backup, known_write_layout))
 }
 
@@ -640,6 +651,7 @@ fn read_profiles(
         macro_format: geometry.macro_format,
         sector_size: geometry.size,
         selected_slot: None,
+        scalar_limits: None,
         directory_hex: encode_hex(&directory),
         profiles,
     })

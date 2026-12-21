@@ -71,7 +71,7 @@ pub(super) fn reserve_flash_window<T: Transport>(
 
 pub(super) struct ProfileChanges<'a> {
     pub buttons: &'a GShiftEdits,
-    pub sensitivity: Option<&'a super::Sensitivity>,
+    pub sensitivity: Option<&'a super::StoredSensitivity>,
     pub name: Option<&'a str>,
 }
 
@@ -143,6 +143,13 @@ pub(super) fn write_profile<T: Transport>(
     let geometry = Geometry::parse(&header)?;
     if !known_geometry(&backup.model_id, &backup.usb_id, &header) {
         return Err(unsupported());
+    }
+    if matches!(
+        changes.sensitivity,
+        Some(super::StoredSensitivity::Scalar(_))
+    ) && super::ScalarLimits::read(client)?.as_ref() != backup.scalar_limits.as_ref()
+    {
+        return Err(stale());
     }
     if geometry.shifted_buttons(&original).as_ref() != stored.g_shift.as_ref() {
         return Err(stale());
