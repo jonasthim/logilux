@@ -597,9 +597,10 @@ that the selected output is still the one shown when you clicked.
 **Start EQ** and **Update EQ** can queue while a background device read
 or inventory snapshot finishes, including a refresh queued during a service
 restart. Save the profile first and wait for any pending profile writes.
-When using **Logilux Headphones**, EQ keeps processing during one slow output
-check and retries the check. If two checks time out in a row, EQ stops and
-reports the timeout. After the route closes, use **Start EQ** to try again.
+When using **Logilux Headphones**, EQ keeps processing while the output
+check queries the server. Each check allows up to one second for its inventory
+queries. If two checks time out in a row, EQ stops and reports the timeout.
+After the route closes, use **Start EQ** to try again.
 If cleanup still needs attention, use **Stop EQ** to retry it. When a direct
 output is suspended, Logilux temporarily wakes it with silence so it can
 verify that the previous EQ graph has been removed.

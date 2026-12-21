@@ -1,3 +1,15 @@
+## Keep virtual playback running through repeated slow server inventories
+
+The 0.73.0 Ubuntu 26 package preview exposed a false playback stop during
+the saved 7.1 surround test. A controlled responsive 650 ms inventory delay
+reproduced the timeout on the old virtual monitor. The fix separates its
+500 ms polling interval from a one-second full inventory deadline, retaining
+the consecutive timeout, target identity and cleanup checks. All nine route
+and eleven service tests passed with optimized local clients on an isolated
+Ubuntu 26.04 stack, including both saved surround cases and the five-second
+startup ownership deadline.
+[Failure and recovery evidence](research/2026-12-21-0.73.0-playback-monitor-recovery.md).
+
 ## Integrate the 0.73.0 candidate
 
 Integrated the selected-model receiver pairing and removal-event handling,

@@ -976,6 +976,10 @@ and gains. Late startup replies cannot clear a pending Stop. The header offers
 Stop EQ across navigation, failures and pending startup; both microphone and EQ
 Stop controls fit at940px. The profile chooser narrows and busy feedback stays
 beside the logo to preserve their space.
+When the virtual playback route is active, a slow successful server inventory
+keeps its running status and output. The monitor allows one second for each
+check and retries a timeout; a consecutive timeout appears in the existing
+error status while the owned route is cleaned up.
 
 The sticky footer keeps Save and Start/Update available while the body scrolls.
 Ten numeric controls fit one row at1280px and two rows below the graph at940px.

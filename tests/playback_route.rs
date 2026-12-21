@@ -621,6 +621,19 @@ fn playback_survives_single_monitor_timeouts_on_the_same_export() {
                     && status.peak > 0.12
             });
         }
+        // A responsive server can take longer than the ordinary polling
+        // interval to enumerate streams. Consecutive slow replies must not
+        // cause a false disconnect, and PCM should keep flowing throughout.
+        let slow_marker = directory.join("slow-inventory");
+        let slow_checks = directory.join("slow-checked");
+        fs::write(&slow_marker, "slow").unwrap();
+        let started = wait_for(&|_| slow_checks.is_file());
+        wait_for(&|status| {
+            fs::read_to_string(&slow_checks).is_ok_and(|text| text.lines().count() >= 3)
+                && status.frames >= started.frames + 48000
+                && status.peak > 0.12
+        });
+        fs::remove_file(slow_marker).unwrap();
         assert_eq!(child_pid(&initial.output), helper);
         assert_eq!(job.stop().phase, "Stopped");
         return;
@@ -642,6 +655,12 @@ if [ "$1" = --format=json ] && [ "$2" = list ]; then
       if [ -f "$LOGILUX_QA_MONITOR_STATE/delay-once" ]; then
         mv "$LOGILUX_QA_MONITOR_STATE/delay-once" "$LOGILUX_QA_MONITOR_STATE/delayed"
         exec sleep 60
+      fi
+      if [ -f "$LOGILUX_QA_MONITOR_STATE/slow-inventory" ]; then
+        sleep 0.65
+        "$LOGILUX_REAL_PACTL" "$@" || exit
+        echo checked >> "$LOGILUX_QA_MONITOR_STATE/slow-checked"
+        exit
       fi ;;
     clients)
       if [ -f "$LOGILUX_QA_MONITOR_STATE/delayed" ]; then
