@@ -1180,7 +1180,9 @@ selection accepts streams with side or rear surround channels.
 ![Surround output choice with a synthetic headset](images/spatial-playback/headphones-surround-output.png)
 
 The **Room preset** menu selects Gaming, Entertainment or Sports while a
-surround format is selected. Gaming is the default. Entertainment and Sports
+surround format is selected. Gaming is the default. Its independent baseline
+uses measured broad speaker voicing while retaining the public directional
+filters. Entertainment and Sports
 apply the measured relative channel balances. Room and independent speaker
 levels share the saved playback revision and Update control.
 

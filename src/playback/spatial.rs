@@ -5,7 +5,9 @@ use crate::{
 };
 
 mod lfe;
+mod speaker;
 use lfe::LfeResponse;
+use speaker::SpeakerResponse;
 
 const NATIVE_RATE: u32 = 48_000;
 const TAPS: usize = 256;
@@ -24,6 +26,7 @@ pub struct SurroundStream {
     levels: [f32; 8],
     taps: [[Box<[f32]>; 2]; POSITIONS],
     history: [Box<[f32]>; 7],
+    speakers: Vec<SpeakerResponse>,
     lfe: LfeResponse,
     cursor: usize,
     tail: [u8; 31],
@@ -58,6 +61,10 @@ impl SurroundStream {
             levels: [1.; 8],
             taps,
             history: std::array::from_fn(|_| vec![0.0; length * 2].into_boxed_slice()),
+            speakers: placement
+                .iter()
+                .map(|&position| SpeakerResponse::new(position, rate))
+                .collect(),
             lfe: LfeResponse::new(rate),
             cursor: 0,
             tail: [0; 31],
@@ -70,8 +77,8 @@ impl SurroundStream {
             return Err(Error::Protocol("Invalid surround speaker levels".into()));
         }
         // Relative amplitude ratios from the independent room reference
-        // measurements, grouped into symmetric speaker pairs. Gaming keeps
-        // the original SADIE renderer's channel balance.
+        // measurements, grouped into symmetric speaker pairs. Gaming is the
+        // baseline for the independent speaker response.
         let weights = match room {
             SurroundRoom::Gaming => [1.; 8],
             SurroundRoom::Entertainment if self.placement.len() == SURROUND_51.len() => {
@@ -128,7 +135,8 @@ impl SurroundStream {
         for (port, &position) in self.placement.iter().enumerate() {
             let input_port = port + usize::from(port >= 3);
             let history = &mut self.history[port];
-            let sample = (input[input_port] * self.levels[input_port]).clamp(-8.0, 8.0);
+            let sample = self.speakers[port]
+                .sample((input[input_port] * self.levels[input_port]).clamp(-8.0, 8.0));
             history[self.cursor] = sample;
             history[self.cursor + length] = sample;
             let recent = &history[self.cursor..self.cursor + length];

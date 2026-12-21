@@ -626,7 +626,7 @@ If direct setup is unavailable, Logilux can also start the virtual output
 after confirming that any attempted direct route closed.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Choose a **Room preset** for the selected 5.1 or 7.1 format.
-Gaming keeps the existing renderer's channel balance. Entertainment
+Gaming uses the independent measured speaker voicing as its baseline. Entertainment
 emphasizes the surround pair and reduces front emphasis, while Sports
 adds center emphasis. These are independent room balances derived from
 [measured mode behavior](docs/research/2026-12-20-pro-x2-room-and-stereo-modes.md).
@@ -638,7 +638,9 @@ a small boost. The levels apply before binaural rendering, including the
 subwoofer. The development renderer applies an independent centered bass
 response informed by measured PRO X 2 LFE behavior, so the subwoofer has
 stronger low-bass emphasis and attenuates higher frequencies.
-[LFE response evidence](docs/research/2026-12-21-surround-lfe-response.md).
+[LFE response evidence](docs/research/2026-12-21-surround-lfe-response.md). The front, center, rear and side speakers also receive
+a symmetric independent broadband and low/mid-frequency correction designed
+from separate native measurements. [Speaker voicing evidence](docs/research/2026-12-21-surround-speaker-voicing.md).
 Side-channel settings are kept when switching back to 5.1.
 **Reset speaker levels** restores all visible channels to 10.
 When the headset format is Stereo, **Stereo presentation** offers Off, Super

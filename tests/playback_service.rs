@@ -2231,14 +2231,14 @@ exec "$folder/real-helper" "$@"
             assert_eq!(active.surround_activity, None);
         }
 
-        let measure_window = |steady: &[[u8; 8]]| {
+        let measure_window = |steady: &[[u8; 8]], rate: u32| {
             let level = |ear: usize, frequency: f64| {
                 let mut real = 0.0;
                 let mut imag = 0.0;
                 for (i, frame) in steady.iter().enumerate() {
                     let sample = f32::from_le_bytes(frame.as_chunks::<4>().0[ear]);
                     assert!(sample.is_finite() && sample.abs() <= 1.0);
-                    let phase = std::f64::consts::TAU * i as f64 * frequency / 48000.;
+                    let phase = std::f64::consts::TAU * i as f64 * frequency / f64::from(rate);
                     real += f64::from(sample) * phase.cos();
                     imag += f64::from(sample) * phase.sin();
                 }
@@ -2271,10 +2271,12 @@ exec "$folder/real-helper" "$@"
                     let captured = fs::read(&capture).unwrap();
                     let frames = captured.as_chunks::<8>().0;
                     if frames.len() >= after + 24000 {
-                        let (prior_levels, prior_center, prior_lfe) =
-                            measure_window(&frames[frames.len() - 24000..frames.len() - 12000]);
+                        let (prior_levels, prior_center, prior_lfe) = measure_window(
+                            &frames[frames.len() - 24000..frames.len() - 12000],
+                            48000,
+                        );
                         (last_levels, last_center, last_lfe) =
-                            measure_window(&frames[frames.len() - 12000..]);
+                            measure_window(&frames[frames.len() - 12000..], 48000);
                         let valid =
                             |levels: &[(f64, f64, f64)], center: f64, lfe: Option<[f64; 4]>| {
                                 levels.iter().enumerate().all(|(port, &(_, near, far))| {
@@ -2336,19 +2338,19 @@ exec "$folder/real-helper" "$@"
                     std::thread::sleep(Duration::from_millis(20));
                 }
             };
-        // A fallback capture can have short gaps or startup audio even when
-        // successive spectral windows look stable. Calibrate its initial
-        // reference against steady output from the offline renderer using
-        // the identical multichannel PCM and saved settings. The live room
-        // changes below still have to meet their independent gain ratios.
-        let reference = if !direct && test_levels {
-            let mut renderer = logilux::playback::SurroundStream::for_layout(layout).unwrap();
+        // A capture can have startup audio even when successive spectral
+        // windows look stable. Compare both routes with the steady independent
+        // renderer at the original stream rate and saved mix. This also checks
+        // that the direct graph has loaded the current speaker voicing.
+        let reference = if test_levels {
+            let mut renderer =
+                logilux::playback::SurroundStream::at_rate(layout, source_rate).unwrap();
             renderer
                 .set_mix(settings.surround_levels, settings.surround_room)
                 .unwrap();
             let rendered: Vec<[u8; 8]> = frames
                 .chunks_exact(count * 4)
-                .take(24000)
+                .take((source_rate / 2) as usize)
                 .map(|frame| {
                     let mut channels = [0.; 8];
                     for (sample, word) in channels.iter_mut().zip(frame.as_chunks::<4>().0) {
@@ -2361,7 +2363,8 @@ exec "$folder/real-helper" "$@"
                     stereo
                 })
                 .collect();
-            let (levels, center, _) = measure_window(&rendered[12000..]);
+            let (levels, center, _) =
+                measure_window(&rendered[(source_rate / 4) as usize..], source_rate);
             Some((levels[0].1, center))
         } else {
             None
