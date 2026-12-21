@@ -3389,6 +3389,9 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
                 effect: options[0],
                 ..Lighting::default()
             });
+        if draft.effect == LightingEffect::Wave {
+            draft.wave_direction = live.wave_direction_or_default(draft.wave_direction);
+        }
         let mut included = settings.lighting_zones.contains_key(&0);
         let mut edited = widgets::toggle(ui, &mut included, "Include when applying").changed();
         if !included && edited {

@@ -6636,6 +6636,15 @@ profile and native effect assertions. The older hosted package
 runs encountered the separate WirePlumber recovery fixture
 failure, which is tracked by the release correction.
 
+Review identified a mismatch when a saved Wave draft omitted its
+direction. The draft preview now resolves the first advertised
+direction before it is drawn. The encoder uses the same resolution
+and preserves explicit choices. Generated reports verify the default
+on vertical-only and all-direction inventories and explicit reverse
+vertical. The full workspace, strict Clippy and desktop build passed.
+The native X11 and Wayland animated workflows each completed 39
+commands without fixture errors or physical writes.
+
 ### 2026-12-21 — G522 Signature lighting
 
 The addressed G522 effect reader and writer now support the native
