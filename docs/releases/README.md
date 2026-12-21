@@ -131,7 +131,7 @@ a retained recording during explicit replacement of an active service.
 After validation, the staging job uploads `logilux-release`. GitHub publication reads that
 artifact, and the AUR job reads the published recipe.
 [GitHub runner requirements](https://blog.github.com/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/).
-Pull requests affecting packaging, direct microphone routing or the native
+Pull requests affecting packaging, microphone or playback routing, or the native
 audio helper build and install packages and exercise the GUI with synthetic
 devices and private IPC.
 The preview also checks microphone routing and recovery with generated audio.

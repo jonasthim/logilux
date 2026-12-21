@@ -6357,6 +6357,10 @@ The final host fallback and direct 5.1/7.1 live-update regressions
 also passed after restricting the short playback latency to the
 exported fixture.
 
+Playback-service and route tests and playback implementation changes now
+trigger the package verification workflow on pull requests. The fallback
+reference PR exposed that those paths were missing from its filters.
+
 ### 2026-12-21 — Release requests reviewed through pull requests
 
 The package workflow supports an explicit version and prerelease flag
