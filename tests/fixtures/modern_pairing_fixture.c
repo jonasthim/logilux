@@ -32,10 +32,14 @@ static void send_report(int fd, const uint8_t *report, uint16_t length) {
     send_uhid(fd, &event);
 }
 
+static int overlap_receiver;
+
 static void answer(int fd, const uint8_t *request, size_t length) {
     if (length != 7 && length != 20) exit(1);
     static unsigned arrival_count = 0;
     static int removed = 0;
+    static int initial_identity_complete = 0;
+    static int feature_rejected = 0;
     uint8_t endpoint = request[1];
     uint8_t function = request[3] >> 4;
     uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
@@ -50,8 +54,18 @@ static void answer(int fd, const uint8_t *request, size_t length) {
     } else if (request[2] == 0 && function == 0) {
         if (request[4] == 0 && request[5] == 5) reply[4] = 1;
         if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x94) {
-            reply[4] = 9;
-            reply[6] = 2;
+            if (overlap_receiver && initial_identity_complete && !feature_rejected) {
+                feature_rejected = 1;
+                reply[2] = 0xff;
+                reply[3] = request[2];
+                reply[4] = request[3];
+                reply[5] = 2;
+                puts("FEATURE_REJECT");
+                fflush(stdout);
+            } else {
+                reply[4] = 9;
+                reply[6] = 2;
+            }
         }
         if (endpoint == 0xff && request[4] == 0x18 && request[5] == 0x95) {
             reply[4] = 10;
@@ -107,6 +121,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
             reply[7] = slot == 2 ? 0xab : slot == 5 ? 0x28 : 0x29;
             reply[10] = slot == 2 ? 2 : 1;
         }
+        if (function == 7 && slot == 7 && arrival_count == 1) initial_identity_complete = 1;
         printf("SLOT_READ %u %u\n", function, slot);
         fflush(stdout);
     } else {
@@ -118,6 +133,7 @@ static void answer(int fd, const uint8_t *request, size_t length) {
 
 int main(int argc, char **argv) {
     if (argc != 2 || (strcmp(argv[1], "eeee") != 0 && strcmp(argv[1], "c541") != 0)) return 1;
+    overlap_receiver = strcmp(argv[1], "c541") == 0;
     int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror("open guest /dev/uhid");

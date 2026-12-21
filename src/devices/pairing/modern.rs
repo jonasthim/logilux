@@ -90,6 +90,12 @@ impl ModernReceiverConnection {
             .ok_or_else(|| Error::Unavailable("The selected USB receiver changed".into()))
     }
 
+    pub(crate) fn matches_physical(&self, connections: &Connections) -> bool {
+        connections
+            .physical_interfaces(&self.device.id)
+            .any(|(_, observed)| self.observed.same_physical_connection(observed))
+    }
+
     pub(crate) fn advertises_pairing(&self) -> Result<bool> {
         super::read_current(
             &self.sysfs,

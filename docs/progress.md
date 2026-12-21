@@ -7266,3 +7266,24 @@ physical writes or retained temporary state. Both overlapping-ID workflows
 start with the automatic capability read absent and verify the protocol from
 the inventory response. Physical modern receiver acceptance remains open.
 [Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#live-pairing-protocol-selection).
+
+
+### 2026-12-21 — Retain positive modern protocol discovery
+
+The service retains successful modern feature discovery against the observed
+physical USB connection before reading the rest of the inventory. This
+includes explicit inventory requests before the first full probe. A subsequent
+feature-query error on that connection invalidates the approval and returns
+the modern error without switching to legacy registers. Replacing the physical
+connection retires the positive observation. The required protocol field in
+the inventory response advances the development service IPC to 58, so the
+existing daemon upgrade mechanism detects an incompatible earlier build.
+
+The workspace passed 1,329 tests (73 ignored integration contracts), strict
+Clippy and the native build. Modern and legacy guest receiver scenarios
+passed on all four kernels listed above with IPC 58, including a rejected
+feature query immediately after a cold positive inventory. Focused tests
+cover a HID interface rebind versus physical replacement and reject an older
+IPC even when the daemon's build version matches. Six native X11 and Wayland
+workflows processed 130 commands and 92 requests without errors, physical
+writes or retained state.

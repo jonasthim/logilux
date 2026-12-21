@@ -54,6 +54,7 @@ struct Job {
 #[derive(Default)]
 pub(super) struct Controller {
     approvals: HashMap<String, Approval>,
+    modern_connections: HashMap<String, ModernReceiverConnection>,
     job: Option<Job>,
     progress: Option<PairingProgress>,
     progress_connection: Option<PairingConnection>,
@@ -72,6 +73,32 @@ impl Controller {
         {
             self.invalidate_approval(device_id);
         }
+    }
+
+    pub fn modern_observed(
+        &mut self,
+        device_id: &str,
+        connections: &crate::devices::Connections,
+    ) -> bool {
+        self.modern_connections
+            .retain(|_, receiver| receiver.matches_physical(connections));
+        self.modern_connections.contains_key(device_id)
+    }
+
+    pub fn record_modern(
+        &mut self,
+        device_id: String,
+        receiver: ModernReceiverConnection,
+        connections: &crate::devices::Connections,
+    ) {
+        self.modern_connections
+            .retain(|_, previous| previous.matches_physical(connections));
+        self.invalidate_legacy_approval(&device_id);
+        self.modern_connections.insert(device_id, receiver);
+    }
+
+    pub fn forget_modern(&mut self, device_id: &str) {
+        self.modern_connections.remove(device_id);
     }
 
     pub fn approve(
@@ -423,19 +450,22 @@ mod tests {
     }
 
     #[test]
-    fn modern_feature_observation_revokes_only_legacy_approval() {
+    fn modern_feature_observation_revokes_only_legacy_approval_and_survives_read_failure() {
         let root = tempfile::tempdir().unwrap();
-        let (id, legacy, _) = observed_receiver(root.path());
+        let (id, legacy, event) = observed_receiver(root.path());
         let (devices, connections) = crate::devices::discover_with_connections(root.path());
         let modern =
             ModernReceiverConnection::observe(root.path(), &connections, &devices[0]).unwrap();
         let mut controller = Controller::default();
         let old_token = controller.approve(id.clone(), legacy.clone(), ApprovalScope::Pair);
         let other_token = controller.approve("other".into(), legacy, ApprovalScope::Pair);
-        controller.invalidate_legacy_approval(&id);
+        controller.record_modern(id.clone(), modern.clone(), &connections);
         assert!(controller.take_approval(&id, old_token, |_| true).is_err());
-        let modern_token = controller.approve_modern(id.clone(), modern, Vec::new());
-        controller.invalidate_legacy_approval(&id);
+        assert!(controller.modern_observed(&id, &connections));
+        controller.invalidate_approval(&id);
+        assert!(controller.modern_observed(&id, &connections));
+        let modern_token = controller.approve_modern(id.clone(), modern.clone(), Vec::new());
+        controller.record_modern(id.clone(), modern, &connections);
         assert!(
             controller
                 .take_approval(&id, modern_token, |_| true)
@@ -446,6 +476,26 @@ mod tests {
                 .take_approval("other", other_token, |_| true)
                 .is_ok()
         );
+
+        // A HID interface can be rebound while its physical USB parent stays present.
+        let endpoint = event.parent().unwrap();
+        let rebound = endpoint.with_file_name("rebound-hid");
+        fs::rename(endpoint, &rebound).unwrap();
+        let class = root.path().join("class/hidraw/hidraw999999/device");
+        fs::remove_file(&class).unwrap();
+        symlink(rebound, class).unwrap();
+        let (rebound_devices, rebound_connections) =
+            crate::devices::discover_with_connections(root.path());
+        assert_eq!(id, rebound_devices[0].id);
+        assert!(controller.modern_observed(&id, &rebound_connections));
+
+        let replacement = tempfile::tempdir().unwrap();
+        let (replacement_id, _, _) = observed_receiver(replacement.path());
+        assert_eq!(id, replacement_id);
+        let (_, replacement_connections) =
+            crate::devices::discover_with_connections(replacement.path());
+        assert!(!controller.modern_observed(&id, &replacement_connections));
+        assert!(!controller.modern_observed(&id, &connections));
     }
 
     #[test]

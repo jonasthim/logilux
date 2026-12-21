@@ -79,6 +79,13 @@ impl Hid {
         self.usb.as_ref().map(|u| u.path.as_path())
     }
 
+    pub(crate) fn same_physical_connection(&self, other: &Self) -> bool {
+        match (&self.usb, &other.usb) {
+            (Some(left), Some(right)) => left == right,
+            _ => self == other,
+        }
+    }
+
     pub(super) fn usb_identity(&self) -> Option<[u64; 4]> {
         let usb = self.usb.as_ref()?;
         Some([self.directory.dev, self.directory.ino, usb.dev, usb.ino])

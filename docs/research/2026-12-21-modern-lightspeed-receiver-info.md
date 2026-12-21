@@ -274,9 +274,10 @@ pairing feature. Logilux now queries `0x1894` on the observed root before
 selecting the route for these IDs, including on a cold daemon. An advertised
 feature takes the modern inventory and removal path. Older receivers can
 reject the HID++2 ping; the fallback still requires a positively verified
-register inventory on the supported physical interface. If the service has
-already observed modern pairing and the next feature query fails, it reports
-the error without silently switching protocols. A successful modern discovery
+register inventory on the supported physical interface. The service remembers positive modern discovery against the observed physical
+USB connection, including when a cold daemon receives an explicit inventory
+request before any full probe. If the next feature query fails on that same
+connection, it reports the error without silently switching protocols. A successful modern discovery
 retires a previously issued legacy approval. The inventory response carries
 the verified protocol so the desktop presents the appropriate controls.
 The legacy CLI pairing-window command refuses a live modern feature.
@@ -315,3 +316,13 @@ state. In the two overlapping-ID workflows, the automatic read initially
 omits the feature and the explicit inventory response selects modern pairing.
 A later independent HID++ read retains the same eligible approval. The existing
 legacy inventory, pair and remove workflows still pass.
+
+The overlapping-ID guest now rejects a feature query immediately after the
+first cold inventory. The daemon reports that modern query failure and does
+not send legacy register commands. This passed alongside the legacy fallback
+on all four kernels with IPC 58. A focused registry test also preserves the
+positive observation through a child HID interface rebind on the same USB
+parent and retires it when the physical parent changes. Six additional
+native desktop flows cover the cold overlap, changed confirmation and legacy
+removal on X11 and Wayland (130 commands, 92 requests, no fixture errors,
+physical writes or retained state).

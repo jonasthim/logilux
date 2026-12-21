@@ -37,6 +37,10 @@ def verify_receiver(product):
                     {'slot': 7, 'wireless_pid': '4029', 'device_type': 1, 'name': 'Sleeping Keys'}]
         actual = report['Ok']['PairingInventory']
         assert actual['protocol'] == 'modern' and actual['slots'] == expected and actual['approval'] and actual['removable_slots'] == [2, 5, 7], report
+        if product == 'c541':
+            # This is still a cold daemon: the first explicit inventory was the positive evidence.
+            failure = request('PairingInventory', {'device_id': receiver['id'], 'connection_epoch': 1}, timeout=12)
+            assert 'Err' in failure and 'HID++ feature 00' in str(failure['Err']), failure
         probe = request('ProbeDevice', {'device_id': receiver['id']}, timeout=12)
         entries = probe['Ok']['HidppStates']
         assert [entry['device']['hidpp']['index'] for entry in entries] == [255, 2, 5], probe
@@ -66,6 +70,7 @@ def verify_receiver(product):
         assert stdout.splitlines() == [
             *identities[:3],
             'ARRIVAL_REQUEST', *summaries, *identities,
+            *(['FEATURE_REJECT'] if product == 'c541' else []),
             'TYPE_READ 255', 'TYPE_READ 2', 'TYPE_READ 5',
             'ARRIVAL_REQUEST', *summaries,
             'ARRIVAL_REQUEST', *summaries[:4],

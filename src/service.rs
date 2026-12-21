@@ -2871,7 +2871,7 @@ impl Service {
                         )
                         && connections.owns_hid(&self.sysfs, &device)
                     {
-                        self.record_receiver_protocol(&entries);
+                        self.record_receiver_protocol(&entries, &connections);
                         self.device_registry.replace(&device, entries);
                     }
                 } else {
@@ -2941,7 +2941,7 @@ impl Service {
                         }
                         result => result?,
                     };
-                    self.record_receiver_protocol(&entries);
+                    self.record_receiver_protocol(&entries, &connections);
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
@@ -3051,18 +3051,26 @@ impl Service {
                 );
                 // Some receiver IDs also support the register-based protocol. Prefer the
                 // live HID++ feature, including before the first full receiver probe.
+                let modern_observed = self.pairing.modern_observed(&device_id, &connections);
                 let modern = if legacy {
                     match modern.and_then(|receiver| {
                         receiver
                             .advertises_pairing()
                             .map(|advertises| advertises.then_some(receiver))
                     }) {
-                        Ok(receiver) => receiver,
-                        Err(error)
-                            if self
-                                .device_registry
-                                .observed_receiver_pairing_feature(&device_id) =>
-                        {
+                        Ok(Some(receiver)) => {
+                            self.pairing.record_modern(
+                                device_id.clone(),
+                                receiver.clone(),
+                                &connections,
+                            );
+                            Some(receiver)
+                        }
+                        Ok(None) => {
+                            self.pairing.forget_modern(&device_id);
+                            None
+                        }
+                        Err(error) if modern_observed => {
                             self.pairing.invalidate_approval(&device_id);
                             return Err(error);
                         }
@@ -3077,6 +3085,13 @@ impl Service {
                     let (slots, targets) = receiver
                         .inspect_slots()
                         .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
+                    if !legacy {
+                        self.pairing.record_modern(
+                            device_id.clone(),
+                            receiver.clone(),
+                            &connections,
+                        );
+                    }
                     let removable_slots = targets.iter().map(|target| target.slot).collect();
                     let approval = if targets.is_empty() {
                         self.pairing.invalidate_approval(&device_id);
@@ -3856,9 +3871,22 @@ impl Service {
         Ok(device)
     }
 
-    fn record_receiver_protocol(&mut self, entries: &[crate::devices::registry::ProbedDevice]) {
+    fn record_receiver_protocol(
+        &mut self,
+        entries: &[crate::devices::registry::ProbedDevice],
+        connections: &crate::devices::Connections,
+    ) {
         for entry in entries.iter().filter(|entry| entry.state.pairing.is_some()) {
-            self.pairing.invalidate_legacy_approval(&entry.device.id);
+            if let Ok(receiver) = crate::devices::pairing::ModernReceiverConnection::observe(
+                &self.sysfs,
+                connections,
+                &entry.device,
+            ) {
+                self.pairing
+                    .record_modern(entry.device.id.clone(), receiver, connections);
+            } else {
+                self.pairing.invalidate_legacy_approval(&entry.device.id);
+            }
         }
     }
 
