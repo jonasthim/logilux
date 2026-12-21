@@ -6350,3 +6350,18 @@ the rebuilt helper and DSP completed all 23 capture rate/channel trials,
 including live limiter, noise, EQ and high-pass measurements, in 69.08
 seconds. The owned private audio servers stayed alive and device defaults
 remained unchanged.
+
+### 2026-12-21 — Require stable directional audio before using gain references
+
+The hosted Ubuntu fallback fixture reported a startup reference of about
+0.022 and a later Gaming room magnitude of about 0.049, outside the measured
+room transfer ratio. Its first qualifying window could include a partial
+startup signal. Require two consecutive 12,000-frame windows to satisfy the
+existing directional, mute and ratio criteria and agree within 10 percent
+before accepting a reference. Both the exported 5.1 and 7.1 workflow and
+the original-output counterpart passed on the private host audio stack.
+The server receipts preserve the original default devices and show no
+physical audio devices.
+A newly compiled Ubuntu 22.04 private-container run of the same exported
+5.1 and 7.1 contract also passed in 9.21 seconds. Strict all-target and
+all-feature Clippy passed.
