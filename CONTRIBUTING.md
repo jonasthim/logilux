@@ -410,14 +410,16 @@ The release workflow reports each distro and the AppImage administrator test
 as separate jobs. The guide shows how to rerun one package target locally.
 Rust CI pins Node.js 24 versions of the cache and artifact actions. The build
 job installs the compiler, CMake, NASM and development headers. The desktop,
-device, audio, settings and camera jobs install the runtime libraries and
-fixture tools, then verify the source revision and both executable checksums
+device, audio, settings, hardware and camera jobs install the runtime
+libraries and fixture tools, then verify the source revision and both executable checksums
 after downloading the build artifact. Hosted APT setup has a 15-minute step
 limit, 30-second HTTP/HTTPS acquisition timeouts and bounded retries. Failed
 downloads refresh the signed Ubuntu indexes before retrying. Package
-installation itself runs once after successful acquisition. Audio and profile editing run in
-parallel with device settings and application profiles. The `linux` check
-requires both jobs to pass.
+installation itself runs once after successful acquisition. Audio and profile
+editing, device settings and application profiles, and the hardware groups
+run in parallel. The hardware matrix isolates racing,
+headset and receiver fixtures on X11 and Wayland. The `linux` check requires
+every job and matrix combination to pass.
 The [native fixture harness](tests/native_ui.py) uses synthetic devices and private
 IPC for screenshots, without accessing physical devices or personal profiles.
 If a device disappears while an automatic read is queued, the fixture returns
@@ -1171,12 +1173,15 @@ Ubuntu 22 cache to preserve its glibc 2.35 baseline. Tests and actual native flo
 still run for each revision; cache reuse does not skip acceptance.
 
 After the Rust checks, the build job uploads the desktop and audio helper
-executables with their checksums and source revision. The desktop, device
-and assignment, audio and application, and X11 and Wayland camera jobs run in
-parallel using those exact files. Each job checks its checkout and both
-executables against the build receipt. The `linux` check requires all of
+executables with their checksums and source revision. The desktop, device and
+assignment, audio and profile editing, device settings and application profiles,
+racing, headset, receiver, and X11 and Wayland camera jobs run in parallel using
+those exact files. The racing, headset and receiver checks use a suite/backend
+matrix with 105 native invocations and their specific device-mode flags. Each
+job checks its checkout and both executables against the build receipt. The `linux` check requires all of
 these jobs to pass. If a job fails, its diagnostic artifact groups the
-screenshots, logs and fixture results for that job.
+screenshots, logs and fixture results for that job or hardware matrix
+combination.
 
 The microphone restart retry/Stop fixture is separate from the character selection
 flow, using only private synthetic IPC:

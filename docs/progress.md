@@ -1,3 +1,21 @@
+## Parallelize the native hardware verification
+
+A hosted 0.72 candidate recorded 38 wheel workflows in one sequential block
+from 11:34:55 to 11:53:42 UTC. Its later application-profile check failed while
+locating a visible keyboard option. The pipeline now verifies racing, headset
+and receiver scenarios on six independent suite/backend jobs, using the same
+pinned executable and source-revision receipt as the other desktop jobs.
+All 105 previously scheduled native commands retain their exact fixture files,
+output identities and mode flags, including the X11-only missing battery-saver
+case and the wired G522 variants. The matrix keeps both backend results when
+a case fails, retains separate failure diagnostics, and is required by the
+existing `linux` aggregate check. The remaining job steps preserve their
+previous commands. Twelve representative invocations across every matrix combination passed
+311 UI commands and 196 requests on the built executable with clean receipts.
+The aggregate check also rejected simulated hardware failure, cancellation and
+skipped results. Hosted duration still requires measurement after the workflow
+runs.
+
 ## Keep sleeping receiver pairings and retire explicit removals
 
 REA decoded the native receiver event branch that calls the accessory
