@@ -6360,3 +6360,13 @@ exported fixture.
 Playback-service and route tests and playback implementation changes now
 trigger the package verification workflow on pull requests. The fallback
 reference PR exposed that those paths were missing from its filters.
+
+The hosted Settings-volume workflow also exposed a timing-dependent test:
+the fixture changed the external volume and waited 2.5 seconds, while the
+worker's background snapshot interval is three seconds. The native test
+now observes every external volume or identity change with an eight-second
+assertion deadline and no fixed fixture delay. It retains all three exact
+volume request assertions and the unavailable-output checks. Both local
+X11 and Wayland runs completed all 21 commands without errors or retained
+fixture state. This changes the test timing only; the user-facing refresh
+and application behavior are unchanged.
