@@ -623,7 +623,9 @@ When the app or game needs to discover a multichannel device, enable
 **Use Logilux Headphones** before starting EQ. Then select **Logilux Headphones**
 in that app. Logilux sends the binaural mix to the headset's stereo output.
 If direct setup is unavailable, Logilux can also start the virtual output
-after confirming that any attempted direct route closed.
+after confirming that any attempted direct route closed. The updated speaker
+renderer requires its matching installed and loaded audio component for the
+regular output. An earlier component triggers the same automatic fallback.
 [Surround playback verification](docs/research/2026-12-11-spatial-playback-integration.md).
 Choose a **Room preset** for the selected 5.1 or 7.1 format.
 Gaming uses the independent measured speaker voicing as its baseline. Entertainment

@@ -66,3 +66,21 @@ also recovered their last applied curve after a private WirePlumber restart.
 All four sessions completed without hardware devices or default changes.
 Local native builds used the system libturbojpeg; hosted builds use the
 vendored static library. Physical listening remains outstanding.
+
+## Policy and plugin version agreement
+
+The new voicing uses policy marker `logilux-in-place-surround-v5` and distinct
+`logilux_surround_51_voicing` and `logilux_surround_71_voicing` LADSPA labels.
+An application cannot use an earlier surround policy to confirm the new
+renderer. The release test harness models the preceding policy's marker and
+label requests in a private copy. It lists the live metadata to verify that
+only the preceding surround marker is present, then selects Automatic and
+requires the exported renderer for both layouts. The measured PCM follows
+the updated Rust renderer, including live gain and room adjustments.
+The fixture keeps its original baseline as the automatic output.
+
+Five private sessions verified the earlier-policy fallback, updated direct
+surround with live controls, both direct policy-restart recovery cases, and
+late policy loading. All passed with zero hardware devices and unchanged
+defaults. The compiled audio driver passed its 11 Python tests; the release
+workflow now runs the previous-policy case using the same tested binaries.

@@ -229,6 +229,7 @@ python3 tests/private_audio.py --out target/private-playback-service -- \
   --skip direct_stereo_eq_recovers_the_last_applied_curve_after_policy_restart \
   --skip service_runs_stereo_eq_on_the_selected_pipewire_sink_without_a_virtual_output \
   --skip saved_surround_formats_use_existing_multichannel_streams_and_update_live \
+  --skip automatic_surround_exports_when_only_previous_policy_is_loaded \
   --skip embedded_audio_service_entry
 ```
 
@@ -247,6 +248,18 @@ LADSPA_PATH="$(realpath target/release)" python3 tests/private_audio.py \
   cargo test --release --locked --no-default-features --test playback_service \
   saved_surround_formats_use_existing_multichannel_streams_and_update_live -- --ignored --exact
 ```
+
+Verify the earlier surround policy cannot authorize the new renderer in a
+private session. The fixture models the preceding policy's marker and plugin
+labels and exercises automatic fallback with both multichannel layouts.
+
+```sh
+LADSPA_PATH="$(realpath target/release)" python3 tests/private_audio.py \
+  --out target/private-previous-surround --wireplumber-eq-leases --legacy-surround-policy -- \
+  cargo test --release --locked --no-default-features --test playback_service \
+  automatic_surround_exports_when_only_previous_policy_is_loaded -- --ignored --exact
+```
+
 
 The desktop fixture `tests/playback_surround_levels_ui.jsonl` covers the
 5.1 and 7.1 speaker editor, Save, Update, and a stopped-format change on
