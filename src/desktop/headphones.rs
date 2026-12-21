@@ -224,60 +224,145 @@ impl App {
         settings: &mut DeviceSettings,
         changed: &mut bool,
     ) {
-        let live = self
-            .readings
-            .headsets
-            .get(&d.id)
-            .and_then(|h| h.onboard_parametric_eq);
-        let Some(live) = live else {
+        let state = self.readings.headsets.get(&d.id);
+        let slots = state.and_then(|h| h.onboard_parametric_slots);
+        let live = state.and_then(|h| h.onboard_parametric_eq);
+        let Some(slots) = slots else {
             card().show(ui, |ui| {
                 ui.set_min_height(210.);
                 ui.label(title("Parametric EQ unavailable", 18.));
-                ui.label("Refresh headset to read the active custom EQ slot and its ten bands.");
+                ui.label("Refresh headset to read its EQ slot inventory.");
                 if widgets::action(ui, self.can_refresh_device(), "Refresh headset").clicked() {
                     self.read_device(d);
                 }
             });
             return;
         };
-        ui.label(
-            RichText::new(format!(
-                "Active custom slot {} · 10 bands",
-                u16::from(live.slot) + 1
-            ))
-            .small()
-            .color(MUTED),
-        );
-        let mut included = settings.onboard_parametric_eq.is_some();
+        let slot_name = |slot: u8| {
+            format!(
+                "{} slot {}",
+                if slots.is_custom(slot) {
+                    "Custom"
+                } else {
+                    "Factory"
+                },
+                u16::from(slot) + 1
+            )
+        };
+        let custom = slots.is_custom(slots.active);
+        let mut selected = settings.onboard_parametric_slot;
         ui.horizontal_wrapped(|ui| {
-            if widgets::toggle(ui, &mut included, "Include when applying").changed() {
-                settings.onboard_parametric_eq = included.then_some(live);
-                if included {
-                    settings.onboard_eq = None;
-                }
-                *changed = true;
-            }
-            let mut draft = settings.onboard_parametric_eq.unwrap_or(live);
-            if ui
-                .add_enabled(draft.slot == live.slot, egui::Button::new("Flat"))
-                .clicked()
-            {
-                for band in &mut draft.bands {
-                    band.gain_steps = 0;
-                }
-                settings.onboard_parametric_eq = Some(draft);
-                settings.onboard_eq = None;
-                included = true;
-                *changed = true;
-            }
-            if ui.button("Use current bands").clicked() {
-                settings.onboard_parametric_eq = Some(live);
-                settings.onboard_eq = None;
-                included = true;
-                *changed = true;
+            ui.label(
+                RichText::new(format!(
+                    "Active {} · {}",
+                    slot_name(slots.active).to_lowercase(),
+                    if live.is_some() {
+                        "10 bands"
+                    } else {
+                        "Bands unavailable"
+                    }
+                ))
+                .small()
+                .color(MUTED),
+            );
+            if slots.count() > 1 || selected.is_some() {
+                egui::ComboBox::from_id_salt("onboard-parametric-eq-slot")
+                    .selected_text(selected.map_or_else(|| "Follow device".into(), slot_name))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut selected, None, "Follow device");
+                        for slot in 0..slots.count() {
+                            ui.selectable_value(&mut selected, Some(slot), slot_name(slot));
+                        }
+                    });
             }
         });
-        let mut draft = settings.onboard_parametric_eq.unwrap_or(live);
+        if selected != settings.onboard_parametric_slot {
+            settings.onboard_parametric_slot = selected;
+            settings.onboard_eq = None;
+            if settings
+                .onboard_parametric_eq
+                .is_some_and(|eq| eq.slot != selected.unwrap_or(slots.active))
+            {
+                settings.onboard_parametric_eq = None;
+            }
+            *changed = true;
+        }
+        if selected.is_some_and(|slot| slot >= slots.count()) {
+            ui.label(
+                RichText::new("Saved EQ slot is unavailable. Select an advertised slot.")
+                    .small()
+                    .color(FAINT),
+            );
+            return;
+        }
+        if selected.is_some_and(|slot| slot != slots.active) {
+            ui.label(
+                RichText::new("Save and apply to switch slots and read its bands.")
+                    .small()
+                    .color(MUTED),
+            );
+            return;
+        }
+        let Some(live) = live else {
+            ui.label(
+                RichText::new("The active EQ bands could not be read.")
+                    .small()
+                    .color(FAINT),
+            );
+            return;
+        };
+        let mut included = custom && settings.onboard_parametric_eq.is_some();
+        if !custom {
+            ui.label(
+                RichText::new("Factory preset · read-only bands")
+                    .small()
+                    .color(MUTED),
+            );
+            if settings.onboard_parametric_eq.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("This profile still includes a saved custom curve.");
+                    if ui.button("Remove saved custom curve").clicked() {
+                        settings.onboard_parametric_eq = None;
+                        *changed = true;
+                    }
+                });
+            }
+        }
+        if custom {
+            ui.horizontal_wrapped(|ui| {
+                if widgets::toggle(ui, &mut included, "Include when applying").changed() {
+                    settings.onboard_parametric_eq = included.then_some(live);
+                    if included {
+                        settings.onboard_eq = None;
+                    }
+                    *changed = true;
+                }
+                let mut draft = settings.onboard_parametric_eq.unwrap_or(live);
+                if ui
+                    .add_enabled(draft.slot == live.slot, egui::Button::new("Flat"))
+                    .clicked()
+                {
+                    for band in &mut draft.bands {
+                        band.gain_steps = 0;
+                    }
+                    settings.onboard_parametric_eq = Some(draft);
+                    settings.onboard_eq = None;
+                    included = true;
+                    *changed = true;
+                }
+                if ui.button("Use current bands").clicked() {
+                    settings.onboard_parametric_eq = Some(live);
+                    settings.onboard_eq = None;
+                    included = true;
+                    *changed = true;
+                }
+            });
+        }
+        let mut draft = if custom {
+            settings.onboard_parametric_eq.unwrap_or(live)
+        } else {
+            live
+        };
         if draft.slot != live.slot {
             ui.label(
                 RichText::new("Active EQ slot changed. Use current bands before applying.")
@@ -285,7 +370,7 @@ impl App {
                     .color(FAINT),
             );
         }
-        let can_edit = included && draft.slot == live.slot;
+        let can_edit = custom && included && draft.slot == live.slot;
         let height = if ui.available_width() < 500. {
             190.
         } else {
@@ -351,7 +436,9 @@ impl App {
             settings.onboard_parametric_eq = Some(draft);
             *changed = true;
         }
-        ui.label(RichText::new("Gain guides · ±6 dB. Drag bands or edit frequency, gain and Q. Save then Apply hardware to update the active custom slot.").small().color(MUTED));
+        if custom {
+            ui.label(RichText::new("Gain guides · ±6 dB. Drag bands or edit frequency, gain and Q. Save then Apply to device to update the active custom slot.").small().color(MUTED));
+        }
     }
 
     fn headphone_inspector(

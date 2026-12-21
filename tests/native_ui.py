@@ -42,10 +42,11 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
-if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric'):
+if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets'):
  headset.update(device('046d:0b18','HEADSET','G522 LIGHTSPEED'))
- headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric') else None,onboard_eq=None)
-if os.environ.get('QA_MODE')=='g522_parametric':
+ headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
+if os.environ.get('QA_MODE') in ('g522_parametric','g522_presets'):
+ headset_state['onboard_parametric_slots']={'active':0,'factory_per_context':int(os.environ.get('QA_MODE')=='g522_presets'),'custom_per_context':1,'contexts':1}
  headset_state['onboard_parametric_eq']={'slot':0,'bands':[{'frequency_hz':f,'gain_steps':20 if i==1 else 0,'q_steps':22} for i,f in enumerate((20,50,125,250,500,1000,2500,5000,10000,20000))]}
 
 def mixer_reading(numid,count,maximum,raw):
@@ -73,6 +74,10 @@ if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
  exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
+if os.environ.get('QA_MODE')=='g522_presets':
+ profile['devices'][headset['id']]['onboard_eq']=None
+ profile['devices'][headset['id']]['onboard_parametric_eq']=copy.deepcopy(headset_state['onboard_parametric_eq'])
+ profile['devices'][headset['id']]['onboard_parametric_eq']['slot']=1
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
 snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
@@ -799,6 +804,15 @@ def serve():
       assert saved_eq['bands'][1]=={'frequency_hz':65,'gain_steps':23,'q_steps':33}, saved_eq
       headset_state['onboard_parametric_eq']=copy.deepcopy(saved_eq)
       applied='Onboard parametric EQ (parameter readback verified)'
+     if os.environ.get('QA_MODE')=='g522_presets':
+      assert data['device_id']==headset['id']
+      saved_settings=saved['devices'][headset['id']]
+      slot=saved_settings['onboard_parametric_slot']
+      assert slot==1 and saved_settings.get('onboard_parametric_eq') is None, saved_settings
+      assert saved_settings.get('onboard_eq') is None
+      headset_state['onboard_parametric_slots']['active']=slot
+      headset_state['onboard_parametric_eq']['slot']=slot
+      applied='Onboard EQ slot (readback verified)'
      if os.environ.get('QA_MODE')=='camera_apply_connection':
       assert data['device_id']==camera['id']
       if data.get('camera_connection')!=camera_connection():

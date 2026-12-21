@@ -1226,13 +1226,20 @@ mod tests {
                 q_steps: 22,
             }; 10],
         };
-        for (sidetone, sleep_minutes, parametric_eq, ready) in [
-            (None, None, None, false),
-            (Some(44), None, None, true),
-            (None, Some(35), None, true),
-            (Some(44), Some(35), None, true),
-            (None, None, Some(eq), true),
-            (None, None, None, false),
+        let slots = crate::devices::centurion::ParametricEqSlots {
+            active: 0,
+            factory_per_context: 1,
+            custom_per_context: 1,
+            contexts: 1,
+        };
+        for (sidetone, sleep_minutes, parametric_eq, parametric_slots, ready) in [
+            (None, None, None, None, false),
+            (Some(44), None, None, None, true),
+            (None, Some(35), None, None, true),
+            (Some(44), Some(35), None, None, true),
+            (None, None, Some(eq), None, true),
+            (None, None, None, Some(slots), true),
+            (None, None, None, None, false),
         ] {
             app.readings.observe(
                 &Response::HeadsetState {
@@ -1245,6 +1252,7 @@ mod tests {
                         diagnostics: Vec::new(),
                         onboard_eq: None,
                         onboard_parametric_eq: parametric_eq,
+                        onboard_parametric_slots: parametric_slots,
                     },
                 },
                 std::time::SystemTime::now(),
@@ -3257,6 +3265,7 @@ mod tests {
                 sleep_minutes: (usb_id == "046d:0af7").then_some(15),
                 onboard_eq: None,
                 onboard_parametric_eq: None,
+                onboard_parametric_slots: None,
                 diagnostics: Vec::new(),
             },
         };

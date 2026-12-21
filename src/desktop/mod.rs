@@ -1676,6 +1676,8 @@ impl App {
                                             || old.onboard_eq != after.onboard_eq
                                             || old.onboard_parametric_eq
                                                 != after.onboard_parametric_eq
+                                            || old.onboard_parametric_slot
+                                                != after.onboard_parametric_slot
                                             || old.report_rate != after.report_rate
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)

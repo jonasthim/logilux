@@ -178,6 +178,8 @@ impl App {
                             "Five bands read"
                         } else if headset.is_some_and(|h| h.onboard_parametric_eq.is_some()) {
                             "Ten bands read"
+                        } else if headset.is_some_and(|h| h.onboard_parametric_slots.is_some()) {
+                            "EQ slots read"
                         } else {
                             "Not read"
                         }

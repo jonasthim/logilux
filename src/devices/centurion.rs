@@ -298,6 +298,34 @@ pub struct HeadsetState {
     pub onboard_eq: Option<[EqBand; 5]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onboard_parametric_eq: Option<OnboardParametricEq>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboard_parametric_slots: Option<ParametricEqSlots>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ParametricEqSlots {
+    pub active: u8,
+    pub factory_per_context: u8,
+    pub custom_per_context: u8,
+    pub contexts: u8,
+}
+
+impl ParametricEqSlots {
+    pub fn count(self) -> u8 {
+        if self.factory_per_context > 15
+            || self.custom_per_context > 15
+            || !(1..=3).contains(&self.contexts)
+        {
+            return 0;
+        }
+        (self.factory_per_context + self.custom_per_context) * self.contexts
+    }
+
+    pub fn is_custom(self, slot: u8) -> bool {
+        slot < self.count()
+            && slot % (self.factory_per_context + self.custom_per_context)
+                >= self.factory_per_context
+    }
 }
 
 struct ParametricReadback {
@@ -702,17 +730,27 @@ impl<T: Transport> Centurion<T> {
                 }
             }
         };
-        let onboard_parametric_eq = if self.framing == Framing::G522 {
-            match self.parametric_equalizer() {
-                Ok(value) => Some(value),
+        let (onboard_parametric_eq, onboard_parametric_slots) = if self.framing == Framing::G522 {
+            match self.parametric_inventory() {
+                Ok((feature, slots)) => {
+                    let curve = match self.read_parametric_curve(feature, slots) {
+                        Ok(value) => Some(value.settings),
+                        Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
+                        Err(e) => {
+                            diagnostics.push(e.to_string());
+                            None
+                        }
+                    };
+                    (curve, Some(slots))
+                }
                 Err(Error::HeadsetOffline) => return Err(Error::HeadsetOffline),
                 Err(e) => {
                     diagnostics.push(e.to_string());
-                    None
+                    (None, None)
                 }
             }
         } else {
-            None
+            (None, None)
         };
         let (battery, charging) = match battery {
             Ok((percent, charging)) => (Some(percent), charging),
@@ -721,6 +759,7 @@ impl<T: Transport> Centurion<T> {
                     && sleep_minutes.is_none()
                     && onboard_eq.is_none()
                     && onboard_parametric_eq.is_none()
+                    && onboard_parametric_slots.is_none()
                 {
                     return Err(error);
                 }
@@ -736,9 +775,10 @@ impl<T: Transport> Centurion<T> {
             diagnostics,
             onboard_eq,
             onboard_parametric_eq,
+            onboard_parametric_slots,
         })
     }
-    fn parametric_eq_raw(&mut self) -> Result<ParametricReadback> {
+    fn parametric_inventory(&mut self) -> Result<(Feature, ParametricEqSlots)> {
         if self.framing != Framing::G522 {
             return Err(Error::Unavailable(
                 "This headset has no supported parametric EQ adapter".into(),
@@ -748,33 +788,45 @@ impl<T: Transport> Centurion<T> {
         let info = self.request(feature.index, 0, &[])?;
         // The native count expands mode 1 to two or three host contexts.
         // Each context has its factory slots first, followed by custom slots.
-        if info.len() != 13 || info[0] != 1 || info[1] & 0x0f == 0 {
+        if info.len() != 13 || info[0] != 1 || info[1] == 0 {
             return Err(protocol("Unsupported G522 parametric EQ slot layout"));
         }
-        let factory_slots = info[1] >> 4;
-        let slots_per_context = factory_slots + (info[1] & 0x0f);
         let contexts = match info[6] >> 4 {
             0 => 1,
             1 => 2 + u8::from(info[6] & 8 != 0),
             _ => return Err(protocol("Unsupported G522 parametric EQ host mode")),
         };
-        let slot_count = slots_per_context * contexts;
         let active = self.request(feature.index, 3, &[0])?;
         let [slot] = active.as_slice() else {
             return Err(protocol("Invalid G522 active EQ slot reply"));
         };
-        if *slot >= slot_count || *slot % slots_per_context < factory_slots {
-            return Err(protocol(
-                "G522 active EQ is outside its custom slot inventory",
-            ));
+        let slots = ParametricEqSlots {
+            active: *slot,
+            factory_per_context: info[1] >> 4,
+            custom_per_context: info[1] & 0x0f,
+            contexts,
+        };
+        if slots.active >= slots.count() {
+            return Err(protocol("G522 active EQ is outside its slot inventory"));
         }
-        let parameters = self.request(feature.index, 1, &[0, *slot])?;
-        let required = if feature.version >= 4 { 53 } else { 51 };
+        Ok((feature, slots))
+    }
+
+    fn read_parametric_curve(
+        &mut self,
+        feature: Feature,
+        slots: ParametricEqSlots,
+    ) -> Result<ParametricReadback> {
+        let custom = slots.is_custom(slots.active);
+        let function = if custom { 1 } else { 5 };
+        let parameters = self.request(feature.index, function, &[0, slots.active])?;
+        let header = usize::from(custom);
+        let required = header + 50 + if feature.version >= 4 { 2 } else { 0 };
         if parameters.len() != required {
             return Err(protocol("Incomplete or unexpected G522 EQ parameters"));
         }
         let bands = std::array::from_fn(|i| {
-            let start = 1 + i * 5;
+            let start = header + i * 5;
             OnboardParametricBand {
                 frequency_hz: u16::from_be_bytes([parameters[start], parameters[start + 1]]),
                 q_steps: parameters[start + 2],
@@ -785,7 +837,10 @@ impl<T: Transport> Centurion<T> {
                 .map_or(i16::MAX, |gain| gain - 120),
             }
         });
-        let settings = OnboardParametricEq { slot: *slot, bands };
+        let settings = OnboardParametricEq {
+            slot: slots.active,
+            bands,
+        };
         if !settings.valid() {
             return Err(protocol(
                 "G522 EQ parameters are outside the supported range",
@@ -798,8 +853,42 @@ impl<T: Transport> Centurion<T> {
         })
     }
 
+    fn parametric_eq_raw(&mut self) -> Result<ParametricReadback> {
+        let (feature, slots) = self.parametric_inventory()?;
+        if !slots.is_custom(slots.active) {
+            return Err(protocol("G522 active EQ is a factory slot"));
+        }
+        self.read_parametric_curve(feature, slots)
+    }
+
     pub fn parametric_equalizer(&mut self) -> Result<OnboardParametricEq> {
-        Ok(self.parametric_eq_raw()?.settings)
+        let (feature, slots) = self.parametric_inventory()?;
+        Ok(self.read_parametric_curve(feature, slots)?.settings)
+    }
+
+    pub fn select_parametric_eq_slot(&mut self, slot: u8) -> Result<()> {
+        let (feature, slots) = self.parametric_inventory()?;
+        if slot >= slots.count() {
+            return Err(protocol("G522 requested EQ slot is outside its inventory"));
+        }
+        if slots.active == slot {
+            return Ok(());
+        }
+        self.request(feature.index, 4, &[0, slot])?;
+        let (verified_feature, verified_slots) = self.parametric_inventory()?;
+        if verified_feature.index != feature.index
+            || verified_feature.version != feature.version
+            || verified_slots
+                != (ParametricEqSlots {
+                    active: slot,
+                    ..slots
+                })
+        {
+            return Err(protocol(
+                "G522 active EQ slot readback did not match the request",
+            ));
+        }
+        Ok(())
     }
 
     pub fn set_parametric_equalizer(&mut self, settings: OnboardParametricEq) -> Result<()> {
@@ -1529,6 +1618,88 @@ mod tests {
             } else {
                 assert!(client.set_parametric_equalizer(edited).is_err());
             }
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+        // The factory-default reply omits the custom parameter byte. A
+        // slot switch is a separate verified operation, with no curve write.
+        mixed[6] = 0;
+        for version in [3, 4] {
+            let mut defaults = previous[1..].to_vec();
+            if version == 4 {
+                defaults.extend_from_slice(&[0x80, 0x81]);
+            }
+            let mut client = Centurion::connect_until(
+                AddressedReceiver {
+                    requests: VecDeque::from([
+                        open.clone(),
+                        lookup.clone(),
+                        request(0, &[]),
+                        request(0x30, &[0]),
+                        request(0x50, &[0, 0]),
+                    ]),
+                    replies: VecDeque::from([
+                        open_reply.clone(),
+                        lookup_reply(version),
+                        reply(0, &mixed),
+                        reply(0x30, &[0]),
+                        reply(0x50, &defaults),
+                    ]),
+                },
+                Framing::G522,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                client.parametric_equalizer().unwrap(),
+                OnboardParametricEq {
+                    slot: 0,
+                    ..original
+                }
+            );
+            assert!(client.transport.requests.is_empty());
+            assert!(client.transport.replies.is_empty());
+        }
+        for (active, target, readback, valid) in [
+            (0, 1, 1, true),
+            (1, 0, 0, true),
+            (0, 1, 0, false),
+            (0, 3, 0, false),
+            (1, 1, 1, true),
+        ] {
+            let mut requests = VecDeque::from([
+                open.clone(),
+                lookup.clone(),
+                request(0, &[]),
+                request(0x30, &[0]),
+            ]);
+            let mut replies = VecDeque::from([
+                open_reply.clone(),
+                lookup_reply(4),
+                reply(0, &mixed),
+                reply(0x30, &[active]),
+            ]);
+            if target < 3 && target != active {
+                requests.extend([
+                    request(0x40, &[0, target]),
+                    lookup.clone(),
+                    request(0, &[]),
+                    request(0x30, &[0]),
+                ]);
+                replies.extend([
+                    reply(0x40, &[]),
+                    lookup_reply(4),
+                    reply(0, &mixed),
+                    reply(0x30, &[readback]),
+                ]);
+            }
+            let mut client = Centurion::connect_until(
+                AddressedReceiver { requests, replies },
+                Framing::G522,
+                None,
+            )
+            .unwrap();
+            assert_eq!(client.select_parametric_eq_slot(target).is_ok(), valid);
             assert!(client.transport.requests.is_empty());
             assert!(client.transport.replies.is_empty());
         }

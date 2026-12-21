@@ -313,6 +313,8 @@ pub struct DeviceSettings {
     pub onboard_eq: Option<[i8; 5]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onboard_parametric_eq: Option<OnboardParametricEq>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboard_parametric_slot: Option<u8>,
     #[serde(default)]
     pub camera: BTreeMap<u32, i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -337,6 +339,7 @@ impl Default for DeviceSettings {
             stereo_presentation: StereoPresentation::default(),
             onboard_eq: None,
             onboard_parametric_eq: None,
+            onboard_parametric_slot: None,
             camera: BTreeMap::new(),
             wheel_range: None,
             voice: crate::dsp::VoiceConfig::default(),
@@ -400,7 +403,12 @@ impl DeviceSettings {
         )?;
         require(
             self.onboard_parametric_eq.is_none_or(|eq| eq.valid())
-                && (self.onboard_eq.is_none() || self.onboard_parametric_eq.is_none()),
+                && self.onboard_parametric_slot.is_none_or(|slot| {
+                    slot < 90 && self.onboard_parametric_eq.is_none_or(|eq| eq.slot == slot)
+                })
+                && (self.onboard_eq.is_none()
+                    || self.onboard_parametric_eq.is_none()
+                        && self.onboard_parametric_slot.is_none()),
             "Invalid or conflicting onboard parametric EQ settings",
         )?;
         require(
@@ -659,6 +667,15 @@ mod tests {
         settings.onboard_eq = Some([0; 5]);
         assert!(settings.validate().is_err());
         settings.onboard_eq = None;
+        settings.onboard_parametric_slot = Some(88);
+        assert!(settings.validate().is_err());
+        settings.onboard_parametric_slot = Some(89);
+        assert!(settings.validate().is_ok());
+        settings.onboard_parametric_eq = None;
+        assert!(settings.validate().is_ok());
+        settings.onboard_parametric_slot = Some(90);
+        assert!(settings.validate().is_err());
+        settings.onboard_parametric_slot = None;
         settings.onboard_parametric_eq = Some(OnboardParametricEq { slot: 90, ..eq });
         assert!(settings.validate().is_err());
         let mut eq = eq;

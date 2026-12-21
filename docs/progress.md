@@ -6496,3 +6496,24 @@ with its band number, frequency and numeric gain. An AccessKit tree test
 verified all ten names, roles and values against the draft.
 The current desktop build also repeated the two native scenarios with 25
 commands and 14 requests each, one save, one Apply and automatic readback.
+
+### 2026-12-21 — G522 factory curves and active preset selection
+
+REA confirmed native `0x020d` function 4 for selecting a slot and function 5
+for preset defaults. The default reply contains the ten five-byte band records
+without the custom leading parameter; version 4 retains the two trailing
+bytes. The Rust adapter discovers the inventory, reads the active factory or
+custom curve, and verifies a requested selection by rereading the feature,
+slot layout and active slot. Saved selection and included custom parameters
+must agree; factory bands cannot be written through the custom setter.
+The desktop offers numbered factory and custom slots, a saved selection or
+Follow device, and a way to remove a stale saved custom curve on a factory
+slot. The normal profile Save and Apply sequence performs the verified
+selection and schedules a fresh read.
+The workspace passed 1,294 tests, strict Clippy and the desktop build. On X11
+and Wayland the factory-to-custom scenario completed 18 commands and 13
+requests on each backend, including removal of a stale custom curve, one
+selection save, one synthetic Apply and an automatic read. The existing
+parametric graph workflow passed 25 commands and 13 requests on each backend.
+Friendly names and physical G522 verification remain open.
+[Evidence](research/2026-12-21-g522-centurion.md#factory-presets-and-active-slot-selection).

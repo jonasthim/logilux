@@ -290,6 +290,8 @@ jobs:
           QA_MODE=g522_sleep_only LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-sleep-only-wayland" python3 tests/native_ui.py < tests/g522_sleep_ui.jsonl
           QA_MODE=g522_parametric LOGILUX_UI_OUT="$PWD/target/g522-parametric-x11" python3 tests/native_ui.py < tests/g522_parametric_ui.jsonl
           QA_MODE=g522_parametric LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-parametric-wayland" python3 tests/native_ui.py < tests/g522_parametric_ui.jsonl
+          QA_MODE=g522_presets LOGILUX_UI_OUT="$PWD/target/g522-presets-x11" python3 tests/native_ui.py < tests/g522_presets_ui.jsonl
+          QA_MODE=g522_presets LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-presets-wayland" python3 tests/native_ui.py < tests/g522_presets_ui.jsonl
       - name: Exercise firmware version reads and refresh recovery
         run: |
           QA_MODE=firmware_versions LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl

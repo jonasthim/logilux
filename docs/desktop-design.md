@@ -402,9 +402,13 @@ Verified sidetone and auto-sleep values enable their saved-profile sliders.
 Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
 applies the saved controls, preserves the lighting inactivity timers and
 refreshes the live readings without waiting for the normal 30-second interval.
-Onboard EQ supports a successfully read active custom slot from the G522’s ten-band parametric feature. Enable **Include when applying**, drag a band horizontally for frequency and vertically for gain, or edit frequency, gain and Q directly. Focused graph handles expose their band, frequency and current gain to accessibility software; Up/Down adjusts gain. **Flat** resets gains, and **Use current bands** restores the last read settings in the draft. Save the profile before applying to the device. A factory slot or an unsupported slot layout leaves these controls unavailable.
+Onboard EQ supports a successfully read active custom slot from the G522’s ten-band parametric feature. Enable **Include when applying**, drag a band horizontally for frequency and vertically for gain, or edit frequency, gain and Q directly. Focused graph handles expose their band, frequency and current gain to accessibility software; Up/Down adjusts gain. **Flat** resets gains, and **Use current bands** restores the last read settings in the draft. Save the profile before applying to the device. The active slot is displayed above the graph. Use the slot menu to choose a numbered factory or custom slot and save and apply the selection before editing. Factory curves remain visible and read-only. If the device is on a factory slot while a saved custom curve is still included, **Remove saved custom curve** removes it from the draft. **Follow device** clears the saved slot choice. Unsupported slot layouts leave the controls unavailable.
 
 ![Synthetic G522 parametric EQ](images/g522-parametric.png)
+
+![Synthetic factory preset with saved custom curve](images/g522-factory-preset.png)
+
+![Synthetic active custom slot after selection](images/g522-custom-preset.png)
 
 ![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
 
