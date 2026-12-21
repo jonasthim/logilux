@@ -6404,3 +6404,13 @@ Review identified a missing-file case when a request is withdrawn.
 Removing the file now leaves main-push publication idle and allows
 the pull-request build preview to proceed. No release intent is
 inferred from a removed file.
+
+A hosted wheel-accessory check held a simulated write for 15 seconds
+while OCR spent over 12 seconds rediscovering the value field. The
+fixture now retains that field's previously located position and uses
+it during the pending write. The assertions still attempt the second
+edit, check that the original 55% write alone takes effect, and verify
+all four exact accessory edits. The integrated 0.71 development build
+completed all 59 commands on X11 (26 requests) and Wayland (27 requests)
+without fixture errors or retained state. The change is limited to the
+native test sequence.

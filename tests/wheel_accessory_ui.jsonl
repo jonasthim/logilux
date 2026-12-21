@@ -13,14 +13,14 @@
 {"action":"assert_text","contains":["Steering range: 720","Shift actuation: 40%"],"timeout_seconds":8}
 {"action":"assert_text","contains":["Racing accessories","RS Shifter","RS H-Shifter","Sequential shifter","Shift actuation: 40%"],"absent":["Apply handbrake actuation","Apply handbrake sensitivity"],"timeout_seconds":6}
 {"action":"assert_ops","sequence":["WheelAccessory","AdjustWheel","WheelAccessory"],"counts":{"AdjustWheel":1},"accessory_edits":[]}
-{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
+{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1,"remember_as":"shift-value"}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"55"}
 {"action":"key","keys":["Return"]}
 {"action":"assert_ops","sequence":[],"quiet_for":2,"quiet_ops":["WheelAccessory"],"accessory_edits":[]}
 {"action":"hold","ops":["WheelAccessory"]}
 {"action":"click_text","text":"Apply shift actuation","hold_before_release":0.1}
-{"action":"click_text","text":"New value","offset":[60,0],"hold_before_release":0.1}
+{"action":"click_last_text_target","target":"shift-value","hold_before_release":0.1}
 {"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"60"}
 {"action":"key","keys":["Return"]}
