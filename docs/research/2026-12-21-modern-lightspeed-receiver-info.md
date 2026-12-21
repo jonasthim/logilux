@@ -433,8 +433,11 @@ pairing mutations, fixture errors or retained temporary state were reported.
 
 The service uses the native method mapping established above. For standard
 pairing, it sends feature function 2 with exactly `01 00 00`; the dual form uses
-`07 00 00`. Both require the matching payload echo. A selector-zero lock
-notification may end the local 20-second observation window, but every
+`07 00 00`. Both require the matching payload echo. A selector-zero closed lock
+notification may end the local 20-second observation window only after an
+open notification has been observed. The matching command acknowledgement
+alone does not authorize an unsolicited closed event. Missing open
+notifications use the existing bounded wait or cancellation. Every
 acknowledged open must also receive a function 3 close acknowledgement. An
 uncertain open or observation failure retires the command ID and uses a
 distinct available ID to request close on the original verified connection.
@@ -474,6 +477,18 @@ flows completed 102 commands and 92 requests without fixture errors, physical
 writes or retained temporary state. The existing legacy pairing and modern
 removal workflows passed a further 124 commands and 94 requests on both
 desktops, with the same clean receipts.
+
+The later review fixture sends the new command acknowledgement, a delayed
+closed notification from the earlier window, and then the genuine open
+notification after a 400 ms observation delay. The previous binary sent a
+close command during that delay, which the emulated receiver detected and
+rejected. The corrected service ignores the stale closed notification until
+an open notification has been seen. The first fixture attempt also omits its
+open notification and verifies cancellation still closes the window. The
+combined compatibility candidate passed all four disposable kernel guests
+with this ordering, including dual, standard, wrong-target and missing-open
+cancellation paths. The 1,337-test workspace (73 ignored integration
+contracts), strict Clippy and native build passed.
 [Synthetic dual confirmation](../images/modern-pair-confirmation.png) ·
 [Synthetic open window](../images/modern-pair-window.png) ·
 [Synthetic selected device](../images/modern-pair-observed.png).
