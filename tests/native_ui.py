@@ -43,7 +43,8 @@ firmware_update_state={'state':'available','installed':'1.42','versions':['1.43'
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
 if os.environ.get('QA_MODE') in ('g522_battery','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets'):
- headset.update(device('046d:0b18','HEADSET','G522 LIGHTSPEED'))
+ headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
+ if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
  headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
 if os.environ.get('QA_MODE') in ('g522_parametric','g522_presets'):
  headset_state['onboard_parametric_slots']={'active':0,'factory_per_context':int(os.environ.get('QA_MODE')=='g522_presets'),'custom_per_context':1,'contexts':1}
@@ -402,7 +403,7 @@ def serve():
       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
       c.sendall(json.dumps(reply).encode()+b'\n');continue
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
-     elif target['usb_id'] in ('046d:0af7','046d:0b18'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
+     elif target['usb_id'] in ('046d:0af7','046d:0b18','046d:0b19'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
       state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})

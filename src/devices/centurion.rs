@@ -32,14 +32,24 @@ enum Framing {
     #[default]
     Unaddressed,
     G522,
+    G522Wired([u8; 2]),
 }
 
 impl Framing {
-    fn prefix(self) -> &'static [u8] {
+    fn prefix(&self) -> &[u8] {
         match self {
             Self::Unaddressed => &[0x51],
             Self::G522 => &[0x50, 0x23],
+            Self::G522Wired(prefix) => prefix,
         }
+    }
+
+    fn is_g522(self) -> bool {
+        !matches!(self, Self::Unaddressed)
+    }
+
+    fn is_wired(self) -> bool {
+        matches!(self, Self::G522Wired(_))
     }
 
     fn frame(self, payload: &[u8], flags: u8) -> Result<[u8; 64]> {
@@ -399,17 +409,17 @@ impl Centurion<Hidraw> {
         deadline: Instant,
         operation: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        with_receiver_connection(
+        with_headset_connection(
             sysfs,
             connections,
             device,
             |path| Hidraw::open_command(path, deadline, true),
             |mut transport| {
                 transport.discard_pending_reports(deadline)?;
-                let framing = if device.usb_id == "046d:0b18" {
-                    Framing::G522
-                } else {
-                    Framing::Unaddressed
+                let framing = match device.usb_id.as_str() {
+                    "046d:0b18" => Framing::G522,
+                    "046d:0b19" => Self::probe_wired_framing(&mut transport, deadline)?,
+                    _ => Framing::Unaddressed,
                 };
                 let mut client = Self::connect_until(transport, framing, Some(deadline))?;
                 operation(&mut client)
@@ -419,16 +429,17 @@ impl Centurion<Hidraw> {
 }
 
 pub(super) fn g522_interface(observed: &HidConnection, descriptor: &[u8]) -> bool {
-    observed.usb_product(0x046d, 0x0b18).is_some()
+    let wireless = observed.usb_product(0x046d, 0x0b18).is_some()
         && observed
             .path()
             .parent()
             .and_then(|path| fs::read_to_string(path.join("bInterfaceNumber")).ok())
-            .is_some_and(|number| number.trim() == "03")
-        && super::hidpp::ReportSupport::vendor_report_64(descriptor, 0x50)
+            .is_some_and(|number| number.trim() == "03");
+    let wired = observed.usb_product(0x046d, 0x0b19).is_some();
+    (wireless || wired) && super::hidpp::ReportSupport::vendor_report_64(descriptor, 0x50)
 }
 
-fn with_receiver_connection<S, T>(
+fn with_headset_connection<S, T>(
     sysfs: &Path,
     connections: &Connections,
     device: &Device,
@@ -443,7 +454,7 @@ fn with_receiver_connection<S, T>(
             Error::Unavailable("No supported Centurion HID interface was discovered".into())
         })?;
     let check_connection = || {
-        if device.usb_id == "046d:0b18" {
+        if device.is_g522() {
             let mut candidates =
                 connections
                     .physical_interfaces(&device.id)
@@ -459,11 +470,15 @@ fn with_receiver_connection<S, T>(
                 ));
             }
         }
-        connections.owns_hid(sysfs, device).then_some(()).ok_or_else(|| {
-            Error::Unavailable(
-                "Headset receiver connection changed. Refresh the headset to confirm its settings.".into(),
-            )
-        })
+        connections
+            .owns_hid(sysfs, device)
+            .then_some(())
+            .ok_or_else(|| {
+                Error::Unavailable(
+                    "Headset connection changed. Refresh the headset to confirm its settings."
+                        .into(),
+                )
+            })
     };
     check_connection()?;
     let session = open(path)?;
@@ -486,7 +501,11 @@ impl<T: Transport> Centurion<T> {
         operation_deadline: Option<Instant>,
     ) -> Result<Self> {
         let response = Self::direct(&mut transport, framing, 0, 0, &[0, 3], operation_deadline)?;
-        if response.len() < 3 || response[0] == 0 {
+        let bridge = parse_feature(&response)?.map(|feature| feature.index);
+        if framing.is_wired() && bridge.is_some() {
+            return Err(protocol("Unexpected Centurion bridge on the wired headset"));
+        }
+        if !framing.is_wired() && bridge.is_none() {
             return Err(Error::Unavailable(
                 "Centurion bridge feature is unavailable".into(),
             ));
@@ -494,11 +513,33 @@ impl<T: Transport> Centurion<T> {
         Ok(Self {
             transport,
             framing,
-            bridge: response[0],
+            bridge: bridge.unwrap_or(0),
             healthy: true,
             operation_deadline,
         })
     }
+    // The pinned public addressed transport uses ROOT.GetProtocolVersion to
+    // learn the endpoint. Probe only the selected bidirectional USB interface.
+    fn probe_wired_framing(transport: &mut T, deadline: Instant) -> Result<Framing> {
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(2));
+        for address in 0..=u8::MAX {
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            let framing = Framing::G522Wired([0x50, address]);
+            let candidate_deadline = deadline.min(Instant::now() + Duration::from_millis(5));
+            transport.send(&framing.frame(&[0, 0x10, 0, 0, 0], 0)?)?;
+            match Self::wait_direct(transport, framing, 0, 0x10, candidate_deadline) {
+                Ok(reply) if !reply.is_empty() => return Ok(framing),
+                Ok(_) | Err(Error::Timeout) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(Error::Unavailable(
+            "No addressed Centurion headset responded".into(),
+        ))
+    }
+
     fn direct(
         transport: &mut T,
         framing: Framing,
@@ -599,6 +640,16 @@ impl<T: Transport> Centurion<T> {
         if deadline <= Instant::now() {
             return Err(Error::Timeout);
         }
+        if self.framing.is_wired() {
+            return Self::direct(
+                &mut self.transport,
+                self.framing,
+                feature,
+                function,
+                params,
+                self.operation_deadline,
+            );
+        }
         for report in encode_bridge_framed(
             self.framing,
             self.bridge,
@@ -687,7 +738,7 @@ impl<T: Transport> Centurion<T> {
         if data.len() < required || data[0] == 0 {
             return Err(protocol("Incomplete sidetone reply"));
         }
-        if self.framing == Framing::G522 && (feature.version < 2 || data[0] != 1 || data[1] != 1) {
+        if self.framing.is_g522() && (feature.version < 2 || data[0] != 1 || data[1] != 1) {
             return Err(protocol("Unsupported G522 sidetone configuration"));
         }
         let steps = if feature.version <= 1 {
@@ -718,8 +769,7 @@ impl<T: Transport> Centurion<T> {
         if data.len() < required {
             return Err(protocol("Incomplete sleep timer reply"));
         }
-        if self.framing == Framing::G522 && (feature.version < 4 || data.len() != 3 || data[0] > 90)
-        {
+        if self.framing.is_g522() && (feature.version < 4 || data.len() != 3 || data[0] > 90) {
             return Err(protocol("Unsupported G522 sleep timer configuration"));
         }
         Ok((feature, data, index))
@@ -764,7 +814,7 @@ impl<T: Transport> Centurion<T> {
                 None
             }
         };
-        let onboard_eq = if self.framing == Framing::G522 {
+        let onboard_eq = if self.framing.is_g522() {
             None
         } else {
             match self.equalizer() {
@@ -776,7 +826,7 @@ impl<T: Transport> Centurion<T> {
                 }
             }
         };
-        let (onboard_parametric_eq, onboard_parametric_slots) = if self.framing == Framing::G522 {
+        let (onboard_parametric_eq, onboard_parametric_slots) = if self.framing.is_g522() {
             match self.parametric_inventory() {
                 Ok((feature, slots)) => {
                     let curve = match self.read_parametric_curve(feature, slots) {
@@ -826,7 +876,7 @@ impl<T: Transport> Centurion<T> {
         })
     }
     fn parametric_inventory(&mut self) -> Result<(Feature, ParametricEqSlots)> {
-        if self.framing != Framing::G522 {
+        if !self.framing.is_g522() {
             return Err(Error::Unavailable(
                 "This headset has no supported parametric EQ adapter".into(),
             ));
@@ -1081,11 +1131,7 @@ impl<T: Transport> Centurion<T> {
         Ok(())
     }
     pub fn set_sleep_minutes(&mut self, minutes: u16) -> Result<()> {
-        let limit = if self.framing == Framing::G522 {
-            90
-        } else {
-            60
-        };
+        let limit = if self.framing.is_g522() { 90 } else { 60 };
         if minutes > limit {
             return Err(Error::Protocol(format!(
                 "Sleep timer must be between 0 and {limit} minutes"
@@ -1095,7 +1141,7 @@ impl<T: Transport> Centurion<T> {
         data[index] = minutes as u8;
         self.request(feature.index, 1, &data)?;
         let (returned, readback, returned_index) = self.sleep_timer_raw()?;
-        if self.framing == Framing::G522 {
+        if self.framing.is_g522() {
             // Preserve and verify both lighting inactivity timers as well.
             if returned.version != feature.version
                 || returned.index != feature.index
@@ -1209,6 +1255,123 @@ mod tests {
         fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
             self.replies.pop_front().ok_or(Error::Timeout)
         }
+    }
+
+    struct WiredHeadset {
+        exchanges: VecDeque<(Vec<u8>, Vec<Vec<u8>>)>,
+        replies: VecDeque<Vec<u8>>,
+    }
+
+    impl Transport for WiredHeadset {
+        fn send(&mut self, frame: &[u8]) -> Result<()> {
+            assert!(self.replies.is_empty(), "previous reply was not consumed");
+            let (mut expected, replies) = self.exchanges.pop_front().expect("unexpected request");
+            expected.resize(64, 0);
+            assert_eq!(frame, expected);
+            self.replies = replies.into();
+            Ok(())
+        }
+
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.replies.pop_front().ok_or(Error::Timeout)
+        }
+    }
+
+    #[test]
+    fn wired_g522_learns_address_and_uses_direct_readback() {
+        let swid = SOFTWARE_ID;
+        let mut transport = WiredHeadset {
+            exchanges: VecDeque::from([
+                (vec![0x50, 0, 6, 0, 0, 0x10, 0, 0, 0], vec![]),
+                (
+                    vec![0x50, 1, 6, 0, 0, 0x10, 0, 0, 0],
+                    vec![vec![0x50, 1, 4, 0, 0, 0x20, 1]],
+                ),
+                (
+                    vec![0x50, 2, 6, 0, 0, 0x10, 0, 0, 0],
+                    vec![
+                        vec![0x50, 1, 5, 0, 0, 0x10, 2, 0],
+                        vec![0x50, 2, 5, 0, 0, 0x10, 2, 0],
+                    ],
+                ),
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, 0, 3],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 0, 0, 0]],
+                ),
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, 1, 4],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 9, 0, 1]],
+                ),
+                (
+                    vec![0x50, 2, 3, 0, 9, swid],
+                    vec![vec![0x50, 2, 6, 0, 9, swid, 73, 1, 2]],
+                ),
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, 1, 8],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 8, 0, 4]],
+                ),
+                (
+                    vec![0x50, 2, 3, 0, 8, swid],
+                    vec![vec![0x50, 2, 6, 0, 8, swid, 25, 4, 6]],
+                ),
+                (
+                    vec![0x50, 2, 6, 0, 8, 0x10 | swid, 75, 4, 6],
+                    vec![vec![0x50, 2, 3, 0, 8, 0x10 | swid]],
+                ),
+                (
+                    vec![0x50, 2, 5, 0, 0, swid, 1, 8],
+                    vec![vec![0x50, 2, 6, 0, 0, swid, 8, 0, 4]],
+                ),
+                (
+                    vec![0x50, 2, 3, 0, 8, swid],
+                    vec![vec![0x50, 2, 6, 0, 8, swid, 75, 4, 6]],
+                ),
+            ]),
+            replies: VecDeque::new(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let framing = Centurion::probe_wired_framing(&mut transport, deadline).unwrap();
+        assert_eq!(framing, Framing::G522Wired([0x50, 2]));
+        let mut client = Centurion::connect_until(transport, framing, Some(deadline)).unwrap();
+        assert_eq!(client.battery().unwrap(), (73, true));
+        client.set_sleep_minutes(75).unwrap();
+        assert!(client.transport.exchanges.is_empty());
+        assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn wired_g522_refuses_an_unexpected_bridge() {
+        let swid = SOFTWARE_ID;
+        let transport = WiredHeadset {
+            exchanges: VecDeque::from([(
+                vec![0x50, 2, 5, 0, 0, swid, 0, 3],
+                vec![vec![0x50, 2, 6, 0, 0, swid, 3, 0, 1]],
+            )]),
+            replies: VecDeque::new(),
+        };
+        assert!(matches!(
+            Centurion::connect_until(transport, Framing::G522Wired([0x50, 2]), None),
+            Err(Error::Protocol(_))
+        ));
+    }
+
+    #[test]
+    fn wired_g522_probe_has_a_finite_address_and_time_budget() {
+        let mut transport = WiredHeadset {
+            exchanges: (0..=u8::MAX)
+                .map(|address| (vec![0x50, address, 6, 0, 0, 0x10, 0, 0, 0], vec![]))
+                .collect(),
+            replies: VecDeque::new(),
+        };
+        assert!(matches!(
+            Centurion::probe_wired_framing(&mut transport, Instant::now() + Duration::from_secs(2)),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(transport.exchanges.is_empty());
+        assert!(matches!(
+            Centurion::probe_wired_framing(&mut transport, Instant::now()),
+            Err(Error::Timeout)
+        ));
     }
 
     #[test]
@@ -2194,7 +2357,7 @@ mod tests {
 
         fixture.replace();
         assert!(
-            matches!(operate(Instant::now() + Duration::from_secs(1)), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+            matches!(operate(Instant::now() + Duration::from_secs(1)), Err(Error::Unavailable(message)) if message.contains("connection changed"))
         );
         fixture.assert_unchanged();
     }
@@ -2207,7 +2370,7 @@ mod tests {
         let (blocked, reached_lock) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
             let operation = scope.spawn(|| {
-                with_receiver_connection(
+                with_headset_connection(
                     fixture.sysfs.path(),
                     &fixture.connections,
                     &fixture.device,
@@ -2227,7 +2390,7 @@ mod tests {
             drop(held);
             let result = operation.join().unwrap();
             assert!(
-                matches!(result, Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+                matches!(result, Err(Error::Unavailable(message)) if message.contains("connection changed"))
             );
         });
         fixture.assert_unchanged();
@@ -2238,7 +2401,7 @@ mod tests {
         for offline in [false, true] {
             let fixture = ReceiverFixture::new();
             let read = |replace_after_read| {
-                with_receiver_connection(
+                with_headset_connection(
                     fixture.sysfs.path(),
                     &fixture.connections,
                     &fixture.device,
@@ -2273,7 +2436,7 @@ mod tests {
                 assert_eq!(read(false).unwrap(), [2]);
             }
             assert!(
-                matches!(read(true), Err(Error::Unavailable(message)) if message.contains("receiver connection changed"))
+                matches!(read(true), Err(Error::Unavailable(message)) if message.contains("connection changed"))
             );
         }
     }

@@ -294,6 +294,8 @@ jobs:
           QA_MODE=g522_presets LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-presets-wayland" python3 tests/native_ui.py < tests/g522_presets_ui.jsonl
           QA_MODE=g522_presets QA_G522_FACTORY_BANDS_MISSING=1 LOGILUX_UI_OUT="$PWD/target/g522-presets-partial-x11" python3 tests/native_ui.py < tests/g522_presets_partial_ui.jsonl
           QA_MODE=g522_presets QA_G522_FACTORY_BANDS_MISSING=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-presets-partial-wayland" python3 tests/native_ui.py < tests/g522_presets_partial_ui.jsonl
+          QA_MODE=g522_presets QA_G522_WIRED=1 LOGILUX_UI_OUT="$PWD/target/g522-wired-x11" python3 tests/native_ui.py < tests/g522_wired_ui.jsonl
+          QA_MODE=g522_presets QA_G522_WIRED=1 LOGILUX_UI_BACKEND=wayland LOGILUX_UI_OUT="$PWD/target/g522-wired-wayland" python3 tests/native_ui.py < tests/g522_wired_ui.jsonl
       - name: Exercise firmware version reads and refresh recovery
         run: |
           QA_MODE=firmware_versions LOGILUX_UI_OUT="$PWD/target/firmware-x11" python3 tests/native_ui.py < tests/firmware_versions_ui.jsonl

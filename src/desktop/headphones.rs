@@ -134,7 +134,7 @@ impl App {
                 ),
             );
         });
-        if d.usb_id == "046d:0b18" {
+        if d.is_g522() {
             self.parametric_onboard_equalizer(ui, d, s, changed);
             return;
         }

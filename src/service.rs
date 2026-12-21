@@ -2874,7 +2874,7 @@ impl Service {
                     return Ok(Response::HidppStates(entries));
                 }
                 let previous_names = self.headset_preset_names.remove(&device.id);
-                let mut preset_names = if device.usb_id == "046d:0b18" {
+                let mut preset_names = if device.is_g522() {
                     connections.observed_hid(&device).map(|connection| {
                         previous_names
                             .filter(|names| automatic_read && &names.connection == connection)

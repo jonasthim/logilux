@@ -629,6 +629,8 @@ impl App {
                 ui.label(
                     RichText::new(if !connected {
                         "Disconnected"
+                    } else if device.usb_id == "046d:0b19" {
+                        "Wired headset detected"
                     } else if device.kind == "HEADSET" {
                         "Receiver detected"
                     } else if device.hidpp.as_ref().is_some_and(|h| h.parent_id.is_some()) {

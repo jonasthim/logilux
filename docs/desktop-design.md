@@ -395,16 +395,21 @@ a read and an offline result from **Refresh headset** after retries have stopped
 A successful read restores the controls and dismisses the status. The receiver's own microphone settings remain
 available under **Microphone** when Linux exposes them. [Device page during an automatic retry](images/headset-automatic-retry/device-offline.png).
 
-The G522 LIGHTSPEED wireless receiver shows the last read battery percentage
-and charging status in Gear. The Headphones inspector shows the reported
+The G522 LIGHTSPEED, connected through its wireless receiver or directly by
+USB, shows the last read battery percentage and charging status in Gear. The Headphones inspector shows the reported
 battery, sidetone and auto-sleep. **Refresh headset** repeats the read.
 Verified sidetone and auto-sleep values enable their saved-profile sliders.
+The wired device has the same controls when its direct Centurion features
+report the expected values. Receiver-only connection recovery applies to
+wireless mode.
 Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
 applies the saved controls, preserves the lighting inactivity timers and
 refreshes the live readings without waiting for the normal 30-second interval.
 Onboard EQ supports a successfully read active custom slot from the G522’s ten-band parametric feature. Enable **Include when applying**, drag a band horizontally for frequency and vertically for gain, or edit frequency, gain and Q directly. Focused graph handles expose their band, frequency and current gain to accessibility software; Up/Down adjusts gain. **Flat** resets gains, and **Use current bands** restores the last read settings in the draft. Save the profile before applying to the device. The active slot is displayed above the graph. Use the slot menu to choose a named factory or custom slot and save and apply the selection before editing. Names come from the headset, with slot numbers retained for identification and as a fallback. Factory curves remain visible and read-only. If the device is on a factory slot while a saved custom curve is still included, **Remove saved custom curve** removes it from the draft, even when the factory bands cannot be read. **Follow device** clears the saved slot choice. Unsupported slot layouts leave the controls unavailable.
 
 ![Synthetic G522 parametric EQ](images/g522-parametric.png)
+
+![Synthetic wired G522 with factory preset](images/g522-wired.png)
 
 ![Synthetic factory preset with saved custom curve](images/g522-factory-preset.png)
 

@@ -6545,3 +6545,27 @@ each backend. The partial-factory-read workflows also passed with one saved
 removal and no hardware-request fixture Apply. Physical G522 validation
 remains open.
 [Evidence](research/2026-12-21-g522-centurion.md#device-reported-eq-preset-names).
+
+### 2026-12-21 — G522 wired USB transport
+
+The G522 wired device now has its own addressed direct Centurion connection.
+The adapter verifies the physical USB identity and unique bidirectional
+vendor report before learning the endpoint through bounded ROOT reads. A
+root lookup confirms that the direct device has no bridge. The existing
+G522 control checks and readback verification apply to the direct connection.
+The endpoint is rediscovered for every command session. The first combined
+workspace passed 1,300 tests and strict Clippy. Generated exchanges cover
+address discovery, an unrelated reply, missing and unexpected bridge
+features, direct battery and sleep-timer readback and the address and time
+budgets. The wired desktop fixture exposed a sidebar label specific to
+receivers; the wired connection now displays its own label. Physical USB
+acceptance remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#wired-usb-transport).
+
+After the sidebar correction, all 1,300 workspace tests, strict Clippy and
+the desktop build passed again. Eight native fixture runs verified the wired
+label and factory preset display (six commands, five requests), parametric
+editing (25 commands, 13 requests), factory-to-custom selection (18 commands,
+13 requests) and auto-sleep Apply (16 commands, 12 requests), each on both X11
+and Wayland without fixture errors or physical hardware writes. The label
+and factory preset check is also included in the hosted CI workflow.

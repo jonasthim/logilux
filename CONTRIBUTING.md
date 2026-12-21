@@ -1457,4 +1457,4 @@ Use `cargo test --locked --workspace` for byte framing and USB interface
 selection. To exercise the generated native battery read and refresh, run
 `QA_MODE=g522_battery python3 tests/native_ui.py < tests/g522_battery_ui.jsonl`.
 Repeat with `LOGILUX_UI_BACKEND=wayland` for the native Wayland path. The
-G522 sidetone workflow is `QA_MODE=g522_sidetone python3 tests/native_ui.py < tests/g522_sidetone_ui.jsonl` and also applies and rereads a generated saved profile. These fixtures use generated USB ancestry and IPC responses and issue no physical hardware writes.
+G522 sidetone workflow is `QA_MODE=g522_sidetone python3 tests/native_ui.py < tests/g522_sidetone_ui.jsonl` and also applies and rereads a generated saved profile. These fixtures use generated USB ancestry and IPC responses and issue no physical hardware writes. The wired G522 label and direct-device EQ display can be exercised with `QA_MODE=g522_presets QA_G522_WIRED=1 python3 tests/native_ui.py < tests/g522_wired_ui.jsonl` on either backend. The Rust addressed transport tests verify the actual command framing and readbacks.
