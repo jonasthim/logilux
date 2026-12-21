@@ -196,6 +196,7 @@ def verify_window(product, wrong=False):
         assert len(opens)==3 and [entry[1] for entry in opens]==['1','2','3'],stdout
         assert all(entry[2]==('7' if dual else '1') for entry in opens),stdout
         assert [entry[1] for entry in closes]==['1','2','3'],stdout
+        assert 'WINDOW_OPEN_NOTIFICATION 3' in lines,stdout
         assert opens[1][-1]!=closes[1][-1] and opens[1][-1]!=opens[2][-1],stdout
         print(f'Modern {choice["method"]} pairing window: cancellation, lost acknowledgement cleanup, target {"rejection" if wrong else "observation"} and separate command IDs verified on {os.uname().release}')
     finally:

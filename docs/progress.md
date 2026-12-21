@@ -12,7 +12,11 @@ The workspace passed 1,337 tests (73 ignored), formatting, strict Clippy and
 the native build. Four emulated receiver kernel guests verified both methods,
 cancellation, lost acknowledgements, explicit close and wrong-target rejection.
 Four native desktop flows on X11 and Wayland completed 102 commands and 92
-requests without fixture errors or physical writes. The full vendor
+requests without fixture errors or physical writes. A later guest fixture
+reproduced premature closure when a delayed closed event followed the new
+open acknowledgement but preceded the new open notification. The closed
+event now requires an observed open notification, while missing notifications
+retain the bounded wait and cancellation. The full vendor
 compatibility query, complete stored inventory and physical pairing remain
 open. [Modern pairing evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#guarded-standard-and-dual-pairing-windows).
 

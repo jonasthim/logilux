@@ -531,9 +531,9 @@ fn await_lock<T: Transport>(
     cancel: &AtomicBool,
     check: impl Fn() -> Result<()>,
 ) -> Result<Option<u8>> {
-    // The matching open acknowledgement establishes that further events may
-    // describe this window even if an open notification was not delivered.
-    lock.opened = true;
+    // A command acknowledgement has a software ID, but a lock notification
+    // does not. Ignore a closed event until this observation has received an
+    // open event. Missing open events use the bounded wait or cancellation.
     let deadline = Instant::now() + PAIRING_WINDOW;
     loop {
         check()?;

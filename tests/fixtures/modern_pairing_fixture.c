@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <linux/uhid.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -167,6 +168,28 @@ static void lock_event(int fd, uint8_t state) {
     send_report(fd, event, sizeof(event));
 }
 
+static void delayed_open_notification(int fd) {
+    // Leave the stale closed event visible to the daemon before the real
+    // opened event. An early HID++ command here is a failed ordering check.
+    struct pollfd incoming = { .fd = fd, .events = POLLIN };
+    for (;;) {
+        int ready = poll(&incoming, 1, 400);
+        if (ready == 0) break;
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0) exit(6);
+        struct uhid_event event = {0};
+        ssize_t size = read(fd, &event, sizeof(event));
+        if (size <= 0) exit(6);
+        if (event.type == UHID_OUTPUT) {
+            fprintf(stderr, "Pairing command arrived before the new open notification\n");
+            exit(6);
+        }
+    }
+    lock_event(fd, 1);
+    printf("WINDOW_OPEN_NOTIFICATION %u\n", window_attempt);
+    fflush(stdout);
+}
+
 static void window_arrival(int fd, uint8_t slot, uint8_t type, uint8_t pid) {
     const uint8_t event[20] = {0x11, 0xff, 10, 0x10, slot, 1, type, pid, 0x40};
     send_report(fd, event, sizeof(event));
@@ -199,12 +222,15 @@ static void answer_window(int fd, const uint8_t *request, size_t length) {
         open_id = request[3] & 0x0f;
         printf("WINDOW_OPEN %u %u %u\n", window_attempt, mode, open_id);
         fflush(stdout);
-        if (window_attempt == 3) lock_event(fd, 0); /* delayed earlier close event */
-        lock_event(fd, 1);
-        if (window_attempt == 2) return; /* open command reached receiver, reply absent */
+        if (window_attempt == 2) {
+            lock_event(fd, 1);
+            return; /* open command reached receiver, reply absent */
+        }
         reply[4] = mode;
         send_report(fd, reply, sizeof(reply));
         if (window_attempt == 3) {
+            lock_event(fd, 0); /* delayed earlier close, after the new acknowledgement */
+            delayed_open_notification(fd);
             window_paired = 1;
             lock_event(fd, 0);
         }
