@@ -71,6 +71,7 @@ pub(super) fn feature_support(
         {
             Support::Implemented
         }
+        Feature::Battery if d.supports_centurion_read() => Support::Implemented,
         Feature::Battery if hidpp.is_some_and(|s| s.battery.is_some()) => Support::Implemented,
         Feature::Dpi if hidpp.is_some_and(|s| s.dpi.is_some()) => Support::Implemented,
         Feature::ReportRate if hidpp.is_some_and(|s| s.report_rate.is_some()) => {
@@ -92,7 +93,7 @@ pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support 
     if r.proof.get(&d.id).is_some_and(|f| !f.is_empty()) || s.wheels.contains_key(&d.id) {
         return Support::VerifiedRead;
     }
-    if d.has_pro_x2_hid()
+    if d.supports_centurion_read()
         || d.usb_id == "046d:0893"
         || s.hidpp_states.get(&d.id).is_some_and(|h| {
             h.dpi.is_some()

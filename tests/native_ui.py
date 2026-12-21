@@ -42,6 +42,10 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
+if os.environ.get('QA_MODE')=='g522_battery':
+ headset.update(device('046d:0b18','HEADSET','G522 LIGHTSPEED'))
+ headset_state.update(battery=73,charging=True,sidetone=None,sleep_minutes=None,onboard_eq=None)
+
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
 receiver_mic={'connection':[7,42,29710],'gain_raw':mixer_reading(6,1,74,[74,0]),'switch_raw':mixer_reading(5,1,1,[1,0]),'gain':100,'muted':False,'partly_muted':False}
@@ -387,7 +391,7 @@ def serve():
       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
       c.sendall(json.dumps(reply).encode()+b'\n');continue
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
-     elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
+     elif target['usb_id'] in ('046d:0af7','046d:0b18'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
       state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})

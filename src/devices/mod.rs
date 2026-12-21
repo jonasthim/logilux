@@ -39,6 +39,10 @@ impl Device {
     pub(crate) fn has_pro_x2_hid(&self) -> bool {
         self.usb_id == "046d:0af7" && self.hid_path.is_some()
     }
+
+    pub fn supports_centurion_read(&self) -> bool {
+        self.has_pro_x2_hid() || (self.usb_id == "046d:0b18" && self.hid_path.is_some())
+    }
 }
 #[derive(Deserialize)]
 struct Catalog {
@@ -165,7 +169,8 @@ fn discover_observed(
         connections.insert(path.clone(), id.clone(), observed.clone());
         let descriptor =
             fs::read(entry.path().join("device/report_descriptor")).unwrap_or_default();
-        let centurion = usb_id == "046d:0af7" && descriptor.windows(2).any(|p| p == [0x85, 0x51]);
+        let centurion = (usb_id == "046d:0af7" && descriptor.windows(2).any(|p| p == [0x85, 0x51]))
+            || (usb_id == "046d:0b18" && centurion::g522_interface(&observed, &descriptor));
         let reports = hidpp::ReportSupport::from_descriptor(&descriptor);
         let score = if centurion {
             10

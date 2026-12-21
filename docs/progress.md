@@ -6401,3 +6401,15 @@ payloads and the removal acknowledgement. The caller and dispatch addresses
 are recorded in the [pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#pairing-change-request-evidence).
 A modern pairing write still requires validated mode selection and a stored
 slot postcondition.
+
+### 2026-12-21 — G522 wireless battery adapter
+
+Added the addressed Centurion framing for the G522 LIGHTSPEED USB receiver,
+using a unique validated interface and dynamically discovered bridge and
+battery feature. Gear, Headphones and the CLI share the getter and automatic
+service read behavior. The workspace passed 1,286 tests, strict Clippy and
+the desktop build. Generated USB topology exercises the competing report
+interfaces. Native X11 and Wayland each verified the G522 refresh and the
+existing PRO X 2 partial-read flow with no mutations. Physical G522
+verification and the remaining hardware settings are open.
+[Protocol and verification](research/2026-12-21-g522-centurion.md).

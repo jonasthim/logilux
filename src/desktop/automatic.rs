@@ -176,7 +176,7 @@ impl AutomaticReads {
 pub(super) fn supported(device: &crate::devices::Device) -> bool {
     device.kind == "CAMERA"
         || (device.hid_path.is_some()
-            && (device.has_pro_x2_hid()
+            && (device.supports_centurion_read()
                 || device
                     .hidpp
                     .as_ref()

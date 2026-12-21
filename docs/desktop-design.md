@@ -395,6 +395,14 @@ a read and an offline result from **Refresh headset** after retries have stopped
 A successful read restores the controls and dismisses the status. The receiver's own microphone settings remain
 available under **Microphone** when Linux exposes them. [Device page during an automatic retry](images/headset-automatic-retry/device-offline.png).
 
+The G522 LIGHTSPEED wireless receiver shows the last read battery percentage
+and charging status in Gear. The Headphones inspector shows the reported
+battery alongside the unavailable onboard settings. **Refresh headset**
+repeats the read. The G522 uses the same automatic refresh lifecycle as
+other supported headsets; its onboard settings remain unavailable.
+
+![Synthetic G522 battery on Headphones](images/g522-battery.png)
+
 The **Microphone** page shows hardware input gain and capture mute when a
 unique USB capture mixer exposes the corresponding controls. The PRO X 2 uses
 **Receiver microphone**; other supported devices use **USB microphone levels**.
@@ -1180,7 +1188,7 @@ you release its key.
 
 ## Automatic controls (0.8.4)
 
-Connected supported camera, PRO X2 and HID++ devices read automatically, selected
+Connected supported camera, Centurion headset and HID++ devices read automatically, selected
 first, with one request in flight after user actions. A successful read schedules
 refresh after30seconds; ordinary snapshots cannot renew that deadline or proof.
 Failures retry after2s and5s, then leave Refresh available. Persistent device error

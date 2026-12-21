@@ -1450,3 +1450,12 @@ podman run --rm --network=none --userns=keep-id --tmpfs /tmp/.X11-unix:rw,mode=1
 Use `--build-arg BASE=26.04` to build the newer GNOME runtime. The case uses
 owned buses, temporary home and runtime directories, and a private Xwayland
 socket mount. See the [acceptance note](docs/research/2026-12-11-gnome-foreground.md).
+
+### G522 addressed Centurion fixture
+
+Use `cargo test --locked --workspace` for byte framing and USB interface
+selection. To exercise the generated native battery read and refresh, run
+`QA_MODE=g522_battery python3 tests/native_ui.py < tests/g522_battery_ui.jsonl`.
+Repeat with `LOGILUX_UI_BACKEND=wayland` for the native Wayland path. These
+fixtures use generated USB ancestry and IPC responses and issue no physical
+hardware writes.

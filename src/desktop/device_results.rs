@@ -112,7 +112,11 @@ pub(super) fn validate_device_response(
                 device_id: returned,
                 ..
             },
-        ) => device_id == returned && known(device_id).is_some_and(|d| d.usb_id == "046d:0af7"),
+        ) => {
+            device_id == returned
+                && known(device_id)
+                    .is_some_and(|d| d.usb_id == "046d:0af7" || d.supports_centurion_read())
+        }
         (Some(Request::ProbeDevice { device_id }), Response::HidppStates(entries)) => {
             endpoints_match(device_id, entries)
         }

@@ -237,7 +237,9 @@ fn run() -> Result<()> {
             let eligible: Vec<_> = snapshot
                 .devices
                 .iter()
-                .filter(|d| d.usb_id == "046d:0af7" || d.hidpp.is_some())
+                .filter(|d| {
+                    d.usb_id == "046d:0af7" || d.supports_centurion_read() || d.hidpp.is_some()
+                })
                 .collect();
             let device = match (requested, eligible.as_slice()) {
                 (Some(id), _) => eligible.iter().copied().find(|device| device.id == id),

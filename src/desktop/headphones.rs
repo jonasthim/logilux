@@ -62,7 +62,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 6.;
         ui.horizontal_wrapped(|ui| {
             ui.heading(presentation::Section::Headphones.label(&d.kind));
-            if d.has_pro_x2_hid()
+            if d.supports_centurion_read()
                 && ui
                     .add_enabled(
                         self.can_refresh_device(),

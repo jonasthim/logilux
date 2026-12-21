@@ -1308,23 +1308,21 @@ impl App {
                                     })
                             })
                     });
-                    let offline_headset = match &request {
-                        Some(Request::AutomaticReadDevice { device_id, .. }) => Some(device_id),
-                        Some(Request::ProbeDevice { device_id }) if !self.topology_pending => {
-                            Some(device_id)
+                    let offline_headset =
+                        match &request {
+                            Some(Request::AutomaticReadDevice { device_id, .. }) => Some(device_id),
+                            Some(Request::ProbeDevice { device_id }) if !self.topology_pending => {
+                                Some(device_id)
+                            }
+                            _ => None,
                         }
-                        _ => None,
-                    }
-                    .filter(|id| {
-                        error.headset_offline
-                            && self
-                                .editor
-                                .snapshot
-                                .devices
-                                .iter()
-                                .any(|device| &device.id == *id && device.has_pro_x2_hid())
-                    })
-                    .and_then(|id| Some((id, self.readings.connection_epoch(id)?)));
+                        .filter(|id| {
+                            error.headset_offline
+                                && self.editor.snapshot.devices.iter().any(|device| {
+                                    &device.id == *id && device.supports_centurion_read()
+                                })
+                        })
+                        .and_then(|id| Some((id, self.readings.connection_epoch(id)?)));
                     let now = std::time::Instant::now();
                     if let Some((id, epoch)) = offline_headset {
                         self.automatic.retry_offline_headset(id, epoch, now);

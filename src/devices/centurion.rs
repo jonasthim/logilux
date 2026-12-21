@@ -1,12 +1,13 @@
 //! Centurion framing reconstructed from public protocol references; see docs/research.
 use super::{
-    Connections, Device,
+    Connections, Device, HidConnection,
     firmware::{Component, Entity, Versions, parse_centurion},
     transport::{Hidraw, Transport},
 };
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::{
+    fs,
     path::Path,
     time::{Duration, Instant},
 };
@@ -20,36 +21,93 @@ fn request_deadline(operation: Option<Instant>) -> Instant {
 fn protocol(message: &str) -> Error {
     Error::Protocol(message.into())
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Framing {
+    #[default]
+    Unaddressed,
+    G522,
+}
+
+impl Framing {
+    fn prefix(self) -> &'static [u8] {
+        match self {
+            Self::Unaddressed => &[0x51],
+            Self::G522 => &[0x50, 0x23],
+        }
+    }
+
+    fn capacity(self) -> usize {
+        63 - self.prefix().len() - 2
+    }
+
+    fn frame(self, payload: &[u8], flags: u8) -> Result<[u8; 64]> {
+        if payload.len() > self.capacity() {
+            return Err(protocol("Centurion frame is too large"));
+        }
+        let prefix = self.prefix();
+        let mut report = [0; 64];
+        report[..prefix.len()].copy_from_slice(prefix);
+        report[prefix.len()] = (payload.len() + 1) as u8;
+        report[prefix.len() + 1] = flags;
+        let start = prefix.len() + 2;
+        report[start..start + payload.len()].copy_from_slice(payload);
+        Ok(report)
+    }
+
+    fn payload(self, report: &[u8]) -> Result<Option<&[u8]>> {
+        let prefix = self.prefix();
+        if !report.starts_with(prefix) {
+            return Ok(None);
+        }
+        let start = prefix.len() + 2;
+        if report.len() < start
+            || report[prefix.len()] == 0
+            || usize::from(report[prefix.len()]) > self.capacity() + 1
+        {
+            return Err(protocol("Malformed Centurion report length"));
+        }
+        let length = usize::from(report[prefix.len()]) - 1;
+        if report.len() < start + length {
+            return Err(protocol("Truncated Centurion report"));
+        }
+        if report[prefix.len() + 1] != 0 {
+            return Err(protocol(
+                "Fragmented input requires a supported response decoder",
+            ));
+        }
+        Ok(Some(&report[start..start + length]))
+    }
+}
+
+#[cfg(test)]
 fn frame(payload: &[u8], flags: u8) -> Result<[u8; 64]> {
-    if payload.len() > 60 {
-        return Err(protocol("Centurion frame is too large"));
-    }
-    let mut report = [0; 64];
-    report[0] = 0x51;
-    report[1] = (payload.len() + 1) as u8;
-    report[2] = flags;
-    report[3..3 + payload.len()].copy_from_slice(payload);
-    Ok(report)
+    Framing::Unaddressed.frame(payload, flags)
 }
+
+#[cfg(test)]
 fn payload(report: &[u8]) -> Result<Option<&[u8]>> {
-    if report.first() != Some(&0x51) {
-        return Ok(None);
-    }
-    if report.len() < 3 || report[1] == 0 || report[1] > 61 {
-        return Err(protocol("Malformed Centurion report length"));
-    }
-    let length = report[1] as usize - 1;
-    if report.len() < 3 + length {
-        return Err(protocol("Truncated Centurion report"));
-    }
-    if report[2] != 0 {
-        return Err(protocol(
-            "Fragmented input requires a supported response decoder",
-        ));
-    }
-    Ok(Some(&report[3..3 + length]))
+    Framing::Unaddressed.payload(report)
 }
+
 pub fn encode_bridge(
+    bridge: u8,
+    feature: u8,
+    function: u8,
+    swid: u8,
+    params: &[u8],
+) -> Result<Vec<[u8; 64]>> {
+    encode_bridge_framed(
+        Framing::Unaddressed,
+        bridge,
+        feature,
+        function,
+        swid,
+        params,
+    )
+}
+
+fn encode_bridge_framed(
+    framing: Framing,
     bridge: u8,
     feature: u8,
     function: u8,
@@ -65,7 +123,7 @@ pub fn encode_bridge(
     let mut offset = 0;
     let mut index = 0;
     while offset < inner.len() {
-        let capacity = if index == 0 { 56 } else { 60 };
+        let capacity = framing.capacity() - if index == 0 { 4 } else { 0 };
         let count = capacity.min(inner.len() - offset);
         let more = offset + count < inner.len();
         let mut part = Vec::new();
@@ -78,7 +136,7 @@ pub fn encode_bridge(
             ]);
         }
         part.extend_from_slice(&inner[offset..offset + count]);
-        frames.push(frame(&part, ((index as u8) << 1) | u8::from(more))?);
+        frames.push(framing.frame(&part, ((index as u8) << 1) | u8::from(more))?);
         offset += count;
         index += 1;
     }
@@ -97,15 +155,21 @@ fn receiver_rejection(code: u8) -> Error {
 }
 
 pub fn parse_bridge(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result<Option<Vec<u8>>> {
-    match decode_bridge_reply(report, bridge, feature, fn_sw)? {
+    match decode_bridge_reply(Framing::Unaddressed, report, bridge, feature, fn_sw)? {
         BridgeReply::Unrelated => Ok(None),
         BridgeReply::Rejected(code) => Err(receiver_rejection(code)),
         BridgeReply::Data(bytes) => Ok(Some(bytes)),
     }
 }
 
-fn decode_bridge_reply(report: &[u8], bridge: u8, feature: u8, fn_sw: u8) -> Result<BridgeReply> {
-    let Some(p) = payload(report)? else {
+fn decode_bridge_reply(
+    framing: Framing,
+    report: &[u8],
+    bridge: u8,
+    feature: u8,
+    fn_sw: u8,
+) -> Result<BridgeReply> {
+    let Some(p) = framing.payload(report)? else {
         return Ok(BridgeReply::Unrelated);
     };
     if let [0xff, rejected_bridge, send, code, ..] = p
@@ -218,6 +282,7 @@ pub struct HeadsetState {
 }
 pub struct Centurion<T: Transport> {
     transport: T,
+    framing: Framing,
     bridge: u8,
     healthy: bool,
     operation_deadline: Option<Instant>,
@@ -241,11 +306,26 @@ impl Centurion<Hidraw> {
             |path| Hidraw::open_command(path, deadline, true),
             |mut transport| {
                 transport.discard_pending_reports(deadline)?;
-                let mut client = Self::connect_until(transport, Some(deadline))?;
+                let framing = if device.usb_id == "046d:0b18" {
+                    Framing::G522
+                } else {
+                    Framing::Unaddressed
+                };
+                let mut client = Self::connect_until(transport, framing, Some(deadline))?;
                 operation(&mut client)
             },
         )
     }
+}
+
+pub(super) fn g522_interface(observed: &HidConnection, descriptor: &[u8]) -> bool {
+    observed.usb_product(0x046d, 0x0b18).is_some()
+        && observed
+            .path()
+            .parent()
+            .and_then(|path| fs::read_to_string(path.join("bInterfaceNumber")).ok())
+            .is_some_and(|number| number.trim() == "03")
+        && super::hidpp::ReportSupport::vendor_report_64(descriptor, 0x50)
 }
 
 fn with_receiver_connection<S, T>(
@@ -258,12 +338,30 @@ fn with_receiver_connection<S, T>(
     let path = device
         .hid_path
         .as_deref()
-        .filter(|_| device.has_pro_x2_hid())
-        .ok_or_else(|| Error::Unavailable("No PRO X 2 HID interface was discovered".into()))?;
+        .filter(|_| device.supports_centurion_read())
+        .ok_or_else(|| {
+            Error::Unavailable("No supported Centurion HID interface was discovered".into())
+        })?;
     let check_connection = || {
+        if device.usb_id == "046d:0b18" {
+            let mut candidates =
+                connections
+                    .physical_interfaces(&device.id)
+                    .filter(|(_, observed)| {
+                        fs::read(observed.path().join("report_descriptor"))
+                            .is_ok_and(|descriptor| g522_interface(observed, &descriptor))
+                    });
+            if !matches!(candidates.next(), Some((candidate, _)) if candidate == path)
+                || candidates.next().is_some()
+            {
+                return Err(Error::Unavailable(
+                    "Expected one G522 control interface with report 0x50".into(),
+                ));
+            }
+        }
         connections.owns_hid(sysfs, device).then_some(()).ok_or_else(|| {
             Error::Unavailable(
-                "PRO X 2 receiver connection changed. Refresh the headset to confirm its settings.".into(),
+                "Headset receiver connection changed. Refresh the headset to confirm its settings.".into(),
             )
         })
     };
@@ -279,11 +377,15 @@ fn with_receiver_connection<S, T>(
 }
 impl<T: Transport> Centurion<T> {
     pub fn connect(transport: T) -> Result<Self> {
-        Self::connect_until(transport, None)
+        Self::connect_until(transport, Framing::Unaddressed, None)
     }
 
-    fn connect_until(mut transport: T, operation_deadline: Option<Instant>) -> Result<Self> {
-        let response = Self::direct(&mut transport, 0, 0, &[0, 3], operation_deadline)?;
+    fn connect_until(
+        mut transport: T,
+        framing: Framing,
+        operation_deadline: Option<Instant>,
+    ) -> Result<Self> {
+        let response = Self::direct(&mut transport, framing, 0, 0, &[0, 3], operation_deadline)?;
         if response.len() < 3 || response[0] == 0 {
             return Err(Error::Unavailable(
                 "Centurion bridge feature is unavailable".into(),
@@ -291,6 +393,7 @@ impl<T: Transport> Centurion<T> {
         }
         Ok(Self {
             transport,
+            framing,
             bridge: response[0],
             healthy: true,
             operation_deadline,
@@ -298,6 +401,7 @@ impl<T: Transport> Centurion<T> {
     }
     fn direct(
         transport: &mut T,
+        framing: Framing,
         feature: u8,
         function: u8,
         data: &[u8],
@@ -310,12 +414,13 @@ impl<T: Transport> Centurion<T> {
         let address = (function << 4) | SOFTWARE_ID;
         let mut params = vec![feature, address];
         params.extend_from_slice(data);
-        transport.send(&frame(&params, 0)?)?;
-        Self::wait_direct(transport, feature, address, deadline)
+        transport.send(&framing.frame(&params, 0)?)?;
+        Self::wait_direct(transport, framing, feature, address, deadline)
     }
 
     fn wait_direct(
         transport: &mut T,
+        framing: Framing,
         feature: u8,
         fn_sw: u8,
         deadline: Instant,
@@ -329,7 +434,7 @@ impl<T: Transport> Centurion<T> {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            let Some(p) = payload(&report)? else {
+            let Some(p) = framing.payload(&report)? else {
                 continue;
             };
             if p.len() >= 4 && p[0] == 0xff && p[1] == feature && p[2] == fn_sw {
@@ -342,8 +447,9 @@ impl<T: Transport> Centurion<T> {
     }
     pub(super) fn reported_versions(&mut self) -> [Versions; 2] {
         let deadline = self.operation_deadline;
+        let framing = self.framing;
         let receiver_request = |transport: &mut T, feature, function, params: &[u8]| {
-            Self::direct(transport, feature, function, params, deadline)
+            Self::direct(transport, framing, feature, function, params, deadline)
         };
         let receiver_feature =
             receiver_request(&mut self.transport, 0, 0, &[1, 0]).and_then(|info| {
@@ -390,7 +496,14 @@ impl<T: Transport> Centurion<T> {
         if deadline <= Instant::now() {
             return Err(Error::Timeout);
         }
-        for report in encode_bridge(self.bridge, feature, function, SOFTWARE_ID, params)? {
+        for report in encode_bridge_framed(
+            self.framing,
+            self.bridge,
+            feature,
+            function,
+            SOFTWARE_ID,
+            params,
+        )? {
             self.transport.send(&report)?;
         }
         loop {
@@ -399,8 +512,13 @@ impl<T: Transport> Centurion<T> {
                 return Err(Error::Timeout);
             }
             let report = self.transport.receive(remaining)?;
-            match decode_bridge_reply(&report, self.bridge, feature, (function << 4) | SOFTWARE_ID)?
-            {
+            match decode_bridge_reply(
+                self.framing,
+                &report,
+                self.bridge,
+                feature,
+                (function << 4) | SOFTWARE_ID,
+            )? {
                 BridgeReply::Unrelated => {}
                 BridgeReply::Data(reply) => return Ok(reply),
                 BridgeReply::Rejected(code) => {
@@ -419,8 +537,14 @@ impl<T: Transport> Centurion<T> {
         // The direct status function uses a different response header from a bridge
         // acknowledgement or result. Never send another command to the headset here.
         self.transport
-            .send(&frame(&[self.bridge, SOFTWARE_ID], 0)?)?;
-        let status = Self::wait_direct(&mut self.transport, self.bridge, SOFTWARE_ID, deadline)?;
+            .send(&self.framing.frame(&[self.bridge, SOFTWARE_ID], 0)?)?;
+        let status = Self::wait_direct(
+            &mut self.transport,
+            self.framing,
+            self.bridge,
+            SOFTWARE_ID,
+            deadline,
+        )?;
         Ok(matches!(status.as_slice(), [_, _, 0, 0, ..]))
     }
     pub fn feature(&mut self, id: u16) -> Result<Feature> {
@@ -477,6 +601,17 @@ impl<T: Transport> Centurion<T> {
     }
 
     pub fn state(&mut self) -> Result<HeadsetState> {
+        if self.framing == Framing::G522 {
+            let (battery, charging) = self.battery()?;
+            return Ok(HeadsetState {
+                battery: Some(battery),
+                charging,
+                sidetone: None,
+                sleep_minutes: None,
+                diagnostics: Vec::new(),
+                onboard_eq: None,
+            });
+        }
         let battery = match self.battery() {
             Err(error) if !self.healthy || matches!(error, Error::HeadsetOffline) => {
                 return Err(error);
@@ -680,6 +815,63 @@ pub fn parse_eq_bands(data: &[u8]) -> Result<[EqBand; 5]> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn g522_battery_uses_addressed_frames_and_discovers_feature_indexes() {
+        use std::collections::VecDeque;
+        struct AddressedReceiver {
+            requests: VecDeque<Vec<u8>>,
+            replies: VecDeque<Vec<u8>>,
+        }
+        impl Transport for AddressedReceiver {
+            fn send(&mut self, frame: &[u8]) -> Result<()> {
+                let mut expected = self.requests.pop_front().expect("unexpected request");
+                expected.resize(64, 0);
+                assert_eq!(frame, expected);
+                Ok(())
+            }
+            fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+                self.replies.pop_front().ok_or(Error::Timeout)
+            }
+        }
+        let swid = SOFTWARE_ID;
+        let transport = AddressedReceiver {
+            requests: VecDeque::from([
+                vec![0x50, 0x23, 5, 0, 0, swid, 0, 3],
+                vec![0x50, 0x23, 10, 0, 3, 0x10 | swid, 0, 5, 0, 0, swid, 1, 4],
+                vec![0x50, 0x23, 8, 0, 3, 0x10 | swid, 0, 3, 0, 5, swid],
+            ]),
+            replies: VecDeque::from([
+                vec![0x50, 0x23, 6, 0, 0, swid, 3, 0, 1],
+                vec![0x50, 0x23, 3, 0, 3, 0x10 | swid],
+                vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 0, swid, 5, 0, 1],
+                vec![0x50, 0x22, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 99, 0, 0],
+                vec![0x50, 0x23, 11, 0, 3, 0x10, 0, 6, 0, 5, swid, 73, 0, 1],
+            ]),
+        };
+        let mut client = Centurion::connect_until(transport, Framing::G522, None).unwrap();
+        let state = client.state().unwrap();
+        assert_eq!(state.battery, Some(73));
+        assert!(state.charging);
+        assert!(
+            state.sidetone.is_none() && state.sleep_minutes.is_none() && state.onboard_eq.is_none()
+        );
+        assert!(client.transport.requests.is_empty());
+        assert!(client.transport.replies.is_empty());
+    }
+
+    #[test]
+    fn addressed_frames_enforce_the_smaller_payload_limit() {
+        let framing = Framing::G522;
+        assert!(framing.frame(&[0; 60], 0).is_err());
+        let report = framing.frame(&[0; 59], 0).unwrap();
+        assert_eq!(&report[..4], &[0x50, 0x23, 60, 0]);
+        assert_eq!(framing.payload(&report).unwrap().unwrap().len(), 59);
+        assert!(framing.payload(&report[..62]).is_err());
+        let mut unrelated = report;
+        unrelated[1] = 0x24;
+        assert!(framing.payload(&unrelated).unwrap().is_none());
+    }
+
     struct ReceiverFixture {
         sysfs: tempfile::TempDir,
         endpoint: std::path::PathBuf,
@@ -831,7 +1023,14 @@ mod tests {
                         })
                     },
                     |mut transport| {
-                        let reply = Centurion::direct(&mut transport, 1, 0, &[], None)?;
+                        let reply = Centurion::direct(
+                            &mut transport,
+                            Framing::Unaddressed,
+                            1,
+                            0,
+                            &[],
+                            None,
+                        )?;
                         if replace_after_read {
                             fixture.replace();
                         }
@@ -1038,6 +1237,7 @@ mod tests {
                 sidetone,
                 reply: None,
             },
+            framing: Framing::Unaddressed,
             bridge: 4,
             healthy: true,
             operation_deadline: None,
@@ -1093,7 +1293,15 @@ mod tests {
         let budget = Duration::from_millis(250);
         let deadline = Instant::now() + budget;
         assert_eq!(
-            Centurion::direct(&mut transport, 1, 0, &[], Some(deadline)).unwrap(),
+            Centurion::direct(
+                &mut transport,
+                Framing::Unaddressed,
+                1,
+                0,
+                &[],
+                Some(deadline)
+            )
+            .unwrap(),
             [2]
         );
         assert!(transport.requested_timeout <= budget);

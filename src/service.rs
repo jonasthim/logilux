@@ -2796,7 +2796,7 @@ impl Service {
                 if automatic_read && device.kind == "CAMERA" {
                     return self.dispatch(Request::CameraControls { device_id });
                 }
-                if !device.has_pro_x2_hid() {
+                if !device.supports_centurion_read() {
                     if automatic_read
                         && !device
                             .hidpp
