@@ -277,15 +277,26 @@ impl VoiceStream {
     }
 }
 #[derive(Clone, Copy)]
-struct Biquad {
+pub(crate) struct Biquad {
     b: [f64; 3],
     a: [f64; 2],
 }
 impl Biquad {
+    pub(crate) fn normalized(b: [f64; 3], a: [f64; 3]) -> Self {
+        Self {
+            b: b.map(|value| value / a[0]),
+            a: [a[1] / a[0], a[2] / a[0]],
+        }
+    }
+
     fn peaking(rate: f64, frequency: f64, gain: f64) -> Self {
+        Self::peaking_q(rate, frequency, gain, 1.)
+    }
+
+    pub(crate) fn peaking_q(rate: f64, frequency: f64, gain: f64, q: f64) -> Self {
         let a = 10f64.powf(gain / 40.);
         let w = std::f64::consts::TAU * frequency / rate;
-        let alpha = w.sin() / 2.;
+        let alpha = w.sin() / (2. * q);
         let a0 = 1. + alpha / a;
         Self {
             b: [
@@ -296,7 +307,7 @@ impl Biquad {
             a: [-2. * w.cos() / a0, (1. - alpha / a) / a0],
         }
     }
-    fn sample(self, x: f64, state: &mut [f64; 2]) -> f64 {
+    pub(crate) fn sample(self, x: f64, state: &mut [f64; 2]) -> f64 {
         let y = self.b[0] * x + state[0];
         state[0] = self.b[1] * x - self.a[0] * y + state[1];
         state[1] = self.b[2] * x - self.a[1] * y;

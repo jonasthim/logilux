@@ -178,7 +178,7 @@ impl Kind {
                 "logilux-in-place-stereo-mic-v8"
             }
             Self::Microphone(_) => "logilux-in-place-mic-v8",
-            Self::Surround { .. } => "logilux-in-place-surround-v3",
+            Self::Surround { .. } => "logilux-in-place-surround-v4",
         }
     }
 }

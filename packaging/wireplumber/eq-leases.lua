@@ -397,7 +397,7 @@ do
   local programmed = {}
   local graph_formats = {}
   local lease, receipt
-  local marker = ImplMetadata("logilux-in-place-surround-v3")
+  local marker = ImplMetadata("logilux-in-place-surround-v4")
   local installed = 0
   local ready, scheduled = false, false
   local eq_names = {
@@ -471,7 +471,7 @@ do
 
   local function build_graph(layout, input, instance, curve)
     local positions = layouts[layout]
-    local label = layout == "5.1" and "logilux_surround_51_room" or "logilux_surround_71_room"
+    local label = layout == "5.1" and "logilux_surround_51_lfe" or "logilux_surround_71_lfe"
     local name = label .. "_" .. instance
     local left, right = name .. "_left_eq", name .. "_right_eq"
     local plugin = "liblogilux_pipewire_dsp"
@@ -529,7 +529,7 @@ do
   end
 
   local function curve_controls(lease)
-    local label = lease.layout == "5.1" and "logilux_surround_51_room" or "logilux_surround_71_room"
+    local label = lease.layout == "5.1" and "logilux_surround_51_lfe" or "logilux_surround_71_lfe"
     local controls = {}
     local name = label .. "_" .. lease.instance
     controls[name .. ":Room"] = lease.curve.room

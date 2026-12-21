@@ -4,6 +4,9 @@ use crate::{
     model::{PlaybackLayout, SurroundLevels, SurroundRoom},
 };
 
+mod lfe;
+use lfe::LfeResponse;
+
 const NATIVE_RATE: u32 = 48_000;
 const TAPS: usize = 256;
 const RESAMPLE_RADIUS: usize = 16;
@@ -12,7 +15,7 @@ const MAX_INPUT_BYTES: usize = 8192;
 const BANK: &[u8; POSITIONS * 2 * TAPS * 4] =
     include_bytes!("../../assets/audio/sadie-ii-d2-48k.f32le");
 // D2 azimuths: +30, -30, 0, +110, -110, +90, -90, +150, -150 degrees.
-// The LFE channel uses a separate, centered low-pass path.
+// The LFE channel uses a separate, centered frequency-shaped path.
 const SURROUND_51: &[usize] = &[0, 1, 2, 3, 4];
 const SURROUND_71: &[usize] = &[0, 1, 2, 7, 8, 5, 6];
 
@@ -21,9 +24,8 @@ pub struct SurroundStream {
     levels: [f32; 8],
     taps: [[Box<[f32]>; 2]; POSITIONS],
     history: [Box<[f32]>; 7],
-    lfe_alpha: f32,
+    lfe: LfeResponse,
     cursor: usize,
-    sub: f32,
     tail: [u8; 31],
     tail_len: usize,
 }
@@ -51,19 +53,13 @@ impl SurroundStream {
         };
         let taps = std::array::from_fn(|position| ear_responses(position, rate));
         let length = taps[0][0].len();
-        let lfe_alpha = if rate == NATIVE_RATE {
-            0.015_585_24
-        } else {
-            (1. - (-std::f64::consts::TAU * 120. / f64::from(rate)).exp()) as f32
-        };
         Some(Self {
             placement,
             levels: [1.; 8],
             taps,
             history: std::array::from_fn(|_| vec![0.0; length * 2].into_boxed_slice()),
-            lfe_alpha,
+            lfe: LfeResponse::new(rate),
             cursor: 0,
-            sub: 0.0,
             tail: [0; 31],
             tail_len: 0,
         })
@@ -140,9 +136,10 @@ impl SurroundStream {
                 *sum += dot(recent, &self.taps[position][ear]);
             }
         }
-        // A 120 Hz one-pole filter keeps the LFE channel centered and subdued.
-        self.sub += self.lfe_alpha * ((input[3] * self.levels[3]).clamp(-8.0, 8.0) - self.sub);
-        stereo = stereo.map(|sample| sample * 0.5 + self.sub * 0.25);
+        let lfe = self
+            .lfe
+            .sample((input[3] * self.levels[3]).clamp(-8.0, 8.0));
+        stereo = stereo.map(|sample| sample * 0.5 + lfe);
         let peak = stereo[0].abs().max(stereo[1].abs()).max(1.0);
         stereo.map(|sample| sample / peak)
     }

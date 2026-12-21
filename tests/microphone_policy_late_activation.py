@@ -23,7 +23,7 @@ MARKERS = {
     'logilux-in-place-eq-v2',
     'logilux-in-place-mic-retirement-v1',
     'logilux-in-place-mic-activation-v1',
-    'logilux-in-place-surround-v3',
+    'logilux-in-place-surround-v4',
 } | {f'logilux-in-place-{layout}mic-v{generation}'
      for generation in range(1, 9) for layout in ('', 'stereo-')}
 CONFIG = '''

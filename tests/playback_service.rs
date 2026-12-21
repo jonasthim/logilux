@@ -2142,6 +2142,9 @@ exec "$folder/real-helper" "$@"
                         0.07 * (std::f64::consts::TAU * frame as f64 * 400.
                             / f64::from(source_rate))
                         .sin()
+                    } else if test_levels && channel == 3 {
+                        let time = std::f64::consts::TAU * frame as f64 / f64::from(source_rate);
+                        0.03 * ((80. * time).sin() + (140. * time).sin())
                     } else if channel < 4 {
                         0.
                     } else {
@@ -2251,7 +2254,9 @@ exec "$folder/real-helper" "$@"
                 .enumerate()
                 .map(|(port, &hz)| (hz, level(port % 2, hz), level(1 - port % 2, hz)))
                 .collect::<Vec<_>>();
-            (levels, center)
+            let lfe =
+                test_levels.then(|| [level(0, 80.), level(1, 80.), level(0, 140.), level(1, 140.)]);
+            (levels, center, lfe)
         };
         let measure =
             |after,
@@ -2261,28 +2266,40 @@ exec "$folder/real-helper" "$@"
                 let deadline = Instant::now() + Duration::from_secs(3);
                 let mut last_levels = Vec::new();
                 let mut last_center = 0.;
+                let mut last_lfe = None;
                 loop {
                     let captured = fs::read(&capture).unwrap();
                     let frames = captured.as_chunks::<8>().0;
                     if frames.len() >= after + 24000 {
-                        let (prior_levels, prior_center) =
+                        let (prior_levels, prior_center, prior_lfe) =
                             measure_window(&frames[frames.len() - 24000..frames.len() - 12000]);
-                        (last_levels, last_center) =
+                        (last_levels, last_center, last_lfe) =
                             measure_window(&frames[frames.len() - 12000..]);
-                        let valid = |levels: &[(f64, f64, f64)], center: f64| {
-                            levels.iter().enumerate().all(|(port, &(_, near, far))| {
-                                if Some(port) == muted {
-                                    near < 0.002 && far < 0.002
-                                } else {
-                                    near > 0.020 && far > 0.004 && near > 1.6 * far
-                                }
-                            }) && expected_ratio.as_ref().is_none_or(|(before, ratio)| {
-                                ratio.contains(&(levels[0].1 / before))
-                            }) && (!test_center || center > 0.002)
-                                && expected_center.as_ref().is_none_or(|(before, ratio)| {
-                                    ratio.contains(&(center / before))
-                                })
-                        };
+                        let valid =
+                            |levels: &[(f64, f64, f64)], center: f64, lfe: Option<[f64; 4]>| {
+                                levels.iter().enumerate().all(|(port, &(_, near, far))| {
+                                    if Some(port) == muted {
+                                        near < 0.002 && far < 0.002
+                                    } else {
+                                        near > 0.020 && far > 0.004 && near > 1.6 * far
+                                    }
+                                }) && expected_ratio.as_ref().is_none_or(|(before, ratio)| {
+                                    ratio.contains(&(levels[0].1 / before))
+                                }) && (!test_center || center > 0.002)
+                                    && expected_center.as_ref().is_none_or(|(before, ratio)| {
+                                        ratio.contains(&(center / before))
+                                    })
+                                    && lfe.is_none_or(|[left, right, left_dip, right_dip]| {
+                                        // The generated 0.03-amplitude 80 Hz tone should settle
+                                        // near 0.055 in both ears. An absolute floor prevents
+                                        // partial startup windows from becoming references.
+                                        (0.048..=0.062).contains(&left)
+                                            && (0.048..=0.062).contains(&right)
+                                            && (0.9..=1.1).contains(&(left / right))
+                                            && (15.0..=40.0).contains(&(left / left_dip))
+                                            && (15.0..=40.0).contains(&(right / right_dip))
+                                    })
+                            };
                         // A single window can contain only the end of startup, yet
                         // exceed the directional floor. Require two complete stable
                         // windows before using their magnitude as a gain reference.
@@ -2294,18 +2311,25 @@ exec "$folder/real-helper" "$@"
                                     || (stable(prior.1, last.1) && stable(prior.2, last.2))
                             },
                         );
-                        if valid(&prior_levels, prior_center)
-                            && valid(&last_levels, last_center)
+                        if valid(&prior_levels, prior_center, prior_lfe)
+                            && valid(&last_levels, last_center, last_lfe)
                             && stable_levels
                             && (!test_center || stable(prior_center, last_center))
                         {
+                            if let Some([left, right, left_dip, right_dip]) = last_lfe {
+                                println!(
+                                    "{layout:?} LFE 80/140 Hz left {:.2}, right {:.2}",
+                                    left / left_dip,
+                                    right / right_dip
+                                );
+                            }
                             return (frames.len(), last_levels[0].1, last_center);
                         }
                     }
                     if Instant::now() >= deadline {
                         let status = snapshot(&client).playback;
                         panic!(
-                            "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Expected ratio and reference: {expected_ratio:?}. Center: {last_center:?}, expected {expected_center:?}. Playback status: {status:?}",
+                            "Missing directional {layout:?} audio after {} captured frames. Frequency, near ear, far ear: {last_levels:?}. Expected ratio and reference: {expected_ratio:?}. Center: {last_center:?}, expected {expected_center:?}. LFE: {last_lfe:?}. Playback status: {status:?}",
                             frames.len()
                         );
                     }
@@ -2337,7 +2361,7 @@ exec "$folder/real-helper" "$@"
                     stereo
                 })
                 .collect();
-            let (levels, center) = measure_window(&rendered[12000..]);
+            let (levels, center, _) = measure_window(&rendered[12000..]);
             Some((levels[0].1, center))
         } else {
             None
@@ -2502,7 +2526,7 @@ exec "$folder/real-helper" "$@"
                         let props = object
                             .get("props")
                             .or_else(|| object["info"].get("props"))?;
-                        (props["metadata.name"] == "logilux-in-place-surround-v3")
+                        (props["metadata.name"] == "logilux-in-place-surround-v4")
                             .then(|| props["object.serial"].clone())
                             .filter(|serial| !serial.is_null())
                     })
@@ -2575,7 +2599,7 @@ exec "$folder/real-helper" "$@"
                 let prefix = format!("value:'{state}:");
                 loop {
                     let result = Command::new("pw-metadata")
-                        .args(["-n", "logilux-in-place-surround-v3"])
+                        .args(["-n", "logilux-in-place-surround-v4"])
                         .output()
                         .unwrap();
                     assert!(result.status.success(), "{result:?}");
