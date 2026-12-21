@@ -384,8 +384,12 @@ The native packages stage the Logilux configuration fragment and Lua component
 under `/usr/share/wireplumber`. Arch package acceptance uses the installed
 component and default LADSPA search path. It checks generated capture and
 playback, then restarts the private WirePlumber process during stereo EQ and
-microphone processing. It checks graph cleanup, retention of an independent
-effect and capture through the original microphone.
+microphone processing. The installed EQ policy is tested separately with
+active playback, an idle output and a suspended output; each private case is restricted to
+one available CPU and records its affinity. It verifies old graph removal,
+resumed playback, retention of an independent effect and a new EQ lease.
+The microphone case checks capture through the original input. Failure logs
+and receipts identify the affected private session.
 The microphone check also exercises a separate 48 kHz AUX0 fixture. The
 graph recovery check exercises 16 and 24 kHz on the original input and
 checks recovery from an unsupported 12 kHz graph.
@@ -478,7 +482,7 @@ The native audio gate compiles six integration suites and the linked-profile
 library tests on Ubuntu 22.04. It optimizes the embedded Logilux service and
 checks byte-for-byte copies of the packaged app and audio helper before
 launch. Ubuntu 22.04, Ubuntu 26.04 and Arch run the identical test binaries
-and packaged executables. Each stack must pass all 39 fallback cases. Each
+and packaged executables. Each stack must pass all 44 fallback cases. Each
 private session must report zero hardware devices and retain its audio defaults. The linked
 microphone and playback tests measure the processing change and restoration
 while retaining the audio endpoints. The guarded daemon child runs as part
@@ -499,7 +503,7 @@ Failure artifacts retain logs and the observed defaults for the stacks that ran.
 empty binaries, unrelated tests and incomplete runs fail.
 See the [audio acceptance results](../research/2026-12-10-headset-audio-routing-acceptance.md).
 
-The Ubuntu 26.04 stack runs 38 cases together and runs the legacy microphone
+The Ubuntu 26.04 stack runs 43 cases together and runs the legacy microphone
 case in a separate private server. A server reporting PipeWire 1.6.2 must
 retain the active legacy export and clear a stale marker without a live module.
 The dedicated fixture pins its synthetic default input and keeps the old export
