@@ -496,6 +496,7 @@ if os.environ.get('QA_MODE') in ('onboard_profiles','assignment_controls','assig
     data[0xa0:0xd0]=('Practice'.encode('utf-16le').ljust(48,b'\0') if profile['slot']==1 else b'\xff'*48)
    data[-2:]=crc_hqx(data[:-2],0xffff).to_bytes(2,'big')
    profile.update(data_hex=data.hex(),g_shift={'trigger_slots':triggers,'alternate_actions':actions})
+   if os.environ.get('QA_ONBOARD_SENSITIVITY_NO_SHIFT')=='1':profile.pop('g_shift')
 
 VOICE_STAGE_FLAGS=(('high_pass_filter','enabled'),('multi_band_eq','enabled'),('noise_reduction','enabled'),
                    ('gating_compressor','noise_gate_enabled'),('gating_compressor','compressor_enabled'),
@@ -1856,9 +1857,12 @@ try:
    expected=copy.deepcopy(onboard_backup)
    profile=next(profile for profile in expected['profiles'] if profile['slot']==command['slot'])
    sector=bytearray.fromhex(profile['data_hex'])
-   sector[:4]=bytes([6,1,1,1]);sector[4:6]=(1600).to_bytes(2,'little')
-   if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1':sector[0x25]=10
-   sector[0x70:0x74]=bytes([0x80,1,0,2]);profile['g_shift']['alternate_actions'][0]=[0x80,1,0,2]
+   if os.environ.get('QA_ONBOARD_SENSITIVITY_NO_SHIFT')=='1':
+    sector[1]=1
+   else:
+    sector[:4]=bytes([6,1,1,1]);sector[4:6]=(1600).to_bytes(2,'little')
+    if os.environ.get('QA_ONBOARD_BUNNY_HOPPING')=='1':sector[0x25]=10
+    sector[0x70:0x74]=bytes([0x80,1,0,2]);profile['g_shift']['alternate_actions'][0]=[0x80,1,0,2]
    sector[-2:]=crc_hqx(sector[:-2],0xffff).to_bytes(2,'big');profile['data_hex']=sector.hex()
    assert json.loads(clipboard_text())==expected,'Combined draft changed unexpected sector bytes'
    continue

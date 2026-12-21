@@ -2372,6 +2372,27 @@ impl Service {
                 .is_none_or(|usb| usb.same_enumeration(record.usb)))
     }
 
+    fn retain_onboard_approvals(
+        &mut self,
+        physical: &[crate::devices::Device],
+        connections: &crate::devices::Connections,
+        current: &str,
+    ) {
+        let registry = &mut self.device_registry;
+        self.onboard_writes.retain(|id, observation| {
+            id != current
+                && registry
+                    .resolve(physical, id)
+                    .is_ok_and(|device| observation.matches(connections, &device))
+        });
+        self.onboard_selections.retain(|id, observation| {
+            id != current
+                && registry
+                    .resolve(physical, id)
+                    .is_ok_and(|device| observation.matches(connections, &device))
+        });
+    }
+
     fn dispatch(&mut self, request: Request) -> Result<Response> {
         self.dispatch_until(request, None)
     }
@@ -3260,18 +3281,7 @@ impl Service {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
                 let device = self.device_registry.resolve(&physical, &device_id)?;
-                self.onboard_writes.retain(|id, observation| {
-                    id != &device_id
-                        && physical.iter().any(|device| {
-                            &device.id == id && observation.matches(&connections, device)
-                        })
-                });
-                self.onboard_selections.retain(|id, observation| {
-                    id != &device_id
-                        && physical.iter().any(|device| {
-                            &device.id == id && observation.matches(&connections, device)
-                        })
-                });
+                self.retain_onboard_approvals(&physical, &connections, &device_id);
                 let (backup, write, selection) =
                     crate::devices::onboard::read(&self.sysfs, &connections, &device)?;
                 let write_pending = self.onboard_write_pending(&device, &connections)?;
@@ -4640,6 +4650,136 @@ mod tests {
         io::{BufRead, Write},
         process::{Child, Command, Stdio},
     };
+
+    #[test]
+    fn unrelated_onboard_reads_keep_connection_bound_resolved_approvals() {
+        use crate::devices::{
+            Connections, Device, HidConnection,
+            hidpp::ReportSupport,
+            hidpp_controls::HidppState,
+            onboard::{Backup, ProfileSector, SelectionObservation, WriteObservation},
+            registry::{HidppAddress, ProbedDevice, endpoint_device},
+        };
+        let root = tempfile::tempdir().unwrap();
+        let sysfs = root.path().join("sys");
+        let mut connections = Connections::default();
+        let mut fixture = |id: &str, model: &str, product: &str, kind: &str| {
+            let usb = sysfs.join("devices").join(id);
+            let endpoint = usb.join("hid");
+            fs::create_dir_all(&endpoint).unwrap();
+            fs::write(usb.join("idVendor"), "046d\n").unwrap();
+            fs::write(usb.join("idProduct"), format!("{product}\n")).unwrap();
+            fs::write(usb.join("busnum"), "1\n").unwrap();
+            fs::write(usb.join("devnum"), "2\n").unwrap();
+            fs::write(
+                endpoint.join("uevent"),
+                format!("HID_ID=0003:0000046D:0000{}\n", product.to_uppercase()),
+            )
+            .unwrap();
+            let path = PathBuf::from(format!("/dev/fixture-{id}"));
+            connections.insert(
+                path.clone(),
+                id.into(),
+                HidConnection::read(&sysfs, &endpoint).unwrap(),
+            );
+            Device {
+                id: id.into(),
+                model_id: model.into(),
+                name: id.into(),
+                kind: kind.into(),
+                usb_id: format!("046d:{product}"),
+                hid_path: Some(path),
+                capabilities: vec![],
+                status: String::new(),
+                battery: None,
+                hidpp: Some(HidppAddress {
+                    index: 255,
+                    bluetooth: false,
+                    reports: ReportSupport {
+                        short: true,
+                        long: true,
+                        very_long: false,
+                    },
+                    parent_id: None,
+                    identity: None,
+                }),
+            }
+        };
+        let wired = fixture("wired", "pro_x_2_wireless_mouse", "c09b", "MOUSE");
+        let receiver = fixture("receiver", "", "c547", "RECEIVER");
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&root.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let state = HidppState {
+            identity: Some("0102030405060708090a".into()),
+            ..Default::default()
+        };
+        let resolved = endpoint_device(&wired, 255, &state);
+        let child = endpoint_device(&receiver, 2, &state);
+        for device in [&resolved, &child] {
+            service.device_registry.observe_endpoint(ProbedDevice {
+                device: device.clone(),
+                state: state.clone(),
+            });
+        }
+        let backup = Backup {
+            schema_version: 1,
+            model_id: wired.model_id.clone(),
+            usb_id: wired.usb_id.clone(),
+            memory_model: 1,
+            profile_format: 7,
+            macro_format: 1,
+            sector_size: 255,
+            selected_slot: Some(1),
+            directory_hex: String::new(),
+            profiles: (1..=2)
+                .map(|slot| ProfileSector {
+                    slot,
+                    address: u16::from(slot),
+                    flag: 1,
+                    data_hex: String::new(),
+                    g_shift: None,
+                })
+                .collect(),
+        };
+        let write = WriteObservation::new(&connections, &resolved, &backup).unwrap();
+        let approval = write.approval;
+        service.onboard_writes.insert(resolved.id.clone(), write);
+        for device in [&resolved, &child] {
+            let selection = SelectionObservation::new(&connections, device, &backup).unwrap();
+            service
+                .onboard_selections
+                .insert(device.id.clone(), selection);
+        }
+        let wired_selection = service.onboard_selections[&resolved.id].offer.approval;
+        let child_selection = service.onboard_selections[&child.id].offer.approval;
+        let physical = [wired.clone(), receiver.clone()];
+        service.retain_onboard_approvals(&physical, &connections, "other");
+        assert_eq!(service.onboard_writes[&resolved.id].approval, approval);
+        assert_eq!(
+            service.onboard_selections[&resolved.id].offer.approval,
+            wired_selection
+        );
+        assert_eq!(
+            service.onboard_selections[&child.id].offer.approval,
+            child_selection
+        );
+        let replacement = HidppState {
+            identity: Some("1112131415161718191a".into()),
+            ..Default::default()
+        };
+        service.device_registry.observe_endpoint(ProbedDevice {
+            device: endpoint_device(&receiver, 2, &replacement),
+            state: replacement,
+        });
+        service.retain_onboard_approvals(&physical, &connections, "other");
+        assert!(!service.onboard_selections.contains_key(&child.id));
+        assert_eq!(service.onboard_writes[&resolved.id].approval, approval);
+        service.retain_onboard_approvals(&physical, &connections, &resolved.id);
+        assert!(service.onboard_writes.is_empty());
+        assert!(service.onboard_selections.is_empty());
+    }
 
     #[test]
     fn pending_lua_abort_does_not_start_a_finished_macros_queued_repeat() {

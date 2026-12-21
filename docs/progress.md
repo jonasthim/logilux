@@ -1,3 +1,21 @@
+## Resolve onboard profile review findings
+
+Connection-bound approvals survive unrelated device reads, stage values
+survive temporary disablement, and the sensitivity editor exposes named
+accessible controls and exact DPI steps. Recognized settings remain
+exportable when button metadata is unavailable. Whole-sector replay verifies
+sensitivity-only changes and restoration, and format-7 wireless name export
+retains its existing behavior.
+[Review verification](research/2026-12-21-onboard-review.md).
+
+## Public 0.74.0 delivery
+
+The released packages passed six isolated distribution/install checks and
+all nine public files matched the independent byte verification. The public
+AppImage ran four generated camera desktop workflows with 131 commands and
+73 service requests across X11 and Wayland.
+[Public release acceptance](research/2026-12-21-0.74.0-release-acceptance.md).
+
 ## Extend stored profile writes to wired G502 models
 
 Independent format-2 captures establish different three-slot and five-slot

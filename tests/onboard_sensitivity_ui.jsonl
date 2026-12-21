@@ -29,7 +29,9 @@
 {"action":"assert_text","contains":["Write draft to disabled onboard profile 1","Write onboard settings to mouse","Cancel write"]}
 {"action":"assert_ops","sequence":["OnboardProfiles"],"counts":{"ApplyOnboardProfile":0}}
 {"action":"click_text","text":"Cancel write"}
+{"action":"assert_text","contains":["Apply onboard draft"],"absent":["Write onboard settings to mouse"],"timeout_seconds":6}
 {"action":"click_text","text":"Apply onboard draft"}
+{"action":"assert_text","contains":["Write onboard settings to mouse","Cancel write"],"timeout_seconds":6}
 {"action":"click_text","text":"Write onboard settings to mouse"}
 {"action":"assert_text","contains":["Onboard profile settings verified","Read onboard profiles"],"absent":["Apply onboard draft"]}
 {"action":"assert_ops","sequence":["OnboardProfiles","ApplyOnboardProfile"],"counts":{"ApplyOnboardProfile":1,"OnboardProfiles":1,"ApplyDevice":0,"SaveProfile":0}}

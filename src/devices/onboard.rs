@@ -281,7 +281,7 @@ pub(crate) struct SelectionObservation {
     backup: Backup,
 }
 impl SelectionObservation {
-    fn new(connections: &Connections, device: &Device, backup: &Backup) -> Option<Self> {
+    pub(crate) fn new(connections: &Connections, device: &Device, backup: &Backup) -> Option<Self> {
         let slots = backup.selectable_slots();
         if slots.is_empty() {
             return None;

@@ -140,9 +140,40 @@ pub(super) struct GShiftDraft {
     edits: GShiftEdits,
     sensitivity: Option<Sensitivity>,
     original_sensitivity: Option<Sensitivity>,
+    remembered_stages: [Option<DpiStage>; 5],
     name: Option<String>,
     original_name: Option<String>,
     show_sensitivity: bool,
+}
+
+fn set_onboard_stage_enabled(
+    stage: &mut Option<DpiStage>,
+    remembered: &mut Option<DpiStage>,
+    enabled: bool,
+) {
+    if enabled {
+        *stage = Some(remembered.take().unwrap_or(DpiStage {
+            x: 800,
+            y: 800,
+            lift_off: 2,
+        }));
+    } else {
+        *remembered = stage.take();
+    }
+}
+
+fn snap_onboard_dpi(input: f64) -> u16 {
+    let step = (input.clamp(f64::from(MIN_DPI), f64::from(MAX_DPI)) - f64::from(MIN_DPI))
+        / f64::from(DPI_STEP);
+    MIN_DPI + step.round() as u16 * DPI_STEP
+}
+
+fn parse_onboard_dpi(text: &str) -> Option<f64> {
+    let dpi = text.trim().parse::<u16>().ok()?;
+    if !(MIN_DPI..=MAX_DPI).contains(&dpi) || !dpi.is_multiple_of(DPI_STEP) {
+        return None;
+    }
+    Some(f64::from(dpi))
 }
 
 impl GShiftDraft {
@@ -181,12 +212,13 @@ impl GShiftDraft {
     fn edit_name(&mut self, ui: &mut egui::Ui) {
         if let Some(name) = self.name.as_mut() {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Stored profile name");
+                let label = ui.label("Stored profile name");
                 ui.add(
                     egui::TextEdit::singleline(name)
                         .hint_text("Unnamed profile")
                         .desired_width(220.),
-                );
+                )
+                .labelled_by(label.id);
             });
         }
         if let Some(name) = self.name_edit()
@@ -206,7 +238,7 @@ impl GShiftDraft {
                 ("Wireless", &mut value.wireless_hz, &RATES[..]),
                 ("Wired", &mut value.wired_hz, &RATES[..4]),
             ] {
-                ui.label(name);
+                let label = ui.label(name);
                 egui::ComboBox::from_id_salt(("onboard-rate", name))
                     .width(100.)
                     .height(320.)
@@ -215,7 +247,9 @@ impl GShiftDraft {
                         for &choice in choices {
                             ui.selectable_value(rate, choice, format!("{choice} Hz"));
                         }
-                    });
+                    })
+                    .response
+                    .labelled_by(label.id);
             }
         });
         ui.label(title("Stored DPI stages", 13.));
@@ -230,21 +264,29 @@ impl GShiftDraft {
                     let mut enabled = stage.is_some();
                     if ui
                         .checkbox(&mut enabled, format!("{}", index + 1))
+                        .accessible_name(format!("Enable stage {}", index + 1))
                         .changed()
                     {
-                        *stage = enabled.then_some(DpiStage {
-                            x: 800,
-                            y: 800,
-                            lift_off: 2,
-                        });
+                        set_onboard_stage_enabled(
+                            stage,
+                            &mut self.remembered_stages[index],
+                            enabled,
+                        );
                     }
                     if let Some(stage) = stage {
-                        for dpi in [&mut stage.x, &mut stage.y] {
+                        for (axis, dpi) in [("X", &mut stage.x), ("Y", &mut stage.y)] {
                             ui.add(
-                                egui::DragValue::new(dpi)
-                                    .range(MIN_DPI..=MAX_DPI)
-                                    .speed(f64::from(DPI_STEP)),
-                            );
+                                egui::DragValue::from_get_set(|input| {
+                                    if let Some(input) = input {
+                                        *dpi = snap_onboard_dpi(input);
+                                    }
+                                    f64::from(*dpi)
+                                })
+                                .range(MIN_DPI..=MAX_DPI)
+                                .speed(f64::from(DPI_STEP))
+                                .custom_parser(parse_onboard_dpi),
+                            )
+                            .accessible_name(format!("Stage {} {axis} DPI", index + 1));
                         }
                         egui::ComboBox::from_id_salt(("lift-off", index))
                             .width(100.)
@@ -255,7 +297,9 @@ impl GShiftDraft {
                                 for (level, label) in [(1, "Low"), (2, "Medium"), (3, "High")] {
                                     ui.selectable_value(&mut stage.lift_off, level, label);
                                 }
-                            });
+                            })
+                            .response
+                            .accessible_name(format!("Stage {} lift-off distance", index + 1));
                     } else {
                         for _ in 0..3 {
                             ui.label("–");
@@ -269,7 +313,7 @@ impl GShiftDraft {
                 ("Default stage", &mut value.default_stage),
                 ("Shift stage", &mut value.shift_stage),
             ] {
-                ui.label(label);
+                let label_response = ui.label(label);
                 egui::ComboBox::from_id_salt(("onboard-stage", label))
                     .width(90.)
                     .selected_text(format!("Stage {}", u16::from(*index) + 1))
@@ -283,7 +327,9 @@ impl GShiftDraft {
                                 );
                             }
                         }
-                    });
+                    })
+                    .response
+                    .labelled_by(label_response.id);
             }
         });
         if let Some(setting) = value.bunny_hopping.as_mut() {
@@ -3284,7 +3330,11 @@ impl App {
                         }
                     });
                 }
-                if backup.profiles.iter().any(|slot| slot.g_shift.is_some()) {
+                if backup.profiles.iter().any(|slot| {
+                    slot.g_shift.is_some()
+                        || backup.sensitivity(slot.slot).is_some()
+                        || backup.profile_name(slot.slot).is_some()
+                }) {
                     let section_title = if backup.profiles.iter().any(|slot| {
                         backup.sensitivity(slot.slot).is_some()
                             || backup.profile_name(slot.slot).is_some()
@@ -3295,12 +3345,13 @@ impl App {
                     };
                     ui.collapsing(section_title, |ui| {
                         for profile in &backup.profiles {
-                            let Some(layer) = &profile.g_shift else {
-                                continue;
-                            };
+                            let layer = profile.g_shift.as_ref();
                             let sensitivity = backup.sensitivity(profile.slot);
                             let name = backup.profile_name(profile.slot);
                             let settings_available = sensitivity.is_some() || name.is_some();
+                            if layer.is_none() && !settings_available {
+                                continue;
+                            }
                             let mut opened_draft = false;
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(title(format!("Onboard profile {}", profile.slot), 13.));
@@ -3315,7 +3366,8 @@ impl App {
                                         )
                                         .clicked()
                                 {
-                                    match backup.g_shift_normal_actions(profile.slot) {
+                                    let normal_actions = if layer.is_some() { backup.g_shift_normal_actions(profile.slot) } else { Ok(Vec::new()) };
+                                    match normal_actions {
                                         Ok(normal_actions) => {
                                             opened_draft = true;
                                             self.onboard_shift_draft = Some(GShiftDraft {
@@ -3327,9 +3379,10 @@ impl App {
                                                 edits: GShiftEdits::new(),
                                                 sensitivity: sensitivity.clone(),
                                                 original_sensitivity: sensitivity.clone(),
+                                                remembered_stages: [None; 5],
                                                 name: name.clone(),
                                                 original_name: name.clone(),
-                                                show_sensitivity: false,
+                                                show_sensitivity: sensitivity.is_some() && layer.is_none(),
                                             });
                                         }
                                         Err(error) => self.notice = Some((error.to_string(), true)),
@@ -3340,44 +3393,51 @@ impl App {
                                 .onboard_shift_draft
                                 .as_mut()
                                 .filter(|draft| draft.slot == profile.slot);
-                            let trigger_slots = draft.as_ref().map_or_else(
-                                || layer.trigger_slots.clone(),
-                                |draft| draft.trigger_slots(),
-                            );
-                            if trigger_slots.is_empty() {
-                                ui.label(if draft.is_some() {
-                                    "No G-SHIFT trigger in draft"
+                            if let Some(layer) = layer {
+                                let trigger_slots = draft.as_ref().map_or_else(
+                                    || layer.trigger_slots.clone(),
+                                    |draft| draft.trigger_slots(),
+                                );
+                                if trigger_slots.is_empty() {
+                                    ui.label(if draft.is_some() {
+                                        "No G-SHIFT trigger in draft"
+                                    } else {
+                                        "No G-SHIFT button assigned"
+                                    });
                                 } else {
-                                    "No G-SHIFT button assigned"
-                                });
-                            } else {
-                                let triggers = trigger_slots
-                                    .iter()
-                                    .map(u8::to_string)
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                let label = if draft.is_some() {
-                                    "Draft G-SHIFT trigger slots"
-                                } else {
-                                    "G-SHIFT trigger slots"
-                                };
-                                ui.label(format!("{label}: {triggers}"));
+                                    let triggers = trigger_slots
+                                        .iter()
+                                        .map(u8::to_string)
+                                        .collect::<Vec<_>>()
+                                        .join(", ");
+                                    let label = if draft.is_some() {
+                                        "Draft G-SHIFT trigger slots"
+                                    } else {
+                                        "G-SHIFT trigger slots"
+                                    };
+                                    ui.label(format!("{label}: {triggers}"));
+                                }
+                            }
+                            if layer.is_none() {
+                                ui.label(RichText::new("Button table unavailable. Settings export only.").small().color(MUTED));
                             }
                             let mut discard = false;
                             if let Some(draft) = draft.as_deref_mut() {
                                 ui.add_enabled_ui(ready && self.onboard_confirmation.is_none(), |ui| draft.edit_name(ui));
                                 ui.horizontal_wrapped(|ui| {
-                                    let alternate = ui.selectable_label(!draft.show_sensitivity && draft.layer == ButtonLayer::Alternate, "Alternate actions");
-                                    if opened_draft || alternate.clicked() {
-                                        draft.show_sensitivity=false;
-                                        draft.layer=ButtonLayer::Alternate;
-                                        alternate.request_focus();
-                                    }
-                                    let triggers = ui.selectable_label(!draft.show_sensitivity && draft.layer == ButtonLayer::Normal,"Trigger buttons");
-                                    if triggers.clicked() {
-                                        draft.show_sensitivity=false;
-                                        draft.layer=ButtonLayer::Normal;
-                                        triggers.request_focus();
+                                    if layer.is_some() {
+                                        let alternate = ui.selectable_label(!draft.show_sensitivity && draft.layer == ButtonLayer::Alternate, "Alternate actions");
+                                        if opened_draft || alternate.clicked() {
+                                            draft.show_sensitivity=false;
+                                            draft.layer=ButtonLayer::Alternate;
+                                            alternate.request_focus();
+                                        }
+                                        let triggers = ui.selectable_label(!draft.show_sensitivity && draft.layer == ButtonLayer::Normal,"Trigger buttons");
+                                        if triggers.clicked() {
+                                            draft.show_sensitivity=false;
+                                            draft.layer=ButtonLayer::Normal;
+                                            triggers.request_focus();
+                                        }
                                     }
                                     if draft.sensitivity.is_some() && ui.selectable_label(draft.show_sensitivity, "Stored sensitivity").clicked() { draft.show_sensitivity=true; }
                                     if ui
@@ -3408,7 +3468,7 @@ impl App {
                                     discard = ui.button(if draft.sensitivity.is_some() || draft.name.is_some() { "Discard onboard draft" } else { "Discard G-SHIFT draft" }).clicked();
                                 });
                                 let approval = readback.approval.filter(|_| {
-                                    profile.flag == 0
+                                    layer.is_some() && profile.flag == 0
                                         && backup
                                             .selected_slot
                                             .is_some_and(|active| active != profile.slot)
@@ -3480,7 +3540,7 @@ impl App {
                             }
                             if let Some(draft) = draft.as_deref_mut().filter(|draft| draft.show_sensitivity) {
                                 ui.add_enabled_ui(ready && self.onboard_confirmation.is_none(), |ui| draft.edit_sensitivity(ui));
-                            } else {
+                            } else if let Some(layer) = layer {
                             egui::Grid::new(("onboard_shift_actions", profile.slot))
                                 .min_col_width(0.)
                                 .min_row_height(0.)
@@ -4631,6 +4691,138 @@ mod tests {
     use super::*;
 
     #[test]
+    fn onboard_stage_toggle_retains_edited_axes_and_lift_off() {
+        let original = DpiStage {
+            x: 1750,
+            y: 2400,
+            lift_off: 3,
+        };
+        let mut stage = Some(original);
+        let mut remembered = None;
+        set_onboard_stage_enabled(&mut stage, &mut remembered, false);
+        assert_eq!(stage, None);
+        assert_eq!(remembered, Some(original));
+        set_onboard_stage_enabled(&mut stage, &mut remembered, true);
+        assert_eq!(stage, Some(original));
+        assert_eq!(remembered, None);
+        stage = None;
+        set_onboard_stage_enabled(&mut stage, &mut remembered, true);
+        assert_eq!(
+            stage,
+            Some(DpiStage {
+                x: 800,
+                y: 800,
+                lift_off: 2
+            })
+        );
+    }
+
+    #[test]
+    fn onboard_dpi_input_stays_on_the_supported_grid() {
+        for (input, expected) in [
+            (0., 100),
+            (149., 150),
+            (1249., 1250),
+            (31990., 32000),
+            (33000., 32000),
+        ] {
+            assert_eq!(snap_onboard_dpi(input), expected);
+        }
+        for input in ["100", "1250", "32000"] {
+            assert_eq!(parse_onboard_dpi(input), input.parse::<f64>().ok());
+        }
+        for input in ["99", "1251", "32001", "1.5", "bad"] {
+            assert_eq!(parse_onboard_dpi(input), None);
+        }
+    }
+
+    #[test]
+    fn onboard_sensitivity_controls_expose_names_and_actual_dpi_values() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let sensitivity = Sensitivity {
+            wireless_hz: 1000,
+            wired_hz: 1000,
+            default_stage: 0,
+            shift_stage: 0,
+            stages: [
+                Some(DpiStage {
+                    x: 800,
+                    y: 1200,
+                    lift_off: 1,
+                }),
+                Some(DpiStage {
+                    x: 1600,
+                    y: 2400,
+                    lift_off: 3,
+                }),
+                None,
+                None,
+                None,
+            ],
+            bunny_hopping: None,
+        };
+        let mut draft = GShiftDraft {
+            device_id: "fixture".into(),
+            epoch: 1,
+            slot: 1,
+            layer: ButtonLayer::Alternate,
+            normal_actions: Vec::new(),
+            edits: GShiftEdits::new(),
+            sensitivity: Some(sensitivity.clone()),
+            original_sensitivity: Some(sensitivity),
+            remembered_stages: [None; 5],
+            name: None,
+            original_name: None,
+            show_sensitivity: true,
+        };
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(940., 640.),
+                )),
+                ..Default::default()
+            },
+            |ui| draft.edit_sensitivity(ui),
+        );
+        output.textures_delta.clear();
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        for (label, dpi) in [
+            ("Stage 1 X DPI", 800),
+            ("Stage 1 Y DPI", 1200),
+            ("Stage 2 X DPI", 1600),
+            ("Stage 2 Y DPI", 2400),
+        ] {
+            let node = &nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(label))
+                .unwrap()
+                .1;
+            assert_eq!(node.numeric_value(), Some(f64::from(dpi)));
+            assert_eq!(node.numeric_value_step(), Some(50.));
+        }
+        for label in ["Stage 1 lift-off distance", "Stage 2 lift-off distance"] {
+            assert!(nodes.iter().any(
+                |(_, node)| node.role() == egui::Role::ComboBox && node.label() == Some(label)
+            ));
+        }
+        for label in ["Wireless", "Wired", "Default stage", "Shift stage"] {
+            let (id, _) = nodes
+                .iter()
+                .find(|(_, node)| node.role() == egui::Role::Label && node.value() == Some(label))
+                .unwrap();
+            assert!(
+                nodes
+                    .iter()
+                    .any(|(_, node)| node.role() == egui::Role::ComboBox
+                        && node.labelled_by().contains(id)),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
     fn stale_accessory_apply_reports_uncertain_write() {
         use crate::devices::wheel::{AccessoryChange, AccessoryState};
         let directory = tempfile::tempdir().unwrap();
@@ -5371,6 +5563,7 @@ mod tests {
             edits: edits.clone(),
             sensitivity: None,
             original_sensitivity: None,
+            remembered_stages: [None; 5],
             name: None,
             original_name: None,
             show_sensitivity: false,

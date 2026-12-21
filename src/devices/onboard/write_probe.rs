@@ -437,6 +437,84 @@ fn format7_combined_settings_write_changes_only_verified_fields_and_checksum() {
 }
 
 #[test]
+fn format7_sensitivity_only_write_and_restore_preserve_both_button_tables() {
+    let (mut client, backup) = session();
+    let original = client.transport.spare;
+    let existing = backup.sensitivity(2).unwrap();
+    let mut desired = existing.clone();
+    desired.wired_hz = 250;
+    desired.stages[0].as_mut().unwrap().x = 1600;
+    let buttons = GShiftEdits::new();
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &backup,
+            2,
+            ProfileChanges {
+                buttons: &buttons,
+                sensitivity: Some(&desired),
+                name: None
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    let mut expected = original;
+    expected[1] = 1;
+    expected[4..6].copy_from_slice(&1600_u16.to_le_bytes());
+    checksum(&mut expected);
+    assert_eq!(client.transport.spare, expected);
+    let updated = read_hidpp(&mut client, MODEL, USB).unwrap().0;
+    assert_eq!(updated.sensitivity(2), Some(desired.clone()));
+    assert_eq!(updated.profiles[1].g_shift, backup.profiles[1].g_shift);
+    assert_eq!(
+        write_profile(
+            &mut client,
+            &updated,
+            2,
+            ProfileChanges {
+                buttons: &buttons,
+                sensitivity: Some(&existing),
+                name: None
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .unwrap(),
+        WriteOutcome::Verified
+    );
+    assert_eq!(client.transport.spare, original);
+
+    let mut export_only = backup;
+    export_only.profiles[1].g_shift = None;
+    let edited = export_only
+        .edit_profile(2, &buttons, Some(&desired), None)
+        .unwrap();
+    assert_eq!(edited.profiles[1].data_hex, super::encode_hex(&expected));
+    assert!(edited.profiles[1].g_shift.is_none());
+    let writes = client.transport.frames.len();
+    assert!(
+        write_profile(
+            &mut client,
+            &export_only,
+            2,
+            ProfileChanges {
+                buttons: &buttons,
+                sensitivity: Some(&desired),
+                name: None
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .is_err()
+    );
+    assert_eq!(client.transport.frames.len(), writes);
+    assert_eq!(client.transport.spare, original);
+}
+
+#[test]
 fn format7_invalid_sensitivity_cannot_begin_flash_write() {
     let (mut client, backup) = session();
     let original = backup.sensitivity(2).unwrap();
@@ -488,6 +566,38 @@ fn format7_invalid_sensitivity_cannot_begin_flash_write() {
     preserved.wired_hz = 250;
     let changed = unknown.edit_sensitivity(2, &preserved).unwrap();
     assert_eq!(&changed.profiles[1].data_hex[0x25 * 2..0x26 * 2], "fe");
+}
+
+#[test]
+fn format7_wireless_name_export_does_not_grant_flash_write_eligibility() {
+    let (mut client, mut backup) = session();
+    let original = client.transport.spare;
+    backup.usb_id = "046d:40a9".into();
+    assert_eq!(backup.profile_name(2).as_deref(), Some("Practice"));
+    let exported = backup.edit_profile_name(2, "Wireless").unwrap();
+    assert_eq!(exported.profile_name(2).as_deref(), Some("Wireless"));
+    let mut expected = original;
+    expected[0xa0..0xd0].fill(0);
+    expected[0xa0..0xb0].copy_from_slice(b"W\0i\0r\0e\0l\0e\0s\0s\0");
+    checksum(&mut expected);
+    assert_eq!(exported.profiles[1].data_hex, super::encode_hex(&expected));
+    assert!(
+        write_profile(
+            &mut client,
+            &backup,
+            2,
+            ProfileChanges {
+                buttons: &GShiftEdits::new(),
+                sensitivity: None,
+                name: Some("Wireless")
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .is_err()
+    );
+    assert!(client.transport.frames.is_empty());
+    assert_eq!(client.transport.spare, original);
 }
 
 #[test]

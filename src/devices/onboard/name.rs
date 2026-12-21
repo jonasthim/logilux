@@ -47,7 +47,12 @@ fn decode(region: &[u8]) -> Option<String> {
 
 impl Backup {
     pub(crate) fn profile_name(&self, slot: u8) -> Option<String> {
-        writing::layout_for(self)?;
+        let format7_name_layout = self.model_id == writing::MODEL
+            && self.profile_format == 7
+            && usize::from(self.sector_size) == writing::SECTOR_SIZE;
+        if !format7_name_layout && writing::layout_for(self).is_none() {
+            return None;
+        }
         let (_, bytes) = self.verified_profile_sector(slot).ok()?;
         decode(bytes.get(REGION)?)
     }

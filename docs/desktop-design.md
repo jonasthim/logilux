@@ -388,18 +388,26 @@ control. The same reconnect requirement applies after an unconfirmed write.
 For a validated format-7 PRO X Superlight 2 profile, **Onboard profile
 settings → Edit onboard settings → Stored sensitivity** opens polling rates,
 five DPI stages with X/Y and lift-off values, and default/shift stage choices.
-The two stage selectors require enabled stages. A recognized stored bunny-hopping
+The two stage selectors require enabled stages. DPI fields use the supported
+50-DPI grid. Turning a draft stage off and back on restores its previous X/Y
+and lift-off values. A recognized stored bunny-hopping
 timeout is editable in the same panel using an enable checkbox and the
 100–1000 ms range. Never-configured profiles can enable the feature. Unknown
 timeout values remain untouched. Edit onboard settings also exposes a recognized
 stored profile name, including an unnamed slot, with a 23-character limit.
+Wireless PRO X Superlight 2 name drafts can be exported using the same editor.
 Invalid values prevent applying
 the draft. Alternate actions and Trigger buttons remain available in the same
-draft. A combined change writes one verified eligible sector and retains the
-original backup until a fresh read. Writes require the verified wired
-format-7 connection and a disabled, unselected user slot.
+draft when a verified button table is available. The editor offers settings
+and JSON export even when the button table is unavailable. A combined change
+writes one verified eligible sector. Copy the original using **Copy backup
+JSON** before confirming a write if you want to retain it. Successful writes
+clear the backup and require a fresh read. Sensitivity writes require the
+verified wired format-7 connection and a disabled, unselected user slot.
 
 ![Generated stored sensitivity and polling-rate draft](images/onboard-sensitivity.png)
+
+![Generated settings export when the button table is unavailable](images/onboard-sensitivity-export.png)
 
 ![Generated combined bunny-hopping draft](images/onboard-bunny-hopping.png)
 
@@ -411,21 +419,22 @@ and a 256-byte sector; stored scalar DPI/rate editing is still open.
 
 ![Synthetic G502 HERO onboard profile draft](images/onboard-g502-format2.png)
 
-A supported G-SHIFT layout adds a **G-SHIFT bindings** section to the same
-verified result. It lists the onboard trigger slots and the alternate action
+A supported G-SHIFT layout adds **G-SHIFT bindings** or **Onboard profile
+settings** to the same verified result. It lists the onboard trigger slots and the alternate action
 for each button. Common actions have a label with the original bytes in its
 tooltip. Other actions show their original bytes in the list.
 
 ![G-SHIFT bindings from a synthetic onboard profile](images/onboard-g-shift.png)
 
-**Edit G-SHIFT** opens the draft for one profile. **Trigger buttons** shows
+**Edit G-SHIFT** or **Edit onboard settings** opens the draft for one profile. **Trigger buttons** shows
 normal button actions and lets you assign a trigger or replace an existing
 trigger with a regular action. **Alternate actions** shows the bindings used
 while a trigger is held. Tab moves focus between the layer controls and
 Enter selects the focused layer. The draft updates its trigger list and keeps
 both layers when you switch between them. **Copy edited backup** exports the
 draft and **Copy backup JSON** exports the original read. **Discard G-SHIFT
-draft**, a new read or reconnecting the selected mouse clears the draft.
+draft** or **Discard onboard draft**, a new read or reconnecting the selected
+mouse clears the draft.
 Connecting or disconnecting other devices preserves it.
 
 ![Staged G-SHIFT alternate action in a synthetic onboard profile](images/onboard-g-shift-draft.png)
@@ -436,10 +445,11 @@ The loaded onboard backup can be edited and copied while a read-only automatic
 device refresh is in flight. A new onboard read discards the draft, and a
 connection change invalidates the previous backup.
 [Opening the editor during a held generated read](images/onboard-background-read/edit-during-read.png).
-**Apply G-SHIFT draft** appears for a disabled,
-unselected onboard profile on a wired format-7 PRO X Superlight 2 after a
-verified read. The confirmation names the mouse and onboard profile and asks you to keep the mouse connected until verification finishes. The operation has emulated acceptance and is marked experimental.
-**Write G-SHIFT to mouse** starts the write. **Cancel write** returns to the
+**Apply G-SHIFT draft** or **Apply onboard draft** (when stored settings
+change) appears for a disabled, unselected onboard profile on an eligible
+wired model after a verified read. The confirmation names the mouse and onboard profile and asks you to keep the mouse connected until verification finishes. The operation has emulated acceptance and is marked experimental.
+**Write G-SHIFT to mouse** or **Write onboard settings to mouse** starts the
+write. **Cancel write** returns to the
 same draft. After verified readback, the app clears the draft and prompts you
 to read onboard profiles again. If confirmation of the write is lost, the
 app asks you to reconnect the mouse before another write. You can still copy
