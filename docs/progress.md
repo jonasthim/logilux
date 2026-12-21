@@ -6337,6 +6337,17 @@ the final gate passed all three playback states five times. Rust
 workspace tests (1,271), strict Clippy and the existing PCM graph
 workflow also passed. Hosted package validation remains pending.
 
+The subsequent hosted Arch validation failed in the optimized QA
+inspector before the EQ or restart operation. Private reproduction
+showed a synchronization timeout reporting the expected sequence as
+already received. The inspector now stores callback-owned data in an
+`UnsafeCell` and never carries an exclusive Rust reference across the
+native event loop. Phase diagnostics distinguish registry, binding and
+property enumeration failures. The same optimized inspector then passed
+all 15 playing, idle and suspended sessions on private Arch with the
+extracted package components and no observation retries. Strict Clippy
+passed for the inspector. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#preserve-callback-owned-inspection-state-in-optimized-builds).
+
 ### 2026-12-21 — Calibrate the fallback surround gain reference
 
 The integrated wired package build failed its Arch fallback directional

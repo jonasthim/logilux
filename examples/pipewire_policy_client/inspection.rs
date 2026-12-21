@@ -9,6 +9,7 @@ use logilux::error::{Error, Result};
 use pipewire_sys as pw;
 use serde::Serialize;
 use std::{
+    cell::UnsafeCell,
     collections::{BTreeMap, BTreeSet},
     ffi::{CStr, c_char, c_void},
     mem::zeroed,
@@ -161,19 +162,34 @@ unsafe extern "C" fn param(
     }
 }
 
-unsafe fn sync(core: *mut pw::pw_core, loop_: *mut pw::pw_loop, state: &mut State) -> Result<()> {
+unsafe fn sync(
+    core: *mut pw::pw_core,
+    loop_: *mut pw::pw_loop,
+    state: &UnsafeCell<State>,
+    phase: &str,
+) -> Result<()> {
     let seq = unsafe { ffi::barrier(core)? };
     ffi::checked(seq)?;
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        if let Some(error) = state.error.take() {
-            return Err(error);
-        }
-        if state.done == Some(seq) {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            return Err(Error::Timeout);
+        {
+            // No reference into this cell may cross iterate(): the callbacks
+            // on this same thread can update its contents through user data.
+            let state = unsafe { &mut *state.get() };
+            if let Some(error) = state.error.take() {
+                return Err(error);
+            }
+            if state.done == Some(seq) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Unavailable(format!(
+                    "PipeWire inspection timed out during {phase} (expected sync {seq}, last {:?}, {} endpoints, {} policy markers)",
+                    state.done,
+                    state.endpoints.len(),
+                    state.markers.len()
+                )));
+            }
         }
         ffi::checked(unsafe { ffi::iterate(loop_)? })?;
     }
@@ -184,8 +200,10 @@ pub(super) unsafe fn run(
     loop_: *mut pw::pw_loop,
     target: &str,
 ) -> Result<()> {
-    let mut state = State::default();
-    let data = (&mut state as *mut State).cast();
+    // All callbacks execute on this loop's thread. Interior mutability keeps
+    // their user-data pointer valid while normal Rust code reads the state.
+    let state = UnsafeCell::new(State::default());
+    let data = state.get().cast();
     let mut core_hook = unsafe { zeroed() };
     let mut registry_hook = unsafe { zeroed() };
     let mut node_hook = unsafe { zeroed() };
@@ -217,18 +235,22 @@ pub(super) unsafe fn run(
                 &registry_events,
                 data,
             )?)?;
-            sync(core, loop_, &mut state)?;
-            let mut matches = state
-                .endpoints
-                .values()
-                .filter(|endpoint| endpoint.name == target);
-            let selected = matches
-                .next()
-                .cloned()
-                .ok_or_else(|| Error::Unavailable("Missing QA endpoint".into()))?;
-            if matches.next().is_some() {
-                return Err(Error::Unavailable("Duplicate QA endpoint".into()));
-            }
+            sync(core, loop_, &state, "registry discovery")?;
+            let selected = {
+                let state = &*state.get();
+                let mut matches = state
+                    .endpoints
+                    .values()
+                    .filter(|endpoint| endpoint.name == target);
+                let selected = matches
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| Error::Unavailable("Missing QA endpoint".into()))?;
+                if matches.next().is_some() {
+                    return Err(Error::Unavailable("Duplicate QA endpoint".into()));
+                }
+                selected
+            };
             node = ffi::bind(
                 registry,
                 selected.id,
@@ -245,14 +267,17 @@ pub(super) unsafe fn run(
                 &node_events,
                 data,
             )?)?;
-            sync(core, loop_, &mut state)?;
-            if state.bound != Some(selected.id) || pw::pw_proxy_get_bound_id(node) != selected.id {
+            sync(core, loop_, &state, "node binding")?;
+            if (*state.get()).bound != Some(selected.id)
+                || pw::pw_proxy_get_bound_id(node) != selected.id
+            {
                 return Err(Error::Unavailable("QA endpoint identity changed".into()));
             }
             let seq = ffi::enum_node_props(node)?;
             ffi::checked(seq)?;
-            state.props_sequence = Some(seq);
-            sync(core, loop_, &mut state)?;
+            (*state.get()).props_sequence = Some(seq);
+            sync(core, loop_, &state, "node property enumeration")?;
+            let state = &*state.get();
             if state
                 .endpoints
                 .get(&selected.id)
