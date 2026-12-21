@@ -116,7 +116,7 @@ if os.environ.get('QA_CAMERA_SHOW_MODE')=='1':
  zoom['current']=350
  controls=[brightness,zoom,
   dict(id=0x10000001,name='Field of view',kind=3,minimum=65,maximum=90,step=1,default=90,current=78,flags=0,menu={65:'65°',78:'78°',90:'90°'}),
-  dict(id=0x10000006,name='Show mode',kind=2,minimum=0,maximum=1,step=1,default=0,current=0,flags=0,menu={})]
+  dict(id=0x10000006,name='Show mode',kind=2,minimum=0,maximum=1,step=1,default=0,current=int(os.environ.get('QA_CAMERA_SHOW_MODE_ACTIVE','0')),flags=0,menu={})]
 if os.environ.get('QA_CAMERA_STABILIZATION')=='1':
  zoom=next(c for c in controls if c['id']==0x009a090d)
  brightness=next(c for c in controls if c['id']==9963776)
@@ -1409,6 +1409,12 @@ try:
    snapshot['devices']=[*snapshot['devices'],dict(camera,id=device_id,name='Background fixture camera')]
    continue
   if action=='camera_reconnect':camera_generation+=1;continue
+  if action=='camera_external_framing':
+   assert os.environ.get('QA_CAMERA_SHOW_MODE')=='1'
+   assert next(c['current'] for c in controls if c['id']==0x10000006)==1
+   next(c for c in controls if c['id']==0x10000001)['current']=command['fov']
+   next(c for c in controls if c['id']==0x009a090d)['current']=command['zoom']
+   continue
   if action=='assert_camera_writes':
    assert camera_writes==command['count'],('Unexpected camera writes',camera_writes,command)
    continue
@@ -1452,6 +1458,12 @@ try:
    result=subprocess.run([*compare,'-metric','AE',str(qa/command['paths'][0]),str(qa/command['paths'][1]),'null:'],capture_output=True,text=True)
    assert result.returncode in (0,1),result.stderr
    assert float(result.stderr.strip().split()[0])>1000,('Preview did not change',result.stderr)
+   continue
+  if action=='assert_auto_reads_quiet':
+   device_id=command['device_id']
+   count=lambda:sum(r['op']=='AutomaticReadDevice' and r['data']['device_id']==device_id for r in request_details)
+   before=count();duration=float(command['seconds']);assert 0<duration<=5
+   time.sleep(duration);assert count()==before,(device_id,before,count())
    continue
   if action=='assert_auto_reads':
    wait=float(command.get('timeout',0));assert 0<=wait<=30

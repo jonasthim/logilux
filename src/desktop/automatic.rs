@@ -3,11 +3,15 @@ use std::{
     collections::BTreeMap,
     time::{Duration, Instant, SystemTime},
 };
+pub(super) const DEVICE_INTERVAL: Duration = Duration::from_secs(30);
+pub(super) const CAMERA_FRAMING_INTERVAL: Duration = Duration::from_secs(1);
+
 #[derive(Clone)]
 pub(super) struct ReadState {
     pub id: String,
     pub epoch: u64,
     pub stamp: Option<SystemTime>,
+    pub interval: Duration,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Ticket {
@@ -17,6 +21,7 @@ pub(super) struct Ticket {
 struct Entry {
     epoch: u64,
     last_stamp: Option<SystemTime>,
+    interval: Duration,
     due: Option<Instant>,
     failures: u8,
     paused: bool,
@@ -36,10 +41,21 @@ impl AutomaticReads {
                     if state.stamp != entry.last_stamp {
                         entry.last_stamp = state.stamp;
                         if state.stamp.is_some() && !entry.paused {
-                            entry.due = Some(now + Duration::from_secs(30));
+                            entry.due = Some(now + state.interval);
                             entry.failures = 0;
                         }
+                    } else if state.interval != entry.interval
+                        && entry.failures == 0
+                        && !entry.paused
+                        && entry.last_stamp.is_some()
+                        && let Some(due) = entry.due
+                    {
+                        // Reuse the last scheduled observation time when
+                        // entering or leaving a page with live framing.
+                        entry.due =
+                            Some(due.checked_sub(entry.interval).unwrap_or(now) + state.interval);
                     }
+                    entry.interval = state.interval;
                 }
                 _ => {
                     self.entries.insert(
@@ -47,9 +63,10 @@ impl AutomaticReads {
                         Entry {
                             epoch: state.epoch,
                             last_stamp: state.stamp,
+                            interval: state.interval,
                             due: Some(
                                 now + if state.stamp.is_some() {
-                                    Duration::from_secs(30)
+                                    state.interval
                                 } else {
                                     Duration::ZERO
                                 },
@@ -137,7 +154,8 @@ impl AutomaticReads {
             Entry {
                 epoch,
                 last_stamp: None,
-                due: Some(now + Duration::from_secs(30)),
+                interval: DEVICE_INTERVAL,
+                due: Some(now + DEVICE_INTERVAL),
                 failures: 0,
                 paused: false,
             },
@@ -156,7 +174,7 @@ impl AutomaticReads {
         };
         if success {
             entry.failures = 0;
-            entry.due = Some(now + Duration::from_secs(30));
+            entry.due = Some(now + entry.interval);
         } else {
             entry.failures = entry.failures.saturating_add(1);
             entry.due = match entry.failures {
@@ -220,8 +238,63 @@ mod tests {
             id: id.into(),
             epoch,
             stamp: read.then_some(SystemTime::UNIX_EPOCH + Duration::from_secs(10)),
+            interval: DEVICE_INTERVAL,
         }
     }
+    #[test]
+    fn visible_framing_uses_the_last_observation_and_restores_normal_cadence() {
+        let t = Instant::now();
+        let mut reads = AutomaticReads::default();
+        let mut camera = state("camera", 1, true);
+        let headset = state("headset", 2, true);
+        reads.reconcile(&[camera.clone(), headset.clone()], t);
+        let later = t + Duration::from_secs(10);
+        camera.interval = CAMERA_FRAMING_INTERVAL;
+        reads.reconcile(&[camera.clone(), headset.clone()], later);
+        let ticket = reads.next(Some("camera"), later).unwrap();
+        assert_eq!(ticket.id, "camera");
+        assert!(reads.next(None, later).is_none());
+        reads.complete(&ticket, true, later);
+        camera.stamp = Some(camera.stamp.unwrap() + Duration::from_secs(10));
+        reads.reconcile(&[camera.clone(), headset.clone()], later);
+        assert_eq!(reads.wait(later), Some(CAMERA_FRAMING_INTERVAL));
+
+        let next = later + CAMERA_FRAMING_INTERVAL;
+        camera.interval = DEVICE_INTERVAL;
+        reads.reconcile(&[camera.clone(), headset.clone()], next);
+        assert!(reads.next(None, next).is_none());
+        let unrelated_due = t + DEVICE_INTERVAL;
+        let unrelated = reads.next(Some("camera"), unrelated_due).unwrap();
+        assert_eq!(unrelated.id, "headset");
+        reads.complete(&unrelated, true, unrelated_due);
+        let same_camera = reads.next(None, later + DEVICE_INTERVAL).unwrap();
+        assert_eq!(same_camera.id, "camera");
+    }
+
+    #[test]
+    fn framing_cadence_changes_preserve_retry_backoff_and_disconnected_epochs() {
+        let t = Instant::now();
+        let mut reads = AutomaticReads::default();
+        let mut camera = state("camera", 1, true);
+        camera.interval = CAMERA_FRAMING_INTERVAL;
+        reads.reconcile(&[camera.clone()], t);
+        let next = t + CAMERA_FRAMING_INTERVAL;
+        let first = reads.next(None, next).unwrap();
+        reads.complete(&first, false, next);
+        camera.stamp = None;
+        camera.interval = DEVICE_INTERVAL;
+        reads.reconcile(&[camera.clone()], next);
+        camera.interval = CAMERA_FRAMING_INTERVAL;
+        reads.reconcile(&[camera.clone()], next);
+        assert_eq!(reads.wait(next), Some(Duration::from_secs(2)));
+        let retry_at = next + Duration::from_secs(2);
+        let retry = reads.next(None, retry_at).unwrap();
+        camera.epoch = 2;
+        reads.reconcile(&[camera.clone()], retry_at);
+        assert!(!reads.complete(&retry, true, retry_at));
+        assert_eq!(reads.next(None, retry_at).unwrap().epoch, 2);
+    }
+
     #[test]
     fn selected_device_reads_first_and_only_one_read_can_be_in_flight() {
         let t = Instant::now();

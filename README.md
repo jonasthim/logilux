@@ -753,9 +753,12 @@ controls. Physical verification of this control is pending.
 MX Brio (`046d:0944`) and Brio 500 (`046d:0943`) also show **Show mode**
 under **Framing and power** when the matching extension is available. The
 camera can adjust the framing when tilted. Logilux rereads the camera after
-a mode change. Discard restores the mode and any observed framing changes
-when their current values still match the edit. Physical tilt and restoration
-in Logilux remain to be verified.
+a mode change and checks the current framing every second while Show Mode
+is on and Image is visible and idle. Leaving Image returns to the ordinary
+device read schedule. A conflicting framing change shows the actual camera
+value below your edited setting. Discard restores the mode and observed
+framing changes when their current values still match the edit. Physical tilt
+and restoration in Logilux remain to be verified.
 [Show Mode verification](docs/research/2026-12-21-camera-show-mode.md).
 
 **Image → Image processing** shows wide dynamic range, image stabilization and

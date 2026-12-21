@@ -2082,6 +2082,13 @@ impl App {
             return;
         }
         let now = std::time::Instant::now();
+        let framing_camera = self.camera_preview_device(ctx).filter(|id| {
+            self.readings.cameras.get(id).is_some_and(|controls| {
+                controls.iter().any(|control| {
+                    control.id == crate::camera::SHOW_MODE && control.current == Some(1)
+                })
+            })
+        });
         let states: Vec<_> = self
             .editor
             .snapshot
@@ -2093,10 +2100,20 @@ impl App {
                     id: device.id.clone(),
                     epoch: self.readings.connection_epoch(&device.id)?,
                     stamp: self.readings.current_stamp(&device.id),
+                    interval: if framing_camera.as_deref() == Some(&device.id) {
+                        automatic::CAMERA_FRAMING_INTERVAL
+                    } else {
+                        automatic::DEVICE_INTERVAL
+                    },
                 })
             })
             .collect();
         self.automatic.reconcile(&states, now);
+        // A held camera slider keeps priority even between debounced writes.
+        // Its release will trigger another UI pass.
+        if framing_camera.is_some() && ctx.dragged_id().is_some() {
+            return;
+        }
         // Keep the worker free for confirmations and time-sensitive commands.
         if self.pending > 0
             || self.scheduled_macro.is_some()

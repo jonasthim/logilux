@@ -77,6 +77,7 @@ fn control(
     settings: &mut DeviceSettings,
     edited: bool,
     blocked_dependency: Option<&str>,
+    show_framing_readback: bool,
 ) -> bool {
     let mut value = display_value(c, settings, edited);
     let before = value;
@@ -143,6 +144,26 @@ fn control(
                 })
                 .small()
                 .color(FAINT),
+            );
+        }
+        if show_framing_readback
+            && edited
+            && let Some(current) = c.current
+            && before != Some(current)
+        {
+            let observed = match c.kind {
+                2 => if current == 0 { "Off" } else { "On" }.to_owned(),
+                3 | 9 => c
+                    .menu
+                    .get(&current)
+                    .cloned()
+                    .unwrap_or_else(|| current.to_string()),
+                _ => current.to_string(),
+            };
+            ui.label(
+                RichText::new(format!("Camera currently {observed}"))
+                    .small()
+                    .color(MUTED),
             );
         }
         ui.separator();
@@ -301,6 +322,9 @@ impl App {
         let mut changed = false;
         let mut edits = Vec::new();
         let current_values_available = controls.iter().any(|c| c.current.is_some() && c.writable());
+        let observe_framing = crate::camera::control::show_mode_present(&controls)
+            && !self.camera_live.busy()
+            && ui.ctx().dragged_id().is_none();
         let defaults = default_edits(&controls);
         ui.add_enabled_ui(editable, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -358,6 +382,10 @@ impl App {
                                 .is_some_and(|ctx| self.camera_live.touched(ctx, c.id)),
                             unreadable_mode_dependency(&controls, c.id)
                                 .map(|dependent| dependent.name.as_str()),
+                            observe_framing
+                                && (c.id == SHOW_MODE
+                                    || crate::camera::control::camera_dependency(c.id, true)
+                                        == Some(SHOW_MODE)),
                         ) {
                             changed = true;
                             edits.push((c.id, s.camera[&c.id]));

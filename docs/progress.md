@@ -1,3 +1,16 @@
+## Keep active Show Mode framing synchronized
+
+The visible Image page uses a one-second automatic read cadence while Show
+Mode is enabled, preserving the existing single-flight, connection and retry
+guards. External framing updates appear while preview remains active. A user
+draft retains its intended setting and displays a differing observed angle.
+The ordinary Discard path rejects stale restoration and preserves the
+external framing. Two native desktops verified automatic updates, conflict
+feedback and the return to normal polling after leaving Image. Two generated
+USB guests verified the automatic service read following a separate delayed
+orientation change while the preview continued.
+[Reference and verification](research/2026-12-21-camera-show-mode.md).
+
 ## BRIO Show Mode and reversible framing
 
 Added the measured Show Mode switch on MX Brio and Brio 500. The live

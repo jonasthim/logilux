@@ -1299,6 +1299,7 @@ mod tests {
                 id: "camera".into(),
                 epoch: 1,
                 stamp: None,
+                interval: crate::desktop::automatic::DEVICE_INTERVAL,
             }],
             now,
         );
@@ -2265,6 +2266,7 @@ mod tests {
                 id: "camera".into(),
                 epoch: 1,
                 stamp: None,
+                interval: crate::desktop::automatic::DEVICE_INTERVAL,
             }],
             now,
         );
@@ -2641,6 +2643,7 @@ mod tests {
             id: id.clone(),
             epoch,
             stamp: Some(at),
+            interval: crate::desktop::automatic::DEVICE_INTERVAL,
         };
         app.automatic.reconcile(&[read.clone()], now);
         let due = now + std::time::Duration::from_secs(30);
@@ -2719,6 +2722,7 @@ mod tests {
                 id: id.clone(),
                 epoch,
                 stamp: Some(at),
+                interval: crate::desktop::automatic::DEVICE_INTERVAL,
             }],
             now,
         );
@@ -3141,6 +3145,63 @@ mod tests {
         assert!(a.notice.as_ref().unwrap().0.contains("permission"));
     }
     #[test]
+    fn active_framing_refresh_waits_for_a_held_camera_drag() {
+        let (mut app, requests, events, _root) = app();
+        let mut camera = camera_device("camera");
+        camera.usb_id = "046d:0944".into();
+        let mut snapshot = app.editor.snapshot.clone();
+        snapshot.devices = vec![camera];
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        app.page = Page::Device;
+        app.tab = DeviceTab::Image;
+        app.editor.selected_device = Some("camera".into());
+        let at = std::time::SystemTime::now();
+        let response = Response::CameraControls {
+            device_id: "camera".into(),
+            connection: "fixture-connection-1".into(),
+            controls: vec![crate::camera::CameraControl {
+                id: crate::camera::SHOW_MODE,
+                name: "Show mode".into(),
+                kind: 2,
+                minimum: 0,
+                maximum: 1,
+                step: 1,
+                default: 0,
+                current: Some(1),
+                flags: 0,
+                menu: Default::default(),
+            }],
+        };
+        app.readings.observe(&response, at);
+        let epoch = app.readings.connection_epoch("camera").unwrap();
+        app.automatic.reconcile(
+            &[automatic::ReadState {
+                id: "camera".into(),
+                epoch,
+                stamp: Some(at),
+                interval: automatic::CAMERA_FRAMING_INTERVAL,
+            }],
+            std::time::Instant::now() - std::time::Duration::from_secs(2),
+        );
+        let ctx = egui::Context::default();
+        ctx.set_dragged_id(egui::Id::unique("held-camera-slider"));
+        app.automatic_reads(&ctx);
+        assert!(requests.try_recv().is_err());
+        assert_eq!(app.pending, 0);
+        ctx.stop_dragging();
+        app.automatic_reads(&ctx);
+        assert!(
+            matches!(requests.try_recv(), Ok(Request::AutomaticReadDevice { device_id, connection_epoch }) if device_id == "camera" && connection_epoch == epoch)
+        );
+    }
+
+    #[test]
     fn automatic_camera_read_populates_controls_without_touching_a_dirty_draft_or_toast() {
         let (mut a, requests, events, _t) = app();
         let mut snapshot = a.editor.snapshot.clone();
@@ -3362,6 +3423,7 @@ mod tests {
                 id: id.clone(),
                 epoch,
                 stamp: Some(observed),
+                interval: crate::desktop::automatic::DEVICE_INTERVAL,
             }],
             now,
         );

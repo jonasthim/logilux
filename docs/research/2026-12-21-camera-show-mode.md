@@ -74,3 +74,50 @@ regression, all eight targeted extension tests also passed.
 [Synthetic screenshot](../images/mx-brio-show-mode.png).
 
 All camera transactions in these tests were generated in disposable fixtures.
+
+## Framing updates after orientation changes
+
+The visible Image page polls the existing read-only camera control request
+every second when the last verified Show Mode value is enabled. The ordinary
+30-second schedule resumes when Show Mode is off or the page is no longer
+visible. The scheduler retains its single-flight ownership, connection epochs,
+manual retry and failure backoff. Held sliders, queued or in-flight camera
+edits and restoration take precedence over automatic reads. The current angle, zoom,
+pan and tilt can update without a write, and the editor still retains any
+user-entered draft. A conflicting observed value is shown beneath the edited
+framing control.
+
+The X11 and Weston Wayland fixtures began with Show Mode enabled, changed
+the generated angle and zoom externally, and observed both values without
+Refresh or a control write. After editing the angle to 90°, a second external
+change set it to 78° and zoom to 205. The row showed the observed value while
+retaining the draft at 90°. Discard rejected a stale restore, the fixture
+kept the external framing, and preview remained active until Stop.
+Leaving Image then produced no camera automatic reads in a 2.5-second
+observation. Both runs completed 26 commands and 29 requests each, with one
+verified synthetic write and one rejected restoration, zero physical writes,
+no errors and private state removed. Both original Show Mode Discard fixtures
+also passed with the faster scheduler.
+[Current value screenshot](../images/mx-brio-show-mode-current.png).
+
+Two scheduler regressions cover changing the cadence using the last
+observation, normal scheduling of other devices, failure backoff, single
+flight and reconnection epochs. A separate desktop scheduler test holds a
+slider drag after its write has settled and confirms that the automatic read
+waits for release. The combined workspace passed 1,348 tests (73 ignored
+integration contracts) before the held-drag change; its new focused test and
+strict Clippy subsequently passed. The final native build reran Show Mode
+synchronization and the existing held-drag footer fixture on X11 and
+Wayland (100 commands, 89 requests), all completed with clean private
+state and zero physical writes.
+
+The ordinary unprivileged service's automatic read path also passed with two
+RAM-only UVC guests. After the initial generated crop, the camera firmware
+fixture scheduled a distinct orientation change at 2.1 seconds to 90° and
+175 zoom. Automatic reads saw four samples at the earlier 65°/100 framing
+and then the new framing on the same connection. No control request caused
+this second change. The Brio 500 on CachyOS 7.3.9-2 returned 51 preview frames
+and the MX Brio on CachyOS 6.18.68-1 returned 85. Both restored the original
+78°/350 camera settings and exited successfully; the MX Brio also repeated
+the nine-control compound profile application. Actual camera orientation
+and optical behavior still require physical validation.

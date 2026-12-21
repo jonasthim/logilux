@@ -823,8 +823,15 @@ card includes the **Show mode** switch. Mode changes allow time for the
 camera's framing adjustment and reread the current zoom and angle. The live
 edit history restores the mode before the affected framing values on Discard.
 The operation uses the usual current-value checks and leaves preview running.
+When Show Mode is on, the visible Image page checks the camera every second
+between edits. Untouched values display the latest observed framing. If the
+camera's framing differs from a user's edited setting, the row shows the
+current camera value below the draft. Leaving Image restores the normal read
+cadence. A stale restoration attempt shows the existing confirmation dialog.
 
 ![Show mode and framing values with generated MX Brio video](images/mx-brio-show-mode.png)
+
+![Current camera angle displayed alongside the edited angle](images/mx-brio-show-mode-current.png)
 
 [Show Mode verification](research/2026-12-21-camera-show-mode.md)
 

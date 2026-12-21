@@ -2,13 +2,13 @@
 """Generate private camera preview/restore acceptance; never access hardware."""
 import argparse,json
 from pathlib import Path
-CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr','brio-hdr','mx-brio-image','show-mode']
+CASES=['core','discard-inflight','rejected','uncertain','save','navigation','disconnect','compact','modes','late','mode-baseline','missed-reconnect','close','footer','processing','stabilization','mode-uncertain','hdr','brio-hdr','mx-brio-image','show-mode','show-mode-sync']
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--case',choices=CASES,default='core')
 args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
 query={'processing':'camera fixture image','mode-uncertain':'camera fixture image',
-       'brio-hdr':'brio image','mx-brio-image':'mx brio image','show-mode':'mx brio image'}.get(args.case,'streamcam image')
+       'brio-hdr':'brio image','mx-brio-image':'mx brio image','show-mode':'mx brio image','show-mode-sync':'mx brio image'}.get(args.case,'streamcam image')
 start=[{'action':'route','query':query},{'action':'click_text','text':'Start preview'},{'action':'assert_preview','minimum':{'frames':3}}]
 drag={'action':'drag_from_text','text':'Brightness','offset':[120,0],'drag_by':[100,0]}
 hardware={'action':'assert_camera_hardware','id':9963776,'minimum':150}
@@ -271,5 +271,29 @@ elif args.case=='show-mode':
   {'action':'assert_camera_writes','count':4},
   {'action':'assert_preview','counts':{'active':1}},
   {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SaveProfile':0,'ApplyDevice':0}},*stop]
+elif args.case=='show-mode-sync':
+ fov, zoom = 0x10000001, 0x009a090d
+ commands += [
+  {'action':'assert_auto_reads','minimum':{'qa-camera':2},'timeout':5},
+  {'action':'camera_external_framing','fov':65,'zoom':175},
+  {'action':'assert_text','contains':['65','175','Stop preview'],'timeout_seconds':5},
+  {'action':'assert_ops','sequence':[],'counts':{'SetCameraControl':0,'SaveProfile':0,'ApplyDevice':0}},
+  {'action':'click_text','text':'65°'},
+  {'action':'click_text','text':'90°'},
+  {'action':'assert_camera_hardware','id':fov,'value':90},
+  {'action':'camera_external_framing','fov':78,'zoom':205},
+  {'action':'assert_text','contains':['Camera currently 78','205','Stop preview'],'timeout_seconds':5},
+  {'action':'capture','path':'mx-brio-show-mode-current.png'},
+  discard,
+  {'action':'assert_text','contains':['Restore camera before discarding','changed externally'],'timeout_seconds':5},
+  {'action':'assert_camera_hardware','id':fov,'value':78},
+  {'action':'assert_camera_hardware','id':zoom,'value':205},
+  {'action':'assert_camera_writes','count':1},
+  {'action':'click_text','text':'Leave camera changes and discard'},
+  {'action':'assert_preview','counts':{'active':1}},
+  *stop,
+  {'action':'route','query':'gear'},
+  {'action':'assert_auto_reads_quiet','device_id':'qa-camera','seconds':2.5},
+  {'action':'assert_ops','sequence':['SetCameraControl'],'counts':{'SetCameraControl':2,'SaveProfile':0,'ApplyDevice':0}}]
 commands += [{'action':'quit'}]
 (args.out/'commands.jsonl').write_text(''.join(json.dumps(c)+'\n' for c in commands))
