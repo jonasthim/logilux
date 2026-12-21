@@ -1926,6 +1926,16 @@ impl App {
                                     if action_pending || job_blocks || unchanged_approval {
                                         continue;
                                     }
+                                    if existing.is_some_and(|result| {
+                                        matches!(result, Ok(inventory) if inventory.approval.is_some())
+                                    }) {
+                                        if self.pairing_confirmation.as_ref().is_some_and(|confirmation| confirmation.device_id == *id) {
+                                            self.pairing_confirmation = None;
+                                        }
+                                        if self.pairing_read_visit.as_ref().is_some_and(|(device_id, observed_epoch)| device_id == id && *observed_epoch == epoch) {
+                                            self.pairing_read_visit = None;
+                                        }
+                                    }
                                     self.pairing_inventory.complete(
                                         id,
                                         epoch,

@@ -7226,3 +7226,15 @@ commands and 192 requests with no errors, no physical writes and all
 fixture state removed. Both desktop removal scenarios confirm that another
 read preserves the current approval. Physical acceptance remains open.
 [Evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#selected-slot-removal).
+
+
+### 2026-12-21 — Retire a stale modern removal confirmation
+
+When another receiver read changes the observed slots, the desktop now
+clears the matching confirmation and renews the explicit inventory approval.
+This prevents a hidden confirmation from continuing to suspend automatic
+reads. Native X11 and Wayland regressions each processed 17 commands and 14
+requests. They open a confirmation, change the observed inventory, manually
+read the receiver, verify the fresh eligibility and absence of the old
+confirmation, and confirm that automatic reads resume for a connected
+fixture camera. Neither run sent a pairing mutation or physical write.

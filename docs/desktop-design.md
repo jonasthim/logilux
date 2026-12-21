@@ -1114,6 +1114,9 @@ during a refresh. **Refresh pairings** performs a new receiver scan with child
 pings and requests arrival announcements when supported. On entry and reconnect,
 the page also requests the full slot records for removal eligibility. The
 **Unpair** and explicit **Confirm unpair** buttons appear for eligible slots.
+If another read changes the observed slots while confirmation is open,
+Logilux closes the outdated confirmation, refreshes the eligible records, and
+resumes automatic device reads.
 The page shows removal progress, the receiver's slot-specific acknowledgement,
 the outcome of the follow-up slot read and any observed remaining devices.
 **Refresh pairings** obtains a fresh inventory and confirmation. Complete

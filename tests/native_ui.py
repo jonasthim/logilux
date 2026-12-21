@@ -1272,6 +1272,10 @@ try:
     assert '.set_minimized(' in (qa/'ui-fixture.log').read_text(),'No native Wayland minimize request'
     capture('minimized.png');assert not accent_regions(qa/'minimized.png',logo=True),'Owned Wayland client remained visible'
    continue
+  if action=='modern_receiver_slot_change':
+   assert modern_unpair
+   modern_pairing['pairing_inventory'][1]['name']='Changed Keys'
+   continue
   if action=='connect_fixture_camera':
    device_id=command.get('id','qa-background-camera')
    assert all(entry['id']!=device_id for entry in snapshot['devices'])
