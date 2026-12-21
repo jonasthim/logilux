@@ -118,6 +118,78 @@ fn composite_device_is_deduplicated_with_stable_identity() {
     assert_eq!(d[0].battery, None);
 }
 #[test]
+fn g522_prefers_the_bidirectional_addressed_interface() {
+    let root = tempfile::tempdir().unwrap();
+    let class = root.path().join("class/hidraw");
+    let usb = root.path().join("devices/usb5/5-2");
+    fs::create_dir_all(&usb).unwrap();
+    fs::write(usb.join("idVendor"), "046d\n").unwrap();
+    fs::write(usb.join("idProduct"), "0b18\n").unwrap();
+    fs::write(usb.join("product"), "G522 LIGHTSPEED - Wireless Mode\n").unwrap();
+    for (number, index, input_only) in [(0, 3, true), (1, 2, false), (2, 3, false)] {
+        let interface = usb.join(format!("interface{number}"));
+        let hid = interface.join("HID");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(interface.join("bInterfaceNumber"), format!("{index:02}\n")).unwrap();
+        fs::write(hid.join("uevent"), "HID_ID=0003:0000046D:00000B18\n").unwrap();
+        let mut descriptor = vec![0x06, 0xa0, 0xff, 0x85, 0x50, 0x75, 8, 0x95, 63, 0x81, 0];
+        if !input_only {
+            descriptor.extend([0x91, 0]);
+        }
+        fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+        let entry = class.join(format!("hidraw{number}"));
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+    }
+    let devices = discover(root.path());
+    let [device] = devices.as_slice() else {
+        panic!("expected one physical headset");
+    };
+    assert_eq!(device.model_id, "g522");
+    assert!(device.supports_centurion_read());
+    assert_eq!(
+        device.hid_path.as_deref(),
+        Some(std::path::Path::new("/dev/hidraw2"))
+    );
+}
+
+#[test]
+fn g522_wired_prefers_the_unique_bidirectional_addressed_interface() {
+    let root = tempfile::tempdir().unwrap();
+    let class = root.path().join("class/hidraw");
+    let usb = root.path().join("devices/usb5/5-2");
+    fs::create_dir_all(&usb).unwrap();
+    fs::write(usb.join("idVendor"), "046d\n").unwrap();
+    fs::write(usb.join("idProduct"), "0b19\n").unwrap();
+    fs::write(usb.join("product"), "G522 LIGHTSPEED - Wired Mode\n").unwrap();
+    for (number, index, input_only) in [(0, 3, true), (1, 7, false)] {
+        let interface = usb.join(format!("interface{number}"));
+        let hid = interface.join("HID");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(interface.join("bInterfaceNumber"), format!("{index:02}\n")).unwrap();
+        fs::write(hid.join("uevent"), "HID_ID=0003:0000046D:00000B19\n").unwrap();
+        let mut descriptor = vec![0x06, 0xa0, 0xff, 0x85, 0x50, 0x75, 8, 0x95, 63, 0x81, 0];
+        if !input_only {
+            descriptor.extend([0x91, 0]);
+        }
+        fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+        let entry = class.join(format!("hidraw{number}"));
+        fs::create_dir_all(&entry).unwrap();
+        std::os::unix::fs::symlink(&hid, entry.join("device")).unwrap();
+    }
+    let devices = discover(root.path());
+    let [device] = devices.as_slice() else {
+        panic!("expected one physical headset");
+    };
+    assert_eq!(device.model_id, "g522");
+    assert!(device.supports_centurion_read());
+    assert_eq!(
+        device.hid_path.as_deref(),
+        Some(std::path::Path::new("/dev/hidraw1"))
+    );
+}
+
+#[test]
 fn unknown_logitech_device_remains_visible() {
     let t = tempfile::tempdir().unwrap();
     node(

@@ -5,8 +5,8 @@ use super::super::{
     observation::{Connections, Hid},
     transport::{Hidraw, Transport},
 };
+use super::PairingSlot;
 use crate::error::{Error, Result};
-use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -23,14 +23,6 @@ const CONNECTION_STATE: u8 = 0x02;
 const RECEIVER_INFO: u8 = 0xb5;
 const LAST_SLOT: u8 = 7;
 const PAIRING_WINDOW_SECONDS: u8 = 15;
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct LegacyPairedSlot {
-    pub slot: u8,
-    pub wireless_pid: String,
-    pub device_type: u8,
-    pub name: Option<String>,
-}
 
 /// Internal slot identity. Never included in the desktop protocol or diagnostics.
 #[derive(Clone, PartialEq, Eq)]
@@ -117,7 +109,7 @@ impl ReceiverConnection {
         Ok(transport)
     }
 
-    pub(crate) fn read_slots(&self) -> Result<Vec<LegacyPairedSlot>> {
+    pub(crate) fn read_slots(&self) -> Result<Vec<PairingSlot>> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut transport = self.open(deadline, true)?;
         let slots = read_inventory(&mut transport, deadline)?;
@@ -125,7 +117,7 @@ impl ReceiverConnection {
         Ok(slots)
     }
 
-    pub(crate) fn inspect_slots(&self) -> Result<(Vec<LegacyPairedSlot>, Vec<RemovalTarget>)> {
+    pub(crate) fn inspect_slots(&self) -> Result<(Vec<PairingSlot>, Vec<RemovalTarget>)> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut transport = self.open(deadline, true)?;
         let inventory = inspect_inventory(&mut transport, deadline)?;
@@ -133,7 +125,7 @@ impl ReceiverConnection {
         Ok(inventory)
     }
 
-    pub(crate) fn remove(&self, target: &RemovalTarget) -> Result<Vec<LegacyPairedSlot>> {
+    pub(crate) fn remove(&self, target: &RemovalTarget) -> Result<Vec<PairingSlot>> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut transport = self.open(deadline, false)?;
         unpair(&mut transport, &|| self.check(), deadline, target)
@@ -143,7 +135,7 @@ impl ReceiverConnection {
         &self,
         cancel: &AtomicBool,
         window: impl FnMut(PairingWindow),
-    ) -> Result<Option<LegacyPairedSlot>> {
+    ) -> Result<Option<PairingSlot>> {
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
@@ -174,7 +166,7 @@ pub(super) fn supported(device: &Device) -> bool {
 fn inspect_inventory(
     transport: &mut impl Transport,
     deadline: Instant,
-) -> Result<(Vec<LegacyPairedSlot>, Vec<RemovalTarget>)> {
+) -> Result<(Vec<PairingSlot>, Vec<RemovalTarget>)> {
     let slots = read_inventory(transport, deadline)?;
     let mut targets = read_slot_identities(transport, deadline, slots.iter());
     // A duplicated serial cannot bind an approval to one physical device.
@@ -194,7 +186,7 @@ fn inspect_inventory(
 fn read_slot_identities<'a>(
     transport: &mut impl Transport,
     deadline: Instant,
-    slots: impl Iterator<Item = &'a LegacyPairedSlot>,
+    slots: impl Iterator<Item = &'a PairingSlot>,
 ) -> Vec<RemovalTarget> {
     slots
         .filter_map(|slot| {
@@ -231,7 +223,7 @@ fn unpair(
     verify: &dyn Fn() -> Result<()>,
     deadline: Instant,
     target: &RemovalTarget,
-) -> Result<Vec<LegacyPairedSlot>> {
+) -> Result<Vec<PairingSlot>> {
     let changed = || {
         Error::Unavailable("The selected pairing changed. Read the receiver’s slots again.".into())
     };
@@ -304,7 +296,7 @@ fn pair(
     deadline: Instant,
     cancel: &AtomicBool,
     mut window: impl FnMut(PairingWindow),
-) -> Result<Option<LegacyPairedSlot>> {
+) -> Result<Option<PairingSlot>> {
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
@@ -349,7 +341,7 @@ fn pair(
             ))
         })?;
     verify()?;
-    match <[LegacyPairedSlot; 1]>::try_from(inventory) {
+    match <[PairingSlot; 1]>::try_from(inventory) {
         Ok([slot]) => Ok(Some(slot)),
         Err(slots) if slots.is_empty() => {
             let failure = observed?;
@@ -481,10 +473,7 @@ fn write_pairing(
     Err(Error::Timeout)
 }
 
-fn read_inventory(
-    transport: &mut impl Transport,
-    deadline: Instant,
-) -> Result<Vec<LegacyPairedSlot>> {
+fn read_inventory(transport: &mut impl Transport, deadline: Instant) -> Result<Vec<PairingSlot>> {
     let expected = pairing_count(transport, deadline)?;
     let mut slots = Vec::new();
     for slot in 1..=LAST_SLOT {
@@ -495,7 +484,7 @@ fn read_inventory(
             .map(|data| decode_name(&data))
             .transpose()?
             .flatten();
-        slots.push(LegacyPairedSlot {
+        slots.push(PairingSlot {
             slot,
             wireless_pid: format!("{:02x}{:02x}", info[3], info[4]),
             device_type: info[7] & 0x0f,

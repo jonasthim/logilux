@@ -72,6 +72,26 @@ component and retains failure receipts and server logs. The candidate results
 are synthetic audio acceptance, and the final packaged checks and physical
 headset acceptance remain separate.
 
+## Additional compatibility checks
+
+The same extracted 0.70.0 playback helper and DSP also passed active,
+idle and suspended recovery on PipeWire 1.6.2 and WirePlumber 0.5.13 in
+a rootless Ubuntu 26.04 container. The full packaged `logilux` executable
+then passed `microphone_graph_recovery.py --expect-dsp-readback` using that
+policy. It retained recorder 97, measured processed audio after the policy
+restart (recorded peak 0.583588 and reported peak 0.583590), retained the
+original audio endpoints, recovered all nine supported tested rates and
+reported the unsupported 12 kHz graph. Stop returned the dry signal and
+cancelled recovery. The direct-control helper fixture for newer servers
+requires a control-enumeration response, whereas this older server uses the
+DSP activation receipt; the full service fixture explicitly verified that mode.
+
+The subsequent policy generation 5 (live noise controls) was combined with
+this correction and tested with the original 0.70.0 helper and DSP.
+Four new single-CPU private sessions passed, covering each playback state
+and the retained microphone through policy replacement. All four recorded
+unchanged device defaults and zero physical hardware.
+
 ## Keep the recovery test stimulus alive for its deadline
 
 The live noise controls package run 50714257368 on Arch passed the delayed
@@ -208,3 +228,70 @@ independent effect, 5643.05 with EQ, 2828.41 following recovery and
 session defaults and completed with no hardware devices or server
 exits. The inspector's strict Clippy check also passed. Hosted package
 verification of this correction remains pending.
+
+### Production audio callback-state ownership
+
+The optimized QA inspector's sync failure prompted an audit of the actual
+native helper. Direct effect sessions, capture-link observers and the
+PipeWire profiler had separately allocated mutable state handed to callbacks
+through a raw user-data pointer. The helper now uses `UnsafeCell` for these
+single-threaded callback receivers, matching the existing stream owner.
+Normal reads or edits use short-lived references between dispatches; the
+capture-link inventory is copied before creating/destroying listeners. The
+immutable graph observer now supplies a pointer derived from a shared
+reference. Listener teardown still precedes freeing callback receivers.
+This addresses the same ownership pattern observed in the QA observer;
+there was no separately reproduced customer-facing crash for these paths.
+
+The optimized candidate helper was exercised with the unchanged packaged
+DSP and WirePlumber component from the 0.70.0 validation artifact. In
+isolated Arch, the generated PCM graph workflow, all three playback policy
+restart states, and PulseAudio mono and AUX0 microphone lease cases
+passed. The Arch image lacked `arecord`, so the seven ALSA graph rates
+were checked against the host's private PipeWire server instead. All
+seven passed. A further isolated Arch service recovery run paired the
+unchanged packaged Logilux CLI with the candidate optimized helper and
+verified the original capture stream, graph-rate transitions, microphone
+meter readback, policy restart, delayed retirement and cleanup retry.
+All 14 successful sessions kept defaults and audio servers and exposed
+zero physical hardware devices. The Rust workspace passed 1,271 tests
+(73 ignored) and strict Clippy. Hosted installed-package validation of the
+candidate helper remains pending.
+
+
+## Observe the active graph clock from raw profiler samples
+
+Release preview 50742073773 failed on Arch when the existing in-place audio
+fixture returned the graph clock from 32 to 48 kHz. The target sink and
+its playback stream were marked running in `pw-top`, but their displayed
+quantum and rate were both zero. The unrelated sink had a nonzero rate.
+The failure occurred before the restored-rate PCM measurement. The separate
+stable request preview 50742127059 later passed the unmodified package
+fixture, so the public release flow proceeded with that exact tested source.
+
+In independent private two-sink probes on PipeWire 1.6.12 and 1.6.2,
+`pw-top` printed zero quantum and rate for one running sink at both forced
+rates while raw `pw-profiler -J` groups contained five distinct completed
+cycles on that sink's named driver at the requested rate. The profile data
+identified the selected sink by original object ID and name. The discrepancy
+is reproducible in the presentation of the timing data. The earlier Arch
+failure’s precise cause remains unverified.
+
+The in-place audio check now reads the profiler's grouped driver and follower
+records. It requires at least two distinct completed cycles on the original
+sink at 32 kHz and again at 48 kHz. Unrelated graphs, zero-duration clocks,
+uncompleted driver or follower records, duplicate cycles and incomplete
+groups do not satisfy the check. The bounded wait and independent measured
+PCM assertions remain. The test report records both observed rates, the
+selected node and the actual driver cycles.
+
+The final fixture completed three single-CPU private Arch sessions using
+the previously checksum-verified 0.70.0 packaged helper, DSP and policy
+from validation artifact 17406296716 and its packaged policy client. All
+three observed the original playback node on a driver at 32 and 48 kHz and
+passed the independent effect, live EQ, retained gain, crash, replacement
+and restored PCM checks. Audio defaults and servers were preserved and
+hardware was absent. The Ubuntu 26.04 raw profiler probe also passed. Its
+separate full conditional-filter fixture stopped before any clock check
+when the older stack reported unknown conditional filter-rule keys. The
+raw clock format was independently verified on that stack.

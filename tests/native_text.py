@@ -1,6 +1,17 @@
 """Exact OCR targets, allowing whitespace segmentation differences."""
 
 
+import re
+
+
+def contains_text(actual, expected):
+    """Treat a numeric percentage as the same value with or without a space."""
+    def normalize(value):
+        return re.sub(r"(?<=\d)\s+(?=%)", "", value.casefold())
+
+    return normalize(expected) in normalize(actual)
+
+
 def find_text(rows, text, *, ignore_case=False):
     needle = ''.join(text.split())
     if ignore_case:

@@ -447,12 +447,14 @@ impl Binding {
         if proxy.is_null() {
             return Err(Error::Unavailable("Native object binding failed".into()));
         }
-        let mut observer = Box::new(Observer {
+        let observer = Box::new(Observer {
             state,
             id,
             generation: global.generation,
         });
-        let data = (&mut *observer as *mut Observer).cast();
+        // The observer itself is immutable; only its separately owned state
+        // pointer refers to callback-mutable data.
+        let data = ptr::from_ref(observer.as_ref()).cast_mut().cast();
         let hook = Box::new(unsafe { std::mem::zeroed() });
         let events = unsafe {
             match global.kind {

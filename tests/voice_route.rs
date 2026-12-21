@@ -604,11 +604,12 @@ fn verify_cleanup_live_edits(
             })
             .unwrap();
     };
+    let profile_id = profile.id;
     let restart = |revision| {
         let Response::MicrophoneRestarted(status) = client
             .request(Request::RestartMicrophone {
                 source: source.into(),
-                profile_id: profile.id,
+                profile_id,
                 device_id: device_id.into(),
                 expected_revision: revision,
             })
@@ -898,6 +899,180 @@ fn verify_cleanup_live_edits(
     assert!(low_band[1] < low_band[0] * 0.7 && low_band[1] < low_band[2] * 0.7);
     assert!((0.75..=1.25).contains(&(low_band[2] / low_band[0])));
     assert!((0.9..=1.1).contains(&(broadband[2] / broadband[0])));
+
+    // Measure a gain-changing saved edit with the current source, recorder,
+    // and lease left active. The gain stages retain their own buffered PCM.
+    let verify_gain_edit =
+        |profile: &mut Profile,
+         revision: u64,
+         edit: fn(&mut logilux::dsp::bluevoice::BlueVoiceSettings),
+         label: &str,
+         expected_gain: std::ops::RangeInclusive<f32>| {
+            profile.revision = revision;
+            save(profile, revision);
+            restart(revision + 1);
+            let recording = tempfile::NamedTempFile::new().unwrap();
+            let mut recorder = Resources {
+                module: None,
+                children: vec![
+                    raw_recorder(source)
+                        .stdout(recording.reopen().unwrap())
+                        .spawn()
+                        .unwrap(),
+                ],
+            };
+            std::thread::sleep(Duration::from_secs(2));
+            let before = recording.as_file().metadata().unwrap().len() as usize / 4;
+            profile.revision = revision + 1;
+            edit(
+                profile
+                    .devices
+                    .get_mut(device_id)
+                    .unwrap()
+                    .voice
+                    .blue_voice
+                    .as_mut()
+                    .unwrap(),
+            );
+            save(profile, revision + 1);
+            restart(revision + 2);
+            let after = recording.as_file().metadata().unwrap().len() as usize / 4;
+            std::thread::sleep(Duration::from_secs(1));
+            recorder.children[0].kill().unwrap();
+            recorder.children[0].wait().unwrap();
+            let bytes = std::fs::read(recording.path()).unwrap();
+            let pcm = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|sample| f32::from_le_bytes(*sample))
+                .collect::<Vec<_>>();
+            assert!(before > 24000 && pcm.len() > after + 24000);
+            let baseline = rms(&pcm[before - 24000..before - 4800]);
+            let updated = rms(&pcm[after + 4800..after + 24000]);
+            // A reset limiter has a 160-frame startup delay at 48 kHz. A shorter
+            // window detects the resulting dropout even within surrounding noise.
+            let continuous = pcm[before - 4800..after + 4800]
+                .windows(64)
+                .all(|window| rms(window) > 0.0001);
+            eprintln!(
+                "live {label} PCM: before={baseline}, after={updated}, update_frames={}, continuous={continuous}",
+                after - before
+            );
+            assert!(expected_gain.contains(&(updated / baseline)), "{label}");
+            assert!(continuous, "live {label} discarded buffered audio");
+        };
+
+    let limiter = &mut profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap()
+        .hard_limiter;
+    limiter.enabled = true;
+    limiter.attack = 5.;
+    limiter.release = 250.;
+    limiter.boost = 0.;
+    verify_gain_edit(
+        &mut profile,
+        7,
+        |cleanup| {
+            cleanup.hard_limiter.attack = 1.;
+            cleanup.hard_limiter.release = 60.;
+            cleanup.hard_limiter.boost = 6.;
+        },
+        "limiter",
+        1.8..=2.2,
+    );
+
+    let cleanup = profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap();
+    cleanup.hard_limiter.enabled = false;
+    let dynamics = &mut cleanup.gating_compressor;
+    dynamics.noise_gate_enabled = true;
+    dynamics.noise_gate_threshold = -80.;
+    dynamics.noise_gate_max_attenuation = 0.;
+    dynamics.noise_gate_attack = 5.;
+    dynamics.noise_gate_release = 200.;
+    dynamics.noise_gate_hold_time = 50.;
+    dynamics.compressor_enabled = true;
+    dynamics.compressor_threshold = 0.;
+    dynamics.compressor_ratio = 1.;
+    dynamics.compressor_pre_gain = 0.;
+    dynamics.compressor_post_gain = 0.;
+    dynamics.compressor_attack = 5.;
+    dynamics.compressor_release = 130.;
+    verify_gain_edit(
+        &mut profile,
+        9,
+        |cleanup| {
+            let dynamics = &mut cleanup.gating_compressor;
+            dynamics.noise_gate_threshold = -65.;
+            dynamics.noise_gate_max_attenuation = -35.;
+            dynamics.noise_gate_attack = 1.;
+            dynamics.noise_gate_release = 60.;
+            dynamics.noise_gate_hold_time = 100.;
+            dynamics.compressor_threshold = -6.;
+            dynamics.compressor_ratio = 8.;
+            dynamics.compressor_pre_gain = 2.;
+            dynamics.compressor_post_gain = 4.;
+            dynamics.compressor_attack = 1.;
+            dynamics.compressor_release = 60.;
+        },
+        "gate and compressor",
+        1.8..=2.2,
+    );
+
+    let cleanup = profile
+        .devices
+        .get_mut(device_id)
+        .unwrap()
+        .voice
+        .blue_voice
+        .as_mut()
+        .unwrap();
+    cleanup.gating_compressor.noise_gate_enabled = false;
+    cleanup.gating_compressor.compressor_enabled = false;
+    for (band, frequency) in [
+        (&mut cleanup.de_popper, 120.),
+        (&mut cleanup.de_esser, 4500.),
+    ] {
+        band.enabled = true;
+        band.frequency = frequency;
+        band.width = 1.;
+        band.max_attenuation = 0.;
+        band.attack = 5.;
+        band.release = 80.;
+        band.threshold = 0.;
+    }
+    verify_gain_edit(
+        &mut profile,
+        11,
+        |cleanup| {
+            for (band, frequency) in [
+                (&mut cleanup.de_popper, 500.),
+                (&mut cleanup.de_esser, 8000.),
+            ] {
+                band.frequency = frequency;
+                band.width = 0.25;
+                band.max_attenuation = -30.;
+                band.attack = 1.;
+                band.release = 250.;
+                band.threshold = -50.;
+            }
+        },
+        "band cleanup",
+        0.30..=0.75,
+    );
 }
 
 impl Drop for Daemon {

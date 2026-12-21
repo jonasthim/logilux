@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 from private_audio import session_outcome, wireplumber_configuration
+from in_place_audio import matching_clock_cycles
 
 
 class SessionOutcome(unittest.TestCase):
@@ -20,6 +21,39 @@ class SessionOutcome(unittest.TestCase):
         outcome = session_outcome(query, ["sink", "source"], {"pulse": Mock(poll=lambda: None)})
         self.assertIs(outcome["defaults_unchanged"], False)
         self.assertIsNone(outcome["defaults_error"])
+
+
+class GraphClock(unittest.TestCase):
+    def group(self, driver, cycle, rate, target=None, *, status="finished", duration=256):
+        rows = [
+            {"type": "info", "count": cycle},
+            {"type": "clock", "rate": f"1/{rate}", "cycle": cycle, "duration": duration},
+            {"type": "driver", "id": driver, "name": "sink" if target is None else "driver",
+             "status": status if target is None else "finished"},
+        ]
+        if target is not None:
+            rows.append({"type": "follower", "id": target, "name": "sink", "status": status})
+        return rows
+
+    def test_driver_and_follower_clocks_use_only_selected_graph(self):
+        rows = self.group(50, 1, 32000) + self.group(57, 2, 48000)
+        rows += self.group(28, 3, 48000, 50) + self.group(28, 4, 48000, 50)
+        self.assertEqual(matching_clock_cycles(rows, 50, "sink", 48000), {(28, 3), (28, 4)})
+        self.assertEqual(matching_clock_cycles(rows, 50, "sink", 32000), {(50, 1)})
+        self.assertEqual(matching_clock_cycles(rows, 50, "replacement", 48000), set())
+
+    def test_ignores_duplicate_unfinished_zero_duration_and_incomplete_groups(self):
+        rows = self.group(50, 1, 48000) * 2
+        rows += self.group(50, 2, 48000, status="awake")
+        rows += self.group(50, 3, 48000, duration=0)
+        rows += [{"type": "info"}, {"type": "follower", "id": 50, "name": "sink", "status": "finished"}]
+        unfinished_driver = self.group(28, 4, 48000, 50)
+        unfinished_driver[2]["status"] = "awake"
+        rows += unfinished_driver
+        rows += self.group(28, 5, 32000, 50)
+        rows += [{"type": "clock", "rate": "1/48000", "cycle": 6, "duration": 256},
+                 {"type": "follower", "id": 50, "name": "sink", "status": "finished"}]
+        self.assertEqual(matching_clock_cycles(rows, 50, "sink", 48000), {(50, 1)})
 
 
 class Configuration(unittest.TestCase):

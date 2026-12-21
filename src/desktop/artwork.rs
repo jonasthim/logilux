@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{Lighting, LightingEffect};
+use crate::model::{Lighting, LightingEffect, LightingWaveDirection};
 use egui::{Color32, Pos2, Rect, Vec2, ecolor::HsvaGamma, epaint::Vertex};
 use std::{borrow::Cow, time::Duration};
 
@@ -92,13 +92,19 @@ fn lighting_art(ctx: &egui::Context, kind: &str) -> LightingArt {
 enum LightingPreview {
     Unlit,
     Solid(Color32),
-    Wave { phase: f32, brightness: f32 },
+    Signature(Color32, Color32),
+    Wave {
+        phase: f32,
+        brightness: f32,
+        saturation: f32,
+        direction: LightingWaveDirection,
+    },
 }
 
-fn spectrum(hue: f32, brightness: f32) -> Color32 {
+fn spectrum(hue: f32, brightness: f32, saturation: f32) -> Color32 {
     HsvaGamma {
         h: hue.rem_euclid(1.),
-        s: 1.,
+        s: saturation,
         v: brightness,
         a: 1.,
     }
@@ -112,6 +118,7 @@ fn preview(lighting: &Lighting, supported: bool, seconds: f64) -> LightingPrevie
     let period = f64::from(lighting.period_ms.max(100)) / 1000.;
     let phase = (seconds / period).rem_euclid(1.) as f32;
     let brightness = f32::from(lighting.brightness.min(100)) / 100.;
+    let saturation = f32::from(lighting.saturation.unwrap_or(100).min(100)) / 100.;
     match lighting.effect {
         LightingEffect::Static => {
             let [r, g, b] = lighting.dimmed_color();
@@ -124,8 +131,24 @@ fn preview(lighting: &Lighting, supported: bool, seconds: f64) -> LightingPrevie
                 .map(|channel| (f32::from(channel) * power).round() as u8);
             LightingPreview::Solid(Color32::from_rgb(r, g, b))
         }
-        LightingEffect::Cycle => LightingPreview::Solid(spectrum(phase, brightness)),
-        LightingEffect::Wave => LightingPreview::Wave { phase, brightness },
+        LightingEffect::Cycle => LightingPreview::Solid(spectrum(phase, brightness, saturation)),
+        LightingEffect::Wave => LightingPreview::Wave {
+            phase,
+            brightness,
+            saturation,
+            direction: lighting
+                .wave_direction
+                .unwrap_or(LightingWaveDirection::Vertical),
+        },
+        LightingEffect::Signature => {
+            let [r, g, b] = lighting.dimmed_color();
+            let [r2, g2, b2] = lighting.dimmed_rgb(
+                lighting
+                    .secondary_color
+                    .unwrap_or(crate::devices::centurion::G522_SIGNATURE_SECONDARY),
+            );
+            LightingPreview::Signature(Color32::from_rgb(r, g, b), Color32::from_rgb(r2, g2, b2))
+        }
         _ => LightingPreview::Unlit,
     }
 }
@@ -136,24 +159,46 @@ fn paint_wave(
     image: Rect,
     phase: f32,
     brightness: f32,
+    saturation: f32,
+    direction: LightingWaveDirection,
 ) {
-    const ROWS: u32 = 24;
+    const STRIPS: u32 = 24;
     let mut mesh = egui::Mesh::with_texture(texture);
-    for row in 0..=ROWS {
-        let progress = row as f32 / ROWS as f32;
-        let y = image.top() + image.height() * progress;
-        let color = spectrum(phase - 0.6 * progress, brightness);
-        for (u, x) in [(0., image.left()), (1., image.right())] {
+    let horizontal = matches!(
+        direction,
+        LightingWaveDirection::Horizontal | LightingWaveDirection::ReverseHorizontal
+    );
+    let reversed = matches!(
+        direction,
+        LightingWaveDirection::ReverseHorizontal | LightingWaveDirection::ReverseVertical
+    );
+    for strip in 0..=STRIPS {
+        let progress = strip as f32 / STRIPS as f32;
+        let hue = if reversed {
+            phase + 0.6 * progress
+        } else {
+            phase - 0.6 * progress
+        };
+        let color = spectrum(hue, brightness, saturation);
+        for edge in [0., 1.] {
+            let (u, v) = if horizontal {
+                (progress, edge)
+            } else {
+                (edge, progress)
+            };
             mesh.vertices.push(Vertex {
-                pos: Pos2::new(x, y),
-                uv: Pos2::new(u, progress),
+                pos: Pos2::new(
+                    image.left() + image.width() * u,
+                    image.top() + image.height() * v,
+                ),
+                uv: Pos2::new(u, v),
                 color,
             });
         }
-        if row > 0 {
-            let upper = 2 * (row - 1);
-            mesh.add_triangle(upper, upper + 1, upper + 2);
-            mesh.add_triangle(upper + 2, upper + 1, upper + 3);
+        if strip > 0 {
+            let previous = 2 * (strip - 1);
+            mesh.add_triangle(previous, previous + 1, previous + 2);
+            mesh.add_triangle(previous + 2, previous + 1, previous + 3);
         }
     }
     painter.add(egui::Shape::mesh(mesh));
@@ -217,8 +262,39 @@ pub(super) fn draw_lighting(
     match preview(lighting, supported, seconds) {
         LightingPreview::Unlit => {}
         LightingPreview::Solid(color) => paint_texture(painter, &art.accents, image, color),
-        LightingPreview::Wave { phase, brightness } => {
-            paint_wave(painter, art.accents.id(), image, phase, brightness);
+        LightingPreview::Signature(first, second) => {
+            let mut mesh = egui::Mesh::with_texture(art.accents.id());
+            for (u, color) in [(0., first), (1., second)] {
+                for v in [0., 1.] {
+                    mesh.vertices.push(Vertex {
+                        pos: Pos2::new(
+                            image.left() + image.width() * u,
+                            image.top() + image.height() * v,
+                        ),
+                        uv: Pos2::new(u, v),
+                        color,
+                    });
+                }
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(2, 1, 3);
+            painter.add(egui::Shape::mesh(mesh));
+        }
+        LightingPreview::Wave {
+            phase,
+            brightness,
+            saturation,
+            direction,
+        } => {
+            paint_wave(
+                painter,
+                art.accents.id(),
+                image,
+                phase,
+                brightness,
+                saturation,
+                direction,
+            );
         }
     }
 }
@@ -283,6 +359,7 @@ mod tests {
             color: [180, 40, 230],
             brightness: 50,
             period_ms: 2000,
+            ..Lighting::default()
         };
         assert_eq!(
             preview(&lighting, true, 0.),
@@ -302,9 +379,25 @@ mod tests {
             preview(&lighting, true, 0.5),
             LightingPreview::Wave {
                 phase: 0.25,
-                brightness: 0.5
+                brightness: 0.5,
+                saturation: 1.,
+                direction: LightingWaveDirection::Vertical,
             }
         );
+        lighting.wave_direction = Some(LightingWaveDirection::ReverseHorizontal);
+        lighting.saturation = Some(60);
+        assert_eq!(
+            preview(&lighting, true, 0.5),
+            LightingPreview::Wave {
+                phase: 0.25,
+                brightness: 0.5,
+                saturation: 0.6,
+                direction: LightingWaveDirection::ReverseHorizontal,
+            }
+        );
+        lighting.effect = LightingEffect::Cycle;
+        lighting.saturation = Some(0);
+        assert_eq!(preview(&lighting, true, 0.), preview(&lighting, true, 0.5));
         assert_eq!(preview(&lighting, false, 0.5), LightingPreview::Unlit);
         lighting.brightness = 0;
         assert_eq!(preview(&lighting, true, 0.5), LightingPreview::Unlit);

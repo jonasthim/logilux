@@ -1,0 +1,15 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 lighting"}
+{"action":"assert_text","contains":["Device fixed color","Include when applying","DRAFT PREVIEW"]}
+{"action":"click_text","text":"Include when applying","hold_before_release":0.12}
+{"action":"click_text","text":"Static"}
+{"action":"click_text","text":"Custom","ignore_case":true}
+{"action":"assert_text","contains":["STORED CUSTOM EFFECT","My RGB","The stored device pattern cannot be previewed","Save profile"],"absent":["BRIGHTNESS","PERIOD","SATURATION","DIRECTION"]}
+{"action":"capture","path":"g522-custom-draft.png"}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device stored custom effect","My RGB"],"timeout_seconds":8}
+{"action":"assert_headset_effect","effect":"Custom","parameters":[0,0,5,9,8,7,6,5,4,3]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
+{"action":"capture","path":"g522-custom-applied.png"}
+{"action":"quit"}

@@ -29,7 +29,8 @@ Headphones in development 0.14.0, using synthetic fixture data. See Downloads be
 - In Lighting, **Shared settings** control all zones without an override. Choose a reported zone and **Customize zone** to set its effect, colour, brightness and period independently. **Use shared settings** removes that override. The effect menu follows the capabilities of the selected zone or zones, including both supported Cycle variants and Wave where advertised. Save the profile, then choose **Apply to device**. Apply checks all zone identities and selected effects before writing RGB settings; a changed layout leaves the saved overrides available for review. [Zone lighting verification](docs/research/2026-12-20-lighting-zones.md).
 - A failed HID++ software control change tries to restore the previous onboard mode and lighting ownership on the same connection. If Logilux asks for a reconnect, reconnect the USB receiver for paired gear or reconnect the directly connected device. If automatic reads pause, the device page keeps the last successful read. Use **Read live settings** to read the device manually. After switching Linux accounts, reconnect the receiver or directly connected device before changing software lighting control.
 - PRO X 2 LIGHTSPEED battery readings, sidetone, sleep timer and five-band active onboard EQ. The development build rechecks the receiver connection for each operation and clears the old battery reading on reconnect. The 0.14.1 build passed an 80 Hz gain change and exact restoration on one headset. Acoustic acceptance remains open. [Receiver connection checks](docs/research/2026-12-13-pro-x2-connection-verification.md) Logilux reports active charging only while the receiver reports an active charge. When the battery reply is unreadable, Gear and Headphones keep other headset settings that the receiver can still verify. [Battery verification](docs/research/2026-12-16-pro-x2-battery-state.md) · [Partial headset reads](docs/research/2026-12-16-pro-x2-partial-read.md).
-- Installed firmware versions under **Gear → device → Device**, for StreamCam, the PRO X 2 LIGHTSPEED receiver and headset, HID++ devices that report firmware entities, and compatible direct-drive RS50 and G PRO wheel drivers. The wheel page shows the base and motor versions separately from the driver’s startup cache. Firmware discovery checks all currently bound interfaces, including interfaces without a steering-range control, and clears cached versions if the attribute identity changes or becomes ambiguous. A missing component shows its own availability message. Use **Refresh versions** after reconnecting a component. If Logilux is reading device settings automatically, it queues the refresh. The receiver can report its bootloader version and hardware revision code while the headset is off. Some PRO X 2 components report only the bootloader firmware version.
+- G522 LIGHTSPEED battery, charging status, battery saver, microphone LED, headset mute state, audio prompts, single-microphone sidetone, auto-sleep and ten-band onboard parametric EQ, over wireless receiver (USB `046d:0b18`) or wired USB (USB `046d:0b19`). Logilux selects the addressed Centurion control interface and discovers the feature indexes. Wired mode uses direct feature requests after learning the device address. Controls are enabled when the device reports the expected feature and settings. Apply skips absent G522 sidetone or sleep features after fresh discovery; failed device writes remain visible. The Headphones inspector can include the reported battery-saver setting in a profile. Save and Apply hardware to update it and read the actual device state. The Microphone LED menu in the Headphones inspector can follow the device or save an explicit enabled or disabled indicator setting. The Microphone page displays the last verified physical headset mute state, independently of the USB capture mixer, and includes Refresh headset. Audio prompts can follow the device or save a prompt frequency and any sound type reported by the headset. **Refresh headset** and `logilux probe DEVICE_ID` use the automatic getter. After a successful control read, edit the saved profile and use **Apply hardware**. Sidetone uses the device's gain steps. Auto-sleep accepts 0–90 minutes, with 0 keeping the headset on. The write preserves the two existing lighting inactivity timers and verifies all three values. A confirmed disconnect clears the previous live reading and keeps polling every 30 seconds while the receiver stays attached. In **Headphones → Onboard EQ**, a successful read of the active custom slot enables frequency, gain and Q editing. Drag the graph or edit the numeric fields, include the EQ in the saved profile and apply it to the device. The app reads the available factory and custom slots, including advertised host contexts. Choose a slot, save and apply it to the device to read its curve. Factory preset bands are read-only; active custom bands can be edited. The slot list displays device-reported preset names when available, with numbered factory/custom labels retained for identification. Names refresh automatically and with Refresh headset. In **Lighting**, the device reports its current settings and advertised effects. Enable **Include when applying**, choose Off, Static, Breathing, Cycle, Wave or Signature where supported, and save and apply. The selected effect exposes color, brightness, period, saturation and the device's supported wave directions as applicable. Signature includes two colors and brightness. A Wave setting without a saved direction defaults to the first direction advertised by the headset. Logilux rereads all parameters for the selected effect. The development build also reads the independent Startup, Shutdown and Passive effects. Include each effect to save its enabled state, colors and brightness when the headset reports the necessary capabilities, then apply to verify the settings. When the headset advertises Custom, the effect selector can activate the current stored pattern and displays its reported name when available. Creating or uploading a new custom pattern remains open. Physical G522 acceptance in both modes remains open. [Protocol evidence](docs/research/2026-12-21-g522-centurion.md).
+- Installed firmware versions under **Gear → device → Device**, for StreamCam, both PRO X 2 LIGHTSPEED and G522 LIGHTSPEED receiver and headset, HID++ devices that report firmware entities, and compatible direct-drive RS50 and G PRO wheel drivers. The wheel page shows the base and motor versions separately from the driver’s startup cache. Firmware discovery checks all currently bound interfaces, including interfaces without a steering-range control, and clears cached versions if the attribute identity changes or becomes ambiguous. A missing component shows its own availability message. Use **Refresh versions** after reconnecting a component. If Logilux is reading device settings automatically, it queues the refresh. The receiver can report its bootloader version and hardware revision code while the headset is off. Some PRO X 2 components report only the bootloader firmware version. G522 wired USB shows only the headset component; wireless USB shows the receiver and headset separately. Physical G522 version acceptance remains open.
 - On supported legacy LIGHTSPEED receivers, **Gear → receiver → Device** shows stored slots and wireless product IDs. The development build reads them when you open the page and after reconnecting. Use **Refresh pairings** to reread. Starting in 0.33.0, Logilux offers **Pair a device** for a verified empty receiver and **Unpair** for slots with a verified device identity. [Supported receivers](docs/research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory)
 - Read-only onboard profile backup under **Gear → device → Device** for HID++ devices that expose readable user profile memory. Choose **Read onboard profiles**, then **Copy backup JSON**. The backup contains the verified directory and referenced profile sectors. It also records the selected onboard slot when the device reports a matching user profile. When the device advertises a supported G-SHIFT layout, expand **G-SHIFT bindings** to inspect its saved triggers and alternate actions. Common actions have names, and the original records are in the backup. [Onboard backup scope](docs/research/2026-12-11-onboard-profile-backup.md)
 - In **G-SHIFT bindings**, **Edit G-SHIFT** opens the draft for one onboard profile. Use **Trigger buttons** to assign a trigger or replace an existing trigger with a regular action. Use **Alternate actions** to set what the buttons do while the trigger is held. **Copy edited backup** exports both changes as JSON. **Copy backup JSON** still exports the original device read. The draft survives other devices connecting or disconnecting. Rereading or reconnecting the mouse clears it. Writing G-SHIFT changes to the mouse remains open. The loaded backup remains editable during a background device read.
@@ -159,7 +160,7 @@ Signal cleanup controls with synthetic fixture data.
 
 Download the latest stable build for your distribution. The release page
 lists the packages, checksums and changes for that version.
-[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.69.0 download verification](docs/research/2026-12-20-0.69.0-release-acceptance.md)
+[Latest Logilux release](https://github.com/jonasthim/logilux/releases/latest) · [0.70.0 download verification](docs/research/2026-12-21-0.70.0-release-acceptance.md)
 
 GitHub provides x86_64 Debian, RPM, AppImage and portable downloads alongside
 an AUR recipe, authored release notes and SHA-256 checksums. Packages require
@@ -473,16 +474,22 @@ edit is rejected before the audio settings change, or the previous settings
 are restored and verified, Logilux keeps the current processing session.
 Retry **Restart microphone** when the input is available.
 In the development build, changing the high-pass cutoff or enable setting,
-the enabled noise reduction’s maximum attenuation, or the enabled three-band
-EQ’s frequency, gain and Q can retain processing history through **Restart
-microphone** on the regular input. Linked profile changes on the optional
+the enabled noise reduction’s sensitivity, bias, maximum attenuation or
+release, the enabled three-band EQ’s frequency, gain and Q, the enabled
+gate or compressor settings, the enabled de-popper and de-esser settings,
+or the enabled limiter’s attack, release and boost can retain processing
+history through **Restart microphone** on the regular input. Linked profile changes on the optional
 virtual input also preserve this history. A regular input at 48 kHz can fade
 smoothly between its isolated high-pass and dry audio. A resampled graph can
 rebuild the effect at the fully dry boundary to preserve the original PCM.
 Other changes may rebuild the processing graph.
 [Live attenuation measurements](docs/research/2026-12-20-live-noise-attenuation.md) ·
+[Live noise controls measurements](docs/research/2026-12-20-live-noise-controls.md) ·
 [Live microphone EQ measurements](docs/research/2026-12-20-live-voice-eq.md) ·
-[Live high-pass measurements](docs/research/2026-12-20-live-highpass.md).
+[Live high-pass measurements](docs/research/2026-12-20-live-highpass.md) ·
+[Live limiter measurements](docs/research/2026-12-20-live-limiter.md) ·
+[Live gate and compressor measurements](docs/research/2026-12-20-live-gating.md) ·
+[Live band cleanup measurements](docs/research/2026-12-20-live-band-cleanup.md).
 The calling app’s output can stay on its existing playback device.
 For apps that list ALSA inputs, the PipeWire PCM carries the processed signal
 when it captures the selected microphone. Direct ALSA hardware inputs bypass
@@ -925,7 +932,7 @@ in the background and refreshes the device list before accepting adjustments.
 If a device connects or disconnects while an adjustment is queued, Logilux
 asks you to retry after it refreshes the device list.
 [Device-event recovery checks](docs/research/2026-12-13-device-action-hotplug.md#restore-the-device-event-subscription).
-Supported camera, PRO X2 and HID++ controls
+Supported camera, Centurion headset and HID++ controls
 read automatically on connection/reconnection and refresh every30seconds while
 the app is open. The selected device goes first; reads run one at a time after
 pending user actions. When the PRO X 2 USB receiver confirms the headset is
@@ -1079,9 +1086,18 @@ and use the paired device's returned ID for `logilux onboard-profiles`.
 
 For a USB receiver that advertises LIGHTSPEED pairing (HID++ `0x1894`), use its
 ID from `logilux devices`. Run `logilux pairing-receiver RECEIVER_ID` for JSON
-containing the feature version, capability byte and receiver information bytes.
+containing the feature version, capability byte, receiver information bytes
+and reported pairing capacity (`pairing_slots`, null when unspecified). The
+Device page displays the same capacity after an automatic HID++ receiver
+read and lists pairing records for responding HID++ endpoints from the same
+read. When the receiver also advertises notifications (`0x1895`), the read
+requests arrival announcements and verifies the stored records for additional
+slots, including announced sleeping devices. **Refresh pairings** independently
+checks the receiver and pings its child addresses without reading their
+settings. Complete stored-slot enumeration and modern pairing changes remain open.
 Use `logilux pairing-slot RECEIVER_ID SLOT` with a decimal slot to read the
-name and information for one paired slot. Both commands work without the
+name, wireless product ID, reported device type and raw information records
+for one paired slot. Both commands work without the
 background service. For a supported register-based LIGHTSPEED receiver,
 `logilux pairing-slots RECEIVER_ID` lists the reported slots with their wireless
 product IDs, device types and available names. Use the same `logilux devices`

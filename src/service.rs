@@ -53,6 +53,11 @@ struct HeadsetBattery {
     charging: bool,
 }
 
+struct HeadsetPresetNames {
+    connection: crate::devices::HidConnection,
+    scan: crate::devices::centurion::ParametricNameScan,
+}
+
 type FirmwareLookup = Result<(
     crate::devices::Device,
     crate::devices::Connections,
@@ -230,6 +235,7 @@ pub struct Service {
     profile_devices: profile_device_settings::Controller,
     profile_connections: BTreeMap<String, ProfileConnection>,
     headset_batteries: BTreeMap<String, HeadsetBattery>,
+    headset_preset_names: BTreeMap<String, HeadsetPresetNames>,
     headset_mic: crate::headset_mic::Worker,
     wheel_adjustment: crate::devices::wheel::AdjustmentWorker,
     wheel_read: Option<PendingWheelRead>,
@@ -371,6 +377,7 @@ impl Service {
             observe_native_cameras: true,
             profile_connections: Default::default(),
             headset_batteries: BTreeMap::new(),
+            headset_preset_names: BTreeMap::new(),
             headset_mic: Default::default(),
             wheel_adjustment: Default::default(),
             wheel_read: None,
@@ -2143,6 +2150,15 @@ impl Service {
         connections: &crate::devices::Connections,
         devices: &mut [crate::devices::Device],
     ) {
+        self.headset_preset_names.retain(|id, names| {
+            devices
+                .iter()
+                .find(|device| &device.id == id)
+                .is_some_and(|device| {
+                    connections.observed_hid(device) == Some(&names.connection)
+                        && connections.owns_hid(&self.sysfs, device)
+                })
+        });
         self.headset_batteries.retain(|id, battery| {
             let Some(device) = devices.iter_mut().find(|device| &device.id == id) else {
                 return false;
@@ -2670,31 +2686,132 @@ impl Service {
                             .unavailable
                             .push("Save a steering range for this wheel first.".into());
                     }
-                } else if device.has_pro_x2_hid() {
+                } else if device.supports_centurion_read() {
                     let state = crate::devices::centurion::Centurion::with_current(
                         &self.sysfs,
                         &connections,
                         &device,
                         Instant::now() + Duration::from_secs(6),
                         |headset| {
-                            match headset.set_sidetone(settings.headset.sidetone) {
-                                Ok(()) => {
+                            match headset.apply_sidetone(settings.headset.sidetone) {
+                                Ok(true) => {
                                     report.applied.push("Sidetone (readback verified)".into())
                                 }
+                                Ok(false) => {}
                                 Err(e) => report.errors.push(format!("Sidetone: {e}")),
                             }
-                            match headset.set_sleep_minutes(settings.headset.sleep_minutes) {
-                                Ok(()) => report
+                            match headset.apply_sleep_minutes(settings.headset.sleep_minutes) {
+                                Ok(true) => report
                                     .applied
                                     .push("Sleep timer (readback verified)".into()),
+                                Ok(false) => {}
                                 Err(e) => report.errors.push(format!("Sleep timer: {e}")),
                             }
-                            if let Some(gains) = settings.onboard_eq {
+                            if let Some(enabled) = settings.headset.battery_saver {
+                                match headset.set_battery_saver(enabled) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Battery saver (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Battery saver: {error}"))
+                                    }
+                                }
+                            }
+                            if let Some(enabled) = settings.headset.mic_led {
+                                match headset.set_mic_led(enabled) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Microphone LED (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Microphone LED: {error}"))
+                                    }
+                                }
+                            }
+                            if let Some(frequency) = settings.headset.prompt_frequency {
+                                match headset.set_prompt_frequency(frequency) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Prompt frequency (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Prompt frequency: {error}"))
+                                    }
+                                }
+                            }
+                            if let Some(sound) = settings.headset.prompt_sound {
+                                match headset.set_prompt_sound(sound) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Prompt sound (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Prompt sound: {error}"))
+                                    }
+                                }
+                            }
+                            if device.has_pro_x2_hid()
+                                && let Some(gains) = settings.onboard_eq
+                            {
                                 match headset.set_equalizer(gains) {
                                     Ok(()) => report
                                         .applied
                                         .push("Onboard EQ (parameter readback verified)".into()),
                                     Err(e) => report.errors.push(format!("Onboard EQ: {e}")),
+                                }
+                            }
+                            if !device.has_pro_x2_hid() {
+                                let selected = match settings.onboard_parametric_slot {
+                                    Some(slot) => match headset.select_parametric_eq_slot(slot) {
+                                        Ok(()) => {
+                                            report
+                                                .applied
+                                                .push("Onboard EQ slot (readback verified)".into());
+                                            true
+                                        }
+                                        Err(e) => {
+                                            report.errors.push(format!("Onboard EQ slot: {e}"));
+                                            false
+                                        }
+                                    },
+                                    None => true,
+                                };
+                                if selected && let Some(equalizer) = settings.onboard_parametric_eq
+                                {
+                                    match headset.set_parametric_equalizer(equalizer) {
+                                        Ok(()) => report.applied.push(
+                                            "Onboard parametric EQ (parameter readback verified)"
+                                                .into(),
+                                        ),
+                                        Err(e) => report
+                                            .errors
+                                            .push(format!("Onboard parametric EQ: {e}")),
+                                    }
+                                }
+                            }
+                            if device.is_g522() && !settings.lighting_zones.is_empty() {
+                                if let Some(saved) = settings.lighting_zones.get(&0)
+                                    && settings.lighting_zones.len() == 1
+                                {
+                                    match headset.set_lighting(saved) {
+                                        Ok(()) => report
+                                            .applied
+                                            .push("Lighting (effect readback verified)".into()),
+                                        Err(error) => {
+                                            report.errors.push(format!("Lighting: {error}"))
+                                        }
+                                    }
+                                } else {
+                                    report.errors.push(
+                                        "Lighting: Saved G522 cluster layout is unavailable".into(),
+                                    );
+                                }
+                            }
+                            if device.is_g522() && !settings.signature_lighting.is_empty() {
+                                match headset.set_signature_lighting(&settings.signature_lighting) {
+                                    Ok(()) => report
+                                        .applied
+                                        .push("Signature lighting (readback verified)".into()),
+                                    Err(error) => {
+                                        report.errors.push(format!("Signature lighting: {error}"))
+                                    }
                                 }
                             }
                             Ok(headset.state().ok())
@@ -2796,7 +2913,7 @@ impl Service {
                 if automatic_read && device.kind == "CAMERA" {
                     return self.dispatch(Request::CameraControls { device_id });
                 }
-                if !device.has_pro_x2_hid() {
+                if !device.supports_centurion_read() {
                     if automatic_read
                         && !device
                             .hidpp
@@ -2826,13 +2943,48 @@ impl Service {
                     self.device_registry.replace(&device, entries.clone());
                     return Ok(Response::HidppStates(entries));
                 }
+                let previous_names = self.headset_preset_names.remove(&device.id);
+                let mut preset_names = if device.is_g522() {
+                    connections.observed_hid(&device).map(|connection| {
+                        previous_names
+                            .filter(|names| &names.connection == connection)
+                            .unwrap_or_else(|| HeadsetPresetNames {
+                                connection: connection.clone(),
+                                scan: Default::default(),
+                            })
+                    })
+                } else {
+                    None
+                };
                 let state = crate::devices::centurion::Centurion::with_current(
                     &self.sysfs,
                     &connections,
                     &device,
                     Instant::now() + Duration::from_secs(6),
-                    crate::devices::centurion::Centurion::state,
-                )?;
+                    |headset| {
+                        let mut state = headset.state()?;
+                        if let (Some(slots), Some(names)) =
+                            (state.onboard_parametric_slots, &mut preset_names)
+                        {
+                            if !automatic_read {
+                                names.scan = Default::default();
+                            }
+                            headset.read_parametric_names(slots, &mut names.scan)?;
+                            state.onboard_parametric_names.clone_from(&names.scan.names);
+                        }
+                        Ok(state)
+                    },
+                );
+                // Preserve both completed names and paused scans on transient errors
+                // for this connection. An explicit offline result or replacement
+                // retires the cache before the next request.
+                if !matches!(&state, Err(Error::HeadsetOffline))
+                    && connections.owns_hid(&self.sysfs, &device)
+                    && let Some(names) = preset_names
+                {
+                    self.headset_preset_names.insert(device.id.clone(), names);
+                }
+                let state = state?;
                 self.remember_headset_battery(&connections, &device, &state);
                 return Ok(Response::HeadsetState { device_id, state });
             }
@@ -2884,19 +3036,35 @@ impl Service {
             Request::PairingInventory { device_id, .. } => {
                 let (physical, connections) =
                     crate::devices::discover_with_connections(&self.sysfs);
-                let (receiver, slots, targets) = self
+                use crate::devices::pairing as receiver_pairing;
+                let device = self
                     .device_registry
                     .resolve(&physical, &device_id)
-                    .and_then(|device| {
-                        let receiver = crate::devices::pairing::ReceiverConnection::observe(
-                            &self.sysfs,
-                            &connections,
-                            &device,
-                        )?;
-                        let (slots, targets) = receiver.inspect_slots()?;
-                        Ok((receiver, slots, targets))
-                    })
                     .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
+                if !receiver_pairing::legacy_supported(&device) {
+                    self.pairing.invalidate_approval(&device_id);
+                    let slots = receiver_pairing::read_receiver_inventory(
+                        &self.sysfs,
+                        &connections,
+                        &device,
+                    )?;
+                    return Ok(Response::PairingInventory {
+                        device_id,
+                        slots,
+                        approval: None,
+                        removable_slots: Vec::new(),
+                    });
+                }
+                let (receiver, slots, targets) = receiver_pairing::ReceiverConnection::observe(
+                    &self.sysfs,
+                    &connections,
+                    &device,
+                )
+                .and_then(|receiver| {
+                    let (slots, targets) = receiver.inspect_slots()?;
+                    Ok((receiver, slots, targets))
+                })
+                .inspect_err(|_| self.pairing.invalidate_approval(&device_id))?;
                 let removable_slots = targets.iter().map(|target| target.slot).collect();
                 let scope = if slots.is_empty() {
                     Some(pairing::ApprovalScope::Pair)
@@ -3660,7 +3828,46 @@ impl Service {
             .as_ref()
             .filter(|address| address.parent_id.is_some() && address.identity.is_some())
         else {
-            return registry::probe_until(device, deadline);
+            let mut entries = registry::probe_until(device, deadline)?;
+            if entries.iter().any(|entry| entry.state.pairing.is_some())
+                && !connections.owns_hid(&self.sysfs, device)
+            {
+                return Err(Error::Unavailable(
+                    "USB receiver changed during the read".into(),
+                ));
+            }
+            if let Some(index) = entries.iter().position(|entry| {
+                entry.state.pairing.is_some()
+                    && !crate::devices::pairing::legacy_supported(&entry.device)
+            }) {
+                let responding = entries
+                    .iter()
+                    .filter_map(|entry| {
+                        let address = entry.device.hidpp.as_ref()?;
+                        (address.parent_id.as_ref() == Some(&device.id)).then_some(address.index)
+                    })
+                    .collect::<Vec<_>>();
+                let receiver = &mut entries[index];
+                match crate::devices::pairing::read_observed_slots(
+                    &self.sysfs,
+                    connections,
+                    &receiver.device,
+                    &responding,
+                    deadline,
+                ) {
+                    Ok(slots) => receiver.state.pairing_inventory = Some(slots),
+                    Err(error) => receiver
+                        .state
+                        .diagnostics
+                        .push(format!("Pairing inventory: {error}")),
+                }
+                if !connections.owns_hid(&self.sysfs, device) {
+                    return Err(Error::Unavailable(
+                        "USB receiver changed during the read".into(),
+                    ));
+                }
+            }
+            return Ok(entries);
         };
         let check_connection = || {
             connections
@@ -6343,6 +6550,89 @@ print(json.dumps(dict(command=request, outcome=outcome)))
     }
 
     #[test]
+    fn transient_g522_read_error_preserves_names_until_connection_changes() {
+        use std::os::unix::fs::symlink;
+        let fixture = tempfile::tempdir().unwrap();
+        let sysfs = fixture.path().join("sys");
+        let usb = sysfs.join("devices/usb5/5-2");
+        let interface = usb.join("interface3");
+        let class = sysfs.join("class/hidraw/hidraw9999");
+        fs::create_dir_all(&class).unwrap();
+        fs::create_dir_all(&interface).unwrap();
+        fs::write(usb.join("idVendor"), "046d\n").unwrap();
+        fs::write(usb.join("idProduct"), "0b18\n").unwrap();
+        fs::write(usb.join("product"), "G522 LIGHTSPEED - Wireless Mode\n").unwrap();
+        fs::write(interface.join("bInterfaceNumber"), "03\n").unwrap();
+        let original = interface.join("HID-a");
+        let replacement = interface.join("HID-b");
+        for path in [&original, &replacement] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(path.join("uevent"), "HID_ID=0003:0000046D:00000B18\n").unwrap();
+            fs::write(
+                path.join("report_descriptor"),
+                [
+                    0x06, 0xa0, 0xff, 0x85, 0x50, 0x75, 8, 0x95, 63, 0x81, 0, 0x91, 0,
+                ],
+            )
+            .unwrap();
+        }
+        let endpoint = class.join("device");
+        symlink(&original, &endpoint).unwrap();
+        let (devices, connections) = crate::devices::discover_with_connections(&sysfs);
+        let [device] = devices.as_slice() else {
+            panic!("expected one headset")
+        };
+        assert!(!device.hid_path.as_ref().unwrap().exists());
+        let id = device.id.clone();
+        let connection = connections.observed_hid(device).unwrap().clone();
+        let exe = std::env::current_exe().unwrap();
+        let mut service =
+            Service::bind_with_platform(&fixture.path().join("state"), exe.clone(), &exe, &sysfs)
+                .unwrap();
+        let mut scan = crate::devices::centurion::ParametricNameScan::default();
+        scan.names.insert(0, "Reference".into());
+        service.headset_preset_names.insert(
+            id.clone(),
+            HeadsetPresetNames {
+                connection: connection.clone(),
+                scan,
+            },
+        );
+        for request in [
+            Request::AutomaticReadDevice {
+                device_id: id.clone(),
+                connection_epoch: 1,
+            },
+            Request::ProbeDevice {
+                device_id: id.clone(),
+            },
+        ] {
+            assert!(service.dispatch(request).is_err());
+            assert_eq!(
+                service.headset_preset_names[&id].scan.names[&0],
+                "Reference"
+            );
+            assert_eq!(service.headset_preset_names[&id].connection, connection);
+        }
+        fs::remove_file(&endpoint).unwrap();
+        symlink(&replacement, &endpoint).unwrap();
+        assert!(
+            service
+                .dispatch(Request::AutomaticReadDevice {
+                    device_id: id.clone(),
+                    connection_epoch: 2
+                })
+                .is_err()
+        );
+        assert!(
+            service
+                .headset_preset_names
+                .get(&id)
+                .is_none_or(|names| names.scan.names.is_empty())
+        );
+    }
+
+    #[test]
     fn cached_headset_battery_is_cleared_on_same_id_reconnection() {
         use std::os::unix::fs::symlink;
 
@@ -6369,18 +6659,41 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         let (mut devices, connections) = crate::devices::discover_with_connections(&sysfs);
         assert_eq!(devices.len(), 1);
         let id = devices[0].id.clone();
+        let mut scan = crate::devices::centurion::ParametricNameScan::default();
+        scan.names.insert(0, "Reference".into());
+        service.headset_preset_names.insert(
+            id.clone(),
+            HeadsetPresetNames {
+                connection: connections.observed_hid(&devices[0]).unwrap().clone(),
+                scan,
+            },
+        );
         let live = crate::devices::centurion::HeadsetState {
             battery: Some(62),
             charging: true,
             sidetone: Some(40),
             sleep_minutes: None,
+            battery_saver: None,
+            mic_led: None,
+            hardware_mic_muted: None,
+            prompt_frequency: None,
+            prompt_sound: None,
             diagnostics: Vec::new(),
             onboard_eq: None,
+            onboard_parametric_eq: None,
+            onboard_parametric_slots: None,
+            onboard_parametric_names: BTreeMap::new(),
+            lighting: None,
+            signature_lighting: Default::default(),
         };
         service.remember_headset_battery(&connections, &devices[0], &live);
         service.decorate_headset_batteries(&connections, &mut devices);
         assert_eq!(devices[0].battery, Some(62));
         assert_eq!(devices[0].status, "Last reading: charging");
+        assert_eq!(
+            service.headset_preset_names[&id].scan.names[&0],
+            "Reference"
+        );
 
         let partial = crate::devices::centurion::HeadsetState {
             battery: None,
@@ -6402,6 +6715,7 @@ print(json.dumps(dict(command=request, outcome=outcome)))
         service.decorate_headset_batteries(&connections, &mut devices);
         assert_eq!(devices[0].battery, None);
         assert!(service.headset_batteries.is_empty());
+        assert!(service.headset_preset_names.is_empty());
     }
 
     #[test]

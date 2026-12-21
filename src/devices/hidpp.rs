@@ -21,6 +21,22 @@ impl ReportSupport {
     /// Decode HID short items, including global push/pop and split main items.
     /// Only correctly sized input AND output reports on a vendor page qualify.
     pub fn from_descriptor(bytes: &[u8]) -> Self {
+        let bits = Self::vendor_report_sizes(bytes, [16, 17, 18]).unwrap_or_default();
+        Self {
+            short: bits[0] == [48, 48],
+            long: bits[1] == [152, 152],
+            very_long: bits[2] == [504, 504],
+        }
+    }
+
+    pub(super) fn vendor_report_64(bytes: &[u8], id: u32) -> bool {
+        Self::vendor_report_sizes(bytes, [id]) == Some([[504, 504]])
+    }
+
+    fn vendor_report_sizes<const N: usize>(
+        bytes: &[u8],
+        report_ids: [u32; N],
+    ) -> Option<[[u32; 2]; N]> {
         #[derive(Clone, Copy, Default)]
         struct Globals {
             page: u32,
@@ -28,71 +44,69 @@ impl ReportSupport {
             size: u32,
             count: u32,
         }
-        fn parse(bytes: &[u8]) -> Option<ReportSupport> {
-            let mut g = Globals::default();
-            let mut stack = Vec::new();
-            let mut bits = [[0u32; 2]; 3];
-            let mut vendor = [[false; 2]; 3];
-            let mut offset = 0;
-            while offset < bytes.len() {
-                let tag = bytes[offset];
-                offset += 1;
-                if tag == 0xfe {
-                    let length = *bytes.get(offset)? as usize;
-                    offset = offset.checked_add(2 + length)?;
-                    if offset > bytes.len() {
+        let mut g = Globals::default();
+        let mut stack = Vec::new();
+        let mut bits = [[0u32; 2]; N];
+        let mut vendor = [[false; 2]; N];
+        let mut offset = 0;
+        while offset < bytes.len() {
+            let tag = bytes[offset];
+            offset += 1;
+            if tag == 0xfe {
+                let length = *bytes.get(offset)? as usize;
+                offset = offset.checked_add(2 + length)?;
+                if offset > bytes.len() {
+                    return None;
+                }
+                continue;
+            }
+            let len = match tag & 3 {
+                3 => 4,
+                n => n as usize,
+            };
+            let data = bytes.get(offset..offset + len)?;
+            offset += len;
+            let value = data
+                .iter()
+                .enumerate()
+                .fold(0u32, |v, (i, b)| v | (u32::from(*b) << (8 * i)));
+            match tag & 0xfc {
+                0x04 => g.page = value,
+                0x74 => g.size = value,
+                0x94 => g.count = value,
+                0x84 => {
+                    if value == 0 || value > 255 {
                         return None;
                     }
-                    continue;
+                    g.id = value;
                 }
-                let len = match tag & 3 {
-                    3 => 4,
-                    n => n as usize,
-                };
-                let data = bytes.get(offset..offset + len)?;
-                offset += len;
-                let value = data
-                    .iter()
-                    .enumerate()
-                    .fold(0u32, |v, (i, b)| v | (u32::from(*b) << (8 * i)));
-                match tag & 0xfc {
-                    0x04 => g.page = value,
-                    0x74 => g.size = value,
-                    0x94 => g.count = value,
-                    0x84 => {
-                        if value == 0 || value > 255 {
+                0xa4 => {
+                    if stack.len() >= 16 {
+                        return None;
+                    }
+                    stack.push(g);
+                }
+                0xb4 => g = stack.pop()?,
+                0x80 | 0x90 => {
+                    if let Some(i) = report_ids.iter().position(|id| *id == g.id) {
+                        let direction = usize::from(tag & 0xfc == 0x90);
+                        vendor[i][direction] |= g.page >= 0xff00;
+                        bits[i][direction] =
+                            bits[i][direction].checked_add(g.size.checked_mul(g.count)?)?;
+                        if bits[i][direction] > 504 {
                             return None;
                         }
-                        g.id = value;
                     }
-                    0xa4 => {
-                        if stack.len() >= 16 {
-                            return None;
-                        }
-                        stack.push(g);
-                    }
-                    0xb4 => g = stack.pop()?,
-                    0x80 | 0x90 => {
-                        if let Some(i) = [16, 17, 18].iter().position(|id| *id == g.id) {
-                            let direction = usize::from(tag & 0xfc == 0x90);
-                            vendor[i][direction] |= g.page >= 0xff00;
-                            bits[i][direction] =
-                                bits[i][direction].checked_add(g.size.checked_mul(g.count)?)?;
-                            if bits[i][direction] > 504 {
-                                return None;
-                            }
-                        }
-                    }
-                    _ => {}
                 }
+                _ => {}
             }
-            Some(ReportSupport {
-                short: bits[0] == [48, 48] && vendor[0] == [true, true],
-                long: bits[1] == [152, 152] && vendor[1] == [true, true],
-                very_long: bits[2] == [504, 504] && vendor[2] == [true, true],
-            })
         }
-        parse(bytes).unwrap_or_default()
+        for (sizes, vendor_directions) in bits.iter_mut().zip(vendor) {
+            if vendor_directions != [true, true] {
+                *sizes = [0, 0];
+            }
+        }
+        Some(bits)
     }
     pub fn available(self) -> bool {
         self.short || self.long || self.very_long
@@ -286,9 +300,13 @@ impl<T: Transport> Hidpp<T> {
         };
         let challenge = uuid::Uuid::new_v4().as_bytes()[0];
         let reply = client
-            .transaction(0, 1, &[0, 0, challenge], |data| {
-                data.get(2) == Some(&challenge)
-            })
+            .transaction(
+                0,
+                1,
+                &[0, 0, challenge],
+                |data| data.get(2) == Some(&challenge),
+                |_| {},
+            )
             .map_err(|error| (error, !client.is_healthy()))?;
         if reply[0] < 2 {
             return Err((
@@ -300,7 +318,7 @@ impl<T: Transport> Hidpp<T> {
         Ok(client)
     }
     pub fn request(&mut self, feature: u8, function: u8, params: &[u8]) -> Result<Vec<u8>> {
-        self.transaction(feature, function, params, |_| true)
+        self.transaction(feature, function, params, |_| true, |_| {})
     }
 
     pub(super) fn request_echo(
@@ -309,7 +327,41 @@ impl<T: Transport> Hidpp<T> {
         function: u8,
         params: &[u8],
     ) -> Result<Vec<u8>> {
-        self.transaction(feature, function, params, |data| data.starts_with(params))
+        self.transaction(
+            feature,
+            function,
+            params,
+            |data| data.starts_with(params),
+            |_| {},
+        )
+    }
+
+    /// Observe notifications arriving before and shortly after a successful request.
+    /// A quiet receive or the observation deadline ends collection without failing the session.
+    pub(super) fn observe_request(
+        &mut self,
+        feature: u8,
+        function: u8,
+        duration: Duration,
+        mut observe: impl FnMut(&[u8]),
+    ) -> Result<()> {
+        self.transaction(feature, function, &[], |_| true, &mut observe)?;
+        let deadline = Instant::now() + duration;
+        let deadline = self
+            .operation_deadline
+            .map_or(deadline, |operation| operation.min(deadline));
+        for _ in 0..256 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match self.transport.receive(remaining) {
+                Ok(report) => observe(&report),
+                Err(Error::Timeout) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn sent_commands(&self) -> u64 {
@@ -322,6 +374,7 @@ impl<T: Transport> Hidpp<T> {
         function: u8,
         params: &[u8],
         matches_payload: impl Fn(&[u8]) -> bool,
+        mut observe: impl FnMut(&[u8]),
     ) -> Result<Vec<u8>> {
         if !self.healthy {
             return Err(malformed(
@@ -369,6 +422,7 @@ impl<T: Transport> Hidpp<T> {
                         matched_rejection = true;
                         return Err(error);
                     }
+                    Reply::Unrelated => observe(&report),
                     _ => {}
                 }
             }

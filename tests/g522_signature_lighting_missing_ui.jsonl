@@ -1,0 +1,9 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 lighting"}
+{"action":"assert_text","contains":["Remove saved lighting"]}
+{"action":"click_text","text":"Remove saved lighting"}
+{"action":"assert_text","contains":["Save profile"],"absent":["Remove saved lighting"]}
+{"action":"click_text","text":"Save profile"}
+{"action":"assert_headset_lighting_removed"}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
+{"action":"quit"}

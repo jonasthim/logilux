@@ -7,7 +7,7 @@ JSON-lines commands arrive on stdin; capture paths are relative to target/native
 import ctypes,json,os,subprocess,time,uuid,sys,socket,threading,copy,tempfile,csv,io,shutil
 from Xlib import display as xd,X,XK
 from Xlib.ext import xtest
-from native_text import find_text, find_sparse_text
+from native_text import contains_text, find_text, find_sparse_text
 from native_session import NativeSession, managed_x11_window
 from preview_fixture import PreviewFixture
 for command in ["Xvfb","import","tesseract"]:assert shutil.which(command),f"Install {command} before running native QA"
@@ -42,6 +42,40 @@ mouse=device('046d:409f','MOUSE','G502 X LIGHTSPEED');keyboard=device('046d:c33c
 firmware_update_state={'state':'available','installed':'1.42','versions':['1.43','1.44']}
 firmware_approval=None
 headset_state={'battery':74,'charging':False,'sidetone':40,'sleep_minutes':15,'diagnostics':[],'onboard_eq':[{'frequency':f,'gain':g,'q':2} for f,g in zip([80,240,750,2200,6600],[7,4,0,3,6])]}
+if os.environ.get('QA_MODE') in ('g522_battery','g522_battery_saver','g522_firmware','g522_mic_mute','g522_mic_led','g522_audio_prompts','g522_sidetone','g522_sleep','g522_sleep_only','g522_parametric','g522_presets','g522_lighting','g522_animated_lighting','g522_signature_lighting','g522_signature_states','g522_stored_custom'):
+ headset.update(device('046d:0b19' if os.environ.get('QA_G522_WIRED')=='1' else '046d:0b18','HEADSET','G522 LIGHTSPEED'))
+ if headset['usb_id']=='046d:0b19':headset['status']='Wired headset detected'
+ headset_state.update(battery=73,charging=True,sidetone=44 if os.environ.get('QA_MODE') in ('g522_sidetone','g522_sleep','g522_parametric','g522_presets') else None,sleep_minutes=35 if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only','g522_parametric','g522_presets') else None,onboard_eq=None)
+if os.environ.get('QA_MODE')=='g522_battery_saver' and os.environ.get('QA_G522_BATTERY_SAVER_MISSING')!='1':
+ headset_state['battery_saver']=False
+if os.environ.get('QA_MODE')=='g522_mic_mute':
+ headset_state.update(mic_led=True,hardware_mic_muted=True)
+if os.environ.get('QA_MODE')=='g522_mic_led':
+ headset_state['mic_led']=False
+if os.environ.get('QA_MODE')=='g522_audio_prompts':
+ headset_state.update(prompt_frequency='Enabled',prompt_sound={'current':'Tones','available':['Tones','EnglishVoice1','EnglishVoice2']})
+if os.environ.get('QA_MODE') in ('g522_parametric','g522_presets'):
+ headset_state['onboard_parametric_slots']={'active':0,'factory_per_context':int(os.environ.get('QA_MODE')=='g522_presets'),'custom_per_context':1,'contexts':1}
+ headset_state['onboard_parametric_eq']={'slot':0,'bands':[{'frequency_hz':f,'gain_steps':20 if i==1 else 0,'q_steps':22} for i,f in enumerate((20,50,125,250,500,1000,2500,5000,10000,20000))]}
+ if os.environ.get('QA_MODE')=='g522_presets':
+  headset_state['onboard_parametric_names']={'0':'Reference','1':'Custom Mix'}
+
+if os.environ.get('QA_MODE')=='g522_lighting':
+ headset_state['lighting']={'location':4660,'effects':{'0':1,'4':7},'current':[0,0,0,35,100,150,0,0,0,0]}
+if os.environ.get('QA_MODE')=='g522_animated_lighting':
+ headset_state['lighting']={'location':4660,'effects':{'0':1,'1':14,'2':127,'3':7,'4':7,'5':0},'current':[0,0,1,80,11,184,100,0,0,0]}
+
+if os.environ.get('QA_MODE')=='g522_signature_lighting':
+ headset_state['lighting']={'location':4660,'effects':{'0':1,'4':7},'current':[0,0,4,0,184,252,255,0,171,100]}
+ if os.environ.get('QA_G522_LIGHTING_MISSING')=='1':
+  headset_state.pop('lighting')
+
+if os.environ.get('QA_MODE')=='g522_stored_custom':
+ headset_state['lighting']={'location':4660,'effects':{'0':1,'5':0},'current':[0,0,0,35,100,150,0,0,0,0],'custom_name':'My RGB'}
+
+if os.environ.get('QA_MODE')=='g522_signature_states':
+ headset_state['signature_lighting']={kind:{'flags':flags,'settings':{'enabled':True,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':brightness}} for kind,flags,brightness in [('Startup',7,100),('Shutdown',7,100),('Passive',3,50)]}
+
 def mixer_reading(numid,count,maximum,raw):
  return {'numid':numid,'count':count,'min':0,'max':maximum,'step':1,'raw':raw}
 receiver_mic={'connection':[7,42,29710],'gain_raw':mixer_reading(6,1,74,[74,0]),'switch_raw':mixer_reading(5,1,1,[1,0]),'gain':100,'muted':False,'partly_muted':False}
@@ -67,9 +101,19 @@ if os.environ.get('QA_CAMERA_MANUAL')=='1':
  next(c for c in controls if c['id']==10094849)['current']=1
  exposure=next(c for c in controls if c['id']==10094850);exposure['current']=10;exposure['flags']&=~0x10
 profile['devices']={headset['id']:copy.deepcopy(settings),camera['id']:copy.deepcopy(settings)}
+if os.environ.get('QA_MODE')=='g522_battery_saver' and os.environ.get('QA_G522_BATTERY_SAVER_MISSING')=='1':
+ profile['devices'][headset['id']]['headset']['battery_saver']=True
+if os.environ.get('QA_MODE')=='g522_signature_lighting' and os.environ.get('QA_G522_LIGHTING_MISSING')=='1':
+ profile['devices'][headset['id']]=dict(settings,lighting_zones={'0':{'location':4660,'lighting':dict(settings['lighting'],effect='Signature',color=[0,184,252],secondary_color=[255,0,171])}})
+if os.environ.get('QA_MODE')=='g522_presets':
+ profile['devices'][headset['id']]['onboard_eq']=None
+ profile['devices'][headset['id']]['onboard_parametric_eq']=copy.deepcopy(headset_state['onboard_parametric_eq'])
+ profile['devices'][headset['id']]['onboard_parametric_eq']['slot']=1
+ if os.environ.get('QA_G522_FACTORY_BANDS_MISSING')=='1':
+  headset_state['onboard_parametric_eq']=None
 demo_macro={'id':str(uuid.uuid4()),'revision':1,'name':'Push to mute','mode':'Once','steps':[{'KeyDown':57},{'Delay':50},{'KeyUp':57}]}
 snapshot['macros']=[demo_macro]
-snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':'PRO X 2 LIGHTSPEED input (fixture)','monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
+snapshot.update(profiles=[profile],selected=profile['id'],persistent_profile=None,devices=[headset,camera],hidpp_states={},audio_sources=[{'name':'qa_input','description':("G522 LIGHTSPEED input (fixture)" if os.environ.get('QA_MODE')=='g522_mic_mute' else "PRO X 2 LIGHTSPEED input (fixture)"),'monitor':False,'processed':False,'target':'qa-node','serial':31,'association':{'device_id':'qa-headset','serial':31}}],diagnostics=[],voice={'phase':'','input':'','output':'','frames':0,'peak':0.,'error':None})
 snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'gains':[0.]*10,'frames':0,'peak':0.,'error':None}
 microphone_poll_peak=None
 receiver=device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver')
@@ -81,6 +125,10 @@ paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fix
 pairing_slots=[paired_fixture_mouse,paired_fixture_other] if unpair_session else []
 if os.environ.get('QA_MODE')=='pairing_inventory' or pairing_session or unpair_session:
  snapshot.update(devices=[headset,receiver])
+if os.environ.get('QA_MODE')=='modern_receiver':
+ receiver.update(usb_id='046d:0000',name='Fixture Modern Receiver',hidpp={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None})
+ snapshot.update(devices=[headset,receiver])
+ modern_pairing={'kind':'RECEIVER','pairing':{'feature_version':2,'capability_byte':160,'information_bytes':[18,52,2,0,0,0,1],'pairing_slots':2},'pairing_inventory':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}]}
 if os.environ.get('QA_MODE')=='dpi_steps':
  mouse['hidpp']={'index':255,'reports':{'short':True,'long':True,'very_long':False},'parent_id':None,'identity':None}
  profile['devices'][mouse['id']]=dict(settings,dpi=[777,400,1200,3000],active_dpi=0)
@@ -383,16 +431,20 @@ def serve():
       reply={'version':req['version'],'service_version':service_build,'id':req['id'],'result':{'Err':error}}
       c.sendall(json.dumps(reply).encode()+b'\n');continue
      if target['kind']=='CAMERA':result={'CameraControls':{'device_id':target['id'],'connection':observed_camera_connection,'controls':controls}}
-     elif target['usb_id']=='046d:0af7':result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
+     elif target['usb_id'] in ('046d:0af7','046d:0b18','046d:0b19'):result={'HeadsetState':{'device_id':target['id'],'state':headset_state}}
      elif target.get('hidpp'):
       state={'onboard_mode':2} if os.environ.get('QA_MODE')=='onboard_profiles' else (
        lighting_state if os.environ.get('QA_MODE') in ('lighting_effects','lighting_zones') else {})
       if os.environ.get('QA_MODE')=='dpi_steps':state=dpi_state
       if os.environ.get('QA_MODE')=='litra_light':state=light_state
+      if os.environ.get('QA_MODE')=='modern_receiver':state=modern_pairing
       result={'HidppStates':[{'device':target,'state':state}]}
      else:raise RuntimeError('Automatic request to unsupported fixture '+target['id'])
     elif op=='ProbeDevice':
-     if os.environ.get('QA_MODE')=='lighting_zones':
+     if os.environ.get('QA_MODE')=='modern_receiver':
+      assert req['request']['data']['device_id']==receiver['id']
+      result={'HidppStates':[{'device':receiver,'state':modern_pairing}]}
+     elif os.environ.get('QA_MODE')=='lighting_zones':
       assert req['request']['data']['device_id']==mouse['id']
       result={'HidppStates':[{'device':mouse,'state':lighting_state}]}
      elif os.environ.get('QA_MODE')=='litra_light':
@@ -400,6 +452,13 @@ def serve():
       result={'HidppStates':[{'device':light,'state':light_state}]}
      else:
       state=headset_state
+      if os.environ.get('QA_MODE')=='g522_mic_mute':
+       assert req['request']['data']['device_id']==headset['id']
+       count=requests.count('ProbeDevice')
+       if count==2:
+        headset_state.pop('hardware_mic_muted',None)
+       else:
+        headset_state['hardware_mic_muted']=count!=1
       if os.environ.get('QA_MODE')=='headset_partial_read':
        assert req['request']['data']['device_id']==headset['id']
        state={**state,'battery':None,'diagnostics':['Battery: Invalid headset battery reply']}
@@ -415,9 +474,17 @@ def serve():
       base='U1 65.03.B0038' if target['device_id']==g29['id'] else 'U2 10.02.B0009'
       motor=({'component':'WheelMotor','entities':[{'kind':0,'name':'','version':'SC 02.01.B0042'}],'issue':None} if target['device_id']==g29['id'] else {'component':'WheelMotor','entities':[],'issue':'The driver did not report this version.'})
       result={'FirmwareVersions':{'device_id':target['device_id'],'versions':[{'component':'WheelBase','entities':[{'kind':0,'name':'','version':base}],'issue':None},motor]}}
+     elif os.environ.get('QA_MODE')=='modern_receiver' and target['device_id']==receiver['id']:
+      result={'FirmwareVersions':{'device_id':receiver['id'],'versions':[]}}
      elif os.environ.get('QA_MODE')=='onboard_profiles':
       assert target['device_id']==mouse['id']
       result={'FirmwareVersions':{'device_id':mouse['id'],'versions':[]}}
+     elif target['device_id']==headset['id'] and headset['usb_id'] in ('046d:0b18','046d:0b19'):
+      headset_versions={'component':'Headset','entities':[{'kind':0,'name':'Fixture HS','version':'3.21'},{'kind':2,'name':'Device code','version':'0x12'}],'issue':None}
+      components=[headset_versions]
+      if headset['usb_id']=='046d:0b18':
+       components.insert(0,{'component':'Receiver','entities':[{'kind':1,'name':'Fixture RX','version':'1.42'}],'issue':None})
+      result={'FirmwareVersions':{'device_id':headset['id'],'versions':components}}
      else:
       assert target['device_id']==headset['id']
       result={'FirmwareVersions':{'device_id':headset['id'],'versions':[
@@ -426,7 +493,9 @@ def serve():
        {'component':'Headset','entities':[],'issue':'Headset is powered off or not connected'}]}}
     elif op=='PairingInventory':
      target=req['request']['data'];assert target['device_id']==receiver['id'] and target['connection_epoch']>0
-     if unpair_session:
+     if os.environ.get('QA_MODE')=='modern_receiver':
+      result={'PairingInventory':{'device_id':receiver['id'],'slots':[paired_fixture_mouse,{'slot':7,'wireless_pid':'4029','device_type':1,'name':'Sleeping Keys'}],'approval':None}}
+     elif unpair_session:
       removable=[2] if paired_fixture_mouse in pairing_slots else []
       pairing_approval=str(uuid.uuid4()) if removable else None
       result={'PairingInventory':{'device_id':receiver['id'],'slots':pairing_slots,'approval':pairing_approval,'removable_slots':removable}}
@@ -729,6 +798,10 @@ def serve():
      m['revision']+=1;snapshot['macros']=[m if x['id']==m['id'] else x for x in snapshot['macros']]+([] if old else [m]);result={'Snapshot':snapshot}
     elif op=='SaveProfile':
      profile=copy.deepcopy(req['request']['data']['profile']);profile['revision']+=1
+     if os.environ.get('QA_G522_FACTORY_BANDS_MISSING')=='1':
+      assert profile['devices'][headset['id']].get('onboard_parametric_eq') is None
+     if os.environ.get('QA_G522_BATTERY_SAVER_MISSING')=='1':
+      assert 'battery_saver' not in profile['devices'][headset['id']]['headset']
      exists=any(p['id']==profile['id'] for p in snapshot['profiles'])
      snapshot['profiles']=[profile if p['id']==profile['id'] else p for p in snapshot['profiles']]+([] if exists else [profile])
      if os.environ.get('QA_MODE') in ('profile_script','profile_gaming_keys','profile_mouse_buttons'):
@@ -753,7 +826,110 @@ def serve():
      data=req['request']['data'];saved=next(p for p in snapshot['profiles'] if p['id']==data['profile_id'])
      assert saved['revision']==data['expected_revision'],('Unsaved/stale hardware revision',data,saved['revision'])
      assert data['device_id'] in saved['devices']
-     applied='Synthetic hardware revision confirmed'
+     applied='Synthetic hardware revision confirmed';apply_errors=[];additional_applied=[]
+     if os.environ.get('QA_MODE')=='g522_lighting':
+      assert data['device_id']==headset['id']
+      zones=saved['devices'][headset['id']]['lighting_zones']
+      assert len(zones)==1 and zones['0']['location']==4660,zones
+      lighting=zones['0']['lighting']
+      if lighting['effect']=='Static':
+       assert lighting['color']==[35,100,150] and lighting['brightness']==50,lighting
+       headset_state['lighting']['current']=[0,0,0,18,50,75,0,0,0,0]
+      else:
+       assert lighting['effect']=='Off',zones
+       headset_state['lighting']['current']=[0]*10
+      applied='Lighting (effect readback verified)'
+     if os.environ.get('QA_MODE')=='g522_animated_lighting':
+      assert data['device_id']==headset['id']
+      zones=saved['devices'][headset['id']]['lighting_zones']
+      assert len(zones)==1 and zones['0']['location']==4660,zones
+      lighting=zones['0']['lighting']
+      assert lighting['brightness']==80 and lighting['period_ms']==5000,lighting
+      if lighting['effect']=='Cycle':
+       assert lighting['saturation']==60,lighting
+       current=[0,0,1,80,19,136,60,0,0,0]
+      elif lighting['effect']=='Wave':
+       assert lighting['saturation']==60 and lighting['wave_direction']=='ReverseHorizontal',lighting
+       current=[0,0,2,80,19,136,60,2,0,0]
+      else:
+       assert lighting['effect']=='Breathing' and lighting['color']==[0,190,224],lighting
+       current=[0,0,3,0,190,224,80,19,136,0]
+      headset_state['lighting']['current']=current
+      applied='Lighting (effect readback verified)'
+     if os.environ.get('QA_MODE')=='g522_signature_lighting':
+      assert data['device_id']==headset['id']
+      zones=saved['devices'][headset['id']]['lighting_zones']
+      assert len(zones)==1 and zones['0']['location']==4660,zones
+      lighting=zones['0']['lighting']
+      assert lighting['effect']=='Signature' and lighting['brightness']==60,lighting
+      assert lighting['color']==[0,184,252] and lighting['secondary_color']==[255,0,171],lighting
+      headset_state['lighting']['current']=[0,0,4,0,184,252,255,0,171,60]
+      applied='Lighting (effect readback verified)'
+     if os.environ.get('QA_MODE')=='g522_stored_custom':
+      assert data['device_id']==headset['id']
+      zones=saved['devices'][headset['id']]['lighting_zones']
+      assert len(zones)==1 and zones['0']['location']==4660,zones
+      assert zones['0']['lighting']['effect']=='Custom',zones
+      headset_state['lighting']['current']=[0,0,5,9,8,7,6,5,4,3]
+      applied='Lighting (effect readback verified)'
+     if os.environ.get('QA_MODE')=='g522_signature_states':
+      assert data['device_id']==headset['id']
+      effects=saved['devices'][headset['id']]['signature_lighting']
+      assert effects=={'Startup':{'enabled':False,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':60},'Passive':{'enabled':False,'color':[0,184,252],'secondary_color':[255,0,171],'brightness':50}},effects
+      for kind,settings in effects.items():headset_state['signature_lighting'][kind]['settings']=settings
+      applied='Signature lighting (readback verified)'
+     if os.environ.get('QA_MODE')=='g522_mic_led':
+      assert data['device_id']==headset['id']
+      assert saved['devices'][headset['id']]['headset']['mic_led'] is True
+      headset_state['mic_led']=True
+      applied='Microphone LED (readback verified)'
+     if os.environ.get('QA_MODE')=='g522_audio_prompts':
+      assert data['device_id']==headset['id']
+      saved_headset=saved['devices'][headset['id']]['headset']
+      assert saved_headset['prompt_frequency']=='Partial' and saved_headset['prompt_sound']=='EnglishVoice2',saved_headset
+      headset_state['prompt_frequency']='Partial'
+      headset_state['prompt_sound']['current']='EnglishVoice2'
+      applied='Prompt frequency (readback verified)'
+      additional_applied.append('Prompt sound (readback verified)')
+     if os.environ.get('QA_MODE')=='g522_battery_saver':
+      assert data['device_id']==headset['id']
+      assert saved['devices'][headset['id']]['headset']['battery_saver'] is True
+      headset_state['battery_saver']=True
+      applied='Battery saver (readback verified)'
+     if os.environ.get('QA_MODE')=='g522_sidetone':
+      assert data['device_id']==headset['id']
+      saved_sidetone=saved['devices'][headset['id']]['headset']['sidetone']
+      assert saved_sidetone==67, saved_sidetone
+      headset_state['sidetone']=67
+      applied='Sidetone (readback verified)'
+     if os.environ.get('QA_MODE') in ('g522_sleep','g522_sleep_only'):
+      assert data['device_id']==headset['id']
+      saved_headset=saved['devices'][headset['id']]['headset']
+      assert saved_headset['sleep_minutes']==75, saved_headset
+      headset_state['sleep_minutes']=75
+      applied='Sleep timer (readback verified)'
+      if os.environ.get('QA_MODE')=='g522_sleep_only':
+       assert headset_state['sidetone'] is None
+      else:
+       headset_state['sidetone']=saved_headset['sidetone']
+       additional_applied.append('Sidetone (readback verified)')
+     if os.environ.get('QA_MODE')=='g522_parametric':
+      assert data['device_id']==headset['id']
+      saved_eq=saved['devices'][headset['id']]['onboard_parametric_eq']
+      assert saved['devices'][headset['id']].get('onboard_eq') is None
+      assert saved_eq['slot']==0 and len(saved_eq['bands'])==10, saved_eq
+      assert saved_eq['bands'][1]=={'frequency_hz':65,'gain_steps':23,'q_steps':33}, saved_eq
+      headset_state['onboard_parametric_eq']=copy.deepcopy(saved_eq)
+      applied='Onboard parametric EQ (parameter readback verified)'
+     if os.environ.get('QA_MODE')=='g522_presets':
+      assert data['device_id']==headset['id']
+      saved_settings=saved['devices'][headset['id']]
+      slot=saved_settings['onboard_parametric_slot']
+      assert slot==1 and saved_settings.get('onboard_parametric_eq') is None, saved_settings
+      assert saved_settings.get('onboard_eq') is None
+      headset_state['onboard_parametric_slots']['active']=slot
+      headset_state['onboard_parametric_eq']['slot']=slot
+      applied='Onboard EQ slot (readback verified)'
      if os.environ.get('QA_MODE')=='camera_apply_connection':
       assert data['device_id']==camera['id']
       if data.get('camera_connection')!=camera_connection():
@@ -777,7 +953,7 @@ def serve():
       assert degrees==720
       snapshot['wheels'][g29['id']]['range_degrees']=degrees
       applied=f'Steering range {degrees}° (readback verified)'
-     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':[applied],'unavailable':[],'errors':[]}}}
+     result={'Applied':{'profile_id':saved['id'],'revision':saved['revision'],'report':{'device_id':data['device_id'],'applied':[applied,*additional_applied],'unavailable':[],'errors':apply_errors}}}
     elif op=='ImportProfile':
      imported=json.loads(req['request']['data']['json'])
      assert expected_imports and imported==expected_imports[0],('Unexpected imported body',imported)
@@ -1281,6 +1457,19 @@ try:
    assert actual==command['saved'],(actual,command['saved'])
    assert light_state['illumination']['current']==command['live'],light_state
    continue
+  if action=='assert_headset_effect':
+   actual=snapshot['profiles'][0]['devices'][headset['id']]['lighting_zones']['0']['lighting']
+   assert actual['effect']==command['effect'],actual
+   assert headset_state['lighting']['current']==command['parameters'],headset_state['lighting']
+   continue
+  if action=='assert_headset_lighting_removed':
+   assert not snapshot['profiles'][0]['devices'][headset['id']].get('lighting_zones'),snapshot['profiles'][0]['devices'][headset['id']]
+   continue
+  if action=='assert_headset_lighting':
+   actual=snapshot['profiles'][0]['devices'][headset['id']]['lighting_zones']['0']['lighting']
+   assert actual['effect']==command['effect'],actual
+   assert headset_state['lighting']['current'][3:6]==command['rgb'],headset_state['lighting']
+   continue
   if action=='assert_lighting_zones':
    actual=snapshot['profiles'][0]['devices'][mouse['id']]
    expected={index:{'location':int(index)+1,'lighting':dict(settings['lighting'],effect=effect,brightness=50,period_ms=20000)} for index,effect in command['overrides'].items()}
@@ -1394,10 +1583,10 @@ try:
    assert 0<=timeout<=10 and (action=='assert_text' or timeout==0)
    deadline=time.monotonic()+timeout
    def missing_text(actual):
-    missing=[expected for expected in command['contains'] if expected.casefold() not in actual]
+    missing=[expected for expected in command['contains'] if not contains_text(actual, expected)]
     for alternatives in command.get('contains_any',[]):
      assert alternatives, 'Expected at least one OCR text alternative'
-     if not any(expected.casefold() in actual for expected in alternatives):
+     if not any(contains_text(actual, expected) for expected in alternatives):
       missing.append(' or '.join(alternatives))
     return missing
    while True:
@@ -1408,8 +1597,10 @@ try:
      actual+=' '+' '.join(sparse.casefold().split())
     if command.get('region') is None and missing_text(actual):
      actual+=' '+' '.join(read_text(qa/path,region) for region in accent_regions(qa/path))
+    if missing_text(actual):
+     actual+=' '+' '.join(read_text(qa/path,region) for region in command.get('fallback_regions',[]))
     missing=missing_text(actual)
-    unexpected=[absent for absent in command.get('absent',[]) if absent.casefold() in actual]
+    unexpected=[absent for absent in command.get('absent',[]) if contains_text(actual, absent)]
     if not missing and not unexpected:break
     assert time.monotonic()<deadline,('Text mismatch',missing,unexpected,actual)
     time.sleep(.15)
@@ -1486,7 +1677,7 @@ try:
    expect_read=command.get('expect_read')
    request_start=len(requests)
    if expect_read is not None:
-    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting','FirmwareUpdates','OnboardProfiles')
+    assert action=='click_text' and expect_read in ('CameraControls','AssignmentReporting','FirmwareUpdates','OnboardProfiles','ProbeDevice','PairingInventory')
    motion(x,y);xtst.XTestFakeButtonEvent(display,1,1,0);x11.XFlush(display)
    if action=='click_text':
     hold_seconds=float(command.get('hold_before_release',.06 if expect_read else 0))

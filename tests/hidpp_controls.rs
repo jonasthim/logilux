@@ -366,7 +366,8 @@ fn lighting_uses_discovered_effect_index_and_ram_only_then_reads_back() {
             effect: LightingEffect::Static,
             color: [40, 80, 120],
             brightness: 50,
-            period_ms: 3000
+            period_ms: 3000,
+            ..Lighting::default()
         })
         .unwrap()
     );
@@ -391,6 +392,7 @@ fn breathing_zone(location: u16) -> ZoneLighting {
             color: [1, 2, 3],
             brightness: 60,
             period_ms: 3000,
+            ..Lighting::default()
         },
     }
 }
@@ -656,6 +658,7 @@ fn wave_uses_the_advertised_rgb_slot_and_keeps_destination_in_ram() {
                 color: [15, 30, 45],
                 brightness: 42,
                 period_ms: 5000,
+                ..Lighting::default()
             })
             .unwrap()
     );
@@ -886,7 +889,8 @@ fn rgb_effect_uses_volatile_bit_without_eeprom_destination() {
             effect: LightingEffect::Static,
             color: [20, 40, 60],
             brightness: 100,
-            period_ms: 3000
+            period_ms: 3000,
+            ..Lighting::default()
         })
         .unwrap()
     );

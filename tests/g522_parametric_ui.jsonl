@@ -1,0 +1,25 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 headphones"}
+{"action":"click_text","text":"Onboard EQ"}
+{"action":"assert_text","contains":["Active custom slot 1","10 bands","50 Hz","1.00"]}
+{"action":"click_text","text":"Include when applying"}
+{"action":"drag","from":[440,352],"to":[462,335]}
+{"action":"capture","path":"g522-parametric-drag.png"}
+{"action":"assert_text","contains":["65 Hz","Save profile"]}
+{"action":"click","x":492,"y":566}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"1.15"}
+{"action":"key","keys":["Return"]}
+{"action":"click","x":570,"y":566}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"1.03125"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["65 Hz","1.031","Save profile"]}
+{"action":"click","x":722,"y":756,"hold_before_release":0.15}
+{"action":"capture","path":"g522-parametric-saved.png"}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
+{"action":"move","x":302,"y":700}
+{"action":"capture","path":"g522-parametric.png"}
+{"action":"quit"}

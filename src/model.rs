@@ -297,6 +297,8 @@ pub struct DeviceSettings {
     pub lighting: Lighting,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lighting_zones: BTreeMap<u8, ZoneLighting>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signature_lighting: BTreeMap<SignatureLightingKind, SignatureLightingSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub illumination: Option<IlluminationSettings>,
     pub headset: HeadsetSettings,
@@ -311,6 +313,10 @@ pub struct DeviceSettings {
     pub stereo_presentation: StereoPresentation,
     #[serde(default)]
     pub onboard_eq: Option<[i8; 5]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboard_parametric_eq: Option<OnboardParametricEq>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboard_parametric_slot: Option<u8>,
     #[serde(default)]
     pub camera: BTreeMap<u32, i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -326,6 +332,7 @@ impl Default for DeviceSettings {
             report_rate: 1000,
             lighting: Lighting::default(),
             lighting_zones: BTreeMap::new(),
+            signature_lighting: BTreeMap::new(),
             illumination: None,
             headset: HeadsetSettings::default(),
             eq: [0.0; 10],
@@ -334,6 +341,8 @@ impl Default for DeviceSettings {
             surround_room: SurroundRoom::default(),
             stereo_presentation: StereoPresentation::default(),
             onboard_eq: None,
+            onboard_parametric_eq: None,
+            onboard_parametric_slot: None,
             camera: BTreeMap::new(),
             wheel_range: None,
             voice: crate::dsp::VoiceConfig::default(),
@@ -379,7 +388,7 @@ impl DeviceSettings {
             self.headset.sidetone <= 100
                 && self.headset.volume <= 100
                 && self.headset.microphone_gain <= 100
-                && self.headset.sleep_minutes <= 60,
+                && self.headset.sleep_minutes <= 90,
             "Headset setting is out of range",
         )?;
         require(
@@ -387,13 +396,27 @@ impl DeviceSettings {
                 && self
                     .lighting_zones
                     .iter()
-                    .all(|(index, zone)| *index < 16 && zone.lighting.parameters_valid()),
-            "Lighting zone, brightness or period is out of range",
+                    .all(|(index, zone)| *index < 16 && zone.lighting.parameters_valid())
+                && self
+                    .signature_lighting
+                    .values()
+                    .all(|effect| effect.brightness <= 100),
+            "Lighting zone, brightness, period or saturation is out of range",
         )?;
         require(
             self.onboard_eq
                 .is_none_or(|gains| gains.into_iter().all(|gain| (-12..=12).contains(&gain))),
             "Onboard EQ gain must be between -12 and +12 dB",
+        )?;
+        require(
+            self.onboard_parametric_eq.is_none_or(|eq| eq.valid())
+                && self.onboard_parametric_slot.is_none_or(|slot| {
+                    slot < 90 && self.onboard_parametric_eq.is_none_or(|eq| eq.slot == slot)
+                })
+                && (self.onboard_eq.is_none()
+                    || self.onboard_parametric_eq.is_none()
+                        && self.onboard_parametric_slot.is_none()),
+            "Invalid or conflicting onboard parametric EQ settings",
         )?;
         require(
             self.camera.len() <= 128,
@@ -420,16 +443,27 @@ pub struct Lighting {
     pub color: [u8; 3],
     pub brightness: u8,
     pub period_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saturation: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave_direction: Option<LightingWaveDirection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_color: Option<[u8; 3]>,
 }
 impl Lighting {
     pub(crate) fn parameters_valid(&self) -> bool {
-        self.brightness <= 100 && (100..=60000).contains(&self.period_ms)
+        self.brightness <= 100
+            && (100..=60000).contains(&self.period_ms)
+            && self.saturation.is_none_or(|value| value <= 100)
     }
 
     pub(crate) fn dimmed_color(&self) -> [u8; 3] {
+        self.dimmed_rgb(self.color)
+    }
+
+    pub(crate) fn dimmed_rgb(&self, color: [u8; 3]) -> [u8; 3] {
         let brightness = u16::from(self.brightness.min(100));
-        self.color
-            .map(|channel| ((u16::from(channel) * brightness + 50) / 100) as u8)
+        color.map(|channel| ((u16::from(channel) * brightness + 50) / 100) as u8)
     }
 }
 impl Default for Lighting {
@@ -439,9 +473,57 @@ impl Default for Lighting {
             color: [0, 190, 224],
             brightness: 100,
             period_ms: 3000,
+            saturation: None,
+            wave_direction: None,
+            secondary_color: None,
         }
     }
 }
+/// Independent effects played when the headset starts, shuts down or is inactive.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SignatureLightingKind {
+    Startup,
+    Shutdown,
+    Passive,
+}
+
+impl SignatureLightingKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Startup => "Startup",
+            Self::Shutdown => "Shutdown",
+            Self::Passive => "Passive",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignatureLightingSettings {
+    pub enabled: bool,
+    pub color: [u8; 3],
+    pub secondary_color: [u8; 3],
+    pub brightness: u8,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum LightingWaveDirection {
+    Horizontal,
+    Vertical,
+    ReverseHorizontal,
+    ReverseVertical,
+}
+
+impl LightingWaveDirection {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Horizontal => "Horizontal",
+            Self::Vertical => "Vertical",
+            Self::ReverseHorizontal => "Reverse horizontal",
+            Self::ReverseVertical => "Reverse vertical",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LightingEffect {
     Off,
@@ -449,14 +531,66 @@ pub enum LightingEffect {
     Breathing,
     Cycle,
     Wave,
+    Signature,
+    Custom,
     Reactive,
     Audio,
     Screen,
 }
+/// Exact parameter steps exposed by the G522 hardware EQ.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OnboardParametricBand {
+    pub frequency_hz: u16,
+    /// Signed gain in 0.05 dB steps.
+    pub gain_steps: i16,
+    /// Q in 1/32 increments.
+    pub q_steps: u8,
+}
+impl OnboardParametricBand {
+    pub fn valid(self) -> bool {
+        (20..=20000).contains(&self.frequency_hz)
+            && (-120..=120).contains(&self.gain_steps)
+            && self.q_steps != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OnboardParametricEq {
+    pub slot: u8,
+    pub bands: [OnboardParametricBand; 10],
+}
+impl OnboardParametricEq {
+    pub fn valid(self) -> bool {
+        self.slot < 90 && self.bands.into_iter().all(OnboardParametricBand::valid)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum HeadsetPromptFrequency {
+    Disabled,
+    Enabled,
+    Partial,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum HeadsetPromptSound {
+    Tones,
+    EnglishVoice1,
+    EnglishVoice2,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct HeadsetSettings {
     pub sidetone: u8,
     pub sleep_minutes: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_saver: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mic_led: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_frequency: Option<HeadsetPromptFrequency>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_sound: Option<HeadsetPromptSound>,
     pub volume: u8,
     pub microphone_gain: u8,
     pub microphone_muted: bool,
@@ -466,6 +600,10 @@ impl Default for HeadsetSettings {
         Self {
             sidetone: 0,
             sleep_minutes: 30,
+            battery_saver: None,
+            mic_led: None,
+            prompt_frequency: None,
+            prompt_sound: None,
             volume: 70,
             microphone_gain: 70,
             microphone_muted: false,
@@ -599,5 +737,53 @@ impl Assignment {
             ),
             Self::Disabled => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn onboard_parametric_profile_validates_exact_steps_and_slot_range() {
+        let mut settings = DeviceSettings::default();
+        let band = OnboardParametricBand {
+            frequency_hz: 20000,
+            gain_steps: -120,
+            q_steps: 255,
+        };
+        let eq = OnboardParametricEq {
+            slot: 89,
+            bands: [band; 10],
+        };
+        settings.onboard_parametric_eq = Some(eq);
+        assert!(settings.validate().is_ok());
+        settings.onboard_eq = Some([0; 5]);
+        assert!(settings.validate().is_err());
+        settings.onboard_eq = None;
+        settings.onboard_parametric_slot = Some(88);
+        assert!(settings.validate().is_err());
+        settings.onboard_parametric_slot = Some(89);
+        assert!(settings.validate().is_ok());
+        settings.onboard_parametric_eq = None;
+        assert!(settings.validate().is_ok());
+        settings.onboard_parametric_slot = Some(90);
+        assert!(settings.validate().is_err());
+        settings.onboard_parametric_slot = None;
+        settings.onboard_parametric_eq = Some(OnboardParametricEq { slot: 90, ..eq });
+        assert!(settings.validate().is_err());
+        let mut eq = eq;
+        eq.bands[0].q_steps = 0;
+        settings.onboard_parametric_eq = Some(eq);
+        assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn headset_sleep_profile_accepts_g522_timer_range() {
+        let mut settings = DeviceSettings::default();
+        settings.headset.sleep_minutes = 90;
+        assert!(settings.validate().is_ok());
+        settings.headset.sleep_minutes = 91;
+        assert!(settings.validate().is_err());
     }
 }

@@ -629,6 +629,8 @@ impl App {
                 ui.label(
                     RichText::new(if !connected {
                         "Disconnected"
+                    } else if device.usb_id == "046d:0b19" {
+                        "Wired headset detected"
                     } else if device.kind == "HEADSET" {
                         "Receiver detected"
                     } else if device.hidpp.as_ref().is_some_and(|h| h.parent_id.is_some()) {
@@ -970,7 +972,7 @@ impl App {
                                             self.request_playback_eq();
                                         }
                                         if pending
-                                            && let Some(device) = device.as_ref().filter(|d| d.has_pro_x2_hid())
+                                            && let Some(device) = device.as_ref().filter(|d| d.supports_centurion_read())
                                             && ui.add_enabled(self.hardware_apply_ready(&device.id), egui::Button::new("Apply hardware"))
                                                 .on_hover_text("Apply saved sidetone, sleep and included onboard EQ settings to the headset.")
                                                 .clicked()
@@ -1198,6 +1200,78 @@ mod tests {
         assert!(app.hardware_apply_ready("headset"));
         app.editor.snapshot.devices.clear();
         assert!(!app.hardware_apply_ready("headset"));
+    }
+
+    #[test]
+    fn g522_hardware_apply_accepts_each_verified_control() {
+        let (mut app, _, events, _root) = app();
+        let mut headset = camera_device("g522");
+        headset.kind = "HEADSET".into();
+        headset.usb_id = "046d:0b18".into();
+        headset.hid_path = Some("/dev/hidraw77".into());
+        let id = headset.id.clone();
+        let mut snapshot = app.editor.snapshot.clone();
+        snapshot.devices = vec![headset];
+        events
+            .send(worker::Event::Reply {
+                request: None,
+                result: Ok(Response::Snapshot(Box::new(snapshot))),
+            })
+            .unwrap();
+        app.receive();
+        app.connected = true;
+        let eq = crate::model::OnboardParametricEq {
+            slot: 0,
+            bands: [crate::model::OnboardParametricBand {
+                frequency_hz: 1000,
+                gain_steps: 0,
+                q_steps: 22,
+            }; 10],
+        };
+        let slots = crate::devices::centurion::ParametricEqSlots {
+            active: 0,
+            factory_per_context: 1,
+            custom_per_context: 1,
+            contexts: 1,
+        };
+        for (sidetone, sleep_minutes, parametric_eq, parametric_slots, ready) in [
+            (None, None, None, None, false),
+            (Some(44), None, None, None, true),
+            (None, Some(35), None, None, true),
+            (Some(44), Some(35), None, None, true),
+            (None, None, Some(eq), None, true),
+            (None, None, None, Some(slots), true),
+            (None, None, None, None, false),
+        ] {
+            app.readings.observe(
+                &Response::HeadsetState {
+                    device_id: id.clone(),
+                    state: crate::devices::centurion::HeadsetState {
+                        battery: Some(73),
+                        charging: true,
+                        sidetone,
+                        sleep_minutes,
+                        battery_saver: None,
+                        mic_led: None,
+                        hardware_mic_muted: None,
+                        prompt_frequency: None,
+                        prompt_sound: None,
+                        diagnostics: Vec::new(),
+                        onboard_eq: None,
+                        onboard_parametric_eq: parametric_eq,
+                        onboard_parametric_slots: parametric_slots,
+                        onboard_parametric_names: Default::default(),
+                        lighting: None,
+                        signature_lighting: Default::default(),
+                    },
+                },
+                std::time::SystemTime::now(),
+            );
+            assert_eq!(app.hardware_apply_ready(&id), ready);
+            app.editor.dirty = true;
+            assert!(!app.hardware_apply_ready(&id));
+            app.editor.dirty = false;
+        }
     }
 
     #[test]
@@ -3166,19 +3240,21 @@ mod tests {
     }
     #[test]
     fn confirmed_offline_headset_invalidates_controls_and_recovers_on_the_same_receiver() {
-        headset_recovers_after_offline_reply(false);
+        headset_recovers_after_offline_reply(false, "046d:0af7");
+        headset_recovers_after_offline_reply(false, "046d:0b18");
     }
 
     #[test]
     fn manual_refresh_rearms_headset_polling_after_generic_retries_stop() {
-        headset_recovers_after_offline_reply(true);
+        headset_recovers_after_offline_reply(true, "046d:0af7");
+        headset_recovers_after_offline_reply(true, "046d:0b18");
     }
 
-    fn headset_recovers_after_offline_reply(manual: bool) {
+    fn headset_recovers_after_offline_reply(manual: bool, usb_id: &str) {
         let (mut app, _, events, _t) = app();
         let mut headset = camera_device("headset");
         headset.kind = "HEADSET".into();
-        headset.usb_id = "046d:0af7".into();
+        headset.usb_id = usb_id.into();
         headset.hid_path = Some("/dev/hidraw77".into());
         let id = headset.id.clone();
         let mut snapshot = app.editor.snapshot.clone();
@@ -3195,9 +3271,19 @@ mod tests {
             state: crate::devices::centurion::HeadsetState {
                 battery: Some(62),
                 charging: false,
-                sidetone: Some(40),
-                sleep_minutes: Some(15),
+                sidetone: (usb_id == "046d:0af7").then_some(40),
+                sleep_minutes: (usb_id == "046d:0af7").then_some(15),
+                battery_saver: None,
+                mic_led: None,
+                hardware_mic_muted: None,
+                prompt_frequency: None,
+                prompt_sound: None,
                 onboard_eq: None,
+                onboard_parametric_eq: None,
+                onboard_parametric_slots: None,
+                onboard_parametric_names: Default::default(),
+                lighting: None,
+                signature_lighting: Default::default(),
                 diagnostics: Vec::new(),
             },
         };
@@ -3281,7 +3367,10 @@ mod tests {
         assert_eq!(app.readings.connection_epoch(&id), Some(epoch));
         assert!(app.readings.status(&id).is_none());
         assert_eq!(app.readings.headsets[&id].battery, Some(62));
-        assert_eq!(app.readings.headsets[&id].sidetone, Some(40));
+        assert_eq!(
+            app.readings.headsets[&id].sidetone,
+            (usb_id == "046d:0af7").then_some(40)
+        );
     }
 
     #[test]

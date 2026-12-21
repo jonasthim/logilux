@@ -73,6 +73,11 @@ impl Smooth {
             down: coefficient(down_ms),
         }
     }
+    pub(super) fn retune(&mut self, up_ms: f32, down_ms: f32) {
+        self.up = coefficient(up_ms);
+        self.down = coefficient(down_ms);
+    }
+
     pub(super) fn apply(&mut self, target: f32) -> f32 {
         self.follow(target, target > self.value)
     }

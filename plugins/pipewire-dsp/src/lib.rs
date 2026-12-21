@@ -730,6 +730,11 @@ mod tests {
         settings.high_pass_filter.enabled = true;
         settings.high_pass_filter.frequency = 60.;
         settings.noise_reduction.max_attenuation = -10.;
+        settings.hard_limiter.enabled = true;
+        settings.gating_compressor.noise_gate_enabled = true;
+        settings.gating_compressor.compressor_enabled = true;
+        settings.de_popper.enabled = true;
+        settings.de_esser.enabled = true;
         let config = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -763,6 +768,37 @@ mod tests {
                             let settings = edited.blue_voice.as_mut().unwrap();
                             settings.noise_reduction.max_attenuation =
                                 if block == 32 { -20. } else { -15. };
+                            settings.noise_reduction.sensitivity =
+                                if block == 32 { 25. } else { 15. };
+                            settings.noise_reduction.bias = if block == 32 { 0.5 } else { 2. };
+                            settings.noise_reduction.release =
+                                if block == 32 { 800. } else { 100. };
+                            settings.hard_limiter.attack = if block == 32 { 1. } else { 5. };
+                            settings.hard_limiter.release = if block == 32 { 60. } else { 500. };
+                            settings.hard_limiter.boost = if block == 32 { 12. } else { -5. };
+                            let dynamics = &mut settings.gating_compressor;
+                            dynamics.noise_gate_threshold = if block == 32 { -45. } else { -35. };
+                            dynamics.noise_gate_max_attenuation = -35.;
+                            dynamics.noise_gate_attack = 1.;
+                            dynamics.noise_gate_release = 60.;
+                            dynamics.noise_gate_hold_time = 100.;
+                            dynamics.compressor_threshold = -30.;
+                            dynamics.compressor_ratio = if block == 32 { 8. } else { 4. };
+                            dynamics.compressor_pre_gain = 6.;
+                            dynamics.compressor_post_gain = 6.;
+                            dynamics.compressor_attack = 1.;
+                            dynamics.compressor_release = 60.;
+                            for (band, frequency) in [
+                                (&mut settings.de_popper, 500.),
+                                (&mut settings.de_esser, 6000.),
+                            ] {
+                                band.frequency = frequency;
+                                band.width = if block == 32 { 4. } else { 1. };
+                                band.max_attenuation = -3.;
+                                band.attack = 40.;
+                                band.release = 250.;
+                                band.threshold = -30.;
+                            }
                             settings.high_pass_filter.frequency = 250.;
                             settings.high_pass_filter.enabled = block == 32;
                             if block == 64 {

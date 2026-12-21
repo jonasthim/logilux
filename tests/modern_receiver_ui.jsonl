@@ -1,0 +1,22 @@
+{"action":"route","query":"fixture modern receiver device"}
+{"action":"assert_text","contains":["Pairing capacity","2 slots","Observed paired devices","Fixture Mouse","40ab"],"absent":["Unpair","Pair a device"]}
+{"action":"hold","ops":["ProbeDevice"]}
+{"action":"click_text","text":"Read live settings","expect_read":"ProbeDevice"}
+{"action":"assert_text","contains":["Fixture Mouse","40ab"]}
+{"action":"release"}
+{"action":"assert_text","contains":["Fixture Mouse","40ab"]}
+{"action":"hold","ops":["PairingInventory"]}
+{"action":"click_text","text":"Refresh pairings","expect_read":"PairingInventory"}
+{"action":"assert_text","contains":["Fixture Mouse","40ab"]}
+{"action":"release"}
+{"action":"assert_text","contains":["Fixture Mouse","40ab"]}
+{"action":"devices","ids":["qa-headset"]}
+{"action":"assert_text","contains":["Device disconnected"],"absent":["Pairing capacity"]}
+{"action":"devices","ids":["qa-headset","qa-receiver"]}
+{"action":"assert_text","contains":["Pairing capacity","2 slots","Fixture Mouse","40ab"],"timeout_seconds":8}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":3}
+{"action":"assert_text","contains":["Observed paired devices","Fixture Mouse","Sleeping Keys","4029"]}
+{"action":"capture","path":"modern-receiver.png"}
+{"action":"assert_ops","sequence":["AutomaticReadDevice"],"counts":{"PairingInventory":1,"ProbeDevice":1,"ApplyDevice":0,"SaveProfile":0,"PairingStart":0,"PairingRemove":0}}
+{"action":"quit"}

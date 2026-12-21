@@ -177,6 +177,9 @@ impl Readings {
         self.stale_hidpp.remove(id);
         self.issues.insert(id.into(), reason);
     }
+    pub fn headset_settings_changed(&mut self, id: &str) {
+        self.retire(id, "Headset settings changed · reading again");
+    }
     pub fn invalidate_read(&mut self, id: &str) {
         for target in self.scope(id) {
             self.retire(&target, "Read failed · read again");
@@ -248,8 +251,26 @@ impl Readings {
                 if state.sleep_minutes.is_some() {
                     f.insert(Feature::Sleep);
                 }
-                if state.onboard_eq.is_some() {
+                if state.mic_led.is_some() {
+                    f.insert(Feature::MicLed);
+                }
+                if state.hardware_mic_muted.is_some() {
+                    f.insert(Feature::MicMute);
+                }
+                if state.battery_saver.is_some() {
+                    f.insert(Feature::BatterySaver);
+                }
+                if state.prompt_frequency.is_some() || state.prompt_sound.is_some() {
+                    f.insert(Feature::AudioPrompts);
+                }
+                if state.onboard_eq.is_some()
+                    || state.onboard_parametric_eq.is_some()
+                    || state.onboard_parametric_slots.is_some()
+                {
                     f.insert(Feature::OnboardEq);
+                }
+                if state.lighting.is_some() || !state.signature_lighting.is_empty() {
+                    f.insert(Feature::Lighting);
                 }
                 self.times.insert(device_id.clone(), at);
                 self.proof.insert(device_id.clone(), f);

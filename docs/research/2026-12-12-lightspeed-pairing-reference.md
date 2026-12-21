@@ -23,9 +23,9 @@ operations.
 |---|---|---|---|
 | 0 | Read capabilities | `0x1f3e2f0` | Empty request. Reply has at least one payload byte. |
 | 1 | Read receiver information | `0x1f3e520` | Empty request. Reply has at least seven payload bytes. |
-| 2 | Open the pairing window | `0x1f3e750` | Separate completion parser |
-| 3 | Close the pairing window | `0x1f3ea80` | Separate completion path |
-| 4 | Remove a pairing | `0x1f3ed50` | Separate completion parser |
+| 2 | Open the pairing window | `0x1f3e750` | Three request bytes from the third, fourth and fifth Windows x64 arguments. Separate completion parser. |
+| 3 | Close the pairing window | `0x1f3ea80` | Empty request. Separate completion path. |
+| 4 | Remove a pairing | `0x1f3ed50` | One request byte from the third Windows x64 argument. Separate completion parser. |
 | 5 | Read the paired device name | `0x1f3efb0` | One-byte slot request. Reply has at least 16 payload bytes with matching slot in byte 0. |
 | 6 | Read paired device information | `0x1f3f210` | One-byte slot request. Reply has at least 13 payload bytes with matching slot in byte 0. |
 | 7 | Read extended pairing information | `0x1f3f470` | One-byte slot request. Reply has at least 10 payload bytes with matching slot in byte 0. |
@@ -35,8 +35,46 @@ The capability continuation jumps from `0x1f46c64` to `0x1f45890` and checks
 for at least one byte at `0x1f4595d`. The receiver information continuation
 jumps from `0x1f46ca4` to `0x1f45d30`. The check at `0x1f45df5` requires
 seven bytes. The parser combines bytes 0 and 1 as a big-endian word, copies
-byte 2, and combines bytes 3 through 6 as a big-endian 32-bit value. Field
-meanings and any use as a slot count need corroboration with receiver reports.
+byte 2, and combines bytes 3 through 6 as a big-endian 32-bit value. The later
+[receiver capacity trace](2026-12-21-modern-lightspeed-receiver-info.md)
+identifies byte 2 as the reported pairing capacity. Other field meanings
+remain open.
+
+### Pairing change request evidence
+
+REA 6.7.0 and Ghidra 12.1.4 decoded the three request builders from bounded
+slices of the same agent. The PE `.text` section begins at RVA `0x1000`
+and file offset `0x400`. To reproduce, extract each RVA range from the
+matching executable and open it as raw x86-64 at the preferred image base
+plus the first RVA. The slice end is exclusive.
+
+| Operation | RVA slice | Dispatch RVA |
+|---|---|---|
+| Open | `0x1f3e750–0x1f3efb0` | `0x1f3e866` |
+| Close | `0x1f3ea80–0x1f3ed50` | `0x1f3eb43` |
+| Remove | `0x1f3ed50–0x1f3efb0` | `0x1f3ee06` |
+
+A further REA trace of the native accessory-bus caller confirms two distinct
+open modes and a slot-specific removal acknowledgement. The AccessoryBus
+interface table at `0x41b7b40` references the following entry points, which
+call the `0x1894` feature interface slots at offsets `0x10`, `0x18` and
+`0x20` for open, close and removal respectively.
+
+| Operation | Caller RVA slice | Dispatch RVA | Request payload | Success check RVA |
+|---|---|---|---|---|
+| Normal open | `0x21325f0–0x2132860` | `0x21326d0` | `01 00 00` | `0x2132722–0x2132738`, same three bytes |
+| LS2 open | `0x2132860–0x2132ad0` | `0x2132940` | `07 00 00` | `0x2132992–0x21329a8`, same three bytes |
+| Close | `0x2130940–0x2130ba0` | `0x2130a15` | Empty | Separate completion path |
+| Remove | `0x21366d0–0x2136910` | `0x21367a2` | Requested slot | `0x21367d4–0x21367e8`, matching slot |
+
+The caller's success checks establish acknowledgements. Choosing the open
+mode for each receiver, interpreting the remaining parameters, and establishing
+that a removed slot is now empty still require evidence. The arrival
+notification's disconnect type 2 can indicate a link departure and cannot
+serve by itself as a removal confirmation. Modern pairing writes remain
+unimplemented while these conditions are unresolved.
+
+### Paired-device record requests
 
 Functions 5, 6 and 7 store the slot in a one-byte buffer immediately
 before dispatch at `0x1f3f065`, `0x1f3f2c5` and `0x1f3f525`. The reply
@@ -47,8 +85,9 @@ handlers begin at `0x1f450a0`, `0x1f45350` and `0x1f44ed0` respectively.
 - Function 6 reads byte 1, assembles bytes 2 and 3 as a big-endian number,
   and copies bytes 4 through 12 individually.
 - Function 7 assembles bytes 1 through 4 as a big-endian number and copies
-  bytes 5 through 9 individually. The meanings of the numeric fields in
-  functions 6 and 7 still need corroboration.
+  bytes 5 through 9 individually. The later [slot trace](2026-12-21-modern-lightspeed-receiver-info.md#responding-slot-inventory)
+  identifies function 6 reply bytes 2–3 as the wireless product ID and byte 6
+  as the device type. Other fields still need corroboration.
 
 The lock-change event handler at `0x1f3e0f0` requires three payload bytes.
 It treats byte 0 as true when equal to `1`. The diagnostic at `0x417e1d0`
@@ -72,14 +111,16 @@ reports for a write-capable workflow.
 selected feature. JSON includes the feature version, the first capability byte
 and the seven-byte receiver information record. It preserves the wire byte
 order. A missing feature or short reply returns an error before JSON is
-written. The command keeps unknown fields numeric and does not infer a slot
-count, receiver compatibility or pairing state from them.
+written. The command exposes the statically corroborated `pairing_slots`
+field as a number or `null` for zero. Receiver compatibility and occupied
+slot identification remain open.
 
 `logilux pairing-slot RECEIVER_ID SLOT` uses the selected receiver's observed
 USB HID++ interface and checks that the connection still matches at the end
 of the read. The CLI sends functions 5, 6 and 7 only after feature discovery.
 It requires the requested slot in each reply and returns the original bytes
-for both information records. The name stops at the first zero byte and is
+for both information records. It also exposes the wireless product ID and
+the reported device type. The name stops at the first zero byte and is
 shown as text when the field contains valid UTF-8. The original name bytes
 remain available in either case. The three records arrive in separate replies.
 A rejected request is reported as an error. Empty-slot identification,

@@ -2,10 +2,25 @@ use super::*;
 use presentation::{Feature, Section, Support};
 
 fn lighting_summary(settings: &DeviceSettings) -> String {
-    match settings.lighting_zones.len() {
+    let zones = match settings.lighting_zones.len() {
+        0 if !settings.signature_lighting.is_empty() => String::new(),
         0 => format!("Saved {:?}", settings.lighting.effect),
         1 => "1 zone override".into(),
         count => format!("{count} zone overrides"),
+    };
+    if settings.signature_lighting.is_empty() {
+        zones
+    } else {
+        let effects = if settings.signature_lighting.len() == 1 {
+            "1 lifecycle effect".into()
+        } else {
+            format!("{} lifecycle effects", settings.signature_lighting.len())
+        };
+        if zones.is_empty() {
+            effects
+        } else {
+            format!("{zones} · {effects}")
+        }
     }
 }
 impl App {
@@ -21,7 +36,7 @@ impl App {
             self.send(Request::CameraControls {
                 device_id: d.id.clone(),
             });
-        } else if d.has_pro_x2_hid() || d.hidpp.is_some() {
+        } else if d.supports_centurion_read() || d.hidpp.is_some() {
             self.send(Request::ProbeDevice {
                 device_id: d.id.clone(),
             });
@@ -52,7 +67,7 @@ impl App {
                 ))
                 .truncate(),
             );
-            let can_read = d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some();
+            let can_read = d.supports_centurion_read() || d.kind == "CAMERA" || d.hidpp.is_some();
             if ui
                 .add_enabled(
                     can_read && self.can_refresh_device(),
@@ -176,6 +191,10 @@ impl App {
                         "EQUALIZER",
                         if headset.is_some_and(|h| h.onboard_eq.is_some()) {
                             "Five bands read"
+                        } else if headset.is_some_and(|h| h.onboard_parametric_eq.is_some()) {
+                            "Ten bands read"
+                        } else if headset.is_some_and(|h| h.onboard_parametric_slots.is_some()) {
+                            "EQ slots read"
                         } else {
                             "Not read"
                         }

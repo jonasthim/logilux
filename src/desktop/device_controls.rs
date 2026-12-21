@@ -65,7 +65,7 @@ pub(super) struct FirmwareConfirmation {
 }
 
 pub(super) struct PairingInventory {
-    pub slots: Vec<crate::devices::pairing::LegacyPairedSlot>,
+    pub slots: Vec<crate::devices::pairing::PairingSlot>,
     pub approval: Option<uuid::Uuid>,
     pub removable_slots: Vec<u8>,
 }
@@ -344,7 +344,7 @@ pub(super) struct WheelInputs {
     pub reading: ConnectionRead<crate::devices::wheel::axes::Sample>,
 }
 
-fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
+fn pairing_name(slot: &crate::devices::pairing::PairingSlot) -> &str {
     slot.name.as_deref().unwrap_or(match slot.device_type {
         1 => "Keyboard",
         2 => "Mouse",
@@ -356,13 +356,13 @@ fn pairing_name(slot: &crate::devices::pairing::LegacyPairedSlot) -> &str {
     })
 }
 
-fn pairing_slot_labels(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+fn pairing_slot_labels(ui: &mut egui::Ui, slot: &crate::devices::pairing::PairingSlot) {
     ui.label(format!("Slot {}", slot.slot));
     ui.label(pairing_name(slot));
     ui.label(mono(format!("WPID {}", slot.wireless_pid), 12.));
 }
 
-fn pairing_slot(ui: &mut egui::Ui, slot: &crate::devices::pairing::LegacyPairedSlot) {
+fn pairing_slot(ui: &mut egui::Ui, slot: &crate::devices::pairing::PairingSlot) {
     ui.horizontal_wrapped(|ui| pairing_slot_labels(ui, slot));
 }
 
@@ -645,10 +645,37 @@ impl App {
                 })
     }
 
+    fn modern_receiver_information(&self, ui: &mut egui::Ui, device: &crate::devices::Device) {
+        let Some(info) = self
+            .readings
+            .hidpp
+            .get(&device.id)
+            .and_then(|state| state.pairing.as_ref())
+        else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Pairing capacity");
+            ui.label(match info.pairing_slots {
+                Some(1) => "1 slot".into(),
+                Some(slots) => format!("{slots} slots"),
+                None => "Unspecified".into(),
+            });
+        });
+        ui.separator();
+    }
+
     fn pairing_inventory(&mut self, ui: &mut egui::Ui, device: &crate::devices::Device) {
         use crate::protocol::PairingPhase;
 
-        if !crate::devices::pairing::legacy_supported(device) {
+        let legacy = crate::devices::pairing::legacy_supported(device);
+        if !legacy
+            && !self
+                .readings
+                .hidpp
+                .get(&device.id)
+                .is_some_and(|state| state.pairing.is_some())
+        {
             return;
         }
         let Some(epoch) = self.readings.connection_epoch(&device.id) else {
@@ -668,19 +695,39 @@ impl App {
         let progress = self.editor.snapshot.pairing.as_ref();
         let active = self.pairing_active();
         let ready = self.connected && !self.topology_pending && self.foreground_idle() && !active;
-        let needs_initial_read = self
-            .pairing_read_visit
-            .as_ref()
-            .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
-        let result = if needs_initial_read {
-            None
-        } else {
-            self.pairing_inventory.result(&device.id, epoch)
-        };
+        if !legacy
+            && self.pairing_inventory.result(&device.id, epoch).is_none()
+            && let Some(slots) = self
+                .readings
+                .hidpp
+                .get(&device.id)
+                .and_then(|state| state.pairing_inventory.as_ref())
+        {
+            self.pairing_inventory.complete(
+                &device.id,
+                epoch,
+                Ok(PairingInventory {
+                    slots: slots.clone(),
+                    approval: None,
+                    removable_slots: Vec::new(),
+                }),
+            );
+        }
+        let current = self.pairing_inventory.result(&device.id, epoch);
+        let needs_initial_read = (legacy || current.is_none())
+            && self
+                .pairing_read_visit
+                .as_ref()
+                .is_none_or(|(id, observed_epoch)| id != &device.id || *observed_epoch != epoch);
+        let result = if needs_initial_read { None } else { current };
         let matching_job = progress.filter(|job| job.device_id == device.id);
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Paired devices");
+            ui.label(if legacy {
+                "Paired devices"
+            } else {
+                "Observed paired devices"
+            });
             refresh = ui
                 .add_enabled(ready, egui::Button::new("Refresh pairings"))
                 .clicked();
@@ -742,8 +789,12 @@ impl App {
         let mut action = None;
         match result {
             Some(Ok(inventory)) if inventory.slots.is_empty() => {
-                ui.label("No paired devices reported");
-                if let Some(approval) = inventory.approval {
+                ui.label(if legacy {
+                    "No paired devices reported"
+                } else {
+                    "No paired devices observed"
+                });
+                if legacy && let Some(approval) = inventory.approval {
                     let confirmation = PairingConfirmation {
                         device_id: device.id.clone(),
                         epoch,
@@ -779,7 +830,7 @@ impl App {
                 for slot in &inventory.slots {
                     let confirmation = inventory
                         .approval
-                        .filter(|_| inventory.removable_slots.contains(&slot.slot))
+                        .filter(|_| legacy && inventory.removable_slots.contains(&slot.slot))
                         .map(|approval| PairingConfirmation {
                             device_id: device.id.clone(),
                             epoch,
@@ -835,7 +886,9 @@ impl App {
         ui.separator();
         if refresh || (ready && needs_initial_read && self.pending == 0) {
             self.pairing_read_visit = Some((device.id.clone(), epoch));
-            self.pairing_inventory = Default::default();
+            if legacy {
+                self.pairing_inventory = Default::default();
+            }
             self.pairing_confirmation = None;
             self.send(Request::PairingInventory {
                 device_id: device.id.clone(),
@@ -2933,7 +2986,7 @@ impl App {
                             .is_some_and(|settings| settings.wheel_range.is_some())
                 })
             });
-        if saved_wheel || d.has_pro_x2_hid() || d.kind == "CAMERA" || d.hidpp.is_some() {
+        if saved_wheel || d.supports_centurion_read() || d.kind == "CAMERA" || d.hidpp.is_some() {
             let saved = self
                 .editor
                 .draft
@@ -2966,6 +3019,7 @@ impl App {
             self.onboard_profiles(ui, d);
             self.firmware_versions(ui, d);
             self.firmware_updates(ui, d);
+            self.modern_receiver_information(ui, d);
             self.pairing_inventory(ui, d);
             for (name, f) in [
                 ("Device identity", Feature::Identity),
@@ -3226,6 +3280,397 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         });
     }
 
+    fn headset_lighting(
+        &mut self,
+        ui: &mut egui::Ui,
+        d: &crate::devices::Device,
+        settings: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Lighting");
+            ui.add_space(8.);
+            if widgets::action(ui, self.can_refresh_device(), "Refresh headset").clicked() {
+                self.read_device(d);
+            }
+            self.feature_badge(ui, d, Feature::Lighting);
+        });
+        let Some(live) = self
+            .readings
+            .headsets
+            .get(&d.id)
+            .and_then(|state| state.lighting.as_ref())
+        else {
+            ui.label(if self.readings.headsets.contains_key(&d.id) {
+                "The headset did not report a supported lighting cluster."
+            } else {
+                "Read the headset to discover lighting support."
+            });
+            if !settings.lighting_zones.is_empty() && ui.button("Remove saved lighting").clicked() {
+                settings.lighting_zones.clear();
+                *changed = true;
+            }
+            return;
+        };
+        ui.label(mono(
+            format!("All lighting · {}", self.readings.time_label(&d.id)),
+            11.5,
+        ));
+        let current = live.current_lighting();
+        if let Some(color) = live.fixed_color() {
+            ui.horizontal(|ui| {
+                ui.label(if color == [0; 3] {
+                    "Device lighting is off"
+                } else {
+                    "Device fixed color"
+                });
+                ui.label(mono(
+                    format!("#{:02X}{:02X}{:02X}", color[0], color[1], color[2]),
+                    11.5,
+                ));
+            });
+        } else if let Some(current) = &current {
+            if current.effect == LightingEffect::Signature {
+                ui.label(format!(
+                    "Device Signature · {}% brightness",
+                    current.brightness
+                ));
+            } else if current.effect == LightingEffect::Custom {
+                if let Some(name) = live.custom_name.as_deref().filter(|name| !name.is_empty()) {
+                    ui.label(format!("Device stored custom effect · {name}"));
+                } else {
+                    ui.label("Device stored custom effect");
+                }
+            } else {
+                ui.label(format!(
+                    "Device {:?} · {} ms · {}% brightness",
+                    current.effect, current.period_ms, current.brightness
+                ));
+            }
+        } else {
+            ui.label(format!(
+                "Device effect {}",
+                u16::from_be_bytes([live.current[1], live.current[2]])
+            ));
+        }
+        if settings
+            .lighting_zones
+            .iter()
+            .any(|(index, saved)| *index != 0 || saved.location != live.location)
+        {
+            ui.colored_label(
+                CAUTION,
+                "Saved lighting does not match the detected cluster.",
+            );
+            if ui.button("Remove unavailable overrides").clicked() {
+                settings
+                    .lighting_zones
+                    .retain(|index, saved| *index == 0 && saved.location == live.location);
+                *changed = true;
+            }
+            return;
+        }
+        let options = live.available_effects();
+        if options.is_empty() {
+            ui.label("No adjustable lighting effects were reported.");
+            if !settings.lighting_zones.is_empty() && ui.button("Remove saved lighting").clicked() {
+                settings.lighting_zones.clear();
+                *changed = true;
+            }
+            return;
+        }
+        let directions = live.wave_directions();
+        let current_supported = current.as_ref().filter(|lighting| {
+            live.supports_effect(lighting.effect)
+                && lighting
+                    .wave_direction
+                    .is_none_or(|direction| directions.contains(&direction))
+        });
+        let mut draft = settings
+            .lighting_zones
+            .get(&0)
+            .map(|zone| zone.lighting.clone())
+            .or_else(|| current_supported.cloned())
+            .unwrap_or_else(|| Lighting {
+                effect: options[0],
+                ..Lighting::default()
+            });
+        if draft.effect == LightingEffect::Wave {
+            draft.wave_direction = live.wave_direction_or_default(draft.wave_direction);
+        }
+        let mut included = settings.lighting_zones.contains_key(&0);
+        let mut edited = widgets::toggle(ui, &mut included, "Include when applying").changed();
+        if !included && edited {
+            settings.lighting_zones.remove(&0);
+            *changed = true;
+        }
+        let width = ui.available_width();
+        ui.add_space(16.);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.label(label("DRAFT PREVIEW"));
+                artwork::draw_lighting(
+                    ui,
+                    &d.kind,
+                    egui::vec2((width - 264.).max(230.), 250.),
+                    &draft,
+                    live.supports_effect(draft.effect),
+                );
+                if draft.effect == LightingEffect::Custom {
+                    ui.label(
+                        RichText::new("The stored device pattern cannot be previewed.")
+                            .color(MUTED),
+                    );
+                }
+            });
+            card().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(200.);
+                    ui.spacing_mut().slider_width = 120.;
+                    ui.add_enabled_ui(included, |ui| {
+                        ui.label(label("EFFECT"));
+                        let before = draft.effect;
+                        egui::ComboBox::from_id_salt("headset_lighting_effect")
+                            .selected_text(format!("{:?}", draft.effect))
+                            .show_ui(ui, |ui| {
+                                for &effect in &options {
+                                    ui.selectable_value(
+                                        &mut draft.effect,
+                                        effect,
+                                        format!("{effect:?}"),
+                                    );
+                                }
+                            });
+                        edited |= before != draft.effect;
+                        if !live.supports_effect(draft.effect) {
+                            ui.colored_label(CAUTION, "Saved effect unavailable on this device");
+                        } else if draft.effect == LightingEffect::Custom {
+                            ui.label(label("STORED CUSTOM EFFECT"));
+                            ui.label(
+                                live.custom_name
+                                    .as_deref()
+                                    .filter(|name| !name.is_empty())
+                                    .unwrap_or(if live.custom_name.is_some() {
+                                        "Unnamed"
+                                    } else {
+                                        "Name unavailable"
+                                    }),
+                            );
+                            ui.label(
+                                RichText::new(
+                                    "Apply selects the pattern already stored on the headset.",
+                                )
+                                .color(MUTED),
+                            );
+                        } else if draft.effect != LightingEffect::Off {
+                            if matches!(
+                                draft.effect,
+                                LightingEffect::Static | LightingEffect::Breathing
+                            ) {
+                                ui.label(label("COLOUR"));
+                                edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                            }
+                            if draft.effect == LightingEffect::Signature {
+                                ui.label(label("COLOUR 1"));
+                                edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                                ui.label(label("COLOUR 2"));
+                                edited |= ui
+                                    .color_edit_button_srgb(draft.secondary_color.get_or_insert(
+                                        crate::devices::centurion::G522_SIGNATURE_SECONDARY,
+                                    ))
+                                    .changed();
+                            }
+                            ui.label(label("BRIGHTNESS"));
+                            edited |= widgets::value_slider(
+                                ui,
+                                &mut draft.brightness,
+                                0..=100,
+                                " %",
+                                false,
+                            );
+                            if matches!(
+                                draft.effect,
+                                LightingEffect::Breathing
+                                    | LightingEffect::Cycle
+                                    | LightingEffect::Wave
+                            ) {
+                                ui.label(label("PERIOD"));
+                                edited |= widgets::value_slider(
+                                    ui,
+                                    &mut draft.period_ms,
+                                    100..=60000,
+                                    " ms",
+                                    false,
+                                );
+                            }
+                            if matches!(draft.effect, LightingEffect::Cycle | LightingEffect::Wave)
+                            {
+                                ui.label(label("SATURATION"));
+                                edited |= widgets::value_slider(
+                                    ui,
+                                    draft.saturation.get_or_insert(100),
+                                    0..=100,
+                                    " %",
+                                    false,
+                                );
+                            }
+                            if draft.effect == LightingEffect::Wave {
+                                ui.label(label("DIRECTION"));
+                                let selected = draft.wave_direction.get_or_insert(directions[0]);
+                                let before = *selected;
+                                egui::ComboBox::from_id_salt("headset_wave_direction")
+                                    .selected_text(selected.label())
+                                    .show_ui(ui, |ui| {
+                                        for &direction in &directions {
+                                            ui.selectable_value(
+                                                selected,
+                                                direction,
+                                                direction.label(),
+                                            );
+                                        }
+                                    });
+                                edited |= before != *selected;
+                                if !directions.contains(selected) {
+                                    ui.colored_label(
+                                        CAUTION,
+                                        "Saved direction unavailable on this device",
+                                    );
+                                }
+                            }
+                        }
+                        if let Some(current) = current_supported
+                            && ui
+                                .button(if live.fixed_color().is_some() {
+                                    "Use current color"
+                                } else {
+                                    "Use current settings"
+                                })
+                                .clicked()
+                        {
+                            draft = current.clone();
+                            edited = true;
+                        }
+                    });
+                });
+            });
+        });
+        if included && edited {
+            settings.lighting_zones.insert(
+                0,
+                ZoneLighting {
+                    location: live.location,
+                    lighting: draft,
+                },
+            );
+            *changed = true;
+        }
+    }
+
+    fn headset_signature_lighting(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &crate::devices::Device,
+        settings: &mut DeviceSettings,
+        changed: &mut bool,
+    ) {
+        let Some(reading) = self.readings.headsets.get(&device.id) else {
+            return;
+        };
+        if reading.signature_lighting.is_empty() && settings.signature_lighting.is_empty() {
+            return;
+        }
+        ui.add_space(16.);
+        ui.heading("Startup, shutdown and passive effects");
+        for (kind, live) in &reading.signature_lighting {
+            ui.push_id(kind.label(), |ui| {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let mut included = settings.signature_lighting.contains_key(kind);
+                    let mut draft = settings
+                        .signature_lighting
+                        .get(kind)
+                        .copied()
+                        .unwrap_or(live.settings);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(title(kind.label(), 17.));
+                        ui.add_space(12.);
+                        if widgets::toggle(ui, &mut included, "Include when applying").changed() {
+                            if included {
+                                settings.signature_lighting.insert(*kind, draft);
+                            } else {
+                                settings.signature_lighting.remove(kind);
+                            }
+                            *changed = true;
+                        }
+                    });
+                    ui.label(
+                        RichText::new(format!(
+                            "Device: {} · {}% brightness",
+                            if live.settings.enabled { "On" } else { "Off" },
+                            live.settings.brightness
+                        ))
+                        .color(MUTED),
+                    );
+                    let mut edited = false;
+                    ui.add_enabled_ui(included, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            edited |= widgets::toggle(ui, &mut draft.enabled, "Enabled").changed();
+                            ui.add_space(8.);
+                            ui.add_enabled_ui(live.parameters_adjustable(), |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Colour 1");
+                                    edited |= ui.color_edit_button_srgb(&mut draft.color).changed();
+                                    ui.label("Colour 2");
+                                    edited |= ui
+                                        .color_edit_button_srgb(&mut draft.secondary_color)
+                                        .changed();
+                                    ui.label("Brightness");
+                                    edited |= widgets::value_slider(
+                                        ui,
+                                        &mut draft.brightness,
+                                        0..=100,
+                                        " %",
+                                        false,
+                                    );
+                                });
+                            });
+                            if ui.button("Use device values").clicked() {
+                                draft = live.settings;
+                                edited = true;
+                            }
+                        });
+                        if !live.parameters_adjustable() {
+                            ui.label(
+                                RichText::new(
+                                    "Custom colors and brightness are unavailable for this effect.",
+                                )
+                                .color(MUTED),
+                            );
+                        }
+                    });
+                    if included && edited {
+                        settings.signature_lighting.insert(*kind, draft);
+                        *changed = true;
+                    }
+                });
+                ui.add_space(10.);
+            });
+        }
+        if settings
+            .signature_lighting
+            .keys()
+            .any(|kind| !reading.signature_lighting.contains_key(kind))
+        {
+            ui.colored_label(CAUTION, "Some saved lifecycle effects are unavailable.");
+            if ui.button("Remove unavailable lifecycle effects").clicked() {
+                settings
+                    .signature_lighting
+                    .retain(|kind, _| reading.signature_lighting.contains_key(kind));
+                *changed = true;
+            }
+        }
+    }
+
     pub(super) fn lighting(
         &mut self,
         ui: &mut egui::Ui,
@@ -3233,6 +3678,11 @@ ui.label(RichText::new("Read live settings to discover supported rates. Until th
         s: &mut DeviceSettings,
         changed: &mut bool,
     ) {
+        if d.is_g522() {
+            self.headset_lighting(ui, d, s, changed);
+            self.headset_signature_lighting(ui, d, s, changed);
+            return;
+        }
         if d.kind == "ILLUMINATION_LIGHT" {
             self.white_light(ui, d, s, changed);
             if s.lighting_zones.is_empty()

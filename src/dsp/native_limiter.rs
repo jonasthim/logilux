@@ -3,7 +3,8 @@
 //! Captured bit equality covers fresh default 48 kHz stereo instances. Mono is
 //! the same channel-independent ring with one shared peak/gain. Other parameter
 //! values follow recovered formulas, without a native equality claim. There is
-//! no vendor FFI, metering, resampling, or dynamic parameter update API here.
+//! no vendor FFI, metering or resampling here. Enabled scalar updates retain
+//! the limiter and stream history.
 use crate::error::{Error, Result};
 
 const SUBBLOCK: usize = 32;
@@ -60,6 +61,11 @@ impl Envelope {
             attack: coefficient(attack_ms),
             release: coefficient(release_ms),
         }
+    }
+
+    fn retune(&mut self, attack_ms: f32, release_ms: f32) {
+        self.attack = coefficient(attack_ms);
+        self.release = coefficient(release_ms);
     }
 
     fn update(&mut self, target: f32) {
@@ -134,6 +140,14 @@ impl NativeLimiter {
             ring: [[[0.0; SUBBLOCK]; 2]; DELAY_SLOTS],
             slot: 0,
         })
+    }
+
+    fn update_parameters(&mut self, config: &NativeLimiterConfig) {
+        self.target_boost = 10.0_f32.powf(config.boost_db * 0.05_f32);
+        self.fast
+            .retune(config.attack_ms, config.release_ms * 0.2_f32);
+        self.slow
+            .retune(config.attack_ms * 5.0_f32, config.release_ms);
     }
 
     fn validate_samples(&self, samples: &[f32]) -> Result<()> {
@@ -282,6 +296,12 @@ impl NativeLimiterStream {
         })
     }
 
+    /// Update the enabled limiter's validated scalar settings while preserving
+    /// the detector, gain envelopes, delay ring and partial stream block.
+    pub(super) fn update_parameters(&mut self, config: &NativeLimiterConfig) {
+        self.core.update_parameters(config);
+    }
+
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {
         let channels = self.core.channels;
         if !samples.len().is_multiple_of(channels) {
@@ -312,5 +332,74 @@ impl NativeLimiterStream {
 
     pub fn latency_frames(&self) -> usize {
         self.core.latency_frames() + self.buffering_latency_frames()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_update_keeps_detector_and_partial_stream_history() {
+        let mut limiter =
+            NativeLimiterStream::for_channels(48000., 2, &NativeLimiterConfig::default()).unwrap();
+        let mut pcm = (0..4097)
+            .flat_map(|frame| {
+                let left = 1.8 * (frame as f32 * 0.13).sin();
+                [left, 0.12]
+            })
+            .collect::<Vec<_>>();
+        limiter.process(&mut pcm).unwrap();
+        let history = limiter.core.history;
+        let ring = limiter.core.ring;
+        let detector = (limiter.core.write, limiter.core.span, limiter.core.slot);
+        let gains = (
+            limiter.core.fast.value,
+            limiter.core.slow.value,
+            limiter.core.lookahead.value,
+            limiter.core.previous_gain,
+            limiter.core.boost,
+        );
+        let buffered = (limiter.pending, limiter.ready, limiter.phase);
+        let lookahead = (
+            limiter.core.lookahead.attack,
+            limiter.core.lookahead.release,
+        );
+        let config = NativeLimiterConfig {
+            attack_ms: 1.,
+            release_ms: 60.,
+            boost_db: 12.,
+            ..Default::default()
+        };
+        limiter.update_parameters(&config);
+        assert_eq!(limiter.core.history, history);
+        assert_eq!(limiter.core.ring, ring);
+        assert_eq!(
+            (limiter.core.write, limiter.core.span, limiter.core.slot),
+            detector
+        );
+        assert_eq!(
+            (
+                limiter.core.fast.value,
+                limiter.core.slow.value,
+                limiter.core.lookahead.value,
+                limiter.core.previous_gain,
+                limiter.core.boost,
+            ),
+            gains
+        );
+        assert_eq!((limiter.pending, limiter.ready, limiter.phase), buffered);
+        assert_eq!(
+            (
+                limiter.core.lookahead.attack,
+                limiter.core.lookahead.release
+            ),
+            lookahead
+        );
+        assert_eq!(limiter.core.fast.attack, coefficient(1.));
+        assert_eq!(limiter.core.fast.release, coefficient(60. * 0.2));
+        assert_eq!(limiter.core.slow.attack, coefficient(5.));
+        assert_eq!(limiter.core.slow.release, coefficient(60.));
+        assert_eq!(limiter.core.target_boost, 10.0_f32.powf(12. * 0.05));
     }
 }

@@ -1,0 +1,175 @@
+# Modern LIGHTSPEED receiver capacity
+
+The Windows reference is G HUB 2026.8.1032159, `lghub_agent.exe`, SHA-256
+`fee879d9c091fd0d585e68dbb1b044ec9c35d3805b7e82978eda33cfa4bac9fc`.
+The preferred image base is `0x140000000`. This extends the earlier
+[feature 0x1894 trace](2026-12-12-lightspeed-pairing-reference.md).
+
+The receiver information reply parser at RVA `0x1f45d30` stores the
+big-endian word at `0x1f45e0f`, byte 2 at `0x1f45e1c` and the big-endian
+32-bit field at `0x1f45e46`. At `0x1f45ead` it transfers the resulting
+packed value to offset `0x198` of the completion state.
+
+The transceiver pairing-information consumer at `0x1875fd0` calls the
+feature method through its interface at `0x1876043`. It loads that same
+completion field at `0x1876075`, shifts it right by 48 bits at `0x187607f`
+and tests the resulting byte at `0x18760b8`. For a nonzero byte it writes
+the zero-extended value to `Receiver_Interface_Data` offset `0x5c` at
+`0x18760bf`.
+
+The embedded protobuf descriptor at file offset `0x4073a49` identifies
+`pairing_slots` as field 9 of `Receiver.Interface.Data` with type `uint32`.
+The generated parser at `0x143ed2d` recognizes tag `0x48` and the serializer
+at `0x143f05c` checks the value at offset `0x5c` before emitting field 9.
+These independent code paths identify reply byte 2 as the receiver's
+reported pairing capacity. A zero value is unspecified in this report.
+
+The full executable's REA Ghidra autoanalysis exceeded its startup deadline.
+REA/Ghidra 12.1.4 then successfully assembled three byte-identical slices
+of the pinned PE and decoded the six selected instructions at their original
+virtual addresses. The slices cover RVA ranges `0x1f45d30..0x1f45ec0`,
+`0x1875fd0..0x18760d0` and `0x143ee60..0x143f0a0` (end exclusive).
+The static evidence above is independently reproducible using disassembly
+and the embedded descriptor. The unused numeric fields remain available in
+the original byte order.
+
+Logilux reads this capacity in `pairing-receiver` and in ordinary HID++
+receiver reads when the root USB endpoint identifies as a receiver and
+advertises feature `0x1894`. The desktop keeps that observed receiver
+selectable alongside its children and displays the returned capacity.
+The slot range, empty-slot response,
+compatibility and modern pairing transactions still require corroboration.
+The local PRO X 2 receiver does not supply a physical `0x1894` reply.
+
+## Verification
+
+The Rust transport fixtures verify the feature request, two getter replies,
+nonzero and unspecified capacities, and absence of the feature. The registry
+fixture verifies that capacity remains on the root when a child responds
+and that changing the HID path retires the reading. The workspace passed
+1,278 tests, and strict Clippy and the desktop build passed. Synthetic X11
+and Wayland runs displayed the two-slot capacity, cleared it on disconnect
+and reread it on reconnect without issuing a pairing or profile mutation.
+The existing legacy pairing-inventory scenario passed on both backends as well.
+[Device page screenshot](../images/modern-receiver-capacity.png).
+
+## Responding slot inventory
+
+The function 6 reply parser at RVA `0x1f45350` verifies the 13-byte reply and
+slot echo. At `0x1f4542c` it stores the big-endian word from reply bytes 2–3
+in the typed response; at `0x1f45445` it stores reply byte 6. The
+`AccessoryBus::get_pairing_info` continuation at `0x212e2f0` maps the word
+to DWORD offset 8 of `PairingInfo` and byte 6 to DWORD offset 0. The third
+DWORD comes from byte 4 and its meaning remains open. Independently, the
+HID++ 1.0 `read_pairing_info` parser at `0x2212af0` writes the legacy
+wireless product ID to the same offset 8 (`0x2212bd4`) and device type to
+offset 0 (`0x2212be4`). The public [Logitech HID++ 1.0 receiver specification](https://lekensteyn.nl/files/logitech/logitech_hidpp10_specification_for_Unifying_Receivers.pdf#page=13)
+identifies these two legacy fields. This establishes the modern fields'
+meaning through the shared native structure. We retain the full original
+device type byte and wireless product ID in the CLI output.
+
+`AccessoryDevice::pairing_info` passes its object field at offset `0x218`
+into the accessory bus pairing query at `0x2124606..0x2124619`. The native
+`AccessoryDevice::write` handler copies the same field into HID++ packet
+byte 1 at `0x2126d4b..0x2126d53`, establishing the relation between the
+responding HID++ address and pairing slot. REA/Ghidra assembled the five
+corresponding bounded slices of the pinned image and decoded the selected
+instructions.
+
+The receiver notification feature `0x1895` also has a `getConnectionState`
+method at `0x1f48cc0`. It sends function 1 with an empty request, then the
+parser at `0x1f50980` requires two bytes and copies them into the typed
+connection-state object. The meaning of those bytes and the complete
+notification-based stored-slot enumeration remain unresolved.
+
+The Device page requests a fresh receiver scan and reads functions 5 and 6
+for each responding child address in the existing HID++ endpoint scan
+(indices 1–6), preserving the existing legacy workflow.
+Each slot reply must identify the requested slot. The service verifies the
+USB receiver connection before and after the root reads, and rejects an
+incomplete summary. The page labels this inventory **Responding paired
+devices** and permits refresh. Stored pairings for sleeping devices,
+additional slot addresses and modern pairing mutations still require
+protocol evidence and physical acceptance.
+
+### Inventory verification
+
+The full workspace passed 1,281 tests, strict Clippy and the desktop build.
+The modern synthetic X11 and Wayland runs each processed 11 commands
+with exactly three pairing inventory requests, covering page entry, refresh
+and reconnect. Both legacy regressions processed 23 commands without
+errors. The screenshot above shows the responding slot and wireless PID.
+
+A disposable QEMU guest running CachyOS 7.3.9-2 used UHID and real kernel
+hidraw with an ordinary guest user. Its emulated receiver reports capacity
+2 and responds only at HID++ addresses 2 and 5. The CLI exposes the typed
+slot fields, and the public daemon returns both stored summaries without a
+mutation approval. A second inventory with an incorrect slot echo fails
+without returning a partial inventory. The fixture accepts only the expected
+read operations, verifies their exact sequence and shuts down the private
+guest service. The reproducible command is documented in
+[CONTRIBUTING](../../CONTRIBUTING.md#kernel-level-modern-receiver-inventory).
+No physical modern receiver was available for acceptance.
+
+### Reuse automatic reads
+
+The full receiver poll already observes responding child indexes. It now
+reads those slot summaries within the same operation deadline and returns
+the inventory with the root state. The desktop reuses this response and
+retains the last successful rows during a further read on the same
+connection. Explicit Refresh independently verifies the USB root and
+feature, then performs only HID++ pings before reading the matching stored
+records. It leaves full child settings collection to ordinary device polls.
+The direct inventory request also works for an uncatalogued USB receiver
+when its live root advertises `0x1894`.
+
+The full workspace passed 1,281 tests, strict Clippy and the desktop build.
+The reproducible CachyOS guest issued the first inventory request before
+ProbeDevice, then verified the same slot summaries in the normal root read.
+The exact request sequence confirms that only ProbeDevice reads the
+children's device type. Both X11 and Wayland processed nineteen commands
+and retained the existing rows while a live read and an explicit inventory
+refresh were held. The only explicit PairingInventory request in each native
+scenario came from the Refresh pairings action.
+
+## Receiver arrival announcements
+
+In the pinned native executable, `Feature1895ReceiverNotifications::onFeatureReport`
+starts at RVA `0x1f47b00`. Event 1 checks for at least five payload bytes
+at `0x1f47b61`. It reads the slot index at `0x1f47b80`, protocol at
+`0x1f47b87`, low four bits of the info byte at `0x1f47b9f`, and little-endian
+wireless product ID at `0x1f47baf..0x1f47bbb`. The diagnostic string at
+`0x417f080` confirms these field names. The native connection handler passes
+the inverse of bit 6 of the info byte at `0x1f47d05..0x1f47d0c`. Event 0
+requires two bytes at `0x1f47f28`, copies the slot and disconnection type at
+`0x1f47f5f..0x1f47f6d`, and treats type 2 specially at `0x1f47fa4`.
+The full set of disconnection types still needs evidence.
+
+The native `fakeDeviceArrival` method begins at `0x1f48ef0`. Its empty
+payload is built at `0x1f49030` and function 2 is passed at `0x1f49034`
+before dispatch at `0x1f4903e`. REA/Ghidra assembled the three byte-identical
+bounded slices and decoded the selected instructions.
+
+Logilux requests function 2 when the selected modern root advertises feature
+`0x1895`. It collects matching asynchronous arrival announcements before
+and for up to 350 ms after the acknowledgement. The collection bound is a
+Logilux implementation choice; the native response does not establish a
+complete snapshot. It merges announced slot indexes with responding HID++
+addresses and checks each stored `0x1894` wireless PID against the announcement
+if available. A departure invalidates an earlier announcement in the same
+window. A receiver rejection of the arrival request retains the original
+responding-slot inventory. A transport failure or inconsistent stored record
+returns an error. The request neither opens a pairing window nor modifies
+a saved pairing. The UI now labels the result **Observed paired devices**.
+Complete stored-slot enumeration and physical modern receiver acceptance
+remain open.
+
+The full workspace passed 1,283 tests, strict Clippy and the desktop build.
+The generated transport regression checks notices around the acknowledgement,
+ignores a different feature and rejects a conflicting stored PID. A
+disposable CachyOS 7.3.9-2 guest verified the unprivileged daemon read of a
+slot outside the responding 1–6 scan, including the actual UHID reports
+arriving on both sides of the acknowledgement. It rejected the subsequent
+incorrect slot echo. The X11 and Wayland fixtures each processed 22 commands, preserved the
+prior rows while both manual read requests were held, displayed the
+additional sleeping slot after reconnection and issued no mutation.

@@ -329,9 +329,10 @@ processes, checks the initial graph for hardware, and passes its environment onl
 to the test child. It fails on unknown WirePlumber hardware-profile configuration
 or changed private audio defaults. Logs and a versioned receipt stay under the
 chosen output directory; owned servers and temporary state are removed on exit.
-Three pure configuration-guard tests run in CI with
-`python3 -m unittest discover -s tests -p test_private_audio.py`. Unknown hardware
-profiles/legacy enable calls are rejected. The helper leaves PULSE_RUNTIME_PATH
+The private configuration, session-result and profiler-group tests run in CI
+with `python3 -m unittest discover -s tests -p test_private_audio.py`. Unknown
+hardware profiles/legacy enable calls are rejected. The clock parser rejects
+unrelated graph groups, unfinished cycles and invalid or missing timing data. The helper leaves PULSE_RUNTIME_PATH
 unset so older pulse servers do not append a second runtime subdirectory.
 
 To exercise late policy loading, build the matching desktop app, audio
@@ -481,7 +482,13 @@ separate WirePlumber component as the native packages, using private data
 and configuration directories. It checks Start, Stop, duplicate Start,
 forced helper termination and removal of the selected sink.
 The fixture feeds each playback sink continuously until shutdown so the
-selected stream stays available through clock changes on slower runners. The
+selected stream stays available through clock changes on slower runners.
+The direct-lease clock check uses `pw-profiler -J -n 10` from the modern
+PipeWire tools. It requires two distinct completed cycles on the original
+sink's graph at each selected rate and records their driver IDs and cycles.
+PipeWire 1.6.2 and 1.6.12 provide the required JSON option. The independent
+filter-rule lease fixture itself requires the conditional rules support used
+by the current Arch package CI stack. The
 synthetic microphone writes 32 ms chunks at its declared 48 kHz rate, with a
 small initial buffer. This avoids flooding the PipeWire FIFO source before
 measuring the existing signal tolerances.
@@ -727,6 +734,22 @@ python3 tests/macro_uinput_acceptance.py --binary "$app" --version 0.31.0 --ipc 
 ```
 
 [Flash transaction evidence](docs/research/2026-12-11-onboard-profile-backup.md#replay-a-format-7-sector-write).
+
+### Kernel-level modern receiver inventory
+
+With the built Logilux executable beside its audio helper and a readable
+installed kernel with generic HID, hidraw and UHID, run the disposable
+receiver fixture as follows. Use the candidate's version and IPC values.
+
+```sh
+python3 tests/macro_uinput_acceptance.py --binary "$logilux_binary" \
+  --version "$logilux_version" --ipc "$logilux_protocol" --modern-pairing
+```
+
+The fixture checks the CLI and normal daemon request path, including a
+sparse set of responding endpoints, a sleeping slot reported by the arrival
+notification, and an incorrect slot echo. It uses emulated USB HID reports
+and does not access host devices.
 
 ### Kernel-level HID++ assignments
 
@@ -1452,3 +1475,11 @@ podman run --rm --network=none --userns=keep-id --tmpfs /tmp/.X11-unix:rw,mode=1
 Use `--build-arg BASE=26.04` to build the newer GNOME runtime. The case uses
 owned buses, temporary home and runtime directories, and a private Xwayland
 socket mount. See the [acceptance note](docs/research/2026-12-11-gnome-foreground.md).
+
+### G522 addressed Centurion fixture
+
+Use `cargo test --locked --workspace` for byte framing and USB interface
+selection. To exercise the generated native battery read and refresh, run
+`QA_MODE=g522_battery python3 tests/native_ui.py < tests/g522_battery_ui.jsonl`.
+Repeat with `LOGILUX_UI_BACKEND=wayland` for the native Wayland path. The
+G522 sidetone workflow is `QA_MODE=g522_sidetone python3 tests/native_ui.py < tests/g522_sidetone_ui.jsonl` and also applies and rereads a generated saved profile. These fixtures use generated USB ancestry and IPC responses and issue no physical hardware writes. The wired G522 label and direct-device EQ display can be exercised with `QA_MODE=g522_presets QA_G522_WIRED=1 python3 tests/native_ui.py < tests/g522_wired_ui.jsonl` on either backend. The Rust addressed transport tests verify the actual command framing and readbacks. Use `QA_MODE=g522_lighting python3 tests/native_ui.py < tests/g522_lighting_ui.jsonl` for the synthetic lighting read, save and Apply workflow. Set `QA_G522_WIRED=1` to exercise the wired identity. The `QA_MODE=g522_animated_lighting python3 tests/native_ui.py < tests/g522_animated_lighting_ui.jsonl` workflow exercises the animated effect parameters and three synthetic writes. Run `QA_MODE=g522_signature_lighting python3 tests/native_ui.py < tests/g522_signature_lighting_ui.jsonl` for two-color Signature readback and set `QA_G522_LIGHTING_MISSING=1` with `tests/g522_signature_lighting_missing_ui.jsonl` to verify removal of a saved override after the cluster is unavailable.

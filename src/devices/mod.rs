@@ -39,6 +39,18 @@ impl Device {
     pub(crate) fn has_pro_x2_hid(&self) -> bool {
         self.usb_id == "046d:0af7" && self.hid_path.is_some()
     }
+
+    pub(crate) fn is_g522(&self) -> bool {
+        matches!(self.usb_id.as_str(), "046d:0b18" | "046d:0b19")
+    }
+
+    pub fn supports_centurion_read(&self) -> bool {
+        self.has_pro_x2_hid() || (self.is_g522() && self.hid_path.is_some())
+    }
+
+    pub(crate) fn headset_sleep_limit(&self) -> u16 {
+        if self.is_g522() { 90 } else { 60 }
+    }
 }
 #[derive(Deserialize)]
 struct Catalog {
@@ -165,7 +177,9 @@ fn discover_observed(
         connections.insert(path.clone(), id.clone(), observed.clone());
         let descriptor =
             fs::read(entry.path().join("device/report_descriptor")).unwrap_or_default();
-        let centurion = usb_id == "046d:0af7" && descriptor.windows(2).any(|p| p == [0x85, 0x51]);
+        let centurion = (usb_id == "046d:0af7" && descriptor.windows(2).any(|p| p == [0x85, 0x51]))
+            || (matches!(usb_id.as_str(), "046d:0b18" | "046d:0b19")
+                && centurion::g522_interface(&observed, &descriptor));
         let reports = hidpp::ReportSupport::from_descriptor(&descriptor);
         let score = if centurion {
             10
@@ -193,6 +207,8 @@ fn discover_observed(
                 "Shared USB ID; exact model unconfirmed".into()
             } else if !readable {
                 "Device node unavailable in this environment".into()
+            } else if centurion && pid == 0x0b19 {
+                "Wired headset detected. Read headset settings to check the connection.".into()
             } else if centurion {
                 "Receiver detected. Read headset settings to check the connection.".into()
             } else {

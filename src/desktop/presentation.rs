@@ -34,6 +34,10 @@ pub(super) enum Feature {
     Battery,
     Sidetone,
     Sleep,
+    BatterySaver,
+    MicLed,
+    MicMute,
+    AudioPrompts,
     OnboardEq,
     SoftwareEq,
     Voice,
@@ -71,11 +75,20 @@ pub(super) fn feature_support(
         {
             Support::Implemented
         }
+        Feature::Battery | Feature::Sidetone | Feature::Sleep | Feature::OnboardEq
+            if d.supports_centurion_read() =>
+        {
+            Support::Implemented
+        }
+        Feature::BatterySaver | Feature::MicLed | Feature::MicMute if d.is_g522() => {
+            Support::Implemented
+        }
         Feature::Battery if hidpp.is_some_and(|s| s.battery.is_some()) => Support::Implemented,
         Feature::Dpi if hidpp.is_some_and(|s| s.dpi.is_some()) => Support::Implemented,
         Feature::ReportRate if hidpp.is_some_and(|s| s.report_rate.is_some()) => {
             Support::Implemented
         }
+        Feature::Lighting if d.is_g522() && d.supports_centurion_read() => Support::Implemented,
         Feature::Lighting
             if hidpp.is_some_and(|s| {
                 s.illumination.is_some() || s.lighting.as_ref().is_some_and(|l| !l.zones.is_empty())
@@ -92,7 +105,7 @@ pub(super) fn device_support(d: &Device, r: &Readings, s: &Snapshot) -> Support 
     if r.proof.get(&d.id).is_some_and(|f| !f.is_empty()) || s.wheels.contains_key(&d.id) {
         return Support::VerifiedRead;
     }
-    if d.has_pro_x2_hid()
+    if d.supports_centurion_read()
         || d.usb_id == "046d:0893"
         || s.hidpp_states.get(&d.id).is_some_and(|h| {
             h.dpi.is_some()
@@ -244,6 +257,9 @@ pub(super) fn sections(d: &Device, s: &Snapshot) -> Vec<Section> {
         "ILLUMINATION_LIGHT" => vec![Section::Overview, Section::Lighting, Section::Identity],
         _ => vec![Section::Overview, Section::Identity],
     };
+    if d.is_g522() && d.supports_centurion_read() {
+        tabs.insert(tabs.len() - 1, Section::Lighting);
+    }
     if let Some(h) = s.hidpp_states.get(&d.id) {
         if h.report_rate.is_some() && d.kind != "MOUSE" {
             tabs.insert(1, Section::ReportRate);

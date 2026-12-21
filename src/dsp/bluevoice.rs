@@ -73,6 +73,28 @@ pub struct NoiseReductionSettings {
     pub max_attenuation: f32,
     pub release: f32,
 }
+impl NoiseReductionSettings {
+    fn ranges(&self) -> [(&'static str, f32, f32, f32); 4] {
+        [
+            ("noise_reduction.sensitivity", self.sensitivity, 0., 40.),
+            ("noise_reduction.bias", self.bias, 0., 5.),
+            (
+                "noise_reduction.max_attenuation",
+                self.max_attenuation,
+                -60.,
+                0.,
+            ),
+            ("noise_reduction.release", self.release, 0., 1000.),
+        ]
+    }
+
+    pub(super) fn valid_live_ranges(&self) -> bool {
+        self.ranges()
+            .into_iter()
+            .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct GatingCompressorSettings {
@@ -101,6 +123,32 @@ pub struct BandCompressorSettings {
     pub release: f32,
     pub threshold: f32,
 }
+pub(super) const DE_POPPER_FREQUENCY_RANGE: (f32, f32) = (60., 1000.);
+pub(super) const DE_ESSER_FREQUENCY_RANGE: (f32, f32) = (1000., 10000.);
+
+impl BandCompressorSettings {
+    fn ranges(&self, frequency_range: (f32, f32)) -> [(&'static str, f32, f32, f32); 6] {
+        [
+            (
+                "frequency",
+                self.frequency,
+                frequency_range.0,
+                frequency_range.1,
+            ),
+            ("width", self.width, 0.25, 20.),
+            ("max_attenuation", self.max_attenuation, -60., 0.),
+            ("attack", self.attack, 0., 200.),
+            ("release", self.release, 20., 1000.),
+            ("threshold", self.threshold, -50., 0.),
+        ]
+    }
+
+    pub(super) fn valid_live_ranges(&self, frequency_range: (f32, f32)) -> bool {
+        self.ranges(frequency_range)
+            .into_iter()
+            .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct HardLimiterSettings {
@@ -108,6 +156,30 @@ pub struct HardLimiterSettings {
     pub attack: f32,
     pub release: f32,
     pub boost: f32,
+}
+impl HardLimiterSettings {
+    fn ranges(&self) -> [(&'static str, f32, f32, f32); 3] {
+        [
+            ("hard_limiter.boost", self.boost, -20., 20.),
+            ("hard_limiter.attack", self.attack, 0., 10.),
+            ("hard_limiter.release", self.release, 10., 500.),
+        ]
+    }
+
+    pub(super) fn valid_live_ranges(&self) -> bool {
+        self.ranges()
+            .into_iter()
+            .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+
+    fn config(&self) -> NativeLimiterConfig {
+        NativeLimiterConfig {
+            enabled: self.enabled,
+            attack_ms: self.attack,
+            release_ms: self.release,
+            boost_db: self.boost,
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -152,10 +224,9 @@ fn range(name: &str, value: f32, min: f32, max: f32) -> Result<()> {
 }
 
 impl GatingCompressorSettings {
-    /// Validate existing recovered UI ranges, including disabled stages.
-    pub fn validate(&self) -> Result<()> {
+    fn gate_ranges(&self) -> [(&'static str, f32, f32, f32); 5] {
         let g = self;
-        for (name, value, low, high) in [
+        [
             ("noise_gate_threshold", g.noise_gate_threshold, -80., -6.),
             (
                 "noise_gate_max_attenuation",
@@ -166,13 +237,40 @@ impl GatingCompressorSettings {
             ("noise_gate_attack", g.noise_gate_attack, 0., 200.),
             ("noise_gate_release", g.noise_gate_release, 50., 1000.),
             ("noise_gate_hold_time", g.noise_gate_hold_time, 0., 200.),
+        ]
+    }
+
+    fn compressor_ranges(&self) -> [(&'static str, f32, f32, f32); 6] {
+        let g = self;
+        [
             ("compressor_threshold", g.compressor_threshold, -40., 0.),
             ("compressor_ratio", g.compressor_ratio, 1., 20.),
             ("compressor_pre_gain", g.compressor_pre_gain, -12., 12.),
             ("compressor_post_gain", g.compressor_post_gain, -12., 12.),
             ("compressor_attack", g.compressor_attack, 0., 200.),
             ("compressor_release", g.compressor_release, 50., 1000.),
-        ] {
+        ]
+    }
+
+    pub(super) fn can_update_live(&self, next: &Self) -> bool {
+        self.noise_gate_enabled == next.noise_gate_enabled
+            && self.compressor_enabled == next.compressor_enabled
+            && (self.noise_gate_enabled || self.gate_ranges() == next.gate_ranges())
+            && (self.compressor_enabled || self.compressor_ranges() == next.compressor_ranges())
+            && next
+                .gate_ranges()
+                .into_iter()
+                .chain(next.compressor_ranges())
+                .all(|(_, value, low, high)| (low..=high).contains(&value))
+    }
+
+    /// Validate existing recovered UI ranges, including disabled stages.
+    pub fn validate(&self) -> Result<()> {
+        for (name, value, low, high) in self
+            .gate_ranges()
+            .into_iter()
+            .chain(self.compressor_ranges())
+        {
             range(name, value, low, high)?;
         }
         Ok(())
@@ -216,36 +314,21 @@ impl BlueVoiceSettings {
             )?;
             range(&format!("{name}.q"), band.q, EQ_Q_RANGE.0, EQ_Q_RANGE.1)?;
         }
-        let nr = &self.noise_reduction;
-        range("noise_reduction.sensitivity", nr.sensitivity, 0., 40.)?;
-        range("noise_reduction.bias", nr.bias, 0., 5.)?;
-        range(
-            "noise_reduction.max_attenuation",
-            nr.max_attenuation,
-            -60.,
-            0.,
-        )?;
-        range("noise_reduction.release", nr.release, 0., 1000.)?;
-        self.gating_compressor.validate()?;
-        for (name, band, low, high) in [
-            ("de_popper", &self.de_popper, 60., 1000.),
-            ("de_esser", &self.de_esser, 1000., 10000.),
-        ] {
-            range(&format!("{name}.frequency"), band.frequency, low, high)?;
-            range(&format!("{name}.width"), band.width, 0.25, 20.)?;
-            range(
-                &format!("{name}.max_attenuation"),
-                band.max_attenuation,
-                -60.,
-                0.,
-            )?;
-            range(&format!("{name}.attack"), band.attack, 0., 200.)?;
-            range(&format!("{name}.release"), band.release, 20., 1000.)?;
-            range(&format!("{name}.threshold"), band.threshold, -50., 0.)?;
+        for (name, value, low, high) in self.noise_reduction.ranges() {
+            range(name, value, low, high)?;
         }
-        range("hard_limiter.boost", self.hard_limiter.boost, -20., 20.)?;
-        range("hard_limiter.attack", self.hard_limiter.attack, 0., 10.)?;
-        range("hard_limiter.release", self.hard_limiter.release, 10., 500.)?;
+        self.gating_compressor.validate()?;
+        for (name, band, frequency_range) in [
+            ("de_popper", &self.de_popper, DE_POPPER_FREQUENCY_RANGE),
+            ("de_esser", &self.de_esser, DE_ESSER_FREQUENCY_RANGE),
+        ] {
+            for (field, value, low, high) in band.ranges(frequency_range) {
+                range(&format!("{name}.{field}"), value, low, high)?;
+            }
+        }
+        for (name, value, low, high) in self.hard_limiter.ranges() {
+            range(name, value, low, high)?;
+        }
         Ok(())
     }
 }
@@ -273,9 +356,21 @@ impl BlueVoiceStream {
         current: &BlueVoiceSettings,
         next: &BlueVoiceSettings,
     ) -> bool {
-        let depth_changed =
-            current.noise_reduction.max_attenuation != next.noise_reduction.max_attenuation;
-        if depth_changed && self.noise.iter().any(Option::is_none) {
+        let noise_changed = current.noise_reduction != next.noise_reduction;
+        if noise_changed && self.noise.iter().any(Option::is_none) {
+            return false;
+        }
+        let gating_changed = current.gating_compressor != next.gating_compressor;
+        if gating_changed && self.gating.is_none() {
+            return false;
+        }
+        let bands_changed =
+            current.de_popper != next.de_popper || current.de_esser != next.de_esser;
+        if bands_changed && self.multiband.is_none() {
+            return false;
+        }
+        let limiter_changed = current.hard_limiter != next.hard_limiter;
+        if limiter_changed && self.limiter.is_none() {
             return false;
         }
         if current.high_pass_filter != next.high_pass_filter
@@ -286,10 +381,31 @@ impl BlueVoiceStream {
         {
             return false;
         }
-        if depth_changed {
+        if noise_changed {
             for reducer in self.noise.iter_mut().flatten() {
-                reducer.set_attenuation(next.noise_reduction.max_attenuation);
+                reducer.update(&next.noise_reduction);
             }
+        }
+        if gating_changed {
+            self.gating
+                .as_mut()
+                .expect("enabled dynamics checked above")
+                .update_parameters(&next.gating_compressor);
+        }
+        if bands_changed {
+            self.multiband
+                .as_mut()
+                .expect("enabled cleanup bands checked above")
+                .update_parameters(
+                    [&current.de_popper, &current.de_esser],
+                    [&next.de_popper, &next.de_esser],
+                );
+        }
+        if limiter_changed {
+            self.limiter
+                .as_mut()
+                .expect("enabled limiter checked above")
+                .update_parameters(&next.hard_limiter.config());
         }
         if current.multi_band_eq != next.multi_band_eq {
             for equalizer in &mut self.equalizers {
@@ -345,16 +461,7 @@ impl BlueVoiceStream {
                 .hard_limiter
                 .enabled
                 .then(|| {
-                    NativeLimiterStream::for_channels(
-                        rate,
-                        channels,
-                        &NativeLimiterConfig {
-                            enabled: true,
-                            attack_ms: s.hard_limiter.attack,
-                            release_ms: s.hard_limiter.release,
-                            boost_db: s.hard_limiter.boost,
-                        },
-                    )
+                    NativeLimiterStream::for_channels(rate, channels, &s.hard_limiter.config())
                 })
                 .transpose()?,
             other_stages_active: s.multi_band_eq.enabled

@@ -2,7 +2,8 @@
 //!
 //! Synthetic captures cover 48 kHz factory configurations and initial bypasses.
 //! Warm's logarithm boundary has a documented small numerical difference. This
-//! is not a vendor FFI, complete-chain equivalence or live-update implementation.
+//! is not a vendor FFI or complete-chain equivalence claim. Enabled scalar updates
+//! retain the gate and compressor history.
 use super::{
     bluevoice::GatingCompressorSettings,
     dynamics::{BLOCK, Level, Smooth, decibels, linear, peak},
@@ -67,6 +68,16 @@ impl Gate {
             slow: Smooth::new((s.noise_gate_attack * 20.0).max(5.0), s.noise_gate_release),
         }
     }
+    fn update_parameters(&mut self, s: &GatingCompressorSettings) {
+        self.threshold = s.noise_gate_threshold;
+        self.floor = s.noise_gate_max_attenuation;
+        self.hold = ((s.noise_gate_hold_time * 0.001 * 48000.0) / BLOCK as f32) as usize;
+        self.fast
+            .retune(s.noise_gate_attack, (s.noise_gate_release * 0.05).max(5.0));
+        self.slow
+            .retune((s.noise_gate_attack * 20.0).max(5.0), s.noise_gate_release);
+    }
+
     fn process(&mut self, samples: &mut [f32], channels: usize) {
         let db = decibels(self.level.observe(peak(samples))).max(-120.0);
         let attenuation = if db < self.threshold {
@@ -110,6 +121,17 @@ impl Compressor {
             slow: Smooth::new(s.compressor_release, (s.compressor_attack * 5.0).max(5.0)),
         }
     }
+    fn update_parameters(&mut self, s: &GatingCompressorSettings) {
+        self.threshold = s.compressor_threshold;
+        self.ratio_factor = 1.0 - 1.0 / s.compressor_ratio;
+        self.pre = s.compressor_pre_gain;
+        self.post = s.compressor_post_gain;
+        self.fast
+            .retune((s.compressor_release * 0.2).max(5.0), s.compressor_attack);
+        self.slow
+            .retune(s.compressor_release, (s.compressor_attack * 5.0).max(5.0));
+    }
+
     fn process(&mut self, samples: &mut [f32], channels: usize) {
         let db = decibels(self.level.observe(peak(samples))) + self.pre;
         let mut attenuation =
@@ -126,8 +148,8 @@ impl Compressor {
 /// Fixed 48 kHz mono/stereo core accepting complete interleaved 32-frame blocks.
 ///
 /// Detection observes the whole current block before producing delayed output.
-/// Use the stream adapter for arbitrary reads. Initial configuration is
-/// immutable; live parameter/bypass transitions are outside this API.
+/// Use the stream adapter for arbitrary reads. The enabled stage layout is
+/// fixed for the lifetime of the core.
 pub struct NativeGatingCompressor {
     channels: usize,
     gate: Option<Gate>,
@@ -149,6 +171,15 @@ impl NativeGatingCompressor {
                 .then(|| Compressor::new(settings)),
         })
     }
+    fn update_parameters(&mut self, settings: &GatingCompressorSettings) {
+        if let Some(gate) = &mut self.gate {
+            gate.update_parameters(settings);
+        }
+        if let Some(compressor) = &mut self.compressor {
+            compressor.update_parameters(settings);
+        }
+    }
+
     fn enabled(&self) -> bool {
         self.gate.is_some() || self.compressor.is_some()
     }
@@ -217,6 +248,12 @@ impl NativeGatingCompressorStream {
             ready: [0.0; BLOCK * 2],
             phase: 0,
         })
+    }
+
+    /// Update validated scalar settings for the enabled stages without
+    /// discarding detector state or delayed PCM.
+    pub(super) fn update_parameters(&mut self, settings: &GatingCompressorSettings) {
+        self.core.update_parameters(settings);
     }
 
     pub fn process(&mut self, samples: &mut [f32]) -> Result<()> {

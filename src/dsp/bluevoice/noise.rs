@@ -135,19 +135,20 @@ struct Envelope {
 }
 
 impl Envelope {
-    fn new(initial: f64, up_ms: f64, down_ms: f64) -> Self {
+    fn coefficient(ms: f64) -> f64 {
         let frame_rate = (RATE / SIZE * 2) as f64;
-        let coefficient = |ms: f64| {
-            if ms == 0. {
-                1.
-            } else {
-                -(-1000. / (frame_rate * ms)).exp_m1()
-            }
-        };
+        if ms == 0. {
+            1.
+        } else {
+            -(-1000. / (frame_rate * ms)).exp_m1()
+        }
+    }
+
+    fn new(initial: f64, up_ms: f64, down_ms: f64) -> Self {
         Self {
             values: [initial; BANDS],
-            up: coefficient(up_ms),
-            down: coefficient(down_ms),
+            up: Self::coefficient(up_ms),
+            down: Self::coefficient(down_ms),
         }
     }
 
@@ -280,11 +281,7 @@ impl NoiseReducer {
             quick_gain: Envelope::new(1., 0., 100.),
             // Keep the measured 100 ms opening time at the standard profile
             // value. Logilux also lets a profile adjust the gain recovery.
-            slow_gain: Envelope::new(
-                1.,
-                100. * f64::from(settings.release) / f64::from(REFERENCE_RELEASE_MS),
-                1000.,
-            ),
+            slow_gain: Envelope::new(1., Self::opening_time_ms(settings.release), 1000.),
             last_limit: [0.; BANDS],
             sensitivity: f64::from(settings.sensitivity),
             bias: f64::from(settings.bias),
@@ -292,8 +289,17 @@ impl NoiseReducer {
         }
     }
 
-    pub(super) fn set_attenuation(&mut self, maximum_db: f32) {
-        self.depth = 1. - 10_f64.powf(f64::from(maximum_db) / 20.);
+    fn opening_time_ms(release: f32) -> f64 {
+        100. * f64::from(release) / f64::from(REFERENCE_RELEASE_MS)
+    }
+
+    /// Change the noise parameters without discarding the learned estimate,
+    /// buffered PCM, overlap or the current gain envelopes.
+    pub(super) fn update(&mut self, settings: &NoiseReductionSettings) {
+        self.sensitivity = f64::from(settings.sensitivity);
+        self.bias = f64::from(settings.bias);
+        self.depth = 1. - 10_f64.powf(f64::from(settings.max_attenuation) / 20.);
+        self.slow_gain.up = Envelope::coefficient(Self::opening_time_ms(settings.release));
     }
 
     pub fn sample(&mut self, value: f64, muted: bool) -> f64 {
@@ -407,6 +413,101 @@ impl NoiseReducer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_noise_update_retains_calibration_buffers_and_gain_history() {
+        let mut settings = crate::dsp::bluevoice::presets()[0]
+            .settings
+            .noise_reduction
+            .clone();
+        settings.enabled = true;
+        let mut reducer = NoiseReducer::new(48000., &settings);
+        let mut rng = 21_u32;
+        for frame in 0..65537 {
+            rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = (f64::from(rng >> 8) / 8388608. - 1.) * 0.02;
+            let tone = if frame > 48000 {
+                (frame as f64 * 0.13).sin() * 0.05
+            } else {
+                0.
+            };
+            reducer.sample(noise + tone, false);
+        }
+        let buffered = (
+            reducer.input,
+            reducer.output,
+            reducer.overlap,
+            reducer.written,
+            reducer.read,
+        );
+        let estimates = (
+            reducer.low_hold.values,
+            reducer.quick_fall.values,
+            reducer.startup.warm_hold.values,
+            reducer.startup.warm_quick.values,
+        );
+        let gains = (
+            reducer.quick_gain.values,
+            reducer.slow_gain.values,
+            reducer.last_limit,
+        );
+        let startup = (
+            reducer.startup.active,
+            reducer.startup.hops,
+            reducer.startup.power,
+            reducer.startup.minimum,
+            reducer.startup.maximum,
+        );
+        settings.sensitivity = 40.;
+        settings.bias = 0.5;
+        settings.release = 800.;
+        settings.max_attenuation = -30.;
+        reducer.update(&settings);
+        assert_eq!(
+            buffered,
+            (
+                reducer.input,
+                reducer.output,
+                reducer.overlap,
+                reducer.written,
+                reducer.read
+            )
+        );
+        assert_eq!(
+            estimates,
+            (
+                reducer.low_hold.values,
+                reducer.quick_fall.values,
+                reducer.startup.warm_hold.values,
+                reducer.startup.warm_quick.values
+            )
+        );
+        assert_eq!(
+            gains,
+            (
+                reducer.quick_gain.values,
+                reducer.slow_gain.values,
+                reducer.last_limit
+            )
+        );
+        assert_eq!(
+            startup,
+            (
+                reducer.startup.active,
+                reducer.startup.hops,
+                reducer.startup.power,
+                reducer.startup.minimum,
+                reducer.startup.maximum
+            )
+        );
+        assert_eq!(reducer.sensitivity, 40.);
+        assert_eq!(reducer.bias, 0.5);
+        assert_eq!(
+            reducer.slow_gain.up,
+            Envelope::coefficient(NoiseReducer::opening_time_ms(800.))
+        );
+        assert_eq!(reducer.depth, 1. - 10_f64.powf(-30. / 20.));
+    }
 
     #[test]
     fn initial_silence_advances_the_uncalibrated_noise_floor() {

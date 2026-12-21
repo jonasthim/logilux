@@ -284,6 +284,73 @@ fn completed_empty_receiver_scan_clears_last_observed_units() {
 }
 
 #[test]
+fn modern_receiver_capacity_survives_a_connected_child_and_is_cleared_on_replacement() {
+    struct ModernReceiver {
+        index: u8,
+        reply: Option<Vec<u8>>,
+    }
+    impl Transport for ModernReceiver {
+        fn send(&mut self, data: &[u8]) -> Result<()> {
+            assert_eq!(data[1], self.index);
+            let mut reply = vec![0; 20];
+            reply[..4].copy_from_slice(&[17, self.index, data[2], data[3]]);
+            match (data[2], data[3] >> 4) {
+                (0, 1) => reply[4..7].copy_from_slice(&[2, 0, data[6]]),
+                (0, 0) => match u16::from_be_bytes([data[4], data[5]]) {
+                    5 if self.index == 255 => reply[4] = 1,
+                    0x1894 if self.index == 255 => reply[4..7].copy_from_slice(&[9, 0, 2]),
+                    0x1894 => panic!("a paired endpoint is not a receiver"),
+                    _ => {}
+                },
+                (1, 0) => {}
+                (1, 2) => reply[4] = 7,
+                (9, 0) => reply[4] = 0xa0,
+                (9, 1) => reply[4..11].copy_from_slice(&[0x12, 0x34, 2, 0, 0, 0, 1]),
+                _ => panic!("unexpected HID++ operation"),
+            }
+            self.reply = Some(reply);
+            Ok(())
+        }
+        fn receive(&mut self, _: Duration) -> Result<Vec<u8>> {
+            self.reply.take().ok_or(Error::Timeout)
+        }
+    }
+    let mut p = parent();
+    p.usb_id = "046d:0000".into();
+    p.id = "046d:0000:usb-port7".into();
+    let entries = probe_with(&p, |index, reports| {
+        if index != 255 && index != 1 {
+            return Err(Error::Timeout);
+        }
+        Hidpp::connect(ModernReceiver { index, reply: None }, index, reports)
+    })
+    .unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].device.id, p.id);
+    assert_eq!(entries[0].device.kind, "RECEIVER");
+    assert_eq!(
+        entries[0].state.pairing.as_ref().unwrap().pairing_slots,
+        Some(2)
+    );
+    assert!(entries[1].state.pairing.is_none());
+    let mut registry = DeviceRegistry::default();
+    registry.replace(&p, entries);
+    let devices = registry.devices(std::slice::from_ref(&p));
+    assert_eq!(devices[0].kind, "RECEIVER");
+    assert_eq!(
+        registry.states()[&p.id]
+            .pairing
+            .as_ref()
+            .unwrap()
+            .pairing_slots,
+        Some(2)
+    );
+    p.hid_path = Some("/dev/hidraw99".into());
+    assert_eq!(registry.devices(&[p.clone()]), vec![p.clone()]);
+    assert!(!registry.states().contains_key(&p.id));
+}
+
+#[test]
 fn unidentified_receiver_child_can_be_read_but_cannot_be_written() {
     use logilux::{
         devices::{

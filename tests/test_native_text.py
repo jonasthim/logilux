@@ -1,10 +1,17 @@
 import unittest
 from pathlib import Path
-from native_text import find_text, find_sparse_text
+from native_text import contains_text, find_text, find_sparse_text
 
 def row(text,line='1'):
     return {'text':text,'block_num':'1','par_num':'1','line_num':line}
 class TextTargets(unittest.TestCase):
+    def test_numeric_percent_spacing_is_optional_for_visible_text(self):
+        self.assertTrue(contains_text('Brightness 80%', '80 %'))
+        self.assertTrue(contains_text('Device brightness 80 %', '80%'))
+        self.assertFalse(contains_text('Brightness 81%', '80 %'))
+        self.assertFalse(contains_text('Brightness 80 ms', '80 %'))
+        self.assertFalse(contains_text('Hardware read verified', 'Hardware readverified'))
+
     def test_visible_camera_menu_target_survives_full_page_ocr_segmentation(self):
         image=Path(__file__).parent/'fixtures/ui-camera-mode-menu.png'
         found=find_sparse_text(image,'Manual Mode')

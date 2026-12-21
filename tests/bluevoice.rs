@@ -1141,6 +1141,58 @@ fn noise_sensitivity_bias_and_release_are_independent_controls() {
 }
 
 #[test]
+fn live_noise_sensitivity_bias_and_release_change_the_running_signal() {
+    let input = captured_pcm(include_bytes!("fixtures/voice-noise/harmonic-onset.f32le"));
+    let mut settings = disabled();
+    settings.noise_reduction.enabled = true;
+    settings.noise_reduction.max_attenuation = -30.;
+    let update_frame = 32768;
+    let compare = |base: &BlueVoiceSettings, changed: &BlueVoiceSettings| {
+        let config = VoiceConfig {
+            blue_voice: Some(base.clone()),
+            ..Default::default()
+        };
+        let mut reference = VoiceStream::new(&config).unwrap();
+        let mut live = VoiceStream::new(&config).unwrap();
+        let mut baseline = input.clone();
+        let mut edited = input.clone();
+        reference.process_samples(&mut baseline).unwrap();
+        live.process_samples(&mut edited[..update_frame]).unwrap();
+        assert!(live.update_live(&VoiceConfig {
+            blue_voice: Some(changed.clone()),
+            ..config
+        }));
+        live.process_samples(&mut edited[update_frame..]).unwrap();
+        assert!(
+            baseline[..update_frame + 256] == edited[..update_frame + 256],
+            "a live edit changed the buffered output before the next transform"
+        );
+        (baseline, edited)
+    };
+    settings.noise_reduction.sensitivity = 0.;
+    settings.noise_reduction.bias = 2.;
+    settings.noise_reduction.release = 270.;
+    let mut edited = settings.clone();
+    edited.noise_reduction.sensitivity = 40.;
+    let (baseline, live) = compare(&settings, &edited);
+    let background = 48_000 + NOISE_STREAM_DELAY..57_600 + NOISE_STREAM_DELAY;
+    assert!(rms(&live[background.clone()]) < rms(&baseline[background.clone()]) * 0.94);
+    settings.noise_reduction.sensitivity = 5.;
+    settings.noise_reduction.bias = 0.;
+    edited = settings.clone();
+    edited.noise_reduction.bias = 5.;
+    let (baseline, live) = compare(&settings, &edited);
+    assert!(rms(&live[background.clone()]) < rms(&baseline[background]) * 0.90);
+    settings.noise_reduction.bias = 2.;
+    settings.noise_reduction.release = 1000.;
+    edited = settings.clone();
+    edited.noise_reduction.release = 0.;
+    let (baseline, live) = compare(&settings, &edited);
+    let onset = 61_920 + NOISE_STREAM_DELAY..62_880 + NOISE_STREAM_DELAY;
+    assert!(amplitude_at(&live[onset.clone()], 500.) > amplitude_at(&baseline[onset], 500.) * 1.08);
+}
+
+#[test]
 fn limiter_boost_is_audible_but_never_exceeds_full_scale() {
     let mut s = disabled();
     s.hard_limiter.enabled = true;
@@ -1333,6 +1385,286 @@ fn limiter_nondefault_controls_map_exactly_to_the_source_based_adapter() {
             bits(&actual) == bits(&expected),
             "attack/release/boost were incorrectly mapped: {attack}/{release}/{boost}"
         );
+    }
+}
+
+#[test]
+fn live_band_cleanup_controls_preserve_delayed_pcm() {
+    type Edit = (&'static str, fn(&mut BandCompressorSettings));
+    let edits: [Edit; 5] = [
+        ("threshold", |band| band.threshold = -30.),
+        ("width", |band| band.width = 4.),
+        ("attenuation", |band| band.max_attenuation = -3.),
+        ("attack", |band| band.attack = 40.),
+        ("release", |band| band.release = 250.),
+    ];
+    let update_frame = 24_577;
+    for low_enabled in [true, false] {
+        let mut settings = disabled();
+        let (initial, changed) = if low_enabled {
+            (120., 500.)
+        } else {
+            (4500., 6000.)
+        };
+        let band = if low_enabled {
+            &mut settings.de_popper
+        } else {
+            &mut settings.de_esser
+        };
+        *band = BandCompressorSettings {
+            enabled: true,
+            frequency: initial,
+            width: 1.,
+            max_attenuation: -20.,
+            attack: 1.,
+            release: 80.,
+            threshold: -20.,
+        };
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        for channels in [1, 2] {
+            let input = (0..49_152)
+                .flat_map(|frame| {
+                    let (low, high) = match frame % 12_000 {
+                        0..2000 => (0.015, 0.015),
+                        2000..5000 => (0.35, 0.03),
+                        5000..7000 => (0.015, 0.35),
+                        7000..10000 => (0.2, 0.2),
+                        _ => (0.03, 0.015),
+                    };
+                    let phase = std::f32::consts::TAU * frame as f32 / 48000.;
+                    let signal = low * ((phase * 120.).sin() + 0.4 * (phase * 500.).sin())
+                        + high * ((phase * 4500.).sin() + 0.4 * (phase * 6000.).sin())
+                        + 0.03 * (phase * 1000.).sin();
+                    [signal, signal * 0.45].into_iter().take(channels)
+                })
+                .collect::<Vec<_>>();
+            let mut baseline = input.clone();
+            VoiceStream::for_channels(&config, channels)
+                .unwrap()
+                .process_samples(&mut baseline)
+                .unwrap();
+            let mut cases = Vec::new();
+            for (field, edit) in edits {
+                let mut next = config.clone();
+                let settings = next.blue_voice.as_mut().unwrap();
+                edit(if low_enabled {
+                    &mut settings.de_popper
+                } else {
+                    &mut settings.de_esser
+                });
+                cases.push((field, next));
+            }
+            let mut next = config.clone();
+            let settings = next.blue_voice.as_mut().unwrap();
+            let band = if low_enabled {
+                &mut settings.de_popper
+            } else {
+                &mut settings.de_esser
+            };
+            band.frequency = changed;
+            cases.push(("frequency", next));
+            for (field, next) in cases {
+                let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+                let mut actual = input.clone();
+                let offset = update_frame * channels;
+                stream.process_samples(&mut actual[..offset]).unwrap();
+                assert!(stream.update_live(&next));
+                stream.process_samples(&mut actual[offset..]).unwrap();
+                let buffered = offset + 31 * channels;
+                assert_eq!(actual[..buffered], baseline[..buffered]);
+                assert!(rms(&actual[offset..offset + 128 * channels]) > 0.005);
+                let difference = actual[offset..]
+                    .iter()
+                    .zip(&baseline[offset..])
+                    .map(|(a, b)| a - b)
+                    .collect::<Vec<_>>();
+                assert!(
+                    rms(&difference) > 0.0001,
+                    "low={low_enabled}, {field}, {channels} channels"
+                );
+                assert!(
+                    actual
+                        .iter()
+                        .all(|sample| sample.is_finite() && sample.abs() <= 1.)
+                );
+                let mut chunked = input.clone();
+                let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+                for chunk in chunked[..offset].chunks_mut(157 * channels) {
+                    stream.process_samples(chunk).unwrap();
+                }
+                assert!(stream.update_live(&next));
+                for chunk in chunked[offset..].chunks_mut(157 * channels) {
+                    stream.process_samples(chunk).unwrap();
+                }
+                assert!(
+                    chunked == actual,
+                    "read-size-dependent band transition: {field}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn live_gate_and_compressor_controls_preserve_delayed_pcm() {
+    use logilux::dsp::bluevoice::GatingCompressorSettings;
+    type Edit = (&'static str, fn(&mut GatingCompressorSettings));
+    let gate_edits: [Edit; 5] = [
+        ("threshold", |s| s.noise_gate_threshold = -45.),
+        ("attenuation", |s| s.noise_gate_max_attenuation = -35.),
+        ("attack", |s| s.noise_gate_attack = 1.),
+        ("release", |s| s.noise_gate_release = 60.),
+        ("hold", |s| s.noise_gate_hold_time = 100.),
+    ];
+    let compressor_edits: [Edit; 6] = [
+        ("threshold", |s| s.compressor_threshold = -30.),
+        ("ratio", |s| s.compressor_ratio = 8.),
+        ("pre gain", |s| s.compressor_pre_gain = 6.),
+        ("post gain", |s| s.compressor_post_gain = 6.),
+        ("attack", |s| s.compressor_attack = 1.),
+        ("release", |s| s.compressor_release = 60.),
+    ];
+    let update_frame = 24_577;
+    for (gate_enabled, edits) in [
+        (true, gate_edits.as_slice()),
+        (false, compressor_edits.as_slice()),
+    ] {
+        let mut settings = disabled();
+        settings.gating_compressor = GatingCompressorSettings {
+            noise_gate_enabled: gate_enabled,
+            noise_gate_threshold: -35.,
+            noise_gate_max_attenuation: -20.,
+            noise_gate_attack: 5.,
+            noise_gate_release: 200.,
+            noise_gate_hold_time: 50.,
+            compressor_enabled: !gate_enabled,
+            compressor_threshold: -18.,
+            compressor_ratio: 4.,
+            compressor_pre_gain: 0.,
+            compressor_post_gain: 0.,
+            compressor_attack: 5.,
+            compressor_release: 130.,
+        };
+        let config = VoiceConfig {
+            blue_voice: Some(settings),
+            ..Default::default()
+        };
+        for channels in [1, 2] {
+            let input = (0..49_152)
+                .flat_map(|frame| {
+                    let amplitude = match frame % 12_000 {
+                        0..2000 => 0.003,
+                        2000..5000 => 0.08,
+                        5000..7000 => 0.012,
+                        7000..10000 => 0.5,
+                        _ => 0.004,
+                    };
+                    let left = amplitude * (frame as f32 * 0.13).sin();
+                    let right = amplitude * 0.25 * (frame as f32 * 0.098).sin();
+                    [left, right].into_iter().take(channels)
+                })
+                .collect::<Vec<_>>();
+            let mut baseline = input.clone();
+            VoiceStream::for_channels(&config, channels)
+                .unwrap()
+                .process_samples(&mut baseline)
+                .unwrap();
+            for (field, edit) in edits {
+                let mut next = config.clone();
+                edit(&mut next.blue_voice.as_mut().unwrap().gating_compressor);
+                let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+                let mut actual = input.clone();
+                let offset = update_frame * channels;
+                stream.process_samples(&mut actual[..offset]).unwrap();
+                assert!(stream.update_live(&next));
+                stream.process_samples(&mut actual[offset..]).unwrap();
+                let buffered = offset + 31 * channels;
+                assert_eq!(actual[..buffered], baseline[..buffered]);
+                assert!(rms(&actual[offset..offset + 128 * channels]) > 0.0001);
+                let difference = actual[offset..]
+                    .iter()
+                    .zip(&baseline[offset..])
+                    .map(|(a, b)| a - b)
+                    .collect::<Vec<_>>();
+                assert!(
+                    rms(&difference) > 0.00001,
+                    "gate={gate_enabled}, {field}, {channels} channels"
+                );
+                assert!(
+                    actual
+                        .iter()
+                        .all(|sample| sample.is_finite() && sample.abs() <= 1.)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn live_limiter_controls_change_gain_without_discarding_delayed_pcm() {
+    let mut settings = disabled();
+    settings.hard_limiter.enabled = true;
+    settings.hard_limiter.attack = 5.;
+    settings.hard_limiter.release = 250.;
+    settings.hard_limiter.boost = 6.;
+    let config = VoiceConfig {
+        blue_voice: Some(settings),
+        ..Default::default()
+    };
+    let update_frame = 24_577; // Leave a partial 32-frame stream block in flight.
+    for channels in [1, 2] {
+        let input = (0..49_152)
+            .flat_map(|frame| {
+                let phase = frame % 12_000;
+                let amplitude = match phase {
+                    0..3000 => 0.12,
+                    3000..6500 => 0.95,
+                    6500..9000 => 0.35,
+                    _ => 0.06,
+                };
+                let left = amplitude * (frame as f32 * 0.13).sin();
+                let right = 0.11 * (frame as f32 * 0.098).sin();
+                [left, right].into_iter().take(channels)
+            })
+            .collect::<Vec<_>>();
+        let mut baseline = input.clone();
+        VoiceStream::for_channels(&config, channels)
+            .unwrap()
+            .process_samples(&mut baseline)
+            .unwrap();
+        for (attack, release, boost) in [(1., 250., 6.), (5., 60., 6.), (5., 250., 12.)] {
+            let mut next = config.clone();
+            let limiter = &mut next.blue_voice.as_mut().unwrap().hard_limiter;
+            limiter.attack = attack;
+            limiter.release = release;
+            limiter.boost = boost;
+            let mut stream = VoiceStream::for_channels(&config, channels).unwrap();
+            let mut actual = input.clone();
+            let offset = update_frame * channels;
+            stream.process_samples(&mut actual[..offset]).unwrap();
+            assert!(stream.update_live(&next));
+            stream.process_samples(&mut actual[offset..]).unwrap();
+            let buffered = offset + 31 * channels;
+            assert_eq!(actual[..buffered], baseline[..buffered]);
+            assert!(rms(&actual[offset..offset + 128 * channels]) > 0.01);
+            let difference = actual[offset..]
+                .iter()
+                .zip(&baseline[offset..])
+                .map(|(a, b)| a - b)
+                .collect::<Vec<_>>();
+            assert!(
+                rms(&difference) > 0.001,
+                "{attack}/{release}/{boost} with {channels} channels"
+            );
+            assert!(
+                actual
+                    .iter()
+                    .all(|sample| sample.is_finite() && sample.abs() <= 1.)
+            );
+        }
     }
 }
 

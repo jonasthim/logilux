@@ -375,6 +375,38 @@ impl App {
                     .add_enabled(ready, egui::Button::new("Refresh microphone levels"))
                     .clicked();
             });
+            if device.is_g522() {
+                ui.horizontal_wrapped(|ui| {
+                    let muted = self
+                        .readings
+                        .headsets
+                        .get(&device.id)
+                        .filter(|_| {
+                            connected
+                                && self
+                                    .readings
+                                    .verified(&device.id, presentation::Feature::MicMute)
+                        })
+                        .and_then(|state| state.hardware_mic_muted);
+                    ui.label(match muted {
+                        Some(true) => "Headset mute: Muted",
+                        Some(false) => "Headset mute: Unmuted",
+                        None => "Headset mute: Unavailable",
+                    });
+                    if muted.is_some() {
+                        ui.label(mono(
+                            format!("Last read {}", self.readings.time_label(&device.id)),
+                            11.5,
+                        ));
+                    }
+                    if ui
+                        .add_enabled(ready, egui::Button::new("Refresh headset"))
+                        .clicked()
+                    {
+                        self.read_device(device);
+                    }
+                });
+            }
             match state {
                 Some(Ok(levels)) => {
                     ui.add_enabled_ui(ready, |ui| {
@@ -407,13 +439,19 @@ impl App {
                         }
                         if let Some(muted) = levels.muted {
                             ui.horizontal_wrapped(|ui| {
-                                ui.label(if levels.partly_muted {
-                                    "Input partly muted"
-                                } else if muted {
-                                    "Input muted"
+                                let label = if device.is_g522() {
+                                    "USB capture"
                                 } else {
-                                    "Input on"
-                                });
+                                    "Input"
+                                };
+                                let state = if levels.partly_muted {
+                                    "partly muted"
+                                } else if muted {
+                                    "muted"
+                                } else {
+                                    "on"
+                                };
+                                ui.label(format!("{label} {state}"));
                                 if ui
                                     .button(if muted { "Unmute input" } else { "Mute input" })
                                     .clicked()

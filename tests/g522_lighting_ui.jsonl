@@ -1,0 +1,28 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 lighting"}
+{"action":"assert_text","contains":["Lighting","Device fixed color","Include when applying","DRAFT PREVIEW","Hardware read verified"]}
+{"action":"capture","path":"g522-lighting-read.png"}
+{"action":"click_text","text":"Include when applying","hold_before_release":0.12}
+{"action":"click_text","text":"100 %"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"50"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["Save profile","50 %","Static","Device fixed color"]}
+{"action":"capture","path":"g522-lighting-static-draft.png"}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device fixed color","#12324","Hardware read verified"],"timeout_seconds":8}
+{"action":"assert_headset_lighting","effect":"Static","rgb":[18,50,75]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
+{"action":"click_text","text":"Static"}
+{"action":"click_text","text":"Off","ignore_case":true}
+{"action":"assert_text","contains":["Save profile","Off"],"absent":["BRIGHTNESS"]}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","SaveProfile"],"counts":{"SaveProfile":2,"ApplyDevice":1}}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":["Device lighting is off","Hardware read verified"],"timeout_seconds":8}
+{"action":"assert_headset_lighting","effect":"Off","rgb":[0,0,0]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":2,"ApplyDevice":2}}
+{"action":"capture","path":"g522-lighting-off.png"}
+{"action":"quit"}

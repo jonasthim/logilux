@@ -111,6 +111,19 @@ impl AutomaticReads {
         self.complete_read(ticket, false, now, true);
     }
 
+    pub fn refresh_now(&mut self, id: &str, epoch: u64, now: Instant) {
+        if let Some(entry) = self
+            .entries
+            .get_mut(id)
+            .filter(|entry| entry.epoch == epoch)
+        {
+            entry.last_stamp = None;
+            entry.due = Some(now);
+            entry.failures = 0;
+            entry.paused = false;
+        }
+    }
+
     pub fn retry_offline_headset(&mut self, id: &str, epoch: u64, now: Instant) {
         if self
             .flight
@@ -176,7 +189,7 @@ impl AutomaticReads {
 pub(super) fn supported(device: &crate::devices::Device) -> bool {
     device.kind == "CAMERA"
         || (device.hid_path.is_some()
-            && (device.has_pro_x2_hid()
+            && (device.supports_centurion_read()
                 || device
                     .hidpp
                     .as_ref()

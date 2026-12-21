@@ -97,6 +97,11 @@ mod tests {
         settings.noise_reduction.enabled = true;
         settings.multi_band_eq.enabled = true;
         settings.noise_reduction.max_attenuation = -10.;
+        settings.hard_limiter.enabled = true;
+        settings.gating_compressor.noise_gate_enabled = true;
+        settings.gating_compressor.compressor_enabled = true;
+        settings.de_popper.enabled = true;
+        settings.de_esser.enabled = true;
         let mut config = VoiceConfig {
             blue_voice: Some(settings),
             ..Default::default()
@@ -121,6 +126,38 @@ mod tests {
                         .unwrap()
                         .noise_reduction
                         .max_attenuation = -20.;
+                    let noise = &mut config.blue_voice.as_mut().unwrap().noise_reduction;
+                    noise.sensitivity = 25.;
+                    noise.bias = 0.5;
+                    noise.release = 800.;
+                    let limiter = &mut config.blue_voice.as_mut().unwrap().hard_limiter;
+                    limiter.attack = 1.;
+                    limiter.release = 60.;
+                    limiter.boost = 12.;
+                    let dynamics = &mut config.blue_voice.as_mut().unwrap().gating_compressor;
+                    dynamics.noise_gate_threshold = -45.;
+                    dynamics.noise_gate_max_attenuation = -35.;
+                    dynamics.noise_gate_attack = 1.;
+                    dynamics.noise_gate_release = 60.;
+                    dynamics.noise_gate_hold_time = 100.;
+                    dynamics.compressor_threshold = -30.;
+                    dynamics.compressor_ratio = 8.;
+                    dynamics.compressor_pre_gain = 6.;
+                    dynamics.compressor_post_gain = 6.;
+                    dynamics.compressor_attack = 1.;
+                    dynamics.compressor_release = 60.;
+                    let settings = config.blue_voice.as_mut().unwrap();
+                    for (band, frequency) in [
+                        (&mut settings.de_popper, 500.),
+                        (&mut settings.de_esser, 6000.),
+                    ] {
+                        band.frequency = frequency;
+                        band.width = 4.;
+                        band.max_attenuation = -3.;
+                        band.attack = 40.;
+                        band.release = 250.;
+                        band.threshold = -30.;
+                    }
                     config
                         .blue_voice
                         .as_mut()

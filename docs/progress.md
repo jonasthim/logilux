@@ -1,3 +1,84 @@
+## Preserve the live de-popper and de-esser history
+
+Repeated guarded mono and stereo reference runs verified all twelve scalar
+controls individually and both bands together. The measured 50 ms center and
+width transition updates the Rust filters on a fixed internal 256-frame
+cadence, retaining their channel histories, shared gain and delayed PCM.
+The aligned Rust LADSPA replay measured initial 128-frame RMS errors below
+2.40e-7 for the low band, 1.88e-9 for the high band and 1.18e-7 for the combined
+edit. The largest low-band error over six later intervals was 6.71e-5.
+Changes to the enabled bands continue to use verified graph replacement.
+The workspace passed 1,276 tests (73 ignored), formatting and strict Clippy.
+Private native helper and explicit graph receipt tests passed on PipeWire
+1.6.12 and 1.6.2. Each scalar change advanced the active receipt on the same
+input and recorder. The full regular-input service fixture measured
+37% and 50% of the previous broadband RMS with continuous PCM at 44.1 kHz
+mono and 48 kHz stereo, respectively. The version 8 policy passed late loading and the 0.68.0 service
+replacement. Seven private sessions retained defaults and disabled hardware
+monitors.
+[Live band cleanup evidence](research/2026-12-20-live-band-cleanup.md).
+
+## Preserve the live microphone gate and compressor history
+
+Repeated guarded mono and stereo reference runs verified all eleven scalar
+controls individually and in combined edits. The independent Rust stages
+retain the held gate gain, hold counter, peak history, gain envelopes and
+buffered PCM across compatible updates. The aligned Rust LADSPA replay
+measured RMS errors below 7.06e-9 for isolated gate, 6.05e-9 for isolated
+compressor and 1.51e-9 for the combined-stage edit. Changes to stage enable
+flags continue to use verified graph replacement.
+The workspace passed 1,274 tests (73 ignored), formatting and strict Clippy.
+Private native helper and explicit graph receipt tests passed on PipeWire
+1.6.12 and 1.6.2. Each scalar change advanced the active receipt without
+reactivation on the same input and recorder. The regular-input service
+fixture measured the expected gain increase with continuous PCM at 44.1 kHz
+mono and 48 kHz stereo. The version 7 policy passed late loading and the
+0.68.0 service replacement. All seven private sessions retained system
+defaults and disabled hardware monitors.
+[Live gate and compressor evidence](research/2026-12-20-live-gating.md).
+
+## Preserve the live microphone limiter history
+
+Repeated guarded mono and stereo reference runs verified attack, release,
+and boost edits while retaining the delayed signal. The independent Rust
+limiter updates its envelope coefficients and gain target without discarding
+peak history, gain state, the delay ring or a partially buffered stream
+block. The aligned Rust LADSPA replay measured errors below 1.39e-8
+normalized PCM RMS across the bounded reference edits, compared with up to
+0.1022 when resetting the Rust processor at the same edit. Enabled-stage
+updates retain the original graph and linked-profile processor; enabling
+or disabling the limiter continues to use verified graph replacement.
+The workspace passed 1,273 tests (73 ignored), formatting and strict Clippy.
+Private native helper and explicit graph receipt tests passed on PipeWire
+1.6.12 and 1.6.2. The same source and recorder remained connected, and each
+scalar change advanced the active receipt without reactivation. The version
+6 microphone policy also passed late loading and 0.68.0 service replacement. The
+full regular-input service fixture measured a twofold RMS increase from the
+saved +6 dB limiter boost at 44.1 kHz mono and 48 kHz stereo, with continuous
+PCM and the same lease across the edit.
+[Live limiter evidence](research/2026-12-20-live-limiter.md).
+
+## Preserve the remaining live microphone noise controls
+
+Two independently repeated guarded native runs completed 3,840 calls per
+mono and stereo layout. Sensitivity and bias edits changed the output while
+preserving buffered audio. Aligned Rust LADSPA replay measured errors below
+2.46e-8 normalized PCM RMS in the isolated sensitivity and bias cases. The
+live release edit left the measured capture
+unchanged despite successful readback. The independent Linux reducer keeps
+its existing gain-recovery release setting and now updates all four scalar
+controls without discarding its estimator, envelopes, overlap or PCM.
+Enabling or disabling the noise stage continues to use graph replacement.
+The workspace passed 1,271 tests (73 ignored), formatting and strict Clippy.
+The native helper and explicit DSP graph fixtures passed on both PipeWire
+1.6.12 and 1.6.2. Each scalar change advanced the active receipt without
+reactivating the processor, and the same recorder and source remained.
+Late policy loading verified markers through version 5 and duplicate-owner
+rejection. The full regular-input service regression and the published
+0.68.0-to-candidate upgrade also passed. All seven private sessions retained
+their defaults and ran without hardware monitors.
+[Live noise controls evidence](research/2026-12-20-live-noise-controls.md).
+
 ## Preserve the microphone high-pass history and wet/dry transitions
 
 Two independently repeated guarded native runs completed 384 calls per mono
@@ -6272,6 +6353,21 @@ continue to gate playback starts and updates. The corrected build passed
 scenario completed all 37 commands and 20 requests on each of X11 and
 Wayland without fixture errors.
 
+### 2026-12-21 — Require stable directional audio before using gain references
+
+The hosted Ubuntu fallback fixture reported a startup reference of about
+0.022 and a later Gaming room magnitude of about 0.049, outside the measured
+room transfer ratio. Its first qualifying window could include a partial
+startup signal. Require two consecutive 12,000-frame windows to satisfy the
+existing directional, mute and ratio criteria and agree within 10 percent
+before accepting a reference. Both the exported 5.1 and 7.1 workflow and
+the original-output counterpart passed on the private host audio stack.
+The server receipts preserve the original default devices and show no
+physical audio devices.
+A newly compiled Ubuntu 22.04 private-container run of the same exported
+5.1 and 7.1 contract also passed in 9.21 seconds. Strict all-target and
+all-feature Clippy passed.
+
 ### 2026-12-21 — Count restart-generated snapshot replies
 
 The service restart command returns a snapshot just like a queued Refresh.
@@ -6294,6 +6390,13 @@ playing, idle and suspended playback separately with a single CPU. Final
 hosted and public package verification follow the corrected candidate.
 [Recovery evidence](research/2026-12-21-wireplumber-recovery-readback.md).
 
+The exact 0.70.0 packaged executable also passed the full older PipeWire
+1.6.2 microphone graph recovery fixture using DSP activation receipts.
+The three playback states passed on the same Ubuntu 26.04 stack. The live
+noise-control policy generation 5 accepts the recovery change and passed
+four additional private restart sessions using the previous release helper
+and DSP. [Compatibility checks](research/2026-12-21-wireplumber-recovery-readback.md#additional-compatibility-checks).
+
 ### 2026-12-21 — Cover the private audio gate with the test stimulus
 
 The live noise branch's hosted Arch graph-recovery check completed its
@@ -6307,6 +6410,477 @@ passed with the corrected fixture, using the helper and DSP extracted from
 the Debian package in the failing run's validation artifact. Defaults were
 unchanged and no physical hardware was used.
 [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#keep-the-recovery-test-stimulus-alive-for-its-deadline).
+
+The live limiter candidate with policy generation 6 now includes the same
+recovery correction and current release base. The combined workspace passed
+1,275 tests and strict Clippy. A separate direct microphone session with
+the rebuilt helper and DSP completed all 23 capture rate/channel trials,
+including live limiter, noise, EQ and high-pass measurements, in 69.08
+seconds. The owned private audio servers stayed alive and device defaults
+remained unchanged.
+
+Policy generation 7 (live gate and compressor) also carries the recovery
+correction, the current 0.70.0 base and the stable surround measurement.
+The combined workspace passed 1,276 tests and strict Clippy. The rebuilt
+direct microphone service completed all 23 capture combinations in 76.16
+seconds, and the exported directional surround case passed in 8.46 seconds.
+Both private sessions preserved audio default devices and had no physical
+hardware or exited servers.
+
+Policy generation 8 (live de-popper and de-esser controls) now includes the
+release recovery correction and stable surround reference fixture. The
+combined workspace passed 1,278 tests and strict Clippy. The rebuilt direct
+microphone service passed all 23 capture combinations in 80.59 seconds,
+including the live band cleanup measurement. The fallback surround case
+completed in 8.45 seconds. Both private sessions retained defaults, reported
+zero physical devices, and kept all private audio servers alive.
+
+### 2026-12-21 — Decode modern LIGHTSPEED receiver capacity
+
+The feature `0x1894` information parser, transceiver consumer and generated
+protobuf field identify the reported pairing capacity at byte 2. Add the
+nullable capacity to the CLI and the Device page's automatic HID++ read.
+Keep the observed root receiver when children also respond. Preserve the raw
+record and the legacy pairing workflows. REA decoded the relevant
+instructions from three bounded slices at the original addresses. The
+workspace passed 1,278 tests and strict Clippy; the synthetic X11 and
+Wayland Device pages showed, retired and reread the capacity.
+[Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md).
+
+After integrating the release recovery and stable surround reference changes,
+the combined modern receiver capacity branch passed 1,280 workspace tests,
+strict Clippy and the desktop build. Each native desktop completed nine
+commands and twelve requests, including removal and rediscovery of the
+receiver's two-slot capacity, with no fixture errors or hardware writes.
+
+### 2026-12-21 — Report modern responding paired devices
+
+REA and the matching legacy parser corroborate the wireless product ID and
+device type fields of modern feature `0x1894`. The native accessory command
+and pairing query paths use the same device index. The Device page now
+rescans a modern receiver and lists summary records for responding child
+addresses. The CLI exposes the typed fields alongside its raw slot records.
+The workspace passed 1,281 tests and strict Clippy. X11 and Wayland
+verified the modern and legacy inventory flows. A disposable CachyOS
+7.3.9-2 guest verified capacity, typed slot records, sparse responding
+endpoints and rejection of an incorrect slot echo through real kernel hidraw.
+[Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md#responding-slot-inventory).
+
+### 2026-12-21 — Reuse receiver scans for automatic pairing inventory
+
+Use the responding slot indexes already discovered by the normal root read
+when filling the modern receiver inventory. Preserve the last successful
+rows during further reads on the same connection. Manual Refresh validates
+the root pairing feature and pings children without reading unrelated
+settings. A cold daemon can identify an uncatalogued root through the live
+feature instead of requiring a previous ProbeDevice request.
+The guest verified the cold-daemon path and root poll through actual hidraw.
+The workspace passed 1,281 tests, strict Clippy and the desktop build. X11
+and Wayland each completed nineteen modern inventory commands, including
+held responses, with a single explicit inventory request.
+
+With the current release recovery and stable surround reference integrated,
+the combined receiver inventory branch passed 1,282 workspace tests,
+strict Clippy and the desktop build. On each backend, the modern receiver
+flow completed 19 commands and 17 requests, and the legacy receiver
+inventory flow completed 23 commands and 15 requests. All four native runs
+finished without fixture errors or physical hardware writes.
+
+### 2026-12-21 — Include announced sleeping LIGHTSPEED slots
+
+Traced the `0x1895` native arrival notification and empty enumeration request
+with REA. The modern Device page merges responding HID++ addresses with
+announced slots, checks the stored wireless product ID against each arrival
+record, and rejects inconsistent replies. It labels the result Observed
+paired devices because the notification window has no proven completion
+count. [Reference trace](research/2026-12-21-modern-lightspeed-receiver-info.md#receiver-arrival-announcements).
+The workspace passed 1,283 tests, strict Clippy and the desktop build. The
+disposable CachyOS guest included an announced slot 7 while only slots 2
+and 5 responded. The native X11 and Wayland flows completed 22 commands
+each, including held refresh responses, reconnection and the sleeping slot
+record, with 17 and 18 service requests respectively and no mutations.
+
+REA also confirmed the modern pairing request lengths, two native open-mode
+payloads and the removal acknowledgement. The caller and dispatch addresses
+are recorded in the [pairing reference](research/2026-12-12-lightspeed-pairing-reference.md#pairing-change-request-evidence).
+A modern pairing write still requires validated mode selection and a stored
+slot postcondition.
+
+With the current release recovery and stable surround reference integrated,
+the receiver notification branch passed 1,284 workspace tests, strict Clippy
+and the desktop build. On X11 and Wayland the modern notification scenario
+completed 22 commands with 17 and 18 requests, respectively. Both legacy
+inventory scenarios completed 23 commands with 15 requests. All four native
+runs finished without fixture errors or physical hardware writes.
+
+### 2026-12-21 — G522 wireless battery adapter
+
+Added the addressed Centurion framing for the G522 LIGHTSPEED USB receiver,
+using a unique validated interface and dynamically discovered bridge and
+battery feature. Gear, Headphones and the CLI share the getter and automatic
+service read behavior. The workspace passed 1,286 tests, strict Clippy and
+the desktop build. Generated USB topology exercises the competing report
+interfaces. Native X11 and Wayland each verified the G522 refresh and the
+existing PRO X 2 partial-read flow with no mutations. Physical G522
+verification and the remaining hardware settings are open.
+[Protocol and verification](research/2026-12-21-g522-centurion.md).
+
+### 2026-12-21 — Recover an addressed headset after power cycling
+
+G522 receivers can acknowledge a read without a subsequent headset reply.
+Recognise the connection-state event and check the same receiver's status
+once after an acknowledged timeout, bounded by the current operation.
+Confirmed offline status retires the earlier readings and schedules the
+existing 30-second poll. REA corroborated the native event and connection
+query boundaries. The revised workspace passed 1,287 tests, strict Clippy
+and the desktop build, including addressed timeout and recovered-connection
+fixtures. Physical G522 power-cycle verification remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#receiver-power-state-recovery).
+
+The hosted G522 X11 check showed the battery label and 73% charge in its
+sparse OCR output but returned them in separate reading-order regions. The
+Headphones checks now require both strings without requiring consecutive OCR
+tokens. The Gear check still requires the label and number together, and
+the manual read and no-write request assertions remain in place.
+
+With the current release recovery and stable surround reference integrated,
+the G522 battery branch passed 1,288 workspace tests, strict Clippy and the
+desktop build. On each of X11 and Wayland the G522 battery scenario completed
+12 commands and eight requests, and the PRO X 2 partial-read scenario
+completed 15 commands and eight requests. All four native runs finished
+without fixture errors or physical hardware writes.
+
+### 2026-12-21 — G522 wireless sidetone
+
+REA confirmed the version-aware Centurion sidetone request builders. The
+G522 shares the existing getter and readback-verified setter with validation
+of its single microphone selector and advertised gain steps. Applying a
+headset profile also schedules an immediate refresh of the live settings.
+The combined candidate passed 1,288 workspace tests, strict Clippy and the
+desktop build. The generated addressed transport tests and both native
+G522 desktop flows pass. Each native flow completed 16 commands with one profile save and one
+hardware-request fixture Apply followed by an automatic reread. The battery and PRO X 2 partial-read native flows also passed on both
+backends. Physical G522 verification remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#single-microphone-sidetone).
+
+With the current release recovery and stable surround reference integrated,
+the G522 sidetone branch passed 1,289 workspace tests, strict Clippy and the
+desktop build. The native sidetone scenario completed 16 commands and 11
+or 12 requests on X11 and Wayland, including one saved edit, one synthetic
+Apply and automatic readback. The existing G522 battery and PRO X 2 partial
+read scenarios also passed on both backends. All six native runs finished
+without fixture errors or physical hardware writes.
+
+### 2026-12-21 — G522 wireless auto-sleep
+
+REA confirmed native `0x0108` timer get/set builders and the version-dependent
+payload length. The G522 uses its three-timer feature and supports a 0–90
+minute saved interval. Apply preserves both lighting inactivity timers and
+verifies the entire readback, including the feature identity. The desktop
+uses the reported limit and schedules an immediate hardware reread. The
+workspace passed 1,290 tests, strict Clippy and the desktop build. The native X11 and Wayland flows
+verified a 75-minute save, Apply and automatic readback. The existing battery,
+sidetone and PRO X 2 partial-read workflows passed on both backends. Physical
+G522 verification remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#auto-sleep-timer).
+
+The G522 sleep review found that a valid sleep-only read could enable the
+slider but leave hardware Apply disabled. Apply readiness now accepts either
+verified control and still requires a clean draft and current connection.
+The revised workspace passed 1,291 tests and strict Clippy. Both sleep-only
+X11 and Wayland workflows completed 16 commands with one saved edit, one
+Apply and automatic readback.
+
+With the current release recovery and stable surround reference integrated,
+the G522 auto-sleep branch passed 1,292 workspace tests, strict Clippy and
+the desktop build. Both the combined sidetone/sleep and sleep-only native
+scenarios passed on X11 and Wayland, each completing 16 commands and 12
+requests with no fixture errors or physical hardware writes.
+
+### 2026-12-21 — G522 wireless onboard parametric EQ
+
+REA confirmed native `0x020d` info, active slot, custom-parameter read
+and write request builders. The addressed G522 supports ten editable bands
+in a verified single-instance, custom-only active slot. The adapter now
+accepts full-size 60-byte payloads, preserves unrelated parameter bytes and
+verifies the feature identity, active slot and complete readback. The desktop
+provides a draggable graph and frequency, gain and Q fields, with the
+existing saved-profile and Apply workflow. Enabling this EQ replaces the
+conflicting five-band field if present in a saved draft.
+The workspace passed 1,293 tests, strict Clippy and the desktop build. Both
+native X11 and Wayland workflows completed 25 commands and 13 requests,
+including a frequency drag, exact gain and Q edits, one profile save, one
+synthetic device Apply and an automatic read. The fixture saved 65 Hz,
+1.15 dB and Q 33/32 to the expected band. Eight additional native runs
+verified existing G522 battery, sidetone and sleep-only workflows and PRO X 2
+partial reads on both backends. Physical headset acceptance remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#parametric-onboard-eq).
+
+The follow-up REA slice verified the native custom-slot classifier. Mixed
+factory/custom inventories now allow the active custom slot in both supported
+host modes, while factory and out-of-range slots are rejected before writes.
+The full factory preset and slot selection workflow remains open.
+The expanded transport fixture exercised custom, factory and invalid slots
+across mode 0 and the two- and three-context variants. The workspace passed
+1,293 tests and strict Clippy. Review identified missing accessibility names
+and current gain values on graph handles. Each handle now exposes a slider
+with its band number, frequency and numeric gain. An AccessKit tree test
+verified all ten names, roles and values against the draft.
+The current desktop build also repeated the two native scenarios with 25
+commands and 14 requests each, one save, one Apply and automatic readback.
+
+With the current release recovery and verified auto-sleep integration,
+the parametric EQ branch passed 1,295 workspace tests, strict Clippy and
+the desktop build. Both X11 and Wayland repeated the full edit, save, Apply
+and automatic readback workflow, each completing 25 commands and 13
+requests without fixture errors or physical hardware writes.
+
+### 2026-12-21 — G522 factory curves and active preset selection
+
+REA confirmed native `0x020d` function 4 for selecting a slot and function 5
+for preset defaults. The default reply contains the ten five-byte band records
+without the custom leading parameter; version 4 retains the two trailing
+bytes. The Rust adapter discovers the inventory, reads the active factory or
+custom curve, and verifies a requested selection by rereading the feature,
+slot layout and active slot. Saved selection and included custom parameters
+must agree; factory bands cannot be written through the custom setter.
+The desktop offers numbered factory and custom slots, a saved selection or
+Follow device, and a way to remove a stale saved custom curve on a factory
+slot. The normal profile Save and Apply sequence performs the verified
+selection and schedules a fresh read.
+The workspace passed 1,294 tests, strict Clippy and the desktop build. On X11
+and Wayland the factory-to-custom scenario completed 18 commands and 13
+requests on each backend, including removal of a stale custom curve, one
+selection save, one synthetic Apply and an automatic read. The existing
+parametric graph workflow passed 25 commands and 13 requests on each backend.
+Friendly names and physical G522 verification remain open.
+[Evidence](research/2026-12-21-g522-centurion.md#factory-presets-and-active-slot-selection).
+
+Review identified a partial-read case in which the G522 inventory verified
+an active factory slot but its bands did not read successfully. The factory
+notice and removal action now remain available even without its curve. The
+workspace again passed 1,294 tests, strict Clippy and the desktop build.
+Native X11 and Wayland each completed nine commands and seven requests for
+this partial read, with one saved removal and no Apply request. The full
+factory-to-custom scenarios also passed, with 18 commands and 13 requests
+on each backend.
+
+With the current release recovery and verified parametric integration,
+the preset selection branch passed 1,295 workspace tests, strict Clippy
+and the desktop build. The full factory-to-custom workflows repeated on
+X11 and Wayland with 18 commands and 13 requests each. The partial-factory
+read workflows completed nine commands and seven requests on both backends,
+without fixture errors or physical hardware writes.
+
+### 2026-12-21 — G522 preset friendly names
+
+REA confirmed native `0x020d` function 6 and its length-prefixed name parser.
+Logilux reads actual device-provided names after the regular headset state,
+prioritising the active slot and continuing through the remaining advertised
+slots within a bounded optional scan. The cache is tied to the observed HID
+connection and slot layout; names refresh on manual read or after five
+minutes. Invalid or unavailable names retain their numbered labels. The
+service keeps the verified slot selection and curve independent of names.
+The workspace passed 1,296 tests, strict Clippy and the desktop build,
+including exact addressed requests, malformed-name handling, scan caching,
+and cache retirement after connection replacement. The named factory-to-
+custom workflow completed 18 commands and 13 requests on each of X11 and
+Wayland, and the graph workflow completed 25 commands and 13 requests on
+each backend. The partial-factory-read workflows also passed with one saved
+removal and no hardware-request fixture Apply. Physical G522 validation
+remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#device-reported-eq-preset-names).
+
+Review identified a transient error path that discarded cached G522 preset
+names and the paused name scan before the normal headset read returned. The
+service now restores the connection-bound scan on read errors while the
+observed interface stays current. A manual read resets the name scan only
+once its regular headset read succeeds. Confirmed offline and changed
+connections still retire the prior names.
+
+With the current release recovery integrated, the revised name-cache branch
+passed 1,298 workspace tests, strict Clippy and the desktop build. The new
+service regression exercises automatic and manual read errors against a
+synthetic unavailable HID node and verifies that the cached name survives
+until the same USB identity is observed with a replacement HID interface.
+Four native X11 and Wayland runs repeated the named preset and partial
+factory-read flows with 18/13 and nine/seven commands/requests respectively,
+without fixture errors or physical hardware writes.
+
+### 2026-12-21 — G522 wired USB transport
+
+The G522 wired device now has its own addressed direct Centurion connection.
+The adapter verifies the physical USB identity and unique bidirectional
+vendor report before learning the endpoint through bounded ROOT reads. A
+root lookup confirms that the direct device has no bridge. The existing
+G522 control checks and readback verification apply to the direct connection.
+The endpoint is rediscovered for every command session. The first combined
+workspace passed 1,300 tests and strict Clippy. Generated exchanges cover
+address discovery, an unrelated reply, missing and unexpected bridge
+features, direct battery and sleep-timer readback and the address and time
+budgets. The wired desktop fixture exposed a sidebar label specific to
+receivers; the wired connection now displays its own label. Physical USB
+acceptance remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#wired-usb-transport).
+
+After the sidebar correction, all 1,300 workspace tests, strict Clippy and
+the desktop build passed again. Eight native fixture runs verified the wired
+label and factory preset display (six commands, five requests), parametric
+editing (25 commands, 13 requests), factory-to-custom selection (18 commands,
+13 requests) and auto-sleep Apply (16 commands, 12 requests), each on both X11
+and Wayland without fixture errors or physical hardware writes. The label
+and factory preset check is also included in the hosted CI workflow.
+
+The hosted package build of the older wired candidate (run 50721953393)
+failed the isolated Arch fallback surround reference test, then a later
+playback test inherited the poisoned fixture lock. The reported failure was
+in the older 0.69-base test's reference-magnitude measurement. The current
+wired integration includes the 0.70 release recovery and the later stable
+surround reference correction, which waits for stable unmuted windows before
+using their magnitude as a gain reference. The integrated candidate requires
+its own package validation.
+
+The integrated wired tree passed 1,302 workspace tests, strict Clippy and
+the desktop build. The wired identification fixture passed again on X11
+and Wayland (six commands and five requests each), and an isolated
+directional PCM fallback surround check passed in 8.44 seconds. The
+private session retained its defaults and audio servers and exposed no
+physical hardware. The integrated hosted package validation is pending.
+
+### 2026-12-21 — G522 onboard lighting
+
+REA confirmed the native Centurion `0x0621` request builders, three read
+response parsers and the upper initialization loop. The latter indexes the
+cluster descriptors using the second device-info count byte. The adapter
+reads the single all-device cluster and its advertised effects and current
+state in the ordinary headset probe. The public G522 reference and native
+fixed-effect serialization establish Off and Static as effect ID 0, with RGB
+at parameter bytes 3–5. The profile includes lighting through its explicit
+zone override, and Apply verifies feature and cluster identity, supported
+inventory and the requested fixed color. The Lighting page exposes the
+reported fixed color, saved effect and brightness-adjusted preview. Other
+lighting effect adjustment and physical G522 acceptance remain open.
+[Evidence](research/2026-12-21-g522-centurion.md#onboard-lighting).
+
+The revised workspace passed all 1,304 tests, strict Clippy and the desktop
+build. The generated transport cases cover advertised fixed-color support,
+stale cluster identities, missing or malformed inventories, exact Off and
+Static readback and lighting-only partial states. Four native runs for wired
+and wireless identities on X11 and Wayland each completed 28 commands and
+18 or 19 requests, including two saves, two synthetic Apply operations and
+exact 50%-brightness color and black readbacks. Seven further X11 regressions
+covered existing G522 battery, sidetone, sleep, parametric EQ, preset and wired
+label flows and the PRO X 2 partial read. All passed without fixture errors
+or physical hardware writes. The G522 screenshots were regenerated with the
+new Lighting tab, and the static and Off workflow is included in hosted CI.
+
+### 2026-12-21 — G522 animated onboard lighting
+
+REA confirmed native firmware effect conversion and its reverse request
+builder, with embedded protocol field names corroborating the period,
+intensity, saturation and wave-direction mappings. The existing G522
+lighting adapter now also supports advertised Breathing, Cycle and Wave
+parameters, including a direction-aware draft preview and explicit
+saturation and direction profile settings. It validates the parameter flags
+and verifies all meaningful effect bytes on readback. Signature, custom,
+synchronized operation and physical visual acceptance remain open.
+[Evidence](research/2026-12-21-g522-centurion.md#animated-lighting-parameters).
+
+The final workspace passed all 1,306 Rust tests, strict Clippy and the desktop
+build. Generated reports verify exact native parameter roundtrips for Cycle,
+Wave and Breathing, changed readback rejection and unsupported flag/direction
+rejection. The profile export/import test preserves saturation and direction
+and rejects an out-of-range saturation. The artwork test covers saturation
+and preview direction. Four native wired/wireless desktop flows each completed
+39 commands and 27–31 requests, including three distinct saved settings,
+three synthetic Apply operations and exact effect readbacks. Both the fixed
+G522 and generic mouse wave workflows passed on X11 and Wayland. All eight
+native receipts completed with no fixture errors, private state cleaned up,
+and no physical hardware writes. Two synthetic screenshots and the CI
+workflow document and exercise the animated settings.
+
+Hosted native UI runs 50726416441 and 50728455752 both recognized
+the percentage control as `80%`, with the expected number but
+without the space in the assertion. Visible-text checks now
+normalize whitespace only between a digit and the percent sign.
+The exact OCR click matcher and effect readback assertions keep
+their existing behavior. Five native-text tests passed, including
+the percentage spacing regression. The exact animated parent
+desktop completed the X11 fixture again with 39 commands and
+no errors. The Signature candidate also repeated animated and
+two-color lighting workflows on X11 and Wayland with exact
+profile and native effect assertions. The older hosted package
+runs encountered the separate WirePlumber recovery fixture
+failure, which is tracked by the release correction.
+
+Review identified a mismatch when a saved Wave draft omitted its
+direction. The draft preview now resolves the first advertised
+direction before it is drawn. The encoder uses the same resolution
+and preserves explicit choices. Generated reports verify the default
+on vertical-only and all-direction inventories and explicit reverse
+vertical. The full workspace, strict Clippy and desktop build passed.
+The native X11 and Wayland animated workflows each completed 39
+commands without fixture errors or physical writes.
+
+### 2026-12-21 — G522 Signature lighting
+
+The addressed G522 effect reader and writer now support the native
+two-color Signature configuration when the cluster reports all three
+parameters. Both colors and brightness are retained in the saved profile.
+The decoder and setter agree with the inspected native effect payload, and
+the adapter rejects a mismatched readback. The desktop displays two color
+controls and a schematic preview, with no period or direction control.
+An unavailable lighting cluster also allows removal of saved overrides.
+The workspace passed 1,306 Rust tests, strict Clippy and the desktop build.
+The synthetic Signature read/save/apply and unavailable-override removal
+workflows passed on X11 and Wayland with 17 and nine commands respectively.
+No physical hardware was written. Actual Signature illumination and custom
+lighting remain open.
+[Protocol evidence](research/2026-12-21-g522-centurion.md#signature-lighting).
+
+### 2026-12-21 — Reconstruct G522 lifecycle lighting
+
+REA/Ghidra traced the native independent startup, shutdown and passive
+lighting feature `0x0622`: its inventory, state, parameter and upper
+conversion methods and selector mapping. The Rust implementation reads
+supported lifecycle effects independently of the all-device cluster and
+saves per-effect profile overrides. It preflights each included selector,
+writes only changed supported parameters or state, and verifies the full
+requested values and feature inventory. The desktop exposes the verified
+controls in Lighting and keeps unsupported parameter controls disabled.
+Physical device acceptance and the identified native host-triggered play
+behavior remain open. [Evidence](research/2026-12-21-g522-centurion.md#independent-startup-shutdown-and-passive-signature-lighting).
+
+The full workspace passed 1,308 tests (73 ignored), and strict Clippy and
+the desktop build passed. Exact synthetic G522 frames verified all three
+selector writes, readback mismatch rejection and partial-flag preservation.
+A profile storage test checked valid persistence and rejection of invalid
+brightness. The native UI ran 20 commands on each backend (12 requests on
+wireless X11 and 13 on wired Wayland), including profile Save and Apply,
+full-parameter Startup editing, state-only Passive editing and unchanged
+Shutdown. Both sessions completed without physical writes or retained
+fixture state. The workflow retains these two native cases and the design
+guide includes a synthetic applied screenshot.
+
+### 2026-12-21 — Select the G522 stored custom lighting effect
+
+REA confirmed that the native all-device effect setter selects custom ID
+5 with a zero-filled parameter tail and that its getter uses only the
+cluster and effect ID. The separate name getter returns a length-delimited
+string. The desktop now exposes the current stored slot when custom is
+advertised, displays its device-reported name where readable and uses the
+normal Save and Apply flow. Readback checks the native selector without
+writing the stored pattern or its name. The preview and parameter controls
+make the stored-pattern limitation explicit. Creating or uploading a
+custom pattern remains open. [Evidence](research/2026-12-21-g522-centurion.md#selecting-the-single-stored-custom-lighting-effect).
+
+The full workspace passed 1,309 tests (73 ignored), strict Clippy and the
+native desktop build. Synthetic wire tests cover stored selector success,
+wrong effect readback and malformed/valid names. Both native stored-custom
+UI flows completed 15 commands (13 X11 requests and 12 Wayland requests),
+including one saved revision and one confirmed Apply, without errors or
+retained state. The updated animated and lifecycle regression flows also
+passed. A new synthetic screenshot and both backend checks are included.
 
 ### 2026-12-21 — Verify the WirePlumber restart boundary
 
@@ -6414,3 +6988,204 @@ all four exact accessory edits. The integrated 0.71 development build
 completed all 59 commands on X11 (26 requests) and Wayland (27 requests)
 without fixture errors or retained state. The change is limited to the
 native test sequence.
+
+### 2026-12-21 — Keep production audio callback state valid
+
+The QA inspector failure identified an exclusive-reference hazard at the
+PipeWire callback boundary. The native helper's effect session, capture-link
+listeners and graph-clock observer now store callback-owned state in
+`UnsafeCell`, matching the existing native stream owner, with reads/edits
+confined to periods between event dispatches. Callback data remain allocated
+until their listeners are removed.
+
+The optimized helper passed six isolated Arch playback/microphone cases,
+seven private host ALSA graph-rate cases and an isolated Arch full service
+microphone recovery case using the unchanged packaged CLI and candidate
+helper. All 14 successful sessions preserved audio servers and defaults
+with zero hardware devices. The 1,271 workspace tests and strict Clippy
+passed. The local Arch image had no `arecord`; its ALSA attempt is recorded
+and the host sessions supply the actual ALSA checks. This is a production
+ownership correction following the reproduced QA issue; complete vendor
+behavior and physical acceptance remain open. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#production-audio-callback-state-ownership).
+
+### 2026-12-21 — Integrated 0.71 development candidate
+
+The accumulated live microphone controls, native audio callback correction,
+modern receiver inventory and G522 feature branches are now tested together.
+The 0.71 candidate passed 1,311 workspace tests (73 ignored integration
+contracts), strict workspace Clippy, and the native application build.
+The integrated binary also passed the generated stored Custom lighting flow
+(X11, 15 commands), Signature state flow (Wayland, 20 commands), modern
+receiver inventory (X11, 22 commands), and corrected wheel accessory flow
+(X11 and Wayland, 59 commands each). All five desktop fixtures completed
+without errors or retained state, and used no physical writes. Physical
+G522, modern receiver and vendor audio acceptance remain outstanding.
+
+With the same integrated source and optimized DSP module, three private
+PipeWire 1.6.12/WirePlumber 0.5.21 sessions passed. The microphone contract
+exercised 22 graph/source-rate and channel combinations on the original
+input, plus unsupported-clock fallback (81.00 seconds). Its live noise,
+EQ, high-pass, limiter, gate/compressor and band-cleanup assertions passed.
+Direct directional surround (17.52 seconds) and fallback rendering
+(9.34 seconds) verified saved profiles and measured PCM. All three sessions
+preserved the audio defaults and kept their servers alive, with no physical
+hardware in their inventories. This establishes integrated synthetic audio
+behavior; physical and complete vendor fidelity remain outstanding.
+
+
+### 2026-12-21 — G522 battery saver mode
+
+The reference's dedicated Centurion feature `0x0618` provides the native
+one-byte Eco-mode state. Logilux reads the reported state, stores an optional
+profile choice, and applies only an included setting. It rediscovers the
+same feature and matches the state after a changed write. The G522 Headphones
+inspector shows the current mode and the saved controls. Synthetic protocol
+checks cover both directions, unchanged state, absent or invalid reports,
+wrong readback and changed feature version, and exact wired and addressed
+wireless request frames. The 1,313 workspace tests (73 ignored contracts),
+strict Clippy and native build passed. Isolated X11 wireless and Wayland
+wired desktop workflows completed 13 commands each, showing the mode after
+Save and Apply. A separate X11 eight-command missing-feature flow cleared a
+saved mode with one profile save and zero Apply requests. Existing sleep
+and sidetone desktop regressions also completed their 16 commands. All used
+synthetic device state. The separate custom-pattern persistence investigation
+identified an onboard profile-card association path; its transfer protocol
+is still open. [Evidence](research/2026-12-21-g522-centurion.md#battery-saver--eco-mode).
+
+
+### 2026-12-21 — G522 audio prompts and sound types
+
+The reference exposes disabled, enabled and partially enabled prompt
+frequency independently of its reported onboard sound sets. Centurion
+feature `0x060b` returns a native frequency byte, a counted big-endian
+inventory and a big-endian selected sound ID. Logilux displays those choices
+and stores optional profile fields. Fresh reads verify a changed frequency
+or sound, and missing, invalid and unadvertised choices cannot authorize a
+write. The desktop can remove unavailable saved selections. Synthetic
+protocol tests cover all frequency states, verified and mismatched writes,
+partial reads, missing or malformed inventories, and unchanged selections.
+The 1,315 workspace tests (73 ignored integration contracts), strict Clippy
+and native build passed. Native X11 receiver and Wayland wired fixtures
+completed 15 commands and 14 requests each, with exact saved choices and
+readbacks and no retained fixture state. No physical headset was used.
+[Evidence](research/2026-12-21-g522-centurion.md#audio-prompts-and-onboard-sound-types).
+
+### 2026-12-21 — Integration review corrections for partial G522 controls
+
+The optional stored-pattern name lookup now follows functional reads. A
+controlled name timeout leaves the already verified lighting cluster and
+all three Signature lifecycle readings available. A separate transport
+fixture distinguishes a genuinely absent sidetone or sleep feature before
+Apply from a failed discovery or a feature that disappears during readback.
+The service skips only the former on G522, and the available control's
+successful Apply clears the pending revision.
+
+The 1,313 workspace tests (73 ignored integration contracts), strict Clippy
+and native build passed. The partial sidetone X11 and sleep-only Wayland
+fixtures completed 17 commands and 12 requests each, with the saved revision
+cleared after Apply. A hosted lifecycle fixture reported the lowercase OCR
+variant of a correctly rendered label. Its region-limited control lookup
+now ignores case while preserving the original operation and exact saved
+setting assertions. Both lifecycle desktop backends passed after the
+correction (20 commands, 12 and 13 requests). The stored Custom effect X11
+regression also passed (15 commands, 11 requests). All fixtures use synthetic
+state. [Evidence](research/2026-12-21-g522-centurion.md#partial-headset-apply-and-optional-lighting-metadata).
+
+The combined battery-saver, audio-prompts and integration-review source then
+passed 1,317 workspace tests (73 ignored integration contracts), strict
+Clippy and the native build. The optional-name failure test includes the
+additional functional probes before the name lookup. Both native prompt
+flows completed 15 commands and 14 requests, and the battery-saver X11
+regression completed 13 commands and 12 requests. All three fixtures had
+no errors, physical writes or retained state.
+
+
+### 2026-12-21 — Verify graph rate using raw profiler cycles
+
+A hosted Arch direct-lease check reported zero timing fields for the running
+selected sink after the return to 48 kHz. Private two-sink probes reproduced
+the zero-display behavior on PipeWire 1.6.12 and 1.6.2 while the raw profiler
+reported five completed cycles per selected driver and rate. The modern
+in-place fixture now requires two completed cycles on the original node's
+actual graph at each forced rate, before the existing PCM assertions.
+It records the node, rate and driver-cycle pairs. The parser's two new unit
+tests passed, and the final exact 0.70.0 packaged helper and DSP completed
+three isolated single-CPU Arch runs with both clock observations, original
+PCM thresholds, server liveness and unchanged defaults. The separate raw
+Ubuntu 26.04 probe passed; its older conditional filter-rule session stopped
+before reaching the clock assertion. [Evidence](research/2026-12-21-wireplumber-recovery-readback.md#observe-the-active-graph-clock-from-raw-profiler-samples).
+
+### 2026-12-21 — G522 microphone LED
+
+The optional microphone indicator setting now uses feature 0601 in the G522
+adapter. The reference getter and setter identify native functions 3 and 2.
+The adapter accepts a binary state, writes only changes, and checks the
+returned feature identity and state. The desktop exposes Follow device,
+Enabled and Disabled, and refreshes the indicator after Apply. Invalid and
+missing features cannot authorize writes. Synthetic wired and receiver
+protocol tests verify both transitions, unchanged values, rejected states
+and mismatched readback. The optional pattern-name timeout also preserves
+the verified LED state. All 1,319 workspace tests (73 ignored integration
+contracts), strict Clippy and the native build passed. Both native desktop
+LED fixtures completed 13 commands, with 11 X11 and 12 Wayland requests,
+and no errors or hardware writes. The sidetone regressions completed 17 commands and 12 requests each on
+X11 and Wayland. The hosted numeric OCR assertion received a
+narrow fallback crop of the battery row; the expected 73% remains exact.
+Physical G522 indicator acceptance remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#microphone-led-control-0601).
+
+### 2026-12-21 — G522 installed firmware inventory
+
+The G522 Device page and existing firmware command now use the same
+version-aware Centurion Device Information requests as PRO X 2 through
+the verified addressed transport. Wireless mode reads the receiver and
+headset separately, retaining the available receiver if the headset
+feature is absent. Wired mode reads the headset once without creating a
+receiver component. Generated transport frames verify both modes,
+multiple indexed entries and a failed optional revision read. The workspace
+passed 1,321 tests (73 ignored integration contracts), strict Clippy and
+the native build. Native X11 wireless and Wayland wired workflows each
+completed 12 commands and nine requests, including exactly three
+firmware reads and failure recovery. The existing PRO X 2 and StreamCam
+X11 firmware workflow completed 29 commands and 16 requests. None accessed
+physical devices or sent settings writes. Physical G522 version acceptance remains open.
+[Evidence](research/2026-12-11-firmware-inventory.md#addressed-centurion-g522).
+
+### 2026-12-21 — G522 headset mute state
+
+The native Centurion 0601 mute getter exposes a bit-zero boolean. Logilux
+reads it alongside the microphone LED and shows the observed headset mute
+state on the Microphone page, independently of the USB capture switch.
+The read time and Refresh headset action make the polling boundary visible.
+A missing mute reply clears that state while retaining a valid LED
+reading. Wired and wireless synthetic frames verify bit masking, independent
+valid and invalid replies, and the complete read sequence. The workspace
+passed 1,323 tests (73 ignored integration contracts), the final library tests,
+strict Clippy and the native build. Native X11 and Wayland fixtures each
+completed 12 commands and 13 requests, with all three headset refreshes
+verified, the USB capture switch unchanged, and no physical writes. The
+PRO X 2 USB mixer regression completed 25 commands and 16 requests; the
+G522 LED regression completed 13 commands and 11 requests.
+Physical G522 latch acceptance remains open.
+[Evidence](research/2026-12-21-g522-centurion.md#headset-microphone-mute-state-0601).
+
+### 2026-12-21 — Public Logilux 0.70.0 acceptance
+
+The released source commit c8d5822e passed all six package checks, staging,
+publication and public-download verification. Independent downloads of all
+nine files match the checksums and byte comparisons; the product page
+resolves the four expected package links. Four exact AppImage desktop
+workflows completed 182 commands and 84 requests, with no physical writes
+and all fixture state removed. Version 0.70.0 is stable and public; the
+0.71 development integration retains the existing release request file.
+[Acceptance](research/2026-12-21-0.70.0-release-acceptance.md).
+
+### 2026-12-21 — G522 release-candidate desktop verification
+
+The hosted G522 sleep fixture misread the visible 73% battery value as
+13% in its whole-window OCR pass. The battery and sleep fixtures now
+use the same focused fallback crop as the sidetone fixture. The three
+workflows replayed on X11 and Wayland with 64 requests in total, no
+fixture errors, no physical writes and all temporary fixture state
+removed. The fallback reads the exact `Battery 73%` row in each of the
+six captures. The application behavior and expected value are unchanged.

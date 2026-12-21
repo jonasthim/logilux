@@ -387,7 +387,7 @@ The microphone graph calculates the draft high-pass/peaking-filter response at 4
 
 ![Microphone delay shown on the Character panel](images/microphone-character-latency.png)
 
-The PRO X 2 **Device** page shows **Headset offline · will retry
+The PRO X 2 and G522 **Device** pages show **Headset offline · will retry
 automatically** when the USB receiver confirms the headset has disconnected.
 The desktop clears the previous live controls and retries every 30 seconds
 while the receiver stays connected. This includes a disconnect partway through
@@ -395,9 +395,85 @@ a read and an offline result from **Refresh headset** after retries have stopped
 A successful read restores the controls and dismisses the status. The receiver's own microphone settings remain
 available under **Microphone** when Linux exposes them. [Device page during an automatic retry](images/headset-automatic-retry/device-offline.png).
 
+The G522 LIGHTSPEED, connected through its wireless receiver or directly by
+USB, shows the last read battery percentage and charging status in Gear. The Headphones inspector shows the reported
+battery, sidetone, auto-sleep and battery saver. **Refresh headset** repeats the read.
+Verified sidetone and auto-sleep values enable their saved-profile sliders.
+The observed battery-saver state is shown in the same inspector. Enable
+**Include battery saver**, choose the state, save the profile and select
+**Apply hardware**. The device state is refreshed after the write. If the feature later becomes unavailable, **Remove saved battery saver** clears the profile choice without a device write. The **Microphone LED** menu shows the reported indicator state and supports Follow device, Enabled or Disabled. Apply verifies the included setting; a saved unavailable choice can be removed. The **Audio prompts** section reads the current prompt frequency and the reported sound types. Choose **Follow device** to omit a setting from a profile, or save a specific frequency and sound. Apply verifies each included setting independently. A saved unavailable choice can be removed.
+The wired device has the same controls when its direct Centurion features
+report the expected values. Receiver-only connection recovery applies to
+wireless mode. The **Lighting** page reads the all-device cluster and
+shows its current fixed color, animated effect settings or an unsupported
+effect ID. Enable **Include when applying** and choose an advertised Off,
+Static, Breathing, Cycle, Wave or Signature effect. The available parameters include
+color, brightness, period, saturation and supported wave directions. Signature uses two colors and brightness, and its preview illustrates the two colors. **Use
+current color** or **Use current settings** copies the last verified
+readback into the draft. The preview reflects the draft settings. For Wave,
+the preview and direction selector share the first advertised direction when
+the draft has none saved. Logilux
+saves the cluster identity with the included effect and verifies its
+parameters during Apply. Removing the inclusion clears that saved lighting
+setting. Saved overrides can also be removed if the cluster is no longer available. When advertised, **Custom** selects the existing headset-stored pattern and displays its device-reported name. The draft preview explicitly reports that the stored pattern cannot be displayed. Color, brightness, and period controls are omitted for this stored selection. Creating or uploading custom patterns and synchronized effects remains open.
+The separate **Startup, shutdown and passive effects** cards appear for
+reported lifecycle selectors. Include an effect to store its enabled state,
+two colors and brightness. If the device does not advertise complete color
+and brightness support, those controls stay disabled while the enabled
+state can still be saved. Readback shows the device's current state and
+brightness. **Use device values** restores the last successful reading in
+the draft. Save the profile, then apply to verify every included effect.
+Removing an inclusion leaves that device effect out of subsequent applies.
+
+![Synthetic G522 static lighting draft](images/g522-lighting-static.png)
+
+![Synthetic G522 lighting off readback](images/g522-lighting-off.png)
+
+![Synthetic G522 wave draft with direction and saturation](images/g522-lighting-wave.png)
+
+![Synthetic G522 Signature draft with both colors](images/g522-lighting-signature.png)
+
+![Synthetic G522 breathing effect readback](images/g522-lighting-breathing.png)
+
+![Synthetic G522 startup and passive effects applied](images/g522-lifecycle-lighting.png)
+
+![Synthetic G522 stored custom effect](images/g522-stored-custom-lighting.png)
+Auto-sleep supports 0–90 minutes; 0 keeps the headset on. **Apply hardware**
+applies the saved controls, preserves the lighting inactivity timers and
+refreshes the live readings without waiting for the normal 30-second interval.
+Onboard EQ supports a successfully read active custom slot from the G522’s ten-band parametric feature. Enable **Include when applying**, drag a band horizontally for frequency and vertically for gain, or edit frequency, gain and Q directly. Focused graph handles expose their band, frequency and current gain to accessibility software; Up/Down adjusts gain. **Flat** resets gains, and **Use current bands** restores the last read settings in the draft. Save the profile before applying to the device. The active slot is displayed above the graph. Use the slot menu to choose a named factory or custom slot and save and apply the selection before editing. Names come from the headset, with slot numbers retained for identification and as a fallback. Factory curves remain visible and read-only. If the device is on a factory slot while a saved custom curve is still included, **Remove saved custom curve** removes it from the draft, even when the factory bands cannot be read. **Follow device** clears the saved slot choice. Unsupported slot layouts leave the controls unavailable.
+
+![Synthetic G522 parametric EQ](images/g522-parametric.png)
+
+![Synthetic wired G522 with factory preset](images/g522-wired.png)
+
+![Synthetic factory preset with saved custom curve](images/g522-factory-preset.png)
+
+![Synthetic active custom slot after selection](images/g522-custom-preset.png)
+
+![Synthetic G522 auto-sleep readback on Headphones](images/g522-sleep.png)
+
+![Synthetic G522 battery-saver profile applied](images/g522-battery-saver.png)
+
+![Synthetic G522 audio prompts applied](images/g522-audio-prompts.png)
+
+![Synthetic G522 microphone LED applied](images/g522-mic-led.png)
+
+When a headset omits one of these features, its slider remains disabled and
+the other verified controls remain applicable. G522 Apply skips controls whose
+fresh discovery confirms they are absent, while a failed write or readback
+remains visible as an error. A verified battery alone does not enable
+hardware Apply.
+
+![Synthetic partial G522 headset read on Headphones](images/g522-sidetone.png)
+
 The **Microphone** page shows hardware input gain and capture mute when a
 unique USB capture mixer exposes the corresponding controls. The PRO X 2 uses
 **Receiver microphone**; other supported devices use **USB microphone levels**.
+G522 also displays the reported headset mute state and last read time, independently
+of the **USB capture** mixer state. **Refresh headset** updates that state; an
+unavailable reading clears the value.
+[Synthetic G522 headset mute state](images/g522-mic-mute.png).
 **Apply input gain** sends the selected level to all exposed mono or stereo
 channels, including when unequal stereo levels already average to that value. **Mute input** and **Unmute input** update capture switches. A mixed
 stereo mute reads **Input partly muted**. An unavailable gain or mute control
@@ -984,7 +1060,7 @@ exact saved values, explicit request counts and the separate audio evidence.
 
 The Device tab reads installed versions on first visit for StreamCam,
 eligible HID connections and direct-drive wheels whose Linux driver exposes
-firmware identity. A wheel shows **Wheel base** and **Motor unit** independently, using the driver’s cached versions from its initialization. An unavailable component has an individual message. **Refresh versions** queues one retry for the
+firmware identity. A wheel shows **Wheel base** and **Motor unit** independently, using the driver’s cached versions from its initialization. G522 LIGHTSPEED shows both receiver and headset components over wireless USB, and only the headset over wired USB. An unavailable component has an individual message. **Refresh versions** queues one retry for the
 selected connection if an automatic device read is in progress. StreamCam
 reports its camera application version. The PRO X 2 lists USB
 receiver and headset responses independently, including loss of headset
@@ -1015,12 +1091,27 @@ process exits. Physical firmware installation and recovery remain open.
 [Synthetic lost reply](images/firmware-inventory/camera-firmware-waiting.png) ·
 [Synthetic installed versions](images/firmware-inventory/receiver.png) ·
 [Synthetic StreamCam version](images/firmware-inventory/streamcam.png) ·
+[Synthetic G522 receiver and headset](images/firmware-inventory/g522-firmware.png) ·
+[Synthetic wired G522 headset](images/firmware-inventory/g522-wired-firmware.png) ·
 [Synthetic lookup in progress](images/firmware-inventory/checking.png) ·
 [Synthetic headset lookup](images/firmware-inventory/updates.png) ·
 [Synthetic BRIO lookup](images/firmware-inventory/camera-updates.png) ·
 [Synthetic firmware confirmation](images/firmware-inventory/camera-firmware-confirm.png).
 
 ## Stored receiver pairings
+
+Modern USB HID++ receivers that identify as receivers and advertise feature
+`0x1894` display their reported **Pairing capacity** on the Device page after
+an automatic read. The value is **Unspecified** when the receiver reports
+zero. The receiver remains selectable alongside discovered child endpoints;
+a reconnect retires the old reading. **Observed paired devices** lists the
+stored name, slot and wireless product ID for responding endpoints and
+additional slots announced by receiver notification feature `0x1895`.
+The normal receiver read fills this inventory. Existing rows remain visible
+during a refresh. **Refresh pairings** performs a new receiver scan with child
+pings and requests arrival announcements when supported. Complete stored-slot
+enumeration and pairing changes for this protocol remain open.
+[Synthetic receiver capacity and observed inventory](images/modern-receiver-capacity.png).
 
 Open a supported legacy LIGHTSPEED receiver in Gear and choose **Device**.
 The page reads the pairings when it opens and after the receiver reconnects.
@@ -1167,7 +1258,7 @@ you release its key.
 
 ## Automatic controls (0.8.4)
 
-Connected supported camera, PRO X2 and HID++ devices read automatically, selected
+Connected supported camera, Centurion headset and HID++ devices read automatically, selected
 first, with one request in flight after user actions. A successful read schedules
 refresh after30seconds; ordinary snapshots cannot renew that deadline or proof.
 Failures retry after2s and5s, then leave Refresh available. Persistent device error

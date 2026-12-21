@@ -1,0 +1,20 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 lighting"}
+{"action":"assert_text","contains":["Startup, shutdown and passive effects","Startup","Shutdown","Passive","Device: On","Custom colors and brightness are unavailable"]}
+{"action":"capture","path":"g522-lifecycle-before.png"}
+{"action":"click_text","text":"Include when applying","region":[415,210,210,45],"hold_before_release":0.12,"ignore_case":true}
+{"action":"click_text","text":"Enabled","region":[338,282,110,43],"hold_before_release":0.12,"ignore_case":true}
+{"action":"click_text","text":"100 %","region":[856,282,77,43]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"60"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["60%","Save profile"]}
+{"action":"click_text","text":"Include when applying","region":[416,553,215,45],"hold_before_release":0.12,"ignore_case":true}
+{"action":"click_text","text":"Enabled","region":[338,627,110,40],"hold_before_release":0.12,"ignore_case":true}
+{"action":"capture","path":"g522-lifecycle-draft.png"}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"click_text","text":"Apply to device","hold_before_release":0.12}
+{"action":"assert_text","contains":[],"timeout_seconds":8,"contains_any":[["Device: Off \u00b7 60% brightness","Device: Off - 60% brightness"],["Device: On \u00b7 100% brightness","Device: On - 100% brightness"],["Device: Off \u00b7 50% brightness","Device: Off - 50% brightness"]]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
+{"action":"capture","path":"g522-lifecycle-applied.png"}
+{"action":"quit"}

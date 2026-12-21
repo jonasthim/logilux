@@ -250,6 +250,32 @@ impl App {
                                         .as_ref()
                                         .is_some_and(|rgb| !rgb.zones.is_empty())
                             })
+                    } else if device.supports_centurion_read() && !device.has_pro_x2_hid() {
+                        self.foreground_idle()
+                            && (self
+                                .readings
+                                .verified(device_id, presentation::Feature::Sidetone)
+                                || self
+                                    .readings
+                                    .verified(device_id, presentation::Feature::Sleep)
+                                || self
+                                    .readings
+                                    .verified(device_id, presentation::Feature::BatterySaver)
+                                || self
+                                    .readings
+                                    .verified(device_id, presentation::Feature::AudioPrompts)
+                                || self
+                                    .readings
+                                    .verified(device_id, presentation::Feature::MicLed)
+                                || self
+                                    .readings
+                                    .verified(device_id, presentation::Feature::OnboardEq)
+                                || self.readings.headsets.get(device_id).is_some_and(|state| {
+                                    !state.signature_lighting.is_empty()
+                                        || state.lighting.as_ref().is_some_and(|lighting| {
+                                            !lighting.available_effects().is_empty()
+                                        })
+                                }))
                     } else {
                         self.foreground_idle()
                     }
@@ -1308,23 +1334,21 @@ impl App {
                                     })
                             })
                     });
-                    let offline_headset = match &request {
-                        Some(Request::AutomaticReadDevice { device_id, .. }) => Some(device_id),
-                        Some(Request::ProbeDevice { device_id }) if !self.topology_pending => {
-                            Some(device_id)
+                    let offline_headset =
+                        match &request {
+                            Some(Request::AutomaticReadDevice { device_id, .. }) => Some(device_id),
+                            Some(Request::ProbeDevice { device_id }) if !self.topology_pending => {
+                                Some(device_id)
+                            }
+                            _ => None,
                         }
-                        _ => None,
-                    }
-                    .filter(|id| {
-                        error.headset_offline
-                            && self
-                                .editor
-                                .snapshot
-                                .devices
-                                .iter()
-                                .any(|device| &device.id == *id && device.has_pro_x2_hid())
-                    })
-                    .and_then(|id| Some((id, self.readings.connection_epoch(id)?)));
+                        .filter(|id| {
+                            error.headset_offline
+                                && self.editor.snapshot.devices.iter().any(|device| {
+                                    &device.id == *id && device.supports_centurion_read()
+                                })
+                        })
+                        .and_then(|id| Some((id, self.readings.connection_epoch(id)?)));
                     let now = std::time::Instant::now();
                     if let Some((id, epoch)) = offline_headset {
                         self.automatic.retry_offline_headset(id, epoch, now);
@@ -1665,11 +1689,16 @@ impl App {
                                             .unwrap_or(&default);
                                         let other_hardware_changed = old.headset != after.headset
                                             || old.onboard_eq != after.onboard_eq
+                                            || old.onboard_parametric_eq
+                                                != after.onboard_parametric_eq
+                                            || old.onboard_parametric_slot
+                                                != after.onboard_parametric_slot
                                             || old.report_rate != after.report_rate
                                             || old.dpi.get(old.active_dpi)
                                                 != after.dpi.get(after.active_dpi)
                                             || old.lighting != after.lighting
                                             || old.lighting_zones != after.lighting_zones
+                                            || old.signature_lighting != after.signature_lighting
                                             || old.illumination != after.illumination;
                                         let camera_current = self
                                             .editor
@@ -1839,6 +1868,22 @@ impl App {
                                     device_id: device_id.clone(),
                                 });
                             }
+                            if let Some(Request::ApplyDevice { device_id, .. }) = &request
+                                && self
+                                    .editor
+                                    .snapshot
+                                    .devices
+                                    .iter()
+                                    .any(|d| d.id == *device_id && d.supports_centurion_read())
+                                && let Some(epoch) = self.readings.connection_epoch(device_id)
+                            {
+                                self.readings.headset_settings_changed(device_id);
+                                self.automatic.refresh_now(
+                                    device_id,
+                                    epoch,
+                                    std::time::Instant::now(),
+                                );
+                            }
                             let mut lines = report.applied;
                             let failed =
                                 !report.errors.is_empty() || !report.unavailable.is_empty();
@@ -1855,6 +1900,27 @@ impl App {
                             self.send(Request::Snapshot);
                         }
                         Response::HidppStates(entries) => {
+                            for entry in &entries {
+                                let id = &entry.device.id;
+                                if crate::devices::pairing::legacy_supported(&entry.device) {
+                                    continue;
+                                }
+                                if let Some(slots) = &entry.state.pairing_inventory
+                                    && let Some(epoch) = self.readings.connection_epoch(id)
+                                    && (self.editor.selected_device.as_ref() == Some(id)
+                                        || self.pairing_inventory.result(id, epoch).is_some())
+                                {
+                                    self.pairing_inventory.complete(
+                                        id,
+                                        epoch,
+                                        Ok(device_controls::PairingInventory {
+                                            slots: slots.clone(),
+                                            approval: None,
+                                            removable_slots: Vec::new(),
+                                        }),
+                                    );
+                                }
+                            }
                             if automatic.is_none() {
                                 self.notice = Some((
                                     format!("Read {} HID++ device endpoint(s)", entries.len()),

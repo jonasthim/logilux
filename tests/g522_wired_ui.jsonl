@@ -1,0 +1,6 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 headphones"}
+{"action":"click_text","text":"Onboard EQ"}
+{"action":"assert_text","contains":["Wired headset detected","Active Reference","factory slot 1","10 bands","Factory preset"],"absent":["Receiver detected"]}
+{"action":"capture","path":"g522-wired.png"}
+{"action":"quit"}

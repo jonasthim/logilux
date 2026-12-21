@@ -59,10 +59,37 @@ impl VoiceConfig {
                 }
                 if previous.noise_reduction.enabled
                     && desired.noise_reduction.enabled
-                    && (-60. ..=0.).contains(&desired.noise_reduction.max_attenuation)
+                    && desired.noise_reduction.valid_live_ranges()
                 {
-                    previous.noise_reduction.max_attenuation =
-                        desired.noise_reduction.max_attenuation;
+                    previous.noise_reduction = desired.noise_reduction.clone();
+                }
+                if previous
+                    .gating_compressor
+                    .can_update_live(&desired.gating_compressor)
+                {
+                    previous.gating_compressor = desired.gating_compressor.clone();
+                }
+                if previous.de_popper.enabled
+                    && desired.de_popper.enabled
+                    && desired
+                        .de_popper
+                        .valid_live_ranges(bluevoice::DE_POPPER_FREQUENCY_RANGE)
+                {
+                    previous.de_popper = desired.de_popper.clone();
+                }
+                if previous.de_esser.enabled
+                    && desired.de_esser.enabled
+                    && desired
+                        .de_esser
+                        .valid_live_ranges(bluevoice::DE_ESSER_FREQUENCY_RANGE)
+                {
+                    previous.de_esser = desired.de_esser.clone();
+                }
+                if previous.hard_limiter.enabled
+                    && desired.hard_limiter.enabled
+                    && desired.hard_limiter.valid_live_ranges()
+                {
+                    previous.hard_limiter = desired.hard_limiter.clone();
                 }
                 if previous.multi_band_eq.enabled
                     && desired.multi_band_eq.enabled

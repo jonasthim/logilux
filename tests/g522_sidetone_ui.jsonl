@@ -1,0 +1,17 @@
+{"action":"assert_auto_reads","minimum":{"qa-headset":1},"timeout":5}
+{"action":"route","query":"g522 headphones"}
+{"action":"assert_text","contains":["Sidetone 44%","Battery","73%","Sleep Unavailable"],"fallback_regions":[[1018,537,145,24]]}
+{"action":"click_text","text":"40 %","region":[1148,255,86,50]}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"67"}
+{"action":"key","keys":["Return"]}
+{"action":"assert_text","contains":["Save profile","Sidetone 44%"]}
+{"action":"click_text","text":"Save profile","hold_before_release":0.12}
+{"action":"assert_ops","sequence":["SaveProfile"],"counts":{"SaveProfile":1,"ApplyDevice":0}}
+{"action":"click_text","text":"Apply hardware","hold_before_release":0.12}
+{"action":"assert_text","contains":["Sidetone 67%","Battery","73%","Sleep Unavailable"],"timeout_seconds":8,"fallback_regions":[[1018,537,145,24]]}
+{"action":"assert_ops","sequence":["SaveProfile","ApplyDevice","AutomaticReadDevice"],"counts":{"SaveProfile":1,"ApplyDevice":1}}
+{"action":"assert_text","contains":["Saved revision"],"absent":["Apply hardware","Not yet applied"]}
+{"action":"move","x":302,"y":700}
+{"action":"capture","path":"g522-sidetone.png"}
+{"action":"quit"}

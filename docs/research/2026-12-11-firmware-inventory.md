@@ -263,3 +263,22 @@ fwupd process exited. The fixture used its own signed cabinet, USB tree,
 D-Bus and network namespace. The physical StreamCam check only read the
 running version. Firmware readback on other UVC camera models and physical
 firmware installation remain open.
+
+## Addressed Centurion G522
+
+G522 uses the same discovered Centurion Device Information feature 0x0100
+over its addressed control endpoint. The pinned Windows Agent getter
+described above selects the payload by the feature's own version. Logilux
+reuses that getter and parser through the verified G522 USB transport.
+It uses direct receiver requests and bridged headset requests in wireless
+mode. In wired USB mode, the discovered endpoint is the headset itself
+and the bridge query must report no bridge. The firmware and device-code
+queries are consequently performed once, with a single headset component.
+
+The generated addressed receiver test supplies independent receiver and
+headset features, firmware and revision replies. Missing headset information
+retains the receiver's reported version and device code. The wired test
+supplies a version 6 feature with two indexed firmware entries, a duplicate
+that terminates enumeration, and valid and incomplete revision replies.
+The latter preserves both reported firmware entries with a separate issue.
+Physical G522 firmware reporting and update delivery remain open.
