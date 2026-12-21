@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import select
+import signal
 import time
 import uuid
 import subprocess
@@ -10,7 +12,7 @@ from contextlib import contextmanager
 from macro_uinput_guest import APP, AS_USER, STATE, USER, prepare_user, request, until
 
 @contextmanager
-def receiver_session(product, mode=None):
+def receiver_session(product, mode=None, start_service=True):
     command = ['/usr/bin/hidpp-assignment-fixture'] + ([mode] if mode else [])
     fixture = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
     bound = False
@@ -50,8 +52,9 @@ def receiver_session(product, mode=None):
         devices = cli('devices')
         assert devices.returncode == 0, devices.stderr
         receiver = next(row for row in json.loads(devices.stdout) if row['usb_id'] == '046d:'+product)
-        service = subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
-        until(lambda: (STATE / 'service.sock').exists(), 'pairing daemon socket')
+        if start_service:
+            service = subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
+            until(lambda: (STATE / 'service.sock').exists(), 'pairing daemon socket')
         receiver_id = receiver['id']
         args = {'device_id':receiver_id,'connection_epoch':11}
 
@@ -60,6 +63,9 @@ def receiver_session(product, mode=None):
         if service is not None and service.poll() is None:
             service.terminate()
             service.wait(timeout=4)
+        elif not start_service and (STATE / 'service.sock').exists():
+            request('Shutdown')
+            until(lambda: not (STATE / 'service.sock').exists(), 'CLI-launched daemon stopped')
         if bound:
             subprocess.run(['/usr/bin/umount', '/sys'], check=True)
         if fixture.poll() is None:
@@ -108,7 +114,7 @@ def verify_removal():
         print(f'Daemon verified legacy fallback after HID++2 rejection, rejected stale identity, sent one removal, and read slot 7 on {os.uname().release}')
 
 def verify_selected_pairing(mode):
-    with receiver_session('c53f', mode) as (fixture, service, args):
+    with receiver_session('c53f', mode, start_service=mode!='pair') as (fixture, service, args):
         def inventory():
             return request('PairingInventory', args)['Ok']['PairingInventory']
 
@@ -118,9 +124,15 @@ def verify_selected_pairing(mode):
                 payload['target'] = target
             return request('PairingStart', payload)
 
-        def phase(job):
-            return request('PairingStatus', {'job_id':job['job_id']})['Ok']['PairingProgress']['phase']
+        def pair_cli(*target):
+            return [APP,'pairing-start',args['device_id'],*target,'--confirm','--state-dir',str(STATE)]
 
+        if mode=='pair':
+            assert not (STATE / 'service.sock').exists(), 'cold CLI case has a preexisting daemon'
+        missing=subprocess.run(pair_cli(),**AS_USER,capture_output=True,text=True,timeout=12)
+        assert missing.returncode != 0 and 'g305 (G305)' in missing.stderr and not missing.stdout,missing
+        if mode=='pair':
+            assert (STATE / 'service.sock').exists(), 'CLI did not launch its service'
         initial = inventory()
         assert initial['protocol']=='legacy' and initial['slots']==[],initial
         choice = {'model_id':'g305','name':'G305','activation':'power_cycle','method':'standard'}
@@ -128,31 +140,45 @@ def verify_selected_pairing(mode):
         assert 'Err' in start(initial['approval']), 'known target approval allowed an unspecified model'
         incompatible = dict(choice,model_id='g703',name='G703')
         assert 'Err' in start(initial['approval'], incompatible), 'incompatible receiver approval accepted'
-        job = start(initial['approval'], choice)['Ok']['PairingProgress']
-        assert job['target']==choice,job
-        until(lambda:phase(job)=='open','legacy selected pairing opened')
-        assert 'Ok' in request('PairingCancel', {'job_id':job['job_id']})
-        until(lambda:phase(job)=='cancelled','legacy selected pairing cancelled')
+        denied=subprocess.run(pair_cli('g703'),**AS_USER,capture_output=True,text=True,timeout=12)
+        assert denied.returncode != 0 and 'g305 (G305)' in denied.stderr and not denied.stdout,denied
+        process=subprocess.Popen(pair_cli('g305'),**AS_USER,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        try:
+            readable,_,_=select.select([process.stderr],[],[],6)
+            assert readable,'CLI did not report the open legacy window'
+            prompt=process.stderr.readline()
+            assert 'Pairing window open for G305. Turn the device off, then on.' in prompt,prompt
+            process.send_signal(signal.SIGINT)
+            stdout,stderr=process.communicate(timeout=10)
+            assert process.returncode != 0 and 'Pairing cancelled' in stderr and not stdout,(stdout,stderr)
+        finally:
+            if process.poll() is None:
+                process.terminate(); process.wait(timeout=20)
         fresh=inventory()
         assert fresh['slots']==[] and fresh['pairing_choices']==[choice] and fresh['approval']!=initial['approval'],fresh
         assert 'Err' in start(initial['approval'],choice)
-        job=start(fresh['approval'],choice)['Ok']['PairingProgress']
-        outcome=until(lambda: result if isinstance(result:=phase(job),dict) else None,'legacy selected pairing result')
+        result=subprocess.run(pair_cli('g305'),**AS_USER,capture_output=True,text=True,timeout=20)
         expected={'slot':2,'wireless_pid':'4074' if mode=='pair' else '4070','device_type':2,'name':'G305' if mode=='pair' else 'G703'}
         if mode=='pair':
-            assert outcome=={'paired':expected},outcome
+            assert result.returncode==0 and json.loads(result.stdout)==expected,result
         else:
-            assert 'saved a different device' in outcome['failed'],outcome
+            assert result.returncode!=0 and 'saved a different device' in result.stderr and not result.stdout,result
         final=inventory()
         assert final['slots']==[expected] and not final.get('pairing_choices'),final
         assert 'Err' in start(fresh['approval'],choice)
-        assert 'Ok' in request('Shutdown') and service.wait(timeout=5)==0
+        repeated=subprocess.run(pair_cli('g305'),**AS_USER,capture_output=True,text=True,timeout=12)
+        assert repeated.returncode!=0 and 'requires an empty receiver' in repeated.stderr and not repeated.stdout,repeated
+        assert 'Ok' in request('Shutdown')
+        if service is not None:
+            assert service.wait(timeout=5)==0
+        else:
+            until(lambda: not (STATE / 'service.sock').exists(), 'CLI-launched daemon stopped')
         assert fixture.poll() is None
         fixture.terminate()
         stdout,_=fixture.communicate(timeout=3)
         writes=[line for line in stdout.splitlines() if line.startswith('PAIR_')]
         assert writes==['PAIR_OPEN 1','PAIR_CLOSE 1','PAIR_OPEN 2','PAIR_CLOSE 2'],stdout
-        print(f'Legacy selected pairing: cancellation, exact target approval and {"matching device" if mode=="pair" else "wrong-device failure"} verified on {os.uname().release}')
+        print(f'Legacy CLI selected pairing: SIGINT cancellation, exact target approval and {"matching device" if mode=="pair" else "wrong-device failure"} verified on {os.uname().release}')
 
 prepare_user()
 verify_removal()

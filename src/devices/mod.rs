@@ -48,6 +48,7 @@ impl Device {
         self.has_pro_x2_hid() || (self.is_g522() && self.hid_path.is_some())
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn headset_sleep_limit(&self) -> u16 {
         if self.is_g522() { 90 } else { 60 }
     }

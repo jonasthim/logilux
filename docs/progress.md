@@ -1,3 +1,23 @@
+## Share the receiver pairing service with the terminal
+
+The existing `pairing-start` command now obtains a model-bound approval
+through the user-session service and follows the exact pairing job. Both
+modern and legacy receivers use the existing capability selection, connection
+checks and independent result verification. The terminal prints the available
+model IDs before a required selection, displays its activation instruction
+when the window opens, and waits for cancellation or the verified result.
+It returns the new slot JSON after success and an error after wrong-device
+or uncertain results. The direct register mutation entry point was removed.
+The workspace passed 1,339 tests (73 ignored), strict Clippy and the native
+build. The headless check passes without the previous unused desktop
+sleep-control warning. Both legacy and modern UHID fixtures passed on
+CachyOS 7.3, Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15. The terminal starts the
+service from an idle state, verifies signal cancellation and matching or
+wrong-device results, and rejects unavailable models and repeated attempts
+on an occupied receiver. Physical receiver acceptance remains open. Wire
+protocol 61 carries these existing service operations.
+[Pairing command evidence](research/2026-12-12-lightspeed-pairing-reference.md#pairing-command-through-the-service).
+
 ## Selected-model pairing on legacy receivers
 
 The receiver device page uses the recovered model compatibility filter on

@@ -1404,8 +1404,10 @@ Run `cargo test --locked --lib devices::pairing` for inventory and pairing
 regressions. The pairing tests check the open and close commands, empty-slot
 preflight, timeout, cancellation during polling and missing acknowledgements
 with a synthetic receiver.
-The writable CLI requires `--confirm`. Use an emulated receiver for automatic
-tests. Record any physical pairing separately.
+The writable CLI requires `--confirm` and one of the model IDs offered by
+its service inventory when choices exist. The kernel fixtures verify this
+shared service path, including a CLI cancellation with SIGINT. Use an
+emulated receiver for automatic tests. Record any physical pairing separately.
 
 The desktop fixtures cover reading, permission-error recovery, reconnect,
 confirmation, cancellation and verified pairing at 940×640.
@@ -1421,13 +1423,14 @@ QA_MODE=pairing_session QA_LEGACY_POWERPLAY=1 python3 tests/native_ui.py < tests
 The legacy selected-model desktop fixture exercises exact choice, cancellation,
 verified slot identity and refreshed inventory. The `--legacy-pairing` kernel
 fixture checks a restricted G305 receiver, rejection of an unapproved target,
-one-use approval, cancellation, matching and mismatched stored-device results.
+one-use approval, CLI cancellation by Ctrl+C, matching and mismatched stored-device results.
 
 The modern desktop fixtures exercise standard and dual model selection,
 confirmation, cancellation, observed identity and refresh. Run both on X11
 and Wayland. The kernel fixture exercises the real service with a generated
 UHID receiver, including lost open acknowledgements, explicit closure,
-wrong-target rejection and retained slot identities.
+wrong-target rejection and retained slot identities. Its final window starts
+through `pairing-start` and verifies the returned matching slot or failure.
 
 ```bash
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/modern_pairing_window_ui.jsonl

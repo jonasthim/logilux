@@ -349,7 +349,7 @@ exact offered choice, and the pairing window displays that model's physical
 activation action. The verified newly stored slot must match both a declared
 wireless PID and device type. If the receiver saved another device, the
 service reports failure and refresh reveals the actual saved slot. It does
-not send a removal command. The direct generic legacy CLI remains available.
+not send a removal command. The legacy CLI also offers the generic selection when no model descriptor is available.
 IPC 61 extends selected-model approval to this legacy route.
 
 A disposable UHID G305 receiver (`046d:c53f`) verified that an omitted model,
@@ -360,3 +360,29 @@ G703 slot (`4070`) and reports the mismatch. Both fixtures record exactly two
 open and two close commands. The existing guarded removal fixture also passed
 on CachyOS 7.3, Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15. Physical receiver
 acceptance remains open.
+
+## Pairing command through the service
+
+The terminal command now opens an ordinary service session with
+`pairing-start RECEIVER_ID MODEL_ID --confirm`. It obtains the same approved
+choices as the desktop and starts only the exact offered model. A generic
+empty legacy receiver with no compatible descriptors still accepts the
+shorter `pairing-start RECEIVER_ID --confirm` form. Model IDs are available
+in the error when a required selection is missing or incompatible. The
+command follows the service's job identifier and receiver selection, reports
+the selected model's action once the window opens, requests cancellation on
+SIGINT or SIGTERM, and returns only the independently verified slot as JSON.
+The direct register-based mutation wrapper was removed, so the terminal uses
+the service's existing live protocol routing and connection-bound approval.
+The direct inventory and raw information reads remain available.
+
+The disposable kernel guests used the shipped terminal command as the
+ordinary guest user. A restricted G305 receiver exercised a cold CLI daemon
+launch, required-model and incompatible-model errors, SIGINT cancellation,
+verified success, wrong-model failure and denial of a second attempt on an
+occupied receiver. Modern fixtures exercised standard and dual targets,
+including a high-rate receiver's activation prompt and SIGTERM cancellation,
+then matching or wrong-device results through the CLI. All command traces
+retained the expected open/close counts and distinct acknowledgement IDs.
+Both suites passed on CachyOS 7.3, Debian 6.12, Ubuntu 6.8 and Ubuntu 5.15.
+Physical receiver acceptance remains open.

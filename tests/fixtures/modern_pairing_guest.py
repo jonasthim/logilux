@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import select
+import signal
 from hidpp_claim_listener import start_claim_listener
 from macro_uinput_guest import APP, AS_USER, STATE, USER, prepare_user, request, until
 
@@ -28,8 +30,6 @@ def verify_receiver(product):
         assert info['pairing_slots'] == 3, info
         raw = json.loads(cli('pairing-slot', receiver['id'], '2'))
         assert (raw['wireless_pid'], raw['device_type'], raw['name']) == ('40ab', 2, 'Fixture Mouse'), raw
-        unsupported = subprocess.run([APP, 'pairing-start', receiver['id'], '--confirm', '--state-dir', str(STATE)], **AS_USER, capture_output=True, text=True, timeout=12)
-        assert unsupported.returncode != 0 and 'uses modern LIGHTSPEED pairing' in unsupported.stderr, unsupported
         service = subprocess.Popen([APP, 'daemon', '--state-dir', str(STATE)], **AS_USER)
         until(lambda: (STATE / 'service.sock').exists(), 'pairing inventory daemon socket')
         # A cold daemon must accept the live feature even before its first full read.
@@ -191,11 +191,29 @@ def verify_window(product, wrong=False):
             model, name, action = incompatible
             denied = start(current,dict(choice,model_id=model,name=name,activation=action))
             assert 'Err' in denied,denied
-        job = start(current)['Ok']['PairingProgress']
-        until(lambda:phase(job)=='open','pairing window open',timeout=6)
-        assert 'Err' in request('PairingInventory',{'device_id':receiver['id'],'connection_epoch':1}), 'inventory read escaped active window'
-        assert 'Ok' in request('PairingCancel',{'job_id':job['job_id']})
-        until(lambda:phase(job)=='cancelled','explicit pairing cancellation',timeout=10)
+        def pair_command(*target):
+            return [APP,'pairing-start',receiver['id'],*target,'--confirm','--state-dir',str(STATE)]
+
+        if product == 'c54d':
+            process=subprocess.Popen(pair_command(model_id),**AS_USER,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            try:
+                readable,_,_=select.select([process.stderr],[],[],6)
+                assert readable,'CLI did not report the open modern window'
+                prompt=process.stderr.readline()
+                assert 'Pairing window open for G305 X SUPERLIGHT. Hold the connectivity button.' in prompt,prompt
+                assert 'Err' in request('PairingInventory',{'device_id':receiver['id'],'connection_epoch':1}), 'inventory read escaped active window'
+                process.send_signal(signal.SIGTERM)
+                stdout,stderr=process.communicate(timeout=10)
+                assert process.returncode != 0 and 'Pairing cancelled' in stderr and not stdout,(stdout,stderr)
+            finally:
+                if process.poll() is None:
+                    process.terminate(); process.wait(timeout=25)
+        else:
+            job = start(current)['Ok']['PairingProgress']
+            until(lambda:phase(job)=='open','pairing window open',timeout=6)
+            assert 'Err' in request('PairingInventory',{'device_id':receiver['id'],'connection_epoch':1}), 'inventory read escaped active window'
+            assert 'Ok' in request('PairingCancel',{'job_id':job['job_id']})
+            until(lambda:phase(job)=='cancelled','explicit pairing cancellation',timeout=10)
         fresh=inventory(); assert fresh['slots']==original,fresh
         failed=start(fresh)['Ok']['PairingProgress']
         def failure(job):
@@ -204,20 +222,27 @@ def verify_window(product, wrong=False):
         issue=until(lambda:failure(failed),'lost open acknowledgement cleanup',timeout=10)
         assert 'closing' in issue.lower() and 'acknowledgement unavailable' in issue, issue
         fresh=inventory(); assert fresh['slots']==original,fresh
-        success=start(fresh)['Ok']['PairingProgress']
+        def pair_cli(*target):
+            return subprocess.run(pair_command(*target), **AS_USER,capture_output=True,text=True,timeout=25)
+        if product == 'c54f' and not wrong:
+            unspecified=pair_cli()
+            assert unspecified.returncode != 0 and model_id in unspecified.stderr and not unspecified.stdout, unspecified
+            incompatible=pair_cli('g305')
+            assert incompatible.returncode != 0 and model_id in incompatible.stderr and not incompatible.stdout, incompatible
+        result=pair_cli(model_id)
         if wrong:
-            issue=until(lambda:failure(success),'wrong target rejection',timeout=10)
-            assert 'selected device was not verified' in issue,issue
+            assert result.returncode != 0 and 'selected device was not verified' in result.stderr and not result.stdout,result
         else:
-            def observed():
-                state=phase(success)
-                return state.get('modern_pairing_observed') if isinstance(state,dict) else None
-            paired=until(observed,'selected pairing observed',timeout=10)
+            assert result.returncode == 0 and 'Selected device observed after pairing' in result.stderr,result
+            paired=json.loads(result.stdout)
             assert paired['slot']==2 and paired['wireless_pid']==expected_pid,paired
         final=inventory()
         expected_pid='40ab' if wrong else expected_pid
         assert final['slots']==[{'slot':2,'wireless_pid':expected_pid,'device_type':2,'name':'Fixture Mouse'}]+original,final
         assert 'Err' in start(fresh), 'consumed approval reused'
+        if product == 'c54f' and not wrong:
+            repeated=pair_cli(model_id)
+            assert repeated.returncode!=0 and 'No pairing target is available' in repeated.stderr and not repeated.stdout,repeated
         cli('stop'); assert service.wait(timeout=5)==0
         fixture.terminate(); stdout,_=fixture.communicate(timeout=3)
         lines=stdout.splitlines()

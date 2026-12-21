@@ -18,7 +18,6 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
 pub(crate) use targets::{PairingTarget, candidate_targets};
@@ -42,9 +41,8 @@ pub enum PairingActivation {
     HoldLightspeed,
 }
 
-#[cfg(feature = "desktop")]
 impl PairingActivation {
-    pub(crate) fn instruction(self) -> &'static str {
+    pub fn instruction(self) -> &'static str {
         match self {
             Self::PowerCycle => "Turn the device off, then on",
             Self::HoldConnectivity => "Hold the connectivity button",
@@ -118,30 +116,6 @@ pub fn legacy_supported(device: &Device) -> bool {
 pub fn read_slots(sysfs: &Path, device_id: &str) -> Result<Vec<PairingSlot>> {
     let (device, connections) = discover_receiver(sysfs, device_id)?;
     ReceiverConnection::observe(sysfs, &connections, &device)?.read_slots()
-}
-
-pub fn pair_empty(
-    sysfs: &Path,
-    device_id: &str,
-    cancel: &AtomicBool,
-    opened: impl FnOnce(),
-) -> Result<PairingSlot> {
-    let (device, connections) = discover_receiver(sysfs, device_id)?;
-    if let Ok(receiver) = ModernReceiverConnection::observe(sysfs, &connections, &device)
-        && receiver.advertises_pairing().unwrap_or(false)
-    {
-        return Err(Error::Unavailable("This receiver uses modern LIGHTSPEED pairing. Use the Device page for its available pairing controls.".into()));
-    }
-    let mut opened = Some(opened);
-    ReceiverConnection::observe(sysfs, &connections, &device)?
-        .pair_empty(cancel, |stage| {
-            if stage == PairingWindow::Open
-                && let Some(opened) = opened.take()
-            {
-                opened();
-            }
-        })?
-        .ok_or_else(|| Error::Unavailable("Pairing cancelled".into()))
 }
 
 fn discover_receiver(sysfs: &Path, device_id: &str) -> Result<(Device, Connections)> {
