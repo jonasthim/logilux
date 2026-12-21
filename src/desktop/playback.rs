@@ -791,6 +791,35 @@ mod tests {
     }
 
     #[test]
+    fn restart_snapshot_does_not_consume_a_queued_refresh_count() {
+        let (mut a, requests, events, _state) = app();
+        a.connected = false;
+        a.restart_service(crate::client::upgrade::ServicePeer {
+            pid: 12,
+            uid: 1000,
+            device: 42,
+            inode: 99,
+        });
+        a.send(Request::Snapshot);
+        assert_eq!(a.pending, 2);
+        assert_eq!(a.snapshot_pending, 2);
+        assert!(matches!(requests.try_recv().unwrap(), Request::Snapshot));
+        assert!(matches!(requests.try_recv().unwrap(), Request::Snapshot));
+        for remaining in [1, 0] {
+            events
+                .send(worker::Event::Reply {
+                    request: Some(Request::Snapshot),
+                    result: Ok(Response::Snapshot(Box::new(a.editor.snapshot.clone()))),
+                })
+                .unwrap();
+            a.receive();
+            assert_eq!(a.pending, remaining);
+            assert_eq!(a.snapshot_pending, remaining);
+            assert!(matches!(a.playback_intent(), Ok(Pending::Start { .. })));
+        }
+    }
+
+    #[test]
     fn a_unique_headset_output_is_automatic_even_before_rendering_the_picker() {
         let (mut a, _, _, _state) = app();
         a.playback_ui.target.clear();
