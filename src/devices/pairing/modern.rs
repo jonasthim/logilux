@@ -45,7 +45,7 @@ fn target_choices(
     else {
         return Vec::new();
     };
-    let (Some(family @ ("LS2" | "LSX")), Some(role)) = (
+    let (Some(family @ ("LS1" | "LS2" | "LS_HYBRID" | "LSX")), Some(role)) = (
         receiver.receiver_family.as_deref(),
         receiver.receiver_kind.as_deref(),
     ) else {
@@ -70,7 +70,20 @@ fn target_choices(
         .iter()
         .filter_map(|model| {
             let metadata = model.receiver_pairing.as_ref()?;
-            if metadata.family != family || model.kind != kind {
+            let same_family = metadata.family == family;
+            let hybrid_family =
+                family == "LS_HYBRID" && matches!(metadata.family.as_str(), "LS1" | "LS2");
+            if !(same_family || hybrid_family) || model.kind != kind {
+                return None;
+            }
+            if receiver.receiver_is_chargepad && !metadata.chargepad_compatible {
+                return None;
+            }
+            // A restricted receiver, or a target declaring a specific receiver
+            // PID, requires the same USB product identity in the native query.
+            if (receiver.receiver_restricted_pairing || metadata.receiver_usb_id.is_some())
+                && metadata.receiver_usb_id.as_deref() != Some(usb_id)
+            {
                 return None;
             }
             // The native standard compatibility query compares the receiver's
@@ -620,7 +633,7 @@ mod tests {
                 && *kind == 2
                 && choice.method == ModernPairingMethod::Dual
         }));
-        assert_eq!(dual.len(), 13);
+        assert_eq!(dual.len(), 15);
         assert!(
             dual.iter()
                 .all(|(choice, _, _)| { choice.model_id != "pro_x_3_superstrike_wireless_mouse" })
@@ -652,6 +665,34 @@ mod tests {
         assert!(target_choices("046d:c541", &[keyboard.clone(), keyboard], Some(2)).is_empty());
         assert!(target_choices("046d:eeee", &[], Some(2)).is_empty());
         assert!(target_choices("046d:c541", &[], None).is_empty());
+    }
+
+    #[test]
+    fn pairing_targets_respect_restricted_receivers_and_powerplay() {
+        let model_ids = |id| {
+            target_choices(id, &[], Some(1))
+                .into_iter()
+                .map(|(choice, _, _)| choice.model_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(model_ids("046d:c53f"), ["g305"]);
+        assert_eq!(model_ids("046d:c53d"), ["g613"]);
+        let generic = model_ids("046d:c539");
+        assert_eq!(generic.len(), 10);
+        assert!(generic.contains(&"g703".to_owned()));
+        assert!(!generic.contains(&"g305".to_owned()));
+        let keyboard = model_ids("046d:c541");
+        assert_eq!(keyboard.len(), 9);
+        assert!(keyboard.contains(&"g915".to_owned()));
+        assert!(keyboard.contains(&"g915_tkl".to_owned()));
+        let powerplay = model_ids("046d:c53a");
+        assert_eq!(powerplay.len(), 17);
+        assert!(powerplay.contains(&"g703".to_owned()));
+        assert!(powerplay.contains(&"pro_x_wireless_mouse".to_owned()));
+        assert!(!powerplay.contains(&"g305_x".to_owned()));
+        assert!(!powerplay.contains(&"pro_x_3_superstrike_wireless_mouse".to_owned()));
+        assert!(!powerplay.contains(&"g705".to_owned()));
+        assert!(target_choices("046d:c53a", &[], None).is_empty());
     }
 
     #[test]

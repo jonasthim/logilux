@@ -374,7 +374,11 @@
         "onboardProfiles",
         "receiverPairing",
         "unifiedBattery"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS2",
+        "activation": "power_cycle"
+      }
     },
     {
       "model_id": "g304x",
@@ -416,7 +420,12 @@
         "onboardProfiles",
         "receiverPairing",
         "reportRatesOverride"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "receiver_usb_id": "046d:c53f"
+      }
     },
     {
       "model_id": "g305_x",
@@ -477,7 +486,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "hold_connectivity"
+        "activation": "hold_connectivity",
+        "chargepad_compatible": true
       }
     },
     {
@@ -676,7 +686,11 @@
         "lightingSupport",
         "onboardProfiles",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle"
+      }
     },
     {
       "model_id": "g410",
@@ -816,7 +830,12 @@
         "lightingSupport",
         "onboardProfiles",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "chargepad_compatible": true
+      }
     },
     {
       "model_id": "g502x",
@@ -861,7 +880,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       }
     },
     {
@@ -893,7 +913,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       }
     },
     {
@@ -925,7 +946,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       }
     },
     {
@@ -1207,7 +1229,11 @@
         "onboardProfiles",
         "receiverPairing",
         "reportRatesOverride"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle"
+      }
     },
     {
       "model_id": "g604",
@@ -1227,7 +1253,11 @@
         "presentSplashScreen",
         "receiverPairing",
         "scrollControls"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle"
+      }
     },
     {
       "model_id": "g610",
@@ -1258,7 +1288,12 @@
         "inputSupport",
         "receiverPairing",
         "wirelessReportRate"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "receiver_usb_id": "046d:c53d"
+      }
     },
     {
       "model_id": "g633",
@@ -1308,7 +1343,12 @@
         "lightingSupport",
         "onboardProfiles",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "chargepad_compatible": true
+      }
     },
     {
       "model_id": "g703_hero",
@@ -1326,7 +1366,12 @@
         "lightingSupport",
         "onboardProfiles",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "chargepad_compatible": true
+      }
     },
     {
       "model_id": "g705",
@@ -1491,7 +1536,11 @@
         "onboardCycleId",
         "onboardProfiles",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle"
+      }
     },
     {
       "model_id": "g903",
@@ -1514,7 +1563,12 @@
         "onboardProfiles",
         "receiverPairing",
         "requiresBackupForDfu"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "chargepad_compatible": true
+      }
     },
     {
       "model_id": "g903_hero",
@@ -1535,7 +1589,12 @@
         "onboardCycleId",
         "onboardProfiles",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "chargepad_compatible": true
+      }
     },
     {
       "model_id": "g910",
@@ -1571,7 +1630,11 @@
         "onboardProfiles",
         "presentSplashScreen",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS2",
+        "activation": "hold_lightspeed"
+      }
     },
     {
       "model_id": "g915_tkl",
@@ -1592,7 +1655,11 @@
         "onboardProfiles",
         "receiverPairing",
         "reportHidControls"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS2",
+        "activation": "hold_lightspeed"
+      }
     },
     {
       "model_id": "g915_x",
@@ -1884,7 +1951,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       },
       "pairing_supports_2khz": true
     },
@@ -2082,7 +2150,12 @@
         "maskableZones",
         "onboardProfiles",
         "receiverPairing"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS1",
+        "activation": "power_cycle",
+        "chargepad_compatible": true
+      }
     },
     {
       "model_id": "pro_x2_gaming_wireless_headset",
@@ -2188,7 +2261,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       }
     },
     {
@@ -2219,7 +2293,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       },
       "pairing_supports_2khz": true
     },
@@ -2255,7 +2330,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       },
       "pairing_supports_2khz": true
     },
@@ -2287,7 +2363,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       },
       "pairing_supports_2khz": true
     },
@@ -2381,7 +2458,8 @@
       ],
       "receiver_pairing": {
         "family": "LS2",
-        "activation": "power_cycle"
+        "activation": "power_cycle",
+        "chargepad_compatible": true
       },
       "pairing_supports_2khz": true
     },
@@ -2453,7 +2531,12 @@
         "onboardProfiles",
         "receiverPairing",
         "unifiedBattery"
-      ]
+      ],
+      "receiver_pairing": {
+        "family": "LS2",
+        "activation": "power_cycle",
+        "chargepad_compatible": true
+      }
     },
     {
       "model_id": "racing_adapter",
@@ -2507,7 +2590,8 @@
       ],
       "capabilities": [],
       "receiver_family": "LS_HYBRID",
-      "receiver_kind": "MOUSE"
+      "receiver_kind": "MOUSE",
+      "receiver_is_chargepad": true
     },
     {
       "model_id": "receiver_c53d",
@@ -2518,7 +2602,8 @@
       ],
       "capabilities": [],
       "receiver_family": "LS1",
-      "receiver_kind": "KEYBOARD"
+      "receiver_kind": "KEYBOARD",
+      "receiver_restricted_pairing": true
     },
     {
       "model_id": "receiver_c53f",
@@ -2529,7 +2614,8 @@
       ],
       "capabilities": [],
       "receiver_family": "LS1",
-      "receiver_kind": "MOUSE"
+      "receiver_kind": "MOUSE",
+      "receiver_restricted_pairing": true
     },
     {
       "model_id": "receiver_c541",

@@ -151,9 +151,11 @@ matching result. The detail pane scrolls independently, including at the
 minimum window size. The type filter, result rows and details use names such
 as **Racing wheel** and **Charging pad**. Search accepts these names alongside
 the catalogue codes, USB IDs and recorded product names such as **BRIO 4K
-Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported. For peripheral models with a recorded pairing descriptor, Catalogue and Device show the physical activation action and pairing family. The Catalogue family search includes those peripherals. These details help identify the target before selecting a receiver; actual receiver compatibility is determined separately.
+Stream Edition**. The Receiver category identifies known USB receiver models and their documented pairing family. The model detail displays a required receiver USB ID when declared, and POWERPLAY compatibility when explicitly present. The search also accepts the family code. On a connected receiver, Device displays that family alongside the live pairing capacity when reported. For peripheral models with a recorded pairing descriptor, Catalogue and Device show the physical activation action and pairing family. The Catalogue family search includes those peripherals. These details help identify the target before selecting a receiver; actual receiver compatibility is determined separately.
 [Synthetic receiver catalogue](images/receiver-catalogue.png) ·
-[Synthetic receiver identity](images/receiver-identity.png).
+[Synthetic receiver identity](images/receiver-identity.png) ·
+[Restricted G305 receiver](images/pairing-target-restricted.png) ·
+[POWERPLAY-compatible G703](images/pairing-target-powerplay.png).
 [Pairing target catalogue details](images/pairing-target-catalogue.png) ·
 [Pairing target Device details](images/pairing-target-device.png).
 
@@ -1150,10 +1152,14 @@ the outcome of the follow-up slot read and any observed remaining devices.
 
 When the observed slots and capacity admit a target, **Pair a device** or
 **Pair a second device** opens a model chooser. The standard list follows the
-receiver family, device role and declared 2 kHz compatibility requirement.
-The dual list on eligible LS2 keyboard receivers contains LS2 mice. Selecting
-a model presents its activation action and asks the user to confirm receiver
-compatibility.
+receiver family, device role, declared receiver USB restriction and 2 kHz
+compatibility requirement. POWERPLAY offers declared compatible LS1 and LS2
+mouse models when it advertises the modern pairing feature. The scrollable
+model chooser can display longer candidate lists. The dual list on eligible
+LS2 keyboard receivers contains LS2 mice. Selecting a model presents its
+activation action and asks the user to confirm receiver compatibility. The
+POWERPLAY confirmation also asks the user to disconnect the mouse's original
+receiver.
 It also explains that an unobserved sleeping pairing may be replaced.
 **Back** dismisses the selection. **Start pairing** revalidates the receiver,
 and the progress state repeats the selected model's action once the window
@@ -1168,6 +1174,8 @@ open.
 [Modern target confirmation](images/modern-pair-confirmation.png) ·
 [2 kHz receiver model choices](images/modern-high-rate-candidates.png) ·
 [Model-specific activation](images/modern-high-rate-confirmation.png) ·
+[POWERPLAY model choices](images/powerplay-candidates.png) ·
+[POWERPLAY confirmation](images/powerplay-confirmation.png) ·
 [Modern pairing window](images/modern-pair-window.png) ·
 [Selected device observed](images/modern-pair-observed.png) ·
 [Modern protocol on an overlapping receiver ID](images/modern-receiver-overlap.png) ·
@@ -1208,6 +1216,7 @@ or turn off automatic button mappings as prompted, then retry.
 
 [Synthetic pairing inventory](images/pairing-inventory.png) ·
 [Pairing at 940×640](images/pairing-window.png) ·
+[Legacy POWERPLAY confirmation](images/legacy-powerplay-confirmation.png) ·
 [Confirming slot removal at 940×640](images/unpair-slot.png) ·
 [Supported receivers](research/2026-12-12-lightspeed-pairing-reference.md#legacy-receiver-inventory).
 

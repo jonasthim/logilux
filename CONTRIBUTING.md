@@ -1414,6 +1414,7 @@ Repeat with `LOGILUX_UI_BACKEND=wayland` for Wayland.
 ```bash
 QA_MODE=pairing_inventory python3 tests/native_ui.py < tests/pairing_inventory_ui.jsonl
 QA_MODE=pairing_session python3 tests/native_ui.py < tests/pairing_session_ui.jsonl
+QA_MODE=pairing_session QA_LEGACY_POWERPLAY=1 python3 tests/native_ui.py < tests/legacy_powerplay_ui.jsonl
 ```
 
 The modern desktop fixtures exercise standard and dual model selection,
@@ -1426,10 +1427,11 @@ wrong-target rejection and retained slot identities.
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 python3 tests/native_ui.py < tests/modern_pairing_window_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_STANDARD=1 python3 tests/native_ui.py < tests/modern_pairing_standard_ui.jsonl
 QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_HIGH_RATE=1 python3 tests/native_ui.py < tests/modern_pairing_compatibility_ui.jsonl
+QA_MODE=modern_receiver QA_MODERN_PAIR=1 QA_MODERN_PAIR_POWERPLAY=1 python3 tests/native_ui.py < tests/modern_pairing_powerplay_ui.jsonl
 python3 tests/macro_uinput_acceptance.py --binary target/debug/logilux --version 0.72.0 --ipc 60 --modern-pairing
 ```
 
-Set `LOGILUX_UI_BACKEND=wayland` for the three desktop commands. Use the same
+Set `LOGILUX_UI_BACKEND=wayland` for the four desktop commands. Use the same
 built binary and its matching version and IPC for the kernel fixture.
 
 ### Foreground camera controls

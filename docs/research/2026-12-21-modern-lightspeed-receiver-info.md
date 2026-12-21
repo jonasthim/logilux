@@ -383,9 +383,10 @@ fixture errors, physical writes or retained state.
 
 ## Pairing target metadata and method selection
 
-The decoded peripheral definitions contain `capabilities.receiverPairing`
-records. Among the 160 existing Catalogue entries, 21 named mice or keyboards
-have exact matching records. Twenty declare `LS2` and one declares `LSX`.
+The earlier pass over decoded capsule files contained `capabilities.receiverPairing`
+records for 21 exact mice or keyboards among the 160 existing Catalogue
+entries. Twenty declare `LS2` and one declares `LSX`. The later pass below
+also covers the plaintext device manifests and adds 16 records.
 Their activation action describes either a power cycle, a held connectivity
 button or a held LIGHTSPEED button. Four additional variant model IDs in the
 reference definitions do not have standalone Logilux catalogue entries; their
@@ -546,3 +547,64 @@ cleanup, cancellation and wrong-target rejection. Two X11 and Wayland native
 model-selection workflows completed 40 commands and 35 requests with clean
 fixture receipts. [2 kHz candidate list](../images/modern-high-rate-candidates.png)
 · [G305 X activation](../images/modern-high-rate-confirmation.png).
+
+
+## Complete plaintext and decoded pairing descriptors
+
+The previous normalization read the decoded capsule output directory, which
+omitted the already-plaintext source files. Reading both forms from the same
+pinned core package gives 37 exact catalogue model descriptors. Sixteen come
+from the plaintext files `devices_0001.json`, `devices_0002.json` and
+`devices_0007.json`. The complete available set includes 12 LS1, 24 LS2 and one
+LSX model. No standalone catalogue identity is added. G305 and G613 declare
+receiver PIDs 50495 (`046d:c53f`) and 50493 (`046d:c53d`) respectively. Those
+receivers' metadata declares restricted devices. The POWERPLAY embedded
+receiver `046d:c53a` declares the hybrid family and `isChargepad`. The source
+records distinguish true charging-pad compatibility from the explicit false
+flags on G305 X and PRO X3 SUPERSTRIKE.
+
+The native receiver-to-model filter at `0x141750115` detects the hybrid family
+(value 4), and `0x141750322` calculates the candidate's LS1/LS2 family range.
+The branch at `0x1417503a5–0x1417503b1` permits the hybrid case when the
+candidate is within that range. Receiver metadata byte 0x11 is the chargepad
+flag, as established by its serializer and descriptor. The filter at
+`0x1417503d1` requires candidate capabilities byte 0x19e when that flag is set.
+The capabilities serializer at `0x141453b23–0x141453b28` emits that byte as
+field 42 (`chargepad_compatible`). The pairing descriptor serializer at
+`0x14143ff02–0x14143ff07` emits offset 0x14 as field 2 (`receiver_pid`). The
+`Receiver_Info_Basic` copy at `0x14179936e–0x141799374` transfers the receiver
+PID to offset 0x28, and its serializer at `0x1414467f9–0x1414467ff` emits that
+field as field 5. The native restriction at `0x14175040f–0x141750419` compares
+the target receiver PID with the receiver's actual PID whenever the receiver
+is restricted or the model declares a PID. REA/Ghidra assembled five focused
+slices and inspected twenty selected instructions. These predicates extend
+the normal model chooser to the known LS1 and hybrid roles when the live
+receiver advertises `0x1894`.
+
+The standard model chooser now offers the G305 only on c53f and G613 only on
+c53d. The ordinary LS1 mouse receiver c539 has ten candidate models. The
+eligible dual LS2 list grows to fifteen mouse models, including G303 SHROUD
+EDITION and the original PRO X SUPERLIGHT. The POWERPLAY modern receiver
+has seventeen eligible LS1/LS2 models, with explicitly incompatible or
+missing charging-pad flags excluded. The known c54d 2 kHz filter is unchanged.
+The receiver must still report capacity and an appropriate observed inventory
+before an approval is created. Both legacy and modern POWERPLAY confirmation
+include the physical receiver disconnection step described in the
+[official POWERPLAY pairing workflow](https://support.logi.com/hc/en-001/articles/360023352113-Pairing-POWERPLAY-charging-system-with-a-compatible-gaming-mouse).
+Physical receiver acceptance, complete stored inventory, models in unavailable
+source capsules and additional receiver-specific workflows remain open.
+
+The workspace passed 1,338 tests (73 ignored integration contracts), strict
+Clippy and the native build. Four disposable kernel guests verified the exact
+POWERPLAY and G305 receiver candidate sets, rejected an incompatible target
+before opening, observed the selected G703 and G305 after confirmed closure,
+and passed the previous LS2/LSX, dual, cancellation and lost-acknowledgement
+scenarios. Eight native X11 and Wayland fixtures exercise the model details, long model
+chooser, 2 kHz filter and both POWERPLAY confirmation paths. They completed
+170 commands and 101 requests with no fixture errors, physical writes or
+retained temporary state. The synthetic screenshots
+show the [G305 receiver restriction](../images/pairing-target-restricted.png),
+[G703 chargepad compatibility](../images/pairing-target-powerplay.png),
+[POWERPLAY choices](../images/powerplay-candidates.png),
+[modern confirmation](../images/powerplay-confirmation.png) and
+[legacy confirmation](../images/legacy-powerplay-confirmation.png).

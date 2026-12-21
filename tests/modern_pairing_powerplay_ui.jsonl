@@ -1,0 +1,22 @@
+{"action":"route","query":"fixture modern receiver device"}
+{"action":"assert_text","contains":["Observed paired devices","No paired devices observed"],"timeout_seconds":8}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":5}
+{"action":"click_text","text":"Pair a device..."}
+{"action":"assert_text","contains":["G309 LIGHTSPEED","G502 LIGHTSPEED","G703"],"absent":["G305 X SUPERLIGHT"],"fallback_regions":[[350,270,150,30],[350,312,155,30],[350,480,90,30]]}
+{"action":"capture","path":"powerplay-candidates.png"}
+{"action":"click_text","text":"G703","region":[350,480,90,30]}
+{"action":"move","x":1000,"y":680}
+{"action":"scroll","count":5}
+{"action":"assert_text","contains":["Pair G703","Turn the device off, then on","Disconnect the mouse's original receiver before starting pairing","Start pairing"]}
+{"action":"capture","path":"powerplay-confirmation.png"}
+{"action":"click_text","text":"Start pairing"}
+{"action":"assert_text","contains":["Checking the selected device and receiver","Cancel pairing"]}
+{"action":"pairing_phase","phase":"open"}
+{"action":"assert_text","contains":["Pairing window open for G703","Turn the device off, then on","Cancel pairing"],"timeout_seconds":6}
+{"action":"pairing_phase","phase":"modern_pairing_observed"}
+{"action":"assert_text","contains":["Selected device observed after pairing","G703"],"timeout_seconds":6}
+{"action":"click_text","text":"Refresh pairings"}
+{"action":"assert_text","contains":["G703"],"absent":["Pair a device"]}
+{"action":"assert_ops","sequence":["PairingInventory","PairingStart","PairingInventory"],"counts":{"PairingStart":1,"PairingCancel":0,"PairingInventory":2,"PairingRemove":0,"SaveProfile":0,"ApplyDevice":0}}
+{"action":"quit"}

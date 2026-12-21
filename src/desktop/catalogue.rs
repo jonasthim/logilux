@@ -73,6 +73,13 @@ ui.label(label("RECEIVER PAIRING FAMILY"));
 ui.label(&pairing.family);
 ui.label(label("DEVICE PAIRING ACTION"));
 ui.label(pairing.activation.instruction());
+if let Some(receiver)=&pairing.receiver_usb_id {
+ui.label(label("REQUIRED RECEIVER"));
+ui.label(receiver);
+}
+if pairing.chargepad_compatible {
+ui.label("POWERPLAY compatible");
+}
 ui.separator();
 }
 ui.label(label("USB IDS"));

@@ -3,7 +3,7 @@
 {"action":"move","x":1000,"y":680}
 {"action":"scroll","count":5}
 {"action":"click_text","text":"Pair a device..."}
-{"action":"assert_text","contains":["G305 X SUPERLIGHT","PRO 2 LIGHTSPEED","PRO X2 SUPERSTRIKE"],"absent":["G502 X LIGHTSPEED"]}
+{"action":"assert_text","contains":["G305 X SUPERLIGHT","PRO 2 LIGHTSPEED","PRO X2 SUPERSTRIKE","PRO X SUPERLIGHT 2 DEX"],"absent":["G502 X LIGHTSPEED"]}
 {"action":"capture","path":"modern-high-rate-candidates.png"}
 {"action":"click_text","text":"G305 X SUPERLIGHT"}
 {"action":"assert_text","contains":["Pair G305 X SUPERLIGHT","Hold the connectivity button","Start pairing"]}

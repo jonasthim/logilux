@@ -891,6 +891,11 @@ impl App {
                     };
                     if self.pairing_confirmation.as_ref() == Some(&confirmation) {
                         ui.label("Open a 15-second pairing window on this receiver.");
+                        if device.usb_id == "046d:c53a" {
+                            ui.label(
+                                "Disconnect the mouse's original receiver before starting pairing.",
+                            );
+                        }
                         ui.horizontal_wrapped(|ui| {
                             if ui
                                 .add_enabled(ready, widgets::primary("Start pairing"))
@@ -994,6 +999,9 @@ impl App {
             if let Some(choice) = selected {
                 ui.label(format!("Pair {}", choice.name));
                 ui.label(choice.activation.instruction());
+                if device.usb_id == "046d:c53a" {
+                    ui.label("Disconnect the mouse's original receiver before starting pairing.");
+                }
                 ui.label("Only use a compatible receiver. An unobserved, sleeping device may already be paired and could be replaced.");
                 ui.horizontal_wrapped(|ui| {
                     if ui
@@ -1015,6 +1023,7 @@ impl App {
                 let dual = inventory.pairing_choices[0].method == ModernPairingMethod::Dual;
                 egui::ComboBox::from_id_salt(("pairing_target", &device.id))
                     .width(ui.available_width().min(250.))
+                    .height(320.)
                     .selected_text(if dual {
                         "Pair a second device…"
                     } else {
@@ -3245,6 +3254,9 @@ impl App {
                         "Pairing action: {}",
                         pairing.activation.instruction()
                     ));
+                    if let Some(receiver) = &pairing.receiver_usb_id {
+                        ui.label(format!("Required receiver: {receiver}"));
+                    }
                 }
                 if let Some(path) = &d.hid_path {
                     ui.add(egui::Label::new(mono(path.display().to_string(), 10.5)).wrap());

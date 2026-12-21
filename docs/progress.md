@@ -1,3 +1,22 @@
+## Complete available pairing descriptors and POWERPLAY compatibility
+
+Reading the plaintext model definitions alongside the decoded capsules adds
+16 exact pairing descriptors to the previous 21, including the original
+G915, G305, G613, G703 and PRO wireless models. The Catalogue now shows the
+required receiver USB ID and declared POWERPLAY compatibility where present.
+REA corroborates the hybrid-family, restricted receiver PID and chargepad
+capability filters. The modern pairing service offers only the G305 on c53f,
+only the G613 on c53d, fifteen matching mice on eligible LS2 keyboards and
+seventeen declared compatible models on a modern POWERPLAY receiver. The
+standard c54d 2 kHz candidate list remains six. Both modern and legacy
+POWERPLAY confirmation show the original-receiver disconnection step.
+Four disposable Linux kernel guests verified the exact candidate sets and
+rejected incompatible choices before the open command. The workspace passed
+1,338 tests (73 ignored), strict Clippy and the native build. Eight X11 and
+Wayland flows completed 170 commands and 101 requests with clean receipts.
+Physical verification and complete stored enumeration remain open.
+[Pairing descriptor evidence](research/2026-12-21-modern-lightspeed-receiver-info.md#complete-plaintext-and-decoded-pairing-descriptors).
+
 ## Recover modern receiver compatibility filtering
 
 The REA native receiver-to-model query and protobuf serialization trace show

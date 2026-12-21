@@ -197,7 +197,8 @@ static void window_arrival(int fd, uint8_t slot, uint8_t type, uint8_t pid) {
 
 static void answer_window(int fd, const uint8_t *request, size_t length) {
     const int keyboard = window_mode == 1;
-    const uint8_t mouse_pid = wrong_target ? 0xab : keyboard ? 0x9f : window_mode == 3 ? 0xbb : 0xbe;
+    const uint8_t expected_pids[] = {0, 0x9f, 0xbe, 0xbb, 0x70, 0x74};
+    const uint8_t mouse_pid = wrong_target ? 0xab : expected_pids[window_mode];
     const uint8_t endpoint = request[1], function = request[3] >> 4;
     uint8_t reply[20] = {0x11, endpoint, request[2], request[3]};
     if (endpoint != 0xff && !(keyboard && endpoint == 5) && !(window_paired && endpoint == 2)) {
@@ -272,6 +273,8 @@ int main(int argc, char **argv) {
         if (strcmp(argv[1], "c541") == 0) window_mode = 1;
         else if (strcmp(argv[1], "c54f") == 0) window_mode = 2;
         else if (strcmp(argv[1], "c54d") == 0) window_mode = 3;
+        else if (strcmp(argv[1], "c53a") == 0) window_mode = 4;
+        else if (strcmp(argv[1], "c53f") == 0) window_mode = 5;
         else return 1;
         wrong_target = strcmp(argv[2], "wrong") == 0;
     } else if (strcmp(argv[1], "eeee") != 0 && strcmp(argv[1], "c541") != 0) return 1;

@@ -13,6 +13,17 @@
 {"action":"text","text":"pro_x_3_superstrike_wireless_mouse"}
 {"action":"assert_text","contains":["PRO X3 SUPERSTRIKE","LSX","Turn the device off, then on"],"timeout_seconds":4}
 {"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"g305 mouse 046d:c53f"}
+{"action":"assert_text","contains":["G305","LS1","REQUIRED RECEIVER","046d:c53f","Turn the device off, then on"],"timeout_seconds":4}
+{"action":"capture","path":"pairing-target-restricted.png"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"g703 ls1"}
+{"action":"assert_text","contains":["G703","LS1","POWERPLAY compatible"],"timeout_seconds":4}
+{"action":"capture","path":"pairing-target-powerplay.png"}
+{"action":"key","keys":["Control_L","a"]}
+{"action":"text","text":"g915 ls2 keyboard"}
+{"action":"assert_text","contains":["G915","LS2","Hold the LIGHTSPEED button"],"timeout_seconds":4}
+{"action":"key","keys":["Control_L","a"]}
 {"action":"text","text":"046d:0893"}
 {"action":"assert_text","contains":["StreamCam"],"absent":["RECEIVER PAIRING FAMILY","DEVICE PAIRING ACTION"]}
 {"action":"devices","ids":["qa-headset","qa-camera","qa-mouse"]}

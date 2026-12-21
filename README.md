@@ -66,7 +66,7 @@ intervals with trace PCM residue, reducing the background surge on unmute.
 
 The high-pass, gate/compressor and default limiter have captured native synthetic comparisons at their documented boundaries. Gate/compressor factory captures retain an explicit small Warm preset numerical difference. Generated microphone EQ captures verify two filter responses. The development build places EQ after noise reduction and the gate/compressor so EQ boosts no longer raise the level used by the gate. Regression tests compare the full cleanup chain for all 12 factory presets against generated 48 kHz mono reference recordings. Physical speech and complete Blue VO!CE equivalence remain open. [Microphone EQ evidence](docs/research/2026-12-13-native-voice-eq.md) · [Factory preset tests](tests/fixtures/native-cleanup-presets/README.md).
 
-Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 peripheral identities and ten USB receiver identities. The Receiver category shows the documented pairing family; a receiver’s live feature inventory determines its available controls. The Catalogue and Device details also show model-specific pairing families and activation actions for 21 mice and keyboards with recorded pairing descriptors. The support matrix lists configurable devices and available controls.
+Vendor surround equivalence, application switching on other Wayland desktops, physical button assignments, remaining lighting transports, firmware updates, pairing and many device adapters remain unfinished. The catalogue contains 150 peripheral identities and ten USB receiver identities. The Receiver category shows the documented pairing family; a receiver’s live feature inventory determines its available controls. The Catalogue and Device details also show model-specific pairing families and activation actions for 37 mice and keyboards with recorded pairing descriptors. Models that declare a required receiver also show its USB ID. The support matrix lists configurable devices and available controls.
 
 Since 0.12.0, the microphone gate/compressor uses the measured Rust core
 and mono buffering adapter, checked against [synthetic native fixtures](tests/fixtures/gating/README.md).
@@ -1119,15 +1119,21 @@ acknowledgement and the available follow-up observations. Refresh before
 retrying an uncertain removal.
 
 For the modern protocol, when the observed inventory is empty and the receiver
-reports a capacity, **Pair a device** offers same-family, same-role model
-candidates from the Catalogue. Receivers whose descriptors require the 2 kHz
-wireless capability offer only candidates declaring that capability. Confirm
+reports a capacity, **Pair a device** offers candidate models using the
+receiver family, device role and declared receiver restrictions. The G305
+and G613 have model-specific receiver USB IDs. Receivers whose descriptors
+require the 2 kHz wireless capability offer only candidates declaring that
+capability. POWERPLAY's embedded receiver accepts eligible LS1 and LS2 mice
+whose definitions explicitly declare charging-pad compatibility. For that
+receiver, disconnect the mouse's original receiver before starting pairing,
+as described in the [POWERPLAY pairing instructions](https://support.logi.com/hc/en-001/articles/360023352113-Pairing-POWERPLAY-charging-system-with-a-compatible-gaming-mouse).
+Confirm
 that the receiver is compatible with the selected model. A sleeping,
 unobserved device may already occupy the receiver and can be replaced. On
 eligible LS2 keyboard receivers with one observed keyboard and capacity for
 two devices, **Pair a second device** offers the known LS2 mouse candidates
 using the recovered native family and role checks.
-[Compatibility evidence](docs/research/2026-12-21-modern-lightspeed-receiver-info.md#native-receiver-target-filter).
+[Compatibility evidence](docs/research/2026-12-21-modern-lightspeed-receiver-info.md#complete-plaintext-and-decoded-pairing-descriptors).
 Choose the model, select **Start pairing**, and perform the displayed physical
 action when the pairing window opens. Logilux waits up to 20 seconds, or use
 **Cancel pairing** to close the window earlier. The service requests a

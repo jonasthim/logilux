@@ -149,30 +149,47 @@ def verify_window(product, wrong=False):
             return request('PairingInventory', {'device_id':receiver['id'],'connection_epoch':1},timeout=12)['Ok']['PairingInventory']
         dual = product == 'c541'
         original = [{'slot':5,'wireless_pid':'4028','device_type':1,'name':'Fixture Keys'}] if dual else []
-        high_rate = product == 'c54d'
-        model_id = 'g502x_lightspeed' if dual else 'g305_x' if high_rate else 'pro_x_3_superstrike_wireless_mouse'
-        expected_pid = '409f' if dual else '40bb' if high_rate else '40be'
+        model_id, expected_pid, activation = {
+            'c541': ('g502x_lightspeed','409f','power_cycle'),
+            'c54d': ('g305_x','40bb','hold_connectivity'),
+            'c54f': ('pro_x_3_superstrike_wireless_mouse','40be','power_cycle'),
+            'c53a': ('g703','4070','power_cycle'),
+            'c53f': ('g305','4074','power_cycle'),
+        }[product]
         current = inventory()
         assert current['slots'] == original and current['protocol'] == 'modern', current
         models = {choice['model_id'] for choice in current['pairing_choices']}
-        if high_rate:
-            assert models == {'g305_x','pro_2_wireless_mouse','pro_x_2_compact_wireless_mouse',
-                              'pro_x_2_superstrike_wireless_mouse','pro_x_2_wireless_mouse','pro_x_r_wireless_mouse'},models
-        elif dual:
-            assert len(models)==13 and 'g305_x' in models and 'g304x' in models,models
-        else:
-            assert models=={'pro_x_3_superstrike_wireless_mouse'},models
+        expected_models = {
+            'c541': {'g303_wireless','g304x','g305_x','g309','g502x_lightspeed','g502x_plus','g502x_wl',
+                     'g705','pro_2_wireless_mouse','pro_x_1_superstrike_wireless_mouse','pro_x_2_compact_wireless_mouse',
+                     'pro_x_2_superstrike_wireless_mouse','pro_x_2_wireless_mouse','pro_x_r_wireless_mouse','pro_x_wireless_mouse'},
+            'c54d': {'g305_x','pro_2_wireless_mouse','pro_x_2_compact_wireless_mouse','pro_x_2_superstrike_wireless_mouse',
+                     'pro_x_2_wireless_mouse','pro_x_r_wireless_mouse'},
+            'c54f': {'pro_x_3_superstrike_wireless_mouse'},
+            'c53a': {'g309','g502_wireless','g502x_lightspeed','g502x_plus','g502x_wl','g703','g703_hero','g903',
+                     'g903_hero','pro_2_wireless_mouse','pro_wireless_mouse','pro_x_1_superstrike_wireless_mouse',
+                     'pro_x_2_compact_wireless_mouse','pro_x_2_superstrike_wireless_mouse','pro_x_2_wireless_mouse',
+                     'pro_x_r_wireless_mouse','pro_x_wireless_mouse'},
+            'c53f': {'g305'},
+        }
+        assert models==expected_models[product],(product,models)
         choice = next(choice for choice in current['pairing_choices'] if choice['model_id'] == model_id)
         assert choice['method'] == ('dual' if dual else 'standard'), choice
-        assert choice['activation'] == ('hold_connectivity' if high_rate else 'power_cycle'), choice
+        assert choice['activation'] == activation, choice
         def start(inv, selected=choice):
             return request('PairingStart',{'device_id':receiver['id'],'connection_epoch':1,'approval':inv['approval'],'target':selected},timeout=12)
         def phase(progress):
             return request('PairingStatus',{'job_id':progress['job_id']},timeout=12)['Ok']['PairingProgress']['phase']
         denied = start(current,dict(choice,model_id='unapproved'))
         assert 'Err' in denied,denied
-        if high_rate:
-            denied = start(current,dict(choice,model_id='g502x_lightspeed',name='G502 X LIGHTSPEED',activation='power_cycle'))
+        incompatible = {
+            'c54d': ('g502x_lightspeed','G502 X LIGHTSPEED','power_cycle'),
+            'c53a': ('g305_x','G305 X SUPERLIGHT','hold_connectivity'),
+            'c53f': ('g703','G703','power_cycle'),
+        }.get(product)
+        if incompatible:
+            model, name, action = incompatible
+            denied = start(current,dict(choice,model_id=model,name=name,activation=action))
             assert 'Err' in denied,denied
         job = start(current)['Ok']['PairingProgress']
         until(lambda:phase(job)=='open','pairing window open',timeout=6)
@@ -224,7 +241,7 @@ with ExitStack() as cleanup:
     listener = start_claim_listener(cleanup)()
     for product in ('eeee', 'c541'):
         verify_receiver(product)
-    for product in ('c541','c54d','c54f'):
+    for product in ('c541','c54d','c54f','c53a','c53f'):
         verify_window(product)
     verify_window('c54f',wrong=True)
     assert listener.poll() is None, 'HID++ claim listener stopped unexpectedly'

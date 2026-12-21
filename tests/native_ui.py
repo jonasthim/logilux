@@ -123,19 +123,25 @@ snapshot['playback']={'phase':'Stopped','owner':None,'output':'','target':None,'
 microphone_poll_peak=None
 receiver=dict(device('046d:c539','RECEIVER','Fixture LIGHTSPEED Receiver'),model_id='fixture')
 pairing_session=os.environ.get('QA_MODE')=='pairing_session'
+if pairing_session and os.environ.get('QA_LEGACY_POWERPLAY')=='1':
+ receiver.update(usb_id='046d:c53a',model_id='receiver_c53a')
 unpair_session=os.environ.get('QA_MODE')=='unpair_session'
 modern_unpair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_REMOVE')=='1'
 modern_pair=os.environ.get('QA_MODE')=='modern_receiver' and os.environ.get('QA_MODERN_PAIR')=='1'
 modern_choice={'model_id':'g502x_lightspeed','name':'G502 X LIGHTSPEED','activation':'power_cycle','method':'dual'}
 modern_paired_mouse={'slot':2,'wireless_pid':'409f','device_type':2,'name':'G502 X LIGHTSPEED'}
 modern_high_rate=modern_pair and os.environ.get('QA_MODERN_PAIR_HIGH_RATE')=='1'
-modern_standard=modern_pair and (os.environ.get('QA_MODERN_PAIR_STANDARD')=='1' or modern_high_rate)
+modern_powerplay=modern_pair and os.environ.get('QA_MODERN_PAIR_POWERPLAY')=='1'
+modern_standard=modern_pair and (os.environ.get('QA_MODERN_PAIR_STANDARD')=='1' or modern_high_rate or modern_powerplay)
 if modern_standard:
  modern_choice={'model_id':'pro_x_3_superstrike_wireless_mouse','name':'PRO X3 SUPERSTRIKE','activation':'power_cycle','method':'standard'}
  modern_paired_mouse={'slot':2,'wireless_pid':'40be','device_type':2,'name':'PRO X3 SUPERSTRIKE'}
 if modern_high_rate:
  modern_choice={'model_id':'g305_x','name':'G305 X SUPERLIGHT','activation':'hold_connectivity','method':'standard'}
  modern_paired_mouse={'slot':2,'wireless_pid':'40bb','device_type':2,'name':'G305 X SUPERLIGHT'}
+if modern_powerplay:
+ modern_choice={'model_id':'g703','name':'G703','activation':'power_cycle','method':'standard'}
+ modern_paired_mouse={'slot':2,'wireless_pid':'4070','device_type':2,'name':'G703'}
 modern_choices=[modern_choice]
 if modern_high_rate:
  modern_choices.extend({'model_id':model,'name':name,'activation':'power_cycle','method':'standard'} for model,name in [
@@ -144,6 +150,14 @@ if modern_high_rate:
   ('pro_x_2_superstrike_wireless_mouse','PRO X2 SUPERSTRIKE'),
   ('pro_x_2_wireless_mouse','PRO X SUPERLIGHT 2'),
   ('pro_x_r_wireless_mouse','PRO X SUPERLIGHT 2 DEX')])
+if modern_powerplay:
+ modern_choices=[{'model_id':model,'name':name,'activation':'hold_connectivity' if model=='g309' else 'power_cycle','method':'standard'} for model,name in [
+  ('g309','G309 LIGHTSPEED'),('g502_wireless','G502 LIGHTSPEED'),('g502x_lightspeed','G502 X LIGHTSPEED'),
+  ('g502x_plus','G502 X PLUS'),('g502x_wl','G502 X PLUS MILLENNIUM FALCON™'),('g703','G703'),
+  ('g703_hero','G703 LIGHTSPEED'),('g903','G903'),('g903_hero','G903 LIGHTSPEED'),('pro_2_wireless_mouse','PRO 2 LIGHTSPEED'),
+  ('pro_wireless_mouse','PRO WIRELESS'),('pro_x_1_superstrike_wireless_mouse','PRO X1 SUPERSTRIKE'),
+  ('pro_x_2_compact_wireless_mouse','PRO X SUPERLIGHT 2c'),('pro_x_2_superstrike_wireless_mouse','PRO X2 SUPERSTRIKE'),
+  ('pro_x_2_wireless_mouse','PRO X SUPERLIGHT 2'),('pro_x_r_wireless_mouse','PRO X SUPERLIGHT 2 DEX'),('pro_x_wireless_mouse','PRO X SUPERLIGHT')]]
 pairing_approval=None
 paired_fixture_mouse={'slot':2,'wireless_pid':'40ab','device_type':2,'name':'Fixture Mouse'}
 paired_fixture_other={'slot':7,'wireless_pid':'4028','device_type':1,'name':'Fixture Keyboard'}
@@ -163,7 +177,8 @@ if os.environ.get('QA_MODE')=='modern_receiver':
   receiver.update(usb_id='046d:c541',model_id='receiver_c541')
   modern_pairing['pairing_inventory']=[paired_fixture_other]
   if modern_standard:
-   receiver.update(usb_id='046d:c54d' if modern_high_rate else '046d:c54f',model_id='receiver_c54d' if modern_high_rate else 'receiver_c54f')
+   product='c53a' if modern_powerplay else 'c54d' if modern_high_rate else 'c54f'
+   receiver.update(usb_id='046d:'+product,model_id='receiver_'+product)
    modern_pairing['pairing']['pairing_slots']=1
    modern_pairing['pairing']['information_bytes'][2]=1
    modern_pairing['pairing_inventory']=[]

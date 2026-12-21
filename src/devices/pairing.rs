@@ -55,6 +55,9 @@ impl PairingActivation {
 pub(crate) struct PairingTargetMetadata {
     pub family: String,
     pub activation: PairingActivation,
+    pub receiver_usb_id: Option<String>,
+    #[serde(default)]
+    pub chargepad_compatible: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

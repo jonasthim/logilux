@@ -66,6 +66,10 @@ struct CatalogModel {
     receiver_family: Option<String>,
     receiver_kind: Option<String>,
     #[serde(default)]
+    receiver_restricted_pairing: bool,
+    #[serde(default)]
+    receiver_is_chargepad: bool,
+    #[serde(default)]
     pairing_supports_2khz: bool,
     receiver_pairing: Option<pairing::PairingTargetMetadata>,
 }

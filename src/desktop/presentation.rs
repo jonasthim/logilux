@@ -179,7 +179,7 @@ pub(super) fn filter_catalogue<'a>(
                 return true;
             }
             let hay = format!(
-                "{} {} {} {} {} {} {} {}",
+                "{} {} {} {} {} {} {} {} {}",
                 m.name,
                 m.model_id,
                 m.kind,
@@ -189,7 +189,11 @@ pub(super) fn filter_catalogue<'a>(
                 m.receiver_family.as_deref().unwrap_or(""),
                 m.receiver_pairing
                     .as_ref()
-                    .map_or("", |pairing| pairing.family.as_str())
+                    .map_or("", |pairing| pairing.family.as_str()),
+                m.receiver_pairing
+                    .as_ref()
+                    .and_then(|pairing| pairing.receiver_usb_id.as_deref())
+                    .unwrap_or("")
             )
             .to_lowercase();
             words.iter().all(|w| hay.contains(w))
@@ -623,7 +627,7 @@ mod tests {
                 .iter()
                 .filter(|m| m.receiver_pairing.is_some())
                 .count(),
-            21
+            37
         );
         assert_eq!(
             pairing("pro_x_2_wireless_mouse").unwrap().activation,
@@ -643,10 +647,24 @@ mod tests {
                 .family,
             "LSX"
         );
-        assert!(pairing("g305").is_none());
+        assert_eq!(pairing("g305").unwrap().family, "LS1");
+        assert_eq!(
+            pairing("g305").unwrap().receiver_usb_id.as_deref(),
+            Some("046d:c53f")
+        );
+        assert_eq!(
+            pairing("g613").unwrap().receiver_usb_id.as_deref(),
+            Some("046d:c53d")
+        );
+        assert!(pairing("g703").unwrap().chargepad_compatible);
+        assert!(!pairing("g305_x").unwrap().chargepad_compatible);
+        assert_eq!(
+            filter_catalogue(&models, "046d:c53f", Some("MOUSE"))[0].model_id,
+            "g305"
+        );
         assert!(pairing("receiver_c541").is_none());
         assert_eq!(filter_catalogue(&models, "LSX", Some("MOUSE")).len(), 1);
-        assert_eq!(filter_catalogue(&models, "LS2", Some("KEYBOARD")).len(), 7);
+        assert_eq!(filter_catalogue(&models, "LS2", Some("KEYBOARD")).len(), 9);
     }
 
     #[test]
